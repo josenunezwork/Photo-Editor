@@ -26,6 +26,7 @@ import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
@@ -413,10 +414,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
       />}
-      {chosenLook && (chosenLook.samplePreviewDataUrl || chosenLook.settingsSummary) ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
-        {chosenLook.samplePreviewDataUrl ? <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-inset ring-1 ring-inset ring-hairline">
-          <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={chosenLook.samplePreviewDataUrl} />
-        </span> : null}
+      {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
+        <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
         <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
       </div> : null}
       {fieldError('look')}

@@ -149,8 +149,8 @@ describe('toolHintText', () => {
   });
 
   it('guides effect brushes to raster-layer pixels', () => {
-    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to lighten or darken; [/] changes size.');
-    expect(toolHintText('sponge', rasterContext)).toBe('Drag to add or remove color; [/] changes size.');
+    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to lighten or darken, Shift-click for a line; [/] changes size.');
+    expect(toolHintText('sponge', rasterContext)).toBe('Drag to add or remove color, Shift-click for a line; [/] changes size.');
     expect(toolHintText('blurSharpen', rasterContext)).toBe('Drag to blur or sharpen; [/] changes size.');
     expect(toolHintText('smudge', rasterContext)).toBe('Drag to smear color along the stroke; [/] changes size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to use this brush.');

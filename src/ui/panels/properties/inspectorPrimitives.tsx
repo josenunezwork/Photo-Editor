@@ -29,7 +29,7 @@ export function InspectorInlineDisclosure({ children, id, onOpenChange, open, su
       >
         <Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
         <span className="shrink-0 text-[12px] font-semibold text-primary">{title}</span>
-        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary">{summary}</span>
+        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary" title={summary || undefined}>{summary}</span>
       </button>
       {open ? <div id={contentId}>{children}</div> : null}
     </div>

@@ -1257,6 +1257,28 @@ describe('paint controls', () => {
     }
   });
 
+  it('opens Brush tips on the tip in use and moves through them with the arrow keys', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const tips = getStarterBrushTips();
+    try {
+      renderReadyBar('brush');
+      act(() => useEditorStore.getState().updateToolOptions({ brushTipId: tips[1]!.id }));
+      await clickEnabled(user, brushTipTriggerName(tips[1]!.name));
+      const row = (name: string) => screen.getByRole('button', { name });
+      expect(document.activeElement).toBe(row(tips[1]!.name));
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(row(tips[2]!.name));
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
+      await user.keyboard('{Enter}');
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      await user.keyboard('{Home}{ArrowUp}');
+      expect(document.activeElement).toBe(row('Round'));
+    } finally {
+      restoreCanvas();
+    }
+  });
+
   it('keeps the latest custom brush-tip choice when decodes finish out of order', async () => {
     const restoreCanvas = stubCanvas2D();
     const user = userEvent.setup();
@@ -2193,7 +2215,7 @@ describe('preset and specialist controls', () => {
       expect(screen.getByRole('option', { name: /Use Verdana/ })).toBeTruthy();
       expect(queryLocalFonts).not.toHaveBeenCalled();
 
-      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      await user.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
       expect(await screen.findByRole('option', { name: /Use Brand Headline/ })).toBeTruthy();
       expect(queryLocalFonts).toHaveBeenCalledTimes(1);
 
@@ -2202,7 +2224,7 @@ describe('preset and specialist controls', () => {
       renderReadyBar('text');
       await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
       const brandOption = screen.getByRole('option', { name: /Use Brand Headline/ });
-      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load Installed Fonts' })).toBeNull();
       await user.click(brandOption);
 
       expect(useEditorStore.getState().toolOptions.textFontFamily).toContain('Brand Headline');

@@ -20,7 +20,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -843,6 +843,8 @@ export function clampBrushSize(value: number, tool?: ToolId, automatic = false):
 }
 
 export function brushSizeStep(size: number): number {
+  if (size >= 500) return 50;
+  if (size >= 200) return 20;
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;
@@ -1046,11 +1048,7 @@ export function brushKeyPatch(
   }
   const { direction } = adjustment;
   if (adjustment.kind === 'hardness') {
-    // Only where the options bar shows a hardness slider: Liquify has none, Pencil's
-    // edge is locked hard, and a brush/eraser tip brings its own edge.
-    const noHardness = activeTool === 'liquify' || activeTool === 'pencil'
-      || (activeTool === 'brush' && options.brushTipId !== null) || (activeTool === 'eraser' && options.eraserTipId !== null);
-    return noHardness ? null : brushHardnessKeyPatch(activeTool, options, direction);
+    return brushHasHardness(activeTool, options) ? brushHardnessKeyPatch(activeTool, options, direction) : null;
   }
   if (activeTool === 'liquify') {
     const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));

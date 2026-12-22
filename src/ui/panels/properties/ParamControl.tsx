@@ -80,7 +80,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
 
   if (spec.kind === 'choice') {
     return (
-      <div className="grid grid-cols-[78px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <Select label={spec.label} onChange={(next) => setParam(spec.name, next)} options={spec.options} value={typeof value === 'string' ? value : String(spec.defaultValue)} />
       </div>
@@ -102,7 +102,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
   if (spec.kind === 'color') {
     const hex = typeof value === 'string' ? value : String(spec.defaultValue);
     return (
-      <div className="grid grid-cols-[78px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
           <div className="flex h-8 items-center gap-2 rounded-floating bg-inset px-2">

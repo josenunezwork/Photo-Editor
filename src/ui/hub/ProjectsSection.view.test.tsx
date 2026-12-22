@@ -81,7 +81,6 @@ import { ProjectsSection } from './ProjectsSection';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
-import { START_SECTION_COPY } from './startSectionCopy';
 import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const persistedMock = vi.mocked(browserStoragePersisted);
@@ -170,10 +169,10 @@ afterEach(() => {
 it('shows one empty state on an empty device, with no second photo hero, and no photo entry bar above existing projects', () => {
   const empty = renderSection();
   expect(empty.container.querySelector('[data-hub-photo-entry]')).toBeNull();
-  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
-  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('A project is a set of product photos you edit together. Drop a folder here to start one.');
+  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Drop a folder of photos here to edit them as a set.');
   // The browser-may-clear caution left this screen; the first project's footer carries it.
   expect(empty.container.textContent).not.toContain(LIBRARY_STORAGE_COPY.bestEffort);
   expect(empty.container.querySelector('[data-projects-empty] p.mt-3')).toBeNull();
@@ -191,7 +190,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
     PROJECTS_SECTION_COPY.dropHint,
   );
-  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
 });
 
 it('keeps the drop hint for a small library and drops it once there are four projects (the drag itself says it then)', () => {

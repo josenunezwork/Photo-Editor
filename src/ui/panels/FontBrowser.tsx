@@ -318,7 +318,8 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
             />
           </div>
 
-          <div className="mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2">
+          {/* Once fonts are in the list there is nothing left to do or read here; the result is still announced. */}
+          <div className={discovery.status === 'loaded' && localFamilyCount > 0 ? 'sr-only' : 'mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2'}>
             {discovery.status === 'loading' ? (
               <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
             ) : (
@@ -341,8 +342,8 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                 type="button"
               >
                 {discovery.status === 'loading'
-                  ? 'Loading local fonts…'
-                  : discovery.status === 'idle' ? 'Load local fonts' : 'Try Again'}
+                  ? 'Loading installed fonts…'
+                  : discovery.status === 'idle' ? 'Load Installed Fonts' : 'Try Again'}
               </button>
             ) : null}
           </div>
@@ -379,7 +380,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                   </button>
                 )}
                 icon={Search}
-                message="No matching fonts. Try a family, style, or group such as serif or local."
+                message="No matching fonts. Try a family, style, or group such as serif or installed."
               />
             ) : null}
 

@@ -1,7 +1,7 @@
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -2116,6 +2116,16 @@ function BrushTipPicker({
    */
   const tipTriggerRef = useRef<HTMLButtonElement | null>(null);
   const roundTipRef = useRef<HTMLButtonElement | null>(null);
+  const tipListRef = useRef<HTMLDivElement | null>(null);
+  const moveTipFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const tips = [...(tipListRef.current?.querySelectorAll<HTMLButtonElement>('button[aria-pressed]') ?? [])];
+    const from = tips.indexOf(event.target as HTMLButtonElement);
+    const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1
+      : event.key === 'Home' ? 0 : event.key === 'End' ? tips.length - 1 : null;
+    if (from < 0 || to === null) return;
+    event.preventDefault();
+    tips[Math.min(tips.length - 1, Math.max(0, to))]?.focus();
+  };
   const tipDeleteFocusFallback = () => (roundTipRef.current?.isConnected ? roundTipRef.current : tipTriggerRef.current);
 
   const confirmDelete = () => {
@@ -2147,12 +2157,18 @@ function BrushTipPicker({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6}>
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+            // Open on the tip in use, scrolled into view, so the arrows start from it.
+            const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+            if (!current) return;
+            event.preventDefault();
+            current.focus();
+          }}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
-            <div className="max-h-72 space-y-1 overflow-y-auto pb-1">
+            <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
                 <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
               </button>

@@ -92,6 +92,8 @@ describe('Inspector Add pickers', () => {
 
   it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
+    // The eye and Solo join Add once there is an adjustment to act on.
+    useEditorStore.getState().addEffectToActiveLayer('exposure');
     renderInspector();
     const effects = globalThis.document.querySelector('[data-inspector-primary="effects"]');
     if (!(effects instanceof HTMLElement)) throw new Error('Expected the effects card.');

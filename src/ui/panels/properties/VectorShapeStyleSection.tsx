@@ -229,7 +229,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   </div>
 
                   {gradient.kind === 'linear' ? (
-                    <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                    <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                       <span className="text-[11px] text-muted">{COPY.angle}</span>
                       <DraftNumberInput
                         disabled={editDisabled}
@@ -280,7 +280,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
 
           {shape.stroke.enabled ? (
             <>
-              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                 <span className="text-[11px] text-muted">{COPY.width}</span>
                 <DraftNumberInput
                   disabled={editDisabled}
@@ -342,7 +342,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 </div>
               </div>
 
-              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                 <span className="text-[11px] text-muted">{COPY.dash}</span>
                 <DraftNumberInput
                   disabled={editDisabled}

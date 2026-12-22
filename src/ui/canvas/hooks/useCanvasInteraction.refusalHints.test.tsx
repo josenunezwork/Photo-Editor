@@ -383,6 +383,28 @@ describe('inline text settlement gates', () => {
     expect(beginInlineTextEdit).toHaveBeenCalledOnce();
     unmount();
   });
+
+  it('ends an unchanged edit on a click away without starting new text', () => {
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Click away')));
+    const initialProps: HarnessProps = {
+      activeTool: 'text',
+      commitInlineTextEdit: () => ({ kind: 'settled', status: 'unchanged' }),
+      inlineTextEdit: {} as InlineTextEditState,
+      showToast: vi.fn(),
+    };
+    const { result, rerender, unmount } = renderHook(useHarnessWithState, { initialProps });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.interaction.onPointerDown(press));
+    expect(press.preventDefault).toHaveBeenCalled();
+    expect(result.current.state.interactionRef.current).toBeNull();
+
+    // With no edit open, the same press starts new text.
+    rerender({ ...initialProps, inlineTextEdit: null });
+    act(() => result.current.interaction.onPointerDown(pointerDown(12, 12)));
+    expect(result.current.state.interactionRef.current?.type).toBe('text-placement');
+    unmount();
+  });
 });
 
 describe('Gradient gestures', () => {
@@ -997,7 +1019,8 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     useEditorStore.setState({
       resourceBridge: resourceBridge(),
       viewport: { zoom: 1, panX: 0, panY: 0 },
-      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneSourceArmed: false },
+      // Wide enough on screen to keep the plain crosshair; a tinier brush has its own cursor (`toolCursor.test.ts`).
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 16, cloneSourceArmed: false },
     });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));

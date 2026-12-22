@@ -92,7 +92,8 @@ The on-canvas editor opens immediately with the placeholder selected, so you can
 right away.
 
 If you click on an existing **unlocked** text layer instead of empty canvas, the Text tool
-opens that layer's on-canvas editor rather than stacking a new layer on top. The hit test
+opens that layer's on-canvas editor, with the caret where you clicked, rather than stacking a
+new layer on top. The hit test
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
@@ -134,7 +135,9 @@ previous color is kept.
 
 Double-click a text layer with either the **Move** tool or the **Text** tool to open the
 inline editor over the canvas. A single click with the Text tool on an existing unlocked
-text layer does the same thing.
+text layer opens it too, with the caret where you clicked; a double-click with Move starts with all
+the text selected. Opened from another tool, the edit borrows the **Text** tool, so the options bar
+shows the text's settings, and gives the earlier tool back when it ends.
 
 The editor is a floating text area, positioned and rotated to match the layer, and styled
 with that layer's font, size, weight, width, style, tracking, line height, alignment, and
@@ -146,18 +149,24 @@ Esc cancels · ⌘↵ applies
 
 On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 
-- **Esc** discards the edit; nothing is written to the document and no History entry is
-  created.
+- **Esc** cancels the edit; nothing is written to the document and no History entry is
+  created. If you had changed anything, the notice offers **Bring Back**, which reopens the edit as
+  you left it unless the photo or that text has changed since.
 - **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
-- Committing an unchanged string writes nothing. A real change produces one **Edit text**
-  History entry and a toast reading `Updated <layer name>`.
+- Clicking away, or choosing another tool, applies the edit. The click does nothing else.
+- **Cmd+B** and **Cmd+I** (Ctrl on Windows and Linux) turn bold and italic on and off.
+- Drag the frame to move the text, or hold **Cmd** (Ctrl on Windows and Linux) and drag from
+  anywhere on it.
+- Applying an unchanged edit writes nothing. A real change, including a move, produces one
+  **Edit text** History entry.
+- Text applied empty keeps its layer, and the notice offers **Delete Layer**.
 - Locked layers do not open the editor at all. If a layer becomes locked while an inline draft is
   already open, the draft stays visible. Unlock the layer, copy the draft if needed, then cancel
   and start a new text edit; unlocking does not resume the retained draft.
 
-Only the **content** is editable here. Typography lives in the options bar (for the next new
-layer) and in the Adjust panel (for the selected layer).
+While the edit is open, the options bar's font, size, color, alignment and spacing change the text
+being edited. The Adjust panel has the rest.
 
 ---
 
@@ -242,12 +251,9 @@ need a connection.
 ## The font browser
 
 The Adjust panel's **Font** control is the full font browser. It opens a popover with a search
-field, a local-font status row, and a grouped, keyboard-navigable list.
+field, a row for loading installed fonts, and a grouped, keyboard-navigable list.
 
-Note the boundary: **the font browser is only in the Adjust panel.** The Text tool options bar
-and the **Add Text Layer…** dialog use a four-entry list — *Sans (Inter)*, *Serif*, *Mono*,
-*Display*. To use any other family, create the layer first and change its font in the
-Adjust panel.
+The Text tool options bar and the **Add Text Layer…** dialog open the same font browser.
 
 ### The built-in list
 
@@ -269,7 +275,7 @@ Two more groups appear conditionally:
 - **Current document** — shown when the selected layer's font stack is not one of the
   entries above (for example a font that arrived from a PSD import). Its row detail reads
   *Stored with this document*.
-- **Local fonts** — installed families that are not already covered by the curated list.
+- **Installed fonts** — families that are not already covered by the curated list.
 
 Each row previews the family with an `Ag` swatch and its own name set in that family, plus a
 detail line: `<n> faces · <style, style>` for an installed family, `<n> faces · Installed`
@@ -279,11 +285,11 @@ when no style names are reported, `Stored with this document`, or `CSS fallback 
 
 Installed fonts are not read until you ask. The status row starts with:
 
-> Installed fonts are private until you choose Load local fonts.
+> Installed fonts are private until you choose Load Installed Fonts.
 
-Press **Load local fonts** and the browser's own permission prompt appears; the row shows
-*Waiting for permission to list installed fonts…* while it waits. On success it reads, for
-example, `183 local families ready · permission stays in this browser`.
+Press **Load Installed Fonts** and the browser's own permission prompt appears; the row shows
+*Waiting for permission to list installed fonts…* while it waits. On success
+the row goes away and the fonts are in the list.
 
 The failure states are explicit, and each one leaves the curated list fully usable:
 
@@ -291,8 +297,8 @@ The failure states are explicit, and each one leaves the curated list fully usab
 | --- | --- | --- |
 | Browser has no Local Font Access API | *This browser cannot list installed fonts. Built-in fonts are still available.* | no |
 | Page is not a secure context | *Installed fonts can only be listed from a secure page or localhost.* | no |
-| Permission refused | *Local font access was not granted. Built-in fonts are still available.* | **Try Again** |
-| Anything else failed | *Local fonts could not be loaded. Built-in fonts are still available.* | **Try Again** |
+| Permission refused | *Access to installed fonts was not granted. Built-in fonts are still available.* | **Try Again** |
+| Anything else failed | *Installed fonts could not be loaded. Built-in fonts are still available.* | **Try Again** |
 
 Permission is per-browser and per-origin; GIMPshop Web stores no font list of its own.
 
@@ -305,7 +311,7 @@ id, group label, source, style names, PostScript/full-name aliases, or the words
 `system`, `local`. So `local mono`, `serif`, and `italic` are all useful queries.
 
 With no matches the list shows **No matching fonts**, *Try a family, style, or group such as
-serif or local.*, and a **Clear Search** button.
+serif or installed.*, and a **Clear Search** button.
 
 The list is an ARIA listbox with roving focus. **Arrow Down** / **Arrow Up** move through the
 flattened option list and wrap at both ends, crossing group boundaries; **Home** and **End**
@@ -833,7 +839,7 @@ selection and no History entry are created. Close the path, or use a Shape.
 The rendered type has no coverage — usually empty content, or the layer positioned entirely
 outside the canvas.
 
-**"Local font access was not granted."**
+**"Access to installed fonts was not granted."**
 You declined the browser permission prompt. Press **Try Again** to ask again. The fifteen curated
 CSS stacks stay available either way, and they are complete fallback stacks, so text keeps
 rendering.

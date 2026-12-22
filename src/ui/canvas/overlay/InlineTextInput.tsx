@@ -27,6 +27,8 @@ export function useInlineTextInput(): InputContext {
 interface Props {
   readonly ariaLabel: string;
   readonly children: ReactNode;
+  /** Used once, at mount; without it all the text starts selected. */
+  readonly initialSelection?: TextInputSelection;
   readonly inputRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly origin: { readonly x: number; readonly y: number };
   readonly onCancel: () => void;
@@ -37,11 +39,13 @@ interface Props {
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
   /** Applied once per object, after the restored text is in the input. */
   readonly restoreSelection?: TextInputSelection;
+  /** Cmd/Ctrl+B and Cmd/Ctrl+I, as in any text editor. */
+  readonly onToggleStyle?: (style: 'bold' | 'italic') => void;
   readonly value: string;
 }
 
 /** The draft keeps its native input while the projected preview is loading. */
-export function InlineTextInput({ ariaLabel, children, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, restoreSelection, value }: Props) {
+export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, restoreSelection, value }: Props) {
   const composing = useRef(false);
   const presentation = useRef<InputPresentation | null>(null);
   const context = useMemo(() => ({ composing, inputRef, presentation }), [inputRef]);
@@ -55,11 +59,14 @@ export function InlineTextInput({ ariaLabel, children, inputRef, origin, onCance
     onRejected: onInputRejected,
     value,
   });
+  const mountSelection = useRef(initialSelection);
   const attachInput = useCallback((node: HTMLTextAreaElement | null) => {
     spliceRef(node);
     inputRef.current = node;
     node?.focus({ preventScroll: true });
-    node?.select();
+    const selection = mountSelection.current;
+    if (selection) node?.setSelectionRange(selection.start, selection.end, selection.direction);
+    else node?.select();
   }, [inputRef, spliceRef]);
 
   // Writing the controlled value drops the caret at the end, so it is placed after that write.
@@ -81,6 +88,12 @@ export function InlineTextInput({ ariaLabel, children, inputRef, origin, onCance
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       onCommit();
+      return;
+    }
+    if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === 'b' || event.key === 'i')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onToggleStyle(event.key === 'b' ? 'bold' : 'italic');
       return;
     }
     // The controlled value write clears the browser's own undo stack, so after one step it stops

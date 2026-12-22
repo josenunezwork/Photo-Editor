@@ -284,7 +284,7 @@ describe('StartSection', () => {
     expect(samples).toHaveLength(1);
     expect(within(samples[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(samples[0].querySelectorAll('img')).toHaveLength(1);
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
+    expect(screen.queryByText('Or Try a Sample')).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
     expect(screen.queryByRole('button', { name: input.sampleMeta.ariaLabel })).toBeNull();
     const user = userEvent.setup();
@@ -314,7 +314,7 @@ describe('StartSection', () => {
     await userEvent.setup().click(disclosure());
     const panel = moreOptions(container);
     const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
-    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalogue tools', 'Samples']);
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalog tools', 'Samples']);
     const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
     expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
     // Open Folder in Tabs makes no project, so it sits with the ways to start without one, not under Projects.

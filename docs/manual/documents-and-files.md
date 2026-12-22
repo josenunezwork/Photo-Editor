@@ -77,6 +77,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 - **Import Folder…** sits beside it on browsers with a directory picker. It adds up to 5,000
   supported files from six folder levels to one project, without opening photo tabs.
 - **Try a sample** offers one sample photo and one sample project of six photos.
+  With no photo open, **Try a Sample** in Ask opens the same sample photo.
 - **More ways to start** — one disclosure, closed by default and remembered on this device — holds
   **New Project…**, **New Canvas…**, **Paste Photo**, **Open Folder in Tabs…**, **Quick Canvas**, the
   canvas presets, **Make Marketplace-Ready Images…**, **Prepare Image Sizes…** and **Open Sample

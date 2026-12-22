@@ -150,7 +150,7 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
 
 export type TextDraftLayout = Partial<Pick<
   TextContent,
-  'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
+  'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
 
 /**
