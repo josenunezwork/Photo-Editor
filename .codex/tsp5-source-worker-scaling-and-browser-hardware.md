@@ -776,7 +776,7 @@ Each row gives a concrete executed entry point from the retained native-request 
 | `src/lib/library/projectSyncSidecars.lazy.test.ts:51` | imports `libraryDb.saveProject` → common save chain |
 | `src/state/libraryStore.test.ts:92` | imports `useLibraryStore` → `libraryStore.ts:562` `createProject` → common save chain |
 | `src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts:19` | imports `libraryDb.saveProject` → common save chain |
-| `src/ui/automation/agentRun/creative/references/creativeReferenceHost.test.ts:40` | imports `libraryDb.saveProject` → common save chain |
+| creative reference host test (removed 2026-12-21 as dead code) | imports `libraryDb.saveProject` → common save chain |
 | `src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.test.ts:29` | imports `libraryDb.saveProject` → common save chain |
 
 The version/materialization operations also reach the lock through
