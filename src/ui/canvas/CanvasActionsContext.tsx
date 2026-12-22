@@ -430,7 +430,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
   trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
-  scaleImage: (request: SizeRequest) => void;
+  /** `dpi` sets the print resolution too, and alone when the size is the photo's own. */
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Applies a reviewed, document-space alpha8 mask without replacing the live selection. */

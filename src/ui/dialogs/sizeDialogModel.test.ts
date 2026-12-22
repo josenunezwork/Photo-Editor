@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { anchorAfterKey, pixelsPerUnit, readSizeEntry, resampleSentence, scaleText, sizeWithSide, type SizeUnit } from './sizeDialogModel';
+import {
+  anchorAfterKey, pixelsPerUnit, printSizeText, readSizeEntry, resampleSentence, resolutionForPrint, scaleText, sizeWithSide, withResolution, type SizeUnit,
+} from './sizeDialogModel';
 
 describe('sizeWithSide', () => {
   const size = { height: 1000, width: 4000 };
@@ -31,11 +33,12 @@ describe('readSizeEntry', () => {
     expect(readSizeEntry('50%', 1600, 'px', perUnit)).toBe(800);
     expect(readSizeEntry('800 px', 100, '%', perUnit)).toBe(50);
     expect(readSizeEntry('4in', 1600, 'px', perUnit)).toBe(800);
+    expect(readSizeEntry('10.16 cm', 1600, 'px', perUnit)).toBeCloseTo(800, 6);
     expect(readSizeEntry('1600/2', 1600, 'px', perUnit)).toBe(800);
   });
 
   it('refuses what is not a size', () => {
-    for (const bad of ['', '%', 'px', 'wide', '1,2', '12 cm']) expect(readSizeEntry(bad, 1600, 'px', perUnit), bad).toBeNull();
+    for (const bad of ['', '%', 'px', 'wide', '1,2', '12 mm']) expect(readSizeEntry(bad, 1600, 'px', perUnit), bad).toBeNull();
   });
 });
 
@@ -50,5 +53,30 @@ it('warns about detail when either side grows', () => {
   const source = { height: 100, width: 100 };
   expect(resampleSentence(source, source)).toBeNull();
   expect(resampleSentence(source, { height: 50, width: 200 })).toMatch(/^Enlarging/u);
-  expect(resampleSentence(source, { height: 50, width: 100 })).toMatch(/^Every pixel/u);
+  expect(resampleSentence(source, { height: 50, width: 100 })).toMatch(/^Every pixel is averaged/u);
+  expect(resampleSentence(source, { height: 200, width: 200 }, 'hard')).toMatch(/exact color/u);
+});
+
+describe('resolution', () => {
+  const printed = { dpi: 100, size: { height: 1000, width: 2000 } };
+
+  it('changes only the paper size, or keeps the paper and lets the pixels follow', () => {
+    expect(withResolution(printed, 300, false, 16_384)).toEqual({ dpi: 300, held: false, size: printed.size });
+    expect(withResolution(printed, 300, true, 16_384)).toEqual({ dpi: 300, held: false, size: { height: 3000, width: 6000 } });
+  });
+
+  it('stops where the longer side meets the maximum', () => {
+    expect(withResolution(printed, 1000, true, 4096)).toEqual({ dpi: 204.8, held: true, size: { height: 2048, width: 4096 } });
+  });
+
+  it('works the resolution out from a paper length, within its limits', () => {
+    expect(resolutionForPrint(3000, 10)).toBe(300);
+    expect(resolutionForPrint(1600, 7)).toBe(228.5714);
+    expect(resolutionForPrint(100, 1000)).toBe(1);
+  });
+
+  it('gives the print size in the paper unit the dialog counts in', () => {
+    expect(printSizeText({ height: 900, width: 1200 }, 300, 'px')).toBe('4 × 3 in at 300 ppi');
+    expect(printSizeText({ height: 900, width: 1200 }, 300, 'cm')).toBe('10.16 × 7.62 cm at 300 ppi');
+  });
 });

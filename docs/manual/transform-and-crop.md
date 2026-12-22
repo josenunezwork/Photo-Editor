@@ -488,17 +488,21 @@ cut-out's edge takes no color from the hidden pixels beside it.
 
 To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **Enter**. Height follows.
 
-- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Width**, **Height** and the **px / % / in / cm** units, as in Canvas Size.
+- **Resolution**, in pixels per inch, from 1 to 9,999. In px and % it changes only how large the photo
+  prints. In in and cm the paper size stays and the pixels follow, up to the largest photo this device allows.
+- **Resample**, on by default. Off, no pixel changes: width, height and resolution become three ways to
+  set one print size, px and % are not offered, and the action reads **Set Resolution**.
+- **Smooth** or **Hard edges**. Smooth is the method above. Hard edges copies the nearest pixel, for
+  pixel art and screenshots.
 - **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
   photo's own ratio; turning it back on keeps the shape the fields show then.
-- **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
-  print size, and follows the figure as you type it. The resolution itself does
-  not change. A line below says what happens to detail when shrinking or enlarging; there is one
-  method for each, so there is nothing to choose.
+- **New size** lists the size before and after, the scale, megapixels, the uncompressed size, and the
+  print size, and follows the figure as you type it. A line below says what happens to detail.
 
 On apply (history label **Scale image**) a toast reads *Scale image applied.* Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
-Setting the target to the current size does nothing.
+Changing only the resolution is its own step, **Set resolution**, and moves nothing on the canvas.
 
 Because this rewrites source pixels, repeated round trips lose detail. Prefer Free Transform (which is
 metadata only) when you just need a layer to *appear* at a different size.
@@ -513,7 +517,7 @@ This is seam carving — a dual-gradient energy map plus a dynamic program that 
 inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
 its shape and flat regions absorb the change. Either axis can grow or shrink.
 
-- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Width**, **Height** and the **px / % / in / cm** units, as in Canvas Size.
 - **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
 - **New size**, as in Image Size. With more than one layer

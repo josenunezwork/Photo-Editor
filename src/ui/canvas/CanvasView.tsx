@@ -301,7 +301,7 @@ import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -9577,12 +9577,22 @@ export function CanvasView() {
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
-    ({ width, height }: SizeRequest) => {
+    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
-      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight });
+      const state = useEditorStore.getState();
+      const source = state.document;
+      if (source && dpi !== undefined && source.width === safeWidth && source.height === safeHeight) {
+        if (dpi === source.dpi) return;
+        const witness = state.commitDocumentChange('Set resolution', source, { ...source, dpi });
+        // Nothing on the canvas moves, so it is said.
+        showDocumentEditSuccess(showToast, `Resolution set to ${numberText(dpi)} ppi.`, witness);
+        return;
+      }
+      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
     },
-    [executeManualDocumentGeometry],
+    [executeManualDocumentGeometry, showToast],
   );
 
   const contentAwareScale = useCallback(
