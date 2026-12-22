@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readContactShadowIntentV1, stepContactShadowV1 } from './contactShadowIntent';
+import { asksToRemoveShadowV1, readContactShadowIntentV1, stepContactShadowV1 } from './contactShadowIntent';
 
 it.each([
   ['add a soft contact shadow', 500],
@@ -20,4 +20,9 @@ it('steers darkness and softness separately, with context for a bare follow-up',
   expect(stepContactShadowV1('softer shadow', shadow, false)).toEqual({ ...shadow, softnessPermille: 1350 });
   expect(stepContactShadowV1('a bit less', shadow, true)).toEqual({ ...shadow, strengthPermille: 425 });
   expect(stepContactShadowV1('softer', shadow, false)).toBeNull();
+});
+
+it('hears a request to take back the shadow, and never the dark tones', () => {
+  for (const text of ['remove the shadow', 'take the shadow away', 'get rid of that shadow']) expect(asksToRemoveShadowV1(text), text).toBe(true);
+  for (const text of ['remove the shadows', 'lift the shadows', 'add a shadow', 'softer shadow']) expect(asksToRemoveShadowV1(text), text).toBe(false);
 });

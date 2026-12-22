@@ -38,6 +38,16 @@ describe('Ask conversation unmet-clause card', () => {
     expect(container.textContent).not.toContain(ASK_COPY.remaining);
   });
 
+  it('lets go of what was asked before “start over”, and lists it again only when it is asked again', async () => {
+    const view = await withUnmetClause();
+    const asked = { id: 'm1', role: 'user' as const, text: 'Give it a vintage film look' };
+    const reset = { id: 'm2', role: 'user' as const, text: 'start over' };
+    const { rerender } = render(<AskConversation view={view} messages={[asked, reset]} />);
+    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    rerender(<AskConversation view={view} messages={[asked, reset, { ...asked, id: 'm3' }]} />);
+    expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
+  });
+
   it('lists no open parts for a kept graph the photo no longer presents as a draft', async () => {
     // After a Keep the graph stays as `currentDraft` while the photo shows the document; a later refused request moves
     // publication off `committed`, and the kept work must not read as an open draft.

@@ -78,7 +78,7 @@ const SIDE_WORDS = '(?:left|right|top|upper|bottom|lower)';
 const SIDE_NOUN = '(?:side|half|part)';
 const PLACE_ARTICLE = '(?:the |my |our )?';
 /** “… (only) on the left side”, “… just the product”, “… to the background only”: the place closes the look. */
-const PLACE_AFTER = new RegExp(`^(?<look>.+?),? (?<wording>(?:but )?(?:(?:only|just) (?:(?:on|in|to|for) )?|(?:on|in|to|for) (?:only |just )?)${PLACE_ARTICLE}(?<thing>[\\p{L}'-]+(?: [\\p{L}'-]+)?)(?: only)?)$`, 'u');
+const PLACE_AFTER = new RegExp(`^(?<look>.+?),? (?<wording>(?:but )?(?:(?:only|just) (?:(?:on|in|to|for) )?|(?:on|in|to|for|at|near|around|along) (?:only |just )?)${PLACE_ARTICLE}(?<thing>[\\p{L}'-]+(?: [\\p{L}'-]+)?)(?: only)?)$`, 'u');
 /** “Brighten the left side a bit”, “make the background warmer”: the place is the look's object. */
 const PLACE_OBJECT = new RegExp(`^(?<verb>[\\p{L}]+(?: up| down)?) (?<wording>(?:the |my |our )(?<thing>${SIDE_WORDS} ${SIDE_NOUN}|[\\p{L}'-]+))(?<rest>(?: [\\p{L}'-]+){0,4})$`, 'u');
 
@@ -88,6 +88,14 @@ function placeTarget(thing: string): LookExclusionTargetV1 | null {
   // The part a look is for is the one the opposite exclusion would leave it on.
   const left = partTarget(thing);
   return left === 'subject' ? 'background' : left === 'background' ? 'subject' : null;
+}
+
+/** “The mug looks a bit grey”, “the background is too dark”: how a named part is, which asks to put it right there. */
+const PART_REMARK = new RegExp(`^(?<thing>${ARTICLE} [\\p{L}'-]+(?: [\\p{L}'-]+)?) (?<says>(?:looks?|is|are|seems?|feels?|came out) .+)$`, 'u');
+export function readPartRemarkV1(clause: string): Readonly<{ look: string; target: LookExclusionTargetV1 }> | null {
+  const groups = PART_REMARK.exec(stripConversationalEdgesV1(repairAskSpellingV1(clause).text))?.groups;
+  const target = groups ? placeTarget(groups.thing!.replace(new RegExp(`^${ARTICLE} `, 'u'), '')) : null;
+  return target ? { look: `it ${groups!.says!}`, target } : null;
 }
 
 /**
@@ -100,6 +108,8 @@ export function splitLookPlacementV1(clause: string): Readonly<{ look: string; e
   const after = PLACE_AFTER.exec(text)?.groups;
   const afterTarget = after ? placeTarget(after.thing!) : null;
   if (after && afterTarget) return { look: after.look!, exclusion: { wording: clause.trim(), target: afterTarget } };
+  const remark = readPartRemarkV1(clause);
+  if (remark) return { look: remark.look, exclusion: { wording: clause.trim(), target: remark.target } };
   const object = PLACE_OBJECT.exec(text)?.groups;
   const objectTarget = object ? placeTarget(object.thing!) : null;
   if (!object || !objectTarget || /^ of\b/u.test(object.rest!)) return null;

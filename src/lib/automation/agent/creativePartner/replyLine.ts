@@ -83,10 +83,14 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestMoveResize: 'Can’t move part of the photo yet. Mark it, ask for its own layer, then drag it.',
   nearestCrop: 'To reframe, use Crop or Rotate in the toolbar.',
   nearestRetouch: 'Use Heal or Clone in the toolbar, or turn on the image engine.',
+  /** The same, where no image engine can be offered. */
+  nearestRetouchOnDevice: 'Use Heal or Clone in the toolbar.',
   nearestTextFrame: 'For captions or borders, use the Text tool or Canvas Size.',
   nearestLogo: 'To add a logo, use Place as Layer, then drag it where you want it.',
   nearestSize: 'To make the photo itself bigger or smaller, use Image Size. To fill the frame, ask “Zoom in on the product”.',
   nearestExport: 'Use Export for Web to choose the size and file type.',
+  nearestPlatform: (platform: string) => `For ${platform}, ask “${platform === 'Instagram' ? 'Crop for Instagram' : 'Make it square'}”, then use Export for Web.`,
+  nearestLikeness: 'I can’t copy another photo’s look on this device. Say what you like about it, such as “warmer”.',
   nearestResize: 'To resize, use Image Size or Export.',
   nearestCompositeEngine: 'That needs the image engine.',
   noSkyFound: 'No sky found in this photo. Try “only the background”.',
@@ -127,6 +131,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   extendedSquareBackdrop: 'Extended to 1:1 from the backdrop.',
   addedFloorShadow: 'Added a soft floor shadow.',
   squareProductFrame: (side: number, margin: number) => `Centered on white at ${dimensionText(side, side)} with a ${margin}% margin.`,
+  shadowTakenOff: 'Took the shadow off.',
   contactShadowAdded: 'Added a soft contact shadow.',
   contactShadowSofter: 'Softened the contact shadow.',
   contactShadowSharper: 'Sharpened the contact shadow.',
@@ -520,6 +525,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     }
     return reply(copy.addedFloorShadow, false);
   }
+  if (!shadowOp && changes.every(change => change.kind === 'floor-shadow')) return reply(copy.shadowTakenOff, false);
   const cropChanges = changes.filter(change => change.kind === 'crop');
   if (cropChanges.length > 0) {
     const afterCrop = findWholePhotoCropV1(after);
@@ -610,8 +616,31 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(repairedInput.text)?.[1]?.toLowerCase();
   if (lessColor && singleIntentListed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(singleIntentListed[0]!.change)}`);
+  // Looks in several places each say where they went.
+  const placeOf = ({ change }: Phrase): string | null => {
+    const regionId = change.scope.kind === 'region' ? change.scope.regionId : null;
+    if (regionId === null) return '';
+    const place = after.regions.find(item => item.regionId === regionId) ?? before.regions.find(item => item.regionId === regionId);
+    const named = place?.provenance === 'local-match' ? input.targetForRegion?.(place) : null;
+    return named ? ` on ${TARGET_LABEL[named]}` : null;
+  };
+  const places = singleIntentListed.map(placeOf);
+  if (new Set(places).size > 1 && places.every(place => place !== null)) {
+    const groups = [...new Set(places)].map(place => `${joinWords(singleIntentListed.filter((_, index) => places[index] === place).map(item => item.words), 'and')}${place}`);
+    return reply(capitalise(joinWords(groups, 'and')), false);
+  }
   if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
   return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
+}
+
+const PLATFORM_NAMES: Readonly<Record<string, string>> = { ebay: 'eBay', tiktok: 'TikTok' };
+
+/** What to say to “can this go on Instagram?” and “make it look like that photo”. Null for any other words. */
+export function describeAskQuestionV1(wording: string): string | null {
+  const platform = /\b(?:for|on|to|in) (instagram|facebook|etsy|ebay|amazon|pinterest|tiktok)\b/iu.exec(wording)?.[1];
+  if (platform && /^\W*(?:can|could|is|will|does|would|how)\b/iu.test(wording)) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestPlatform(PLATFORM_NAMES[platform.toLowerCase()] ?? capitalise(platform.toLowerCase()));
+  if (/\b(?:look|looks|looking|match|matches|same|style|be) (?:just |more |exactly )?(?:like|as|of) (?:(?:this|that)(?= *[.!?]*$)|(?:the|my|our|that|this|another|an?) (?:other )?(?:photo|picture|image|one|pic|shot)s?\b)/iu.test(wording)) return CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLikeness;
+  return null;
 }
 
 /** Whether a hint names the editor command that does the job, so the command's button can stand under it. */
@@ -640,6 +669,8 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
   if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
+  const question = describeAskQuestionV1(wording);
+  if (question) return question;
   if (/\b(?:resize|upscale|downscale|resolution|dpi|export|save as|jpeg|png|webp)\b/iu.test(wording)) return copy.nearestResize;
   return null;
 }

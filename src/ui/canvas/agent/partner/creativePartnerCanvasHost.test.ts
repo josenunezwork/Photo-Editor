@@ -2636,6 +2636,37 @@ describe('Ask looks that leave a part of the photo out', () => {
     expect(reaches(off)).toEqual([]);
   });
 
+  it('puts each step of one message in its own place', async () => {
+    const { say, reaches, view } = await open('busy');
+    await say('brighter on the right and a bit warmer overall');
+    expect(view().brief!.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    expect(reaches(0)).toContain('temperature');
+    expect(reaches(0)).not.toContain('exposure');
+    expect(reaches(W - 1)).toEqual(expect.arrayContaining(['exposure', 'temperature']));
+  });
+
+  it('moves the last look to the side named next, and leaves the look before it', async () => {
+    const { say, reaches } = await open('busy');
+    await say('make it warmer');
+    await say('brighter on the right');
+    await say('the other side');
+    expect(reaches(W - 1)).toContain('temperature');
+    expect(reaches(W - 1)).not.toContain('exposure');
+    expect(reaches(0)).toEqual(expect.arrayContaining(['exposure', 'temperature']));
+  });
+
+  it('cuts a part out again when the adapter no longer admits the one from a dropped draft', async () => {
+    const { f, adopted, say, reaches } = await open('busy');
+    await say('brighter only on the product');
+    await say('start over');
+    const issued = f.adapter.getSubjectBackgroundCapability;
+    f.adapter.getSubjectBackgroundCapability = () => adopted.length > 1 ? issued() : undefined;
+    await say('warmer only on the product');
+    expect(adopted.map(item => item.target)).toEqual(['subject', 'subject']);
+    expect(reaches(INSIDE).length).toBeGreaterThan(0);
+    expect(reaches(0)).toEqual([]);
+  });
+
   it.each(['more contrast only on the product', 'more contrast, but not the background'])('still reads “%s” right after undoing the same control', async text => {
     const { say, view } = await open('busy');
     await say('brighten it');

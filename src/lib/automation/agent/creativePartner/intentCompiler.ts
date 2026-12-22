@@ -18,7 +18,7 @@ import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
-import { isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
+import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
   autoCorrection, estimateWhiteBalance, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
@@ -369,7 +369,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     ['softer light', 'softer'], ['more dramatic|deeper blacks|more punch', 'more contrast'],
     ['the colours pop|the colors pop|colours pop|colors pop|pop the colours|pop the colors|boost the colours|boost the colors', 'colour-pop'],
     ['make it washed out', 'matte-fade'], ['less washed out|less dull', 'a bit pop'], ['too washed out|washed out|too dull', 'pop'],
-    ['clean it up', 'cleaner'], ['natural colours|natural colors', 'natural'],
+    ['liven it up|liven up|perk it up|perk up|jazz it up|spice it up|livelier|more lively|more life', 'pop'], ['clean it up', 'cleaner'], ['natural colours|natural colors', 'natural'],
     ['mute the colours|mute the colors|mute it', 'muted'], ['richer colors|richer colours|colors richer|colours richer', 'richer'],
     ['warm tones', 'warm'], ['cool tones', 'cool'], ['autumn tones', 'autumn'], ['look like winter', 'winter'],
     ['pink tint|tint it pink', 'pink'], ['green tint|tint it green', 'green'], ['magenta tint|tint it magenta', 'magenta'],
@@ -377,8 +377,9 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   /** Whole-clause follow-ups (CP1 § 5). Matched after the joins above and with "please"/"just" removed. */
   followUps: Object.freeze([
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
-    [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:take (?:that|it)|put it|change it) back)$/u, 'undo'],
+    [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:no,? )?(?:take|put|change|switch) (?:it|that|this) back)$/u, 'undo'],
     [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
+    [/^(?:scrap|forget|cancel|ditch) (?:that|it|this)$|^never ?mind(?: that)?$/u, 'undo'],
     // A named look ("undo the warm look") is read in context: see `readNamedUndoV1`.
     [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:look|edit|change)$/u, 'undo'],
     // With an open draft "undo everything" clears it (`clearsDraft`); after a Keep there is that one change to undo.
@@ -388,6 +389,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],
     [/^(?:twice (?:as much|that)|double (?:it|that|this))$/u, 'double'],
     [/^(?:crank|turn) (?:it|that) way up$|^crank (?:it|that) up$/u, 'much-more'],
+    [/^(?:again|once more|one more time)$/u, 'more'],
     [/^(?:push|take) (?:it|that) further$|^go further$|^(?:bump|turn|bring) (?:it|that) up$/u, 'more'],
     [/^(?:dial|pull|take|bring|turn) (?:it|that) (?:back|down)(?: a (?:bit|little|touch|tad))?$/u, 'less'],
     [/^(?:ease|back) off(?: on (?:it|that))?(?: a (?:bit|little|touch|tad))?$/u, 'less'],
@@ -1001,6 +1003,8 @@ function parseEarlierReferenceClause(wording: string, request: ProgramInput, sin
   const earlier = request.conversation?.lastChange ? null : request.conversation?.earlierKeep ?? null;
   const kept = earlier ? earlierKeptOperations(earlier) : [];
   if (reference.same) {
+    // “Same as before but softer” after a change on this visit: the draft already is what came before.
+    if (!earlier && request.conversation?.lastChange && !singleClause) return [];
     if (!earlier || kept.length === 0) return one({ operation: null, scope: request.scope, support: 'unsupported' });
     // Already on the photo. Beside other words ("same as before but brighter") it asks nothing more, so it
     // leaves no clause behind to be reported as skipped; alone, the reply says it is already there.
@@ -1388,7 +1392,9 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
   const looks = new Map<string, CreativeAssignmentLookV1>();
-  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false, strong = false, conflict = false;
+  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false, emphatic = false, strong = false, conflict = false;
+  // “Much brighter”, “brighten it a lot”: twice the ordinary step.
+  if (/(?:^| )(?:much (?!too\b|overly\b)|lot\b|loads\b|heaps\b|far (?!too\b|overly\b))/u.test(tokens.join(' '))) emphatic = true;
   for (const token of tokens) {
     if (token === 'overly') { complaint = true; continue; }
     if (token === 'way' || token === 'super') large = true;
@@ -1428,7 +1434,7 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
     adjective = true;
     film = false;
   }
-  return { properties, looks, adjective, increase, decrease, down, small, relative, unknown, film, complaint, large, strong, conflict };
+  return { properties, looks, adjective, increase, decrease, down, small, relative, unknown, film, complaint, large, emphatic, strong, conflict };
 }
 
 const CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1 = Object.freeze([
@@ -1439,6 +1445,7 @@ const CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1 = Object.freeze([
   'teeth', 'tooth', 'smile', 'lips', 'mouth',
   'hands', 'hand', 'arms', 'arm',
   'sign', 'signs', 'plate', 'car', 'cars',
+  'handle', 'handles', 'lid', 'rim', 'spout', 'strap', 'straps', 'sole', 'laces', 'sleeve', 'sleeves', 'collar', 'zip', 'zipper', 'buckle',
   'dress', 'shirt', 'jacket', 'coat', 'hat', 'glasses', 'sunglasses',
 ] as const);
 const CREATIVE_ASSIGNMENT_PART_NOUN_SOURCE_V1 = CREATIVE_ASSIGNMENT_PART_TARGET_NOUNS_V1.join('|');
@@ -1686,6 +1693,14 @@ function readShopOperation(wording: string, request: Pick<ProgramInput, 'program
   return readContactShadowIntentV1(wording);
 }
 
+/** The shadow the open draft added. One that was kept, or that is in the photo itself, is not the draft's to take back. */
+function unkeptDraftShadow(request: ProgramInput): CreativeAssignmentOperationValueV1 | null {
+  const added = findOperation(request.program, 'floor-shadow', wholePhoto());
+  const baseline = request.conversation?.baselineGraph;
+  if (!added || baseline && findOperation(baseline, 'floor-shadow', wholePhoto())) return null;
+  return operationOf('local', 'floor-shadow', valuesOf(added)!);
+}
+
 /** Words that ask a blur to hide what is under it: a face, a plate, a number, a name. */
 const PRIVACY_BLUR_RE = /\b(?:faces?|heads?|people|persons?|(?:licen[cs]e |number )?plates?|numbers?|names?|addresses|address|e-?mails?|phone|signatures?|ids?|identity|private|privacy|hide|unreadable|unrecogni[sz]able|anonymi[sz]e)\b/u;
 const LARGE_BLUR_RE = /\b(?:a lot|lots|much|heavily|heavy|really|very|fully|completely|totally|way)\b/u;
@@ -1763,6 +1778,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (request.attempt.origin === 'local') {
     const comparative = singleClause ? steerComparativeDraft(wording, request) : null;
     if (comparative) return one(comparative);
+    const draftShadow = asksToRemoveShadowV1(wording) ? unkeptDraftShadow(request) : null;
+    if (draftShadow) return one({ operation: draftShadow, scope: wholePhoto(), support: supportAt(request, draftShadow, wholePhoto()), remove: true });
     const shopOperation = readShopOperation(wording, request);
     if (shopOperation) {
       const scope = wholePhoto();
@@ -2015,7 +2032,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   const namedExposure = request.attempt.origin === 'local' ? readNamedExposureRequest(text) : null;
   const scanned = scanTokens(namedExposure ? read(namedExposure).tokens : reading.tokens, targetReady);
   if (scanned.conflict) return targetFailure('needs-clarification');
-  const { properties, looks, adjective, increase, decrease, down, small, relative, film, complaint, large, strong } = scanned;
+  const { properties, looks, adjective, increase, decrease, down, small, relative, film, complaint, large, emphatic, strong } = scanned;
   let { unknown } = scanned;
   if (looks.size > 0) {
     if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small || complaint) return targetFailure(unknown ? 'unsupported' : 'needs-clarification');
@@ -2103,7 +2120,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   }
   if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
     && steps.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
-    const planned = planPhotoAwareValues(property, direction, { small, complaint, strong, large, singleClause }, request.photoStatistics);
+    const planned = planPhotoAwareValues(property, direction, { small, complaint, strong: strong || emphatic && !small, large, singleClause }, request.photoStatistics);
     if (planned === 'already-satisfied') return one({ operation: null, scope: targetScope, support: 'already-satisfied' });
     if (planned && planned.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
       const items: ParsedItem[] = [];
@@ -2120,7 +2137,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     const cur = entry[field] ?? 0;
     const delta = (decrease || complaint) && Math.abs(cur) >= Math.round(Math.abs(smallStep) / 2) && Math.sign(cur) === -Math.sign(direction) && Math.abs(cur) < Math.abs(step) && !large && !strong
       ? Math.sign(direction) * (small ? Math.min(Math.abs(smallStep), Math.max(1, Math.round(Math.abs(cur) / 2))) : Math.max(1, Math.round(Math.abs(cur) * 2 / 3)))
-      : (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction;
+      : (small ? smallStep : step * (strong || emphatic || complaint && large ? 2 : 1)) * direction;
     entry[field] = clampField(request.attempt.origin, kind, field, cur + delta);
     const areaBlur = kind === 'gaussian-blur' && cur === 0 && direction > 0 && targetScope.kind === 'region' && request.attempt.origin === 'local'
       ? areaBlurMilliPixelsV1(`${text} ${wording.toLowerCase()}`, request.attempt.source, { small, large: large || strong }) : null;
@@ -2187,7 +2204,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
  */
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
-const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is)$/u;
+const ANAPHORIC_CLAUSE_RE = /^(?:(?:the )?same(?: (?:look|thing|edit|one|draft|photo))?|(?:keep|leave) (?:that|this|it)(?: as(?: it)? is)?|like (?:this|that)|as (?:it|this) is|(?:the )?same (?:again|as (?:that|this|it (?:is|was))))$/u;
 const TONE_COMPARATIVE = '(?:brighter|lighter|darker|warmer|cooler|colder)';
 const GENTLE_TONE_CHAIN = new RegExp(
   '\\b(a (?:bit|little|touch|tad)|slightly)\\s+' + TONE_COMPARATIVE
@@ -2214,7 +2231,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,
     (_match, before: string, connective: string) => before + connective.replace(/\s/gu, HELD));
   const productPhrasesHeld = replacementsHeld.replace(
-    /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
+    /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\s+(?:and|with)\s+(?:leave |leaving |add |give it )?(?:[a-z]+ ){0,4}(?:space|room) a?round (?:it|the [a-z]+)\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
     phrase => phrase.replace(/\s/gu, HELD),
   );
   const held = productPhrasesHeld.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,

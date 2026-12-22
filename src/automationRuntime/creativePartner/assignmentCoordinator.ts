@@ -36,6 +36,7 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1, isAssignmentStageActiveV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { resolveAskBackReferenceV1 } from '@/lib/automation/agent/creativePartner/backReference';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
@@ -659,6 +660,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   // ── 5. Assignment run ──────────────────────────────────────────────
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
+    if (mode.kind === 'text' && !directGraph && attempt.origin === 'local') {
+      const asked = resolveAskBackReferenceV1(input.text, steps.map(step => step.text).reverse());
+      if (asked !== input.text) input = { ...input, text: asked };
+    }
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
@@ -871,7 +876,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
           } else if (attempt.origin === 'local' && readDraftScopeFollowUpV1(input.text, 'local') !== null) {
-            const base = withKeptLooks(baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null }, settledGraph);
+            const photo = withKeptLooks(baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null }, settledGraph);
+            // Looks that stayed where they were are not part of what this follow-up moved.
+            const stayed = beforeGraph.operations.filter(operation => !photo.operations.some(item => item.instanceId === operation.instanceId)
+              && settledGraph.operations.some(item => JSON.stringify(item) === JSON.stringify(operation)));
+            const base = stayed.length > 0 && stayed.length < settledGraph.operations.length
+              ? { ...settledGraph, operations: settledGraph.operations.filter(operation => stayed.some(item => item.instanceId === operation.instanceId)
+                || photo.operations.some(item => item.instanceId === operation.instanceId)) } : photo;
             const priorText = unkeptStep()?.text ?? input.text;
             const wordings = Object.freeze([priorText]);
             steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
