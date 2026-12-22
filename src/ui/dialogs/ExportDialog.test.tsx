@@ -1759,15 +1759,15 @@ describe('ExportDialog', () => {
       (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
     expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeTruthy();
-    // The two hints that only repeat a button's tooltip are not drawn; Set Up a New Export carries its hint as a title.
+    // The two hints that only repeat a button's tooltip are not drawn; Export Again… carries its hint as a title.
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.restartHint)).toBeNull();
     expect(screen.queryByText(RECEIPT_COPY.configureHint)).toBeNull();
-    expect(screen.getByRole('button', { name: RECEIPT_COPY.configure }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.exportAgain }).getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
     // The button row holds exactly Done then Export Remaining; the two other recoveries are links under the hint.
     const stoppedFooter = screen.getByRole('dialog').querySelector('footer')!;
     const buttonRow = screen.getByRole('button', { name: 'Export Remaining' }).parentElement!;
     expect([...buttonRow.querySelectorAll('button')].map((button) => button.textContent)).toEqual([RECEIPT_COPY.done, 'Export Remaining']);
-    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.configure]) {
+    for (const name of [EXPORT_WORKSPACE_COPY.restart, RECEIPT_COPY.exportAgain]) {
       const link = screen.getByRole('button', { name });
       expect(stoppedFooter.contains(link)).toBe(true);
       expect(buttonRow.contains(link)).toBe(false);
@@ -2494,7 +2494,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     if (status === 'download-requested') {
       expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
-      expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+      expect(screen.getAllByRole('button', { name: RECEIPT_COPY.exportAgain })).toHaveLength(1);
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
       expect(screen.getByText(EXPORT_COMPLETION_COPY.browserLimit)).toBeTruthy();
@@ -2520,9 +2520,9 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
-    // Export Again sits in the footer, immediately left of Done, without opening Details.
-    const again = screen.getByRole('button', { name: RECEIPT_COPY.exportAgain });
+    // Export Again… opens the settings, so it carries the ellipsis; it sits in the footer, immediately left of Done.
+    const again = screen.getByRole('button', { name: 'Export Again…' });
+    expect(again.getAttribute('title')).toBe(RECEIPT_COPY.configureHint);
     expect(again.nextElementSibling).toBe(configure.closest('[data-radix-popper-content-wrapper]') ?? configure);
     await user.click(again);
     expect(onSubmit).toHaveBeenCalledTimes(1);
