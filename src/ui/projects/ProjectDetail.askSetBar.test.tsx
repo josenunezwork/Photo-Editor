@@ -142,20 +142,6 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['tick tile-3']);
   });
 
-  it('says once that the suggested look is out of the way when photos are selected too, and one Show brings it back', async () => {
-    renderDetail(threePhotos());
-    await waitFor(() => expect(stub()).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Select Photos' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: PROJECT_DOCUMENT_SELECTION_COPY.checkbox('ref-2') }));
-    const { publication } = drafts([]);
-    act(() => publishAskSetGrid(publication));
-    await waitFor(() => expect(folded()).not.toBeNull());
-    expect(document.querySelector('[data-project-look-hidden]')).toBeNull();
-    fireEvent.click(folded()!.querySelector('button')!);
-    await waitFor(() => expect(stub()!.closest('[hidden]')).toBeNull());
-    expect(document.querySelector('[data-project-look-hidden]')).toBeNull();
-  });
-
   it('folds the suggested look while drafts are on the grid and opens it again when they are discarded', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());

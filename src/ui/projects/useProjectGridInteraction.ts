@@ -27,7 +27,7 @@ interface GridPorts {
   selected: ReadonlySet<string>;
   selectedPhotos: () => readonly LibraryDocumentRef[];
   pane: RefObject<HTMLDivElement>;
-  selectionBarVisible: boolean;
+  floatingBarVisible: boolean;
   busy: boolean;
   /** True while the page is busy only with ratings, flags or an Undo being saved: arrows and marks then go on, so a fast run loses none. */
   savingMarks: () => boolean;
@@ -349,7 +349,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (floating) observer.observe(floating);
     return () => { observer.disconnect(); forgetNotices(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- measurements read current elements and window state through refs.
-  }, [ports.pane, ports.projectId, ports.selectionBarVisible]);
+  }, [ports.pane, ports.projectId, ports.floatingBarVisible]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
   // layout moves above the grid, and finish a reveal whose photo is now mounted. State is set only when a measured
   // value changes, so the every-commit run settles.
@@ -445,7 +445,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     setFocusedPhoto(photo.id, windowedIndex ?? allIndex);
     if (windowedIndex !== undefined) {
       // The first keyboard selection mounts the bar. Reveal once its scroll padding is in place.
-      if (ports.selectionBarVisible) reveal(windowedIndex, true, 'nearest');
+      if (ports.floatingBarVisible) reveal(windowedIndex, true, 'nearest');
       else pendingReveal.current = { id: photo.id, focus: true, block: 'nearest', attempts: 0 };
     } else {
       revealPhotoInPane(photo.id, true, 'nearest');
