@@ -758,10 +758,19 @@ Options."** No clone source is set yet.
 **"Nothing to copy there on this layer."** The source sits on see-through pixels, as on a new empty
 layer. **Use All layers** copies from everything you see instead.
 
-**“<name>” has live text or shape content… / “<name>” is a Smart Object, so its pixels are
-protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its text, its
-geometry or its embedded source. Each sentence is shown once for that layer and says itself again
-when you select a different layer or open a different document.
+**“<name>” is a text layer…** (or *a shape layer*). The layer redraws its pixels from its text or shape, so
+paint on it would not last. With Brush, Pencil, Bucket, Gradient, Clone and Healing the notice offers **New
+Layer**, above it and ready to paint; Clone and Healing then sample **All layers**. With the tools that only
+change existing pixels it offers **Rasterize**.
+
+**"This tool works on the layer’s pixels, and its mask is selected."** Clone, Healing, Dodge / Burn, Sponge,
+Blur / Sharpen, Smudge and Liquify cannot change a mask. **Edit Pixels** switches to the layer's pixels.
+
+**"The selected layer is hidden…"** **Show Layer** turns its eye back on when that is all that hides it.
+
+**“<name>” is a Smart Object, so its pixels are protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its embedded
+source. This and the text and shape sentence are shown once for a layer, and again when you select a
+different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or

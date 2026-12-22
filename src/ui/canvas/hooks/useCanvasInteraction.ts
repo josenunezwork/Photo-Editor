@@ -50,6 +50,7 @@ import {
   tileRectsForDirtyRect,
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
+import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -86,7 +87,7 @@ import {
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
-import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
+import { toolHasFamily, toolsInFamily, type ToolId } from '@/model/toolRegistry';
 import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
@@ -400,10 +401,6 @@ export function pointerPressure(
   if (event.pointerType === 'mouse') return 1;
   if (event.pointerType === 'pen') return event.pressure > 0 ? event.pressure : 0.05;
   return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
-}
-
-export function liveContentPaintRefusalCopy(name: string): string {
-  return `“${name}” has live text or shape content, so its pixels are re-rendered from its text or geometry on every edit. Rasterize the text or shape layer before painting on it.`;
 }
 
 /**
@@ -3677,16 +3674,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     liveContentToastShownRef.current = false;
   }, [document]);
 
-  const refuseLiveContentGesture = useCallback((name: string) => {
+  const refuseLiveContentGesture = useCallback((source: EditorDocument, layer: Layer, tool: ToolId) => {
     if (liveContentToastShownRef.current) {
       return;
     }
 
     liveContentToastShownRef.current = true;
-    showToast(
-      liveContentPaintRefusalCopy(name),
-      'info',
-    );
+    const refusal = liveContentRefusal(source, layer, tool);
+    showToast(refusal.message, 'info', refusal.action);
   }, [showToast]);
 
   // The locked-text refusal names the layer under the POINTER, not the active
@@ -7353,12 +7348,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && (event.altKey || live.toolOptions.cloneSourceArmed);
       if (!settingSource && documentDrawableIsHidden(live.document, document.activeLayerId)) {
         straightPaintGesture?.retire();
-        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+        const hiddenLayer = activeLayerOf(live.document);
+        showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info', live.document && hiddenLayer ? showLayerAction(live.document, hiddenLayer) : undefined);
         event.preventDefault();
         return;
       }
 
       const protectedTarget = getDrawableTarget();
+
+      if (protectedTarget?.kind === 'mask' && toolHasFamily(activeTool, 'layer-pixels-only') && !settingSource
+        && !(activeTool === 'heal' && ports.askSpotPointActive?.() === true)) {
+        straightPaintGesture?.retire();
+        const refusal = maskSelectedRefusal(document, protectedTarget.layer);
+        showToast(refusal.message, 'info', refusal.action);
+        event.preventDefault();
+        return;
+      }
 
       if (protectedTarget?.kind === 'layer') {
         if (protectedTarget.layer.smartObject) {
@@ -7368,7 +7373,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (protectedTarget.layer.text || protectedTarget.layer.vector) {
-          refuseLiveContentGesture(protectedTarget.layer.name);
+          refuseLiveContentGesture(document, protectedTarget.layer, activeTool);
           event.preventDefault();
           return;
         }
