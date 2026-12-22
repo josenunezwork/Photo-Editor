@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
-import { BRAND_KIT_LIMITS, validBrandKitLookText } from '@/lib/library/brandKitStore';
+import { MAX_LOOK_TEXT_BYTES, validLookText } from '@/lib/library/lookText';
 import {
   isProductFamilyOverride,
   isValidProductMetadata,
@@ -243,7 +243,7 @@ function isLookShape(value: unknown): value is ProjectArchiveLook {
 /** A look with engine-written steps holds their program text, and a file from someone else must not bring a program. */
 function isArchiveLook({ name, text }: ProjectArchiveLook): boolean {
   return name.trim().length > 0 && name.length <= PROJECT_ARCHIVE_LOOK_LIMITS.maxNameChars
-    && text.length <= BRAND_KIT_LIMITS.maxLookBytes && validBrandKitLookText(text) && !hasWrittenSteps(text);
+    && text.length <= MAX_LOOK_TEXT_BYTES && validLookText(text) && !hasWrittenSteps(text);
 }
 
 function hasWrittenSteps(validLookText: string): boolean {

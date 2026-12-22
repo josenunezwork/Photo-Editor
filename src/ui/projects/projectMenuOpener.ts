@@ -13,12 +13,6 @@ export interface ProjectMenuOpener {
   readonly pressedRef?: MutableRefObject<boolean>;
 }
 
-/** The menu item's press. */
-export function pressProjectMenuOpener({ openRef, pressedRef }: ProjectMenuOpener): void {
-  if (openRef.current) openRef.current();
-  else if (pressedRef) pressedRef.current = true;
-}
-
 export function useProjectMenuOpener(opener: ProjectMenuOpener | undefined, setOpen: (open: boolean) => void) {
   const fromMenu = useRef(false);
   const openRef = opener?.openRef;

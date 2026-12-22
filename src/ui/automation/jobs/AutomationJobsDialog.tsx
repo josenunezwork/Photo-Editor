@@ -100,11 +100,9 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
-  automationJobLateCancelNotice,
   automationJobBatchProgress,
   automationJobDisplayName,
   automationJobEndedAt,
-  automationJobRowTime,
   automationJobSelectedTargetCount,
   automationJobSections,
   automationJobStatCounts,
@@ -135,6 +133,8 @@ import {
   AUTOMATION_JOB_REVIEW_FIRST_COPY,
   automationJobResumeMessage,
   canResumeAutomationJob,
+  automationJobLateCancelNotice,
+  automationJobRowTime,
 } from './automationJobsDialogModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {

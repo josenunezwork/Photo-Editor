@@ -1263,7 +1263,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
   { chunk: 'project-home', match: 'prefix', path: 'src/ui/projects/home-lazy/' },
-  // Project backup and restore, and opening a file over the size limits. They share the ZIP reader and are rare, so no install pays for them.
+  // Project backup and restore, and opening a file over the size limits. They share the ZIP reader and are installed, so both work offline.
   { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchive.ts' },
   { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchiveZip.ts' },
   { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/projectBackupDetails.ts' },
@@ -1274,6 +1274,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedPng.ts' },
   { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/OversizedFileDialogHost.tsx' },
   { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/oversizedFileCopy.ts' },
+  // The rules a backup's looks are read by, on their own because Project Methods lists those looks.
+  { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/library/lookText.ts' },
+  { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/library/projectBackupLooks.ts' },
+  { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
+  { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
@@ -1337,12 +1342,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
-  // The rules a backup's looks are read by: Project Methods lists those looks and already loads brand-kits.
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
-  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBackupLooks.ts' },
-  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
-  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },

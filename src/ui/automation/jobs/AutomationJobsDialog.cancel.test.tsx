@@ -24,7 +24,8 @@ import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsDialogCopy';
 import { STORED_TEXT_WITHHELD } from './storedRunReason';
-import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
+import { automationJobDisplayName } from './automationJobsViewModel';
+import { AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsDialogModel';
 
 const requestJobControl = vi.fn<
   (jobId: string, action: 'pause' | 'cancel' | 'resume') => Promise<AutomationJobMutationResult>

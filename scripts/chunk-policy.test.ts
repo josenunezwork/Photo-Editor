@@ -677,8 +677,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
 describe('reviewed workflow on-demand families', () => {
   it.each(REVIEWED_WORKFLOW_FAMILIES)('keeps %s exact, separately routed, and closed to nearby names', (name, names, rootFor) => {
     // Project destinations load in two steps, the strip on the page and then its window, into one root.
-    // The Projects page's extras share their root with backup, restore and oversized files.
-    const second = { 'project-deliverables': 'project-deliverables-window', 'project-home': 'project-files' }[name as string];
+    const second = { 'project-deliverables': 'project-deliverables-window' }[name as string];
     expect([...names]).toEqual(second ? [name, second] : [name]);
     for (const own of names) expect(rootFor(own)).toBe(`${name}-lazy`);
     for (const rejected of ['', `${name}-extra`, `${name}-lazy`, `assets/${name}`, 'agent-run', 'whole-layer-pixel-ops']) {

@@ -1,4 +1,3 @@
-import { ACTIVITY_COPY } from './automationJobsCopy';
 import {
   CREATIVE_SERIES_JOB_KIND,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
@@ -142,43 +141,6 @@ export function automationJobDisplayName(
   return name.replace(/ · [0-9a-f]{8}$/u, '');
 }
 
-/**
- * R107 — the sentences a cancel request owns once it can lose its race.
- *
- * A cancel taken on a live batch is a durable write that queues behind the
- * runner's own IndexedDB transactions (measured at 14.1 s on the shipped
- * artifact), so the surface cannot report the outcome at press time. It
- * acknowledges the request instead, and the settled record supplies the truth
- * afterwards. `transition` refuses to settle a job that already carries a
- * cancel, so a request that lands while the job still runs always applies; one
- * that lands after the runner passed its last boundary never can, and says so
- * rather than refusing as an unexplained invalid transition.
- */
-export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
-  finished:
-    'This run finished before the cancel applied. Nothing was canceled.',
-  stopped:
-    'This run had already stopped before the cancel applied. Nothing was canceled.',
-} as const;
-
-/**
- * The durable sentence for a cancel request the runner outran.
- *
- * A terminal job carrying a cancel request is exactly that record: the request
- * was persisted (the existing control shape, so a v5 rollback still decodes the
- * row) after the job had already settled. A cancelled job never reaches here —
- * cancelling clears the control — so this is never a second reading of an
- * applied cancel.
- */
-export function automationJobLateCancelNotice(
-  job: Pick<AutomationJobRecord, 'control' | 'status'>,
-): string | null {
-  if (job.control.kind !== 'cancel') return null;
-  if (job.status === 'succeeded') return AUTOMATION_JOB_LATE_CANCEL_COPY.finished;
-  if (job.status === 'failed') return AUTOMATION_JOB_LATE_CANCEL_COPY.stopped;
-  return null;
-}
-
 export function automationJobControlError(
   status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition',
 ): string {
@@ -197,22 +159,6 @@ export function automationJobControlError(
  */
 export function automationJobEndedAt(job: Pick<AutomationJobRecord, 'outcome' | 'updatedAt'>): number {
   return job.outcome?.completedAt ?? job.updatedAt;
-}
-
-/**
- * The time a row shows, and the word that says what happened then (none for an ended run). `updatedAt` moves on every
- * photo, pin and acknowledgement, so a run that has not ended reads its attempts, the only durable clock.
- */
-export function automationJobRowTime(
-  job: Pick<AutomationJobRecord, 'status' | 'outcome' | 'updatedAt' | 'createdAt' | 'attempts'>,
-): { at: number; word: string | null } {
-  switch (job.status) {
-    case 'running': return { at: job.attempts[0]?.startedAt ?? job.createdAt, word: ACTIVITY_COPY.rowTime.running };
-    case 'queued': return { at: job.createdAt, word: ACTIVITY_COPY.rowTime.queued };
-    case 'paused':
-    case 'interrupted': return { at: job.attempts.at(-1)?.endedAt ?? job.updatedAt, word: ACTIVITY_COPY.rowTime[job.status] };
-    default: return { at: automationJobEndedAt(job), word: null };
-  }
 }
 
 /** Queue ordering is execution ordering: oldest submitted job is next. */

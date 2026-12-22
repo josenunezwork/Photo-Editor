@@ -10,12 +10,9 @@ import type { LibraryProject } from '@/lib/library/types';
 import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsDialogCopy';
 
 import {
-  AUTOMATION_JOB_LATE_CANCEL_COPY,
-  automationJobLateCancelNotice,
   automationJobBatchProgress,
   automationJobSections,
   automationJobDisplayName,
-  automationJobRowTime,
   automationJobSelectedTargetCount,
 } from './automationJobsViewModel';
 import {
@@ -41,6 +38,9 @@ import {
   automationJobProjectIdentity,
   automationJobOutcomeSummary,
   canResumeAutomationJob,
+  AUTOMATION_JOB_LATE_CANCEL_COPY,
+  automationJobLateCancelNotice,
+  automationJobRowTime,
 } from './automationJobsDialogModel';
 
 function job(
