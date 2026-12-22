@@ -739,10 +739,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const deleteNote = deleting && deleteUse !== undefined && deletingNewestContent !== undefined
     ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS, deletingNewestContent) : null;
   // Delete reads the runs again at the press: a run started while the confirmation was open refuses it.
+  const deletedFrom = useRef<{ readonly methodId: string; readonly lookRemains: boolean } | null>(null);
+  // The pressed Delete… goes with its version, so focus moves to the look's More, or to the list once the look is gone.
+  const focusAfterDelete = (): HTMLElement | null => {
+    const from = deletedFrom.current;
+    deletedFrom.current = null;
+    if (!from) return null;
+    return (from.lookRemains ? savedLookMenuTrigger(from.methodId) : document.getElementById('project-methods-saved')) ?? stepContent.current;
+  };
   const confirmDelete = (target: GeneralImageMethodVersion) => {
     void readLookVersionUse(project.id, target.methodId).then(use => {
       const now = use?.get(target.contentDigest);
       if (now?.running) { setDeleteUse(now); return undefined; }
+      deletedFrom.current = { methodId: target.methodId,
+        lookRemains: (saved?.find(method => method.methodId === target.methodId)?.versions.length ?? 0) > 1 };
       setDeleting(null);
       return deleteProjectMethodVersion(project.id, target).then(async () => {
         onLooksChanged?.();
@@ -1774,7 +1784,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               {expanded === method.methodId ? <div className="grid gap-1 border-t border-hairline pt-2" data-project-method-versions-list="true">
               <p className="text-[11px] font-medium text-secondary">{COPY.versions}</p>
               <ul className="grid gap-1">
-                {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
+                {/* Newest first: the current version leads and the ones to go back to follow it. */}
+                {[...method.versions].reverse().map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
                   {/* The name shows only when this version was saved under another name than the look's current one. */}
                   <span>{entry.version.definition.name !== method.name ? `${entry.version.definition.name} · ` : ''}{COPY.version(entry.version.version)} · {COPY.provenOn(entry.proof.trials.length)}
                     {entry.stale ? ` · ${COPY.earlierVersion}` : ''}</span>
@@ -2220,7 +2231,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       ) : null}
 
     </div>
-    {deleting ? <Dialog description={deleteNote?.text ?? ''} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
+    {deleting ? <Dialog description={deleteNote?.text ?? COPY.deleteChecking} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open returnFocusTarget={focusAfterDelete} role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
         <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
         <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { confirmDelete(deleting); }} type="button">{COPY.deleteAction}</button>

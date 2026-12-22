@@ -650,6 +650,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   deleteVersion: 'Delete…',
   deleteTitle: 'Delete Version',
   deleteAction: 'Delete Version',
+  /** In the confirmation while Delete is held: the runs are being read. */
+  deleteChecking: 'Checking which photos were made with this version…',
   cancel: 'Cancel',
   loadFailed: 'Couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
   newerVersionLooks: (count: number) => count === 1

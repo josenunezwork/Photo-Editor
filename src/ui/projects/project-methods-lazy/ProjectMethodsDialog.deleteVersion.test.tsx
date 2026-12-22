@@ -46,7 +46,7 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
-  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
+  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion })).at(-1)!);
   const dialog = await screen.findByRole('alertdialog');
   return { user, version, project, dialog, confirm: within(dialog).getByRole('button', { name: COPY.deleteAction }) };
 }
@@ -55,7 +55,8 @@ it('says what was made with the version before Delete is offered, and deletes on
   let answer: (value: ReadonlyMap<string, LookVersionUse>) => void = () => {};
   const { user, version, project, dialog, confirm } = await openDelete(new Promise(resolve => { answer = resolve; }));
   expect(ports.use).toHaveBeenCalledWith(project.id, version.methodId);
-  // Not offered until the read answers.
+  // Not offered until the read answers, and the wait says why.
+  expect(dialog.textContent).toContain(COPY.deleteChecking);
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
   const use = { kept: 2, drafts: 1, running: false };
   answer(new Map([[version.contentDigest, use]]));
@@ -65,6 +66,20 @@ it('says what was made with the version before Delete is offered, and deletes on
   expect((confirm as HTMLButtonElement).disabled).toBe(false);
   await user.click(confirm);
   await waitFor(() => expect(ports.remove).toHaveBeenCalledWith(project.id, version));
+});
+
+it('moves focus to the look\'s More after a version is deleted, and back to its Delete… after Cancel', async () => {
+  const { user, dialog, confirm } = await openDelete(Promise.resolve(new Map()), true);
+  await user.click(within(dialog).getByRole('button', { name: COPY.cancel }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: COPY.deleteVersion }).at(-1)));
+  await user.click(document.activeElement as HTMLElement);
+  await user.click(await waitFor(() => {
+    const button = screen.getByRole('button', { name: COPY.deleteAction }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    return button;
+  }));
+  expect(confirm.isConnected).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.reviewMore })));
 });
 
 it('refuses Delete while a run uses the version', async () => {
@@ -123,7 +138,7 @@ it('keeps saying drafts can still be kept when the only newer saved version is a
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.manageVersions }));
-  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion }))[0]!);
+  await user.click((await screen.findAllByRole('button', { name: COPY.deleteVersion })).at(-1)!);
   const dialog = await screen.findByRole('alertdialog');
   await waitFor(() => expect(dialog.textContent).toContain(lookVersionDeleteText(version.definition.name, version.version, use, LOOK_VERSION_FACTS, true).text));
   expect(dialog.textContent).toContain('can still be kept');
@@ -155,7 +170,7 @@ it('names the open list Versions, offers Hide Versions for it, marks the newest 
   const list = document.querySelector('[data-project-method-versions-list]')!;
   expect(list.firstElementChild?.textContent).toBe(COPY.versions);
   expect(list.firstElementChild?.className).toContain('text-[11px]');
-  const [older, newest] = Array.from(list.querySelectorAll('li'));
+  const [newest, older] = Array.from(list.querySelectorAll('li'));
   // Same name as the look: the line starts at the version number.
   expect(older!.firstElementChild?.textContent).toBe(`${COPY.version(version.version)} · ${COPY.provenOn(5)}`);
   expect(within(older!).getByRole('button', { name: COPY.applyVersion(version.version) })).toBeTruthy();
