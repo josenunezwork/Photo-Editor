@@ -62,9 +62,9 @@ export const PROJECT_DETAIL_COPY = {
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
   notesRetry: 'Save Again',
   notesSaveFailedToast: 'Could not save the project notes. Your draft remains in this tab. Try saving again.',
-  addDocumentFailed: 'Could not confirm the document was added. Check the project before trying again.',
-  exportFailed: 'Could not export the document. The project is unchanged. Try again.',
-  removeDocumentFailed: 'Could not remove the document. Check the project and try again.',
+  addDocumentFailed: 'Could not confirm the photo was added. Check the project before trying again.',
+  exportFailed: 'Could not export the photo. The project is unchanged. Try again.',
+  removeDocumentFailed: 'Could not remove the photo. Check the project and try again.',
   notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get archivePartialRequested(): string {
@@ -93,7 +93,7 @@ export const PROJECT_DETAIL_COPY = {
   openLinkedPermissionDenied: 'Permission to read the linked file was denied. Click Try Again and grant access to open it.',
   openLinkedPanelPermissionDenied: 'Permission to read the linked file was denied. Open it again and grant access.',
   openLinkedFolderAccessLost: 'GIMPshop Web can no longer read the folder this photo was added from. If the folder was moved or renamed, put it back, then try again.',
-  openDocumentFailed: 'Could not confirm the document opened. Check your open tabs before trying again.',
+  openDocumentFailed: 'Could not confirm the photo opened. Check your open tabs before trying again.',
   openVersionFailed: 'Could not confirm the version opened. Check your open tabs before trying again.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
   pinVersion: (description: string): string => `Pin ${description}`,
@@ -323,8 +323,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
     return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';
   },
 
-  mutationFailed: 'Could not confirm this document’s change. Review the project before trying again.',
-  sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
+  mutationFailed: 'Could not confirm this photo’s change. Review the project before trying again.',
+  sourceChanged: 'This photo’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
   get exportNotice(): string {
     return savesGoStraightToDownloads()
@@ -333,7 +333,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
   retryUnavailable: 'The photos that failed are no longer in this project',
-  busy: 'Finish the current document work before starting another action.',
+  busy: 'Finish the current photo work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,

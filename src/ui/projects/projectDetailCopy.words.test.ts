@@ -20,4 +20,14 @@ describe('project page words', () => {
     expect(PROJECT_DETAIL_COPY.openLinkedPermissionDenied).toContain('Click Try Again and grant access');
     for (const word of [PROJECT_DETAIL_COPY.openRetry, PROJECT_DETAIL_COPY.notesRetry, PROJECT_DOCUMENT_SELECTION_COPY.retry, PROJECT_DETAIL_COPY.openLinkedPermissionDenied]) expect(word).not.toMatch(/Retry/);
   });
+
+  it('says "photo" in the failures that sit beside Remove, Export and Open, as the buttons do', () => {
+    const lines = [
+      PROJECT_DETAIL_COPY.addDocumentFailed, PROJECT_DETAIL_COPY.exportFailed, PROJECT_DETAIL_COPY.removeDocumentFailed,
+      PROJECT_DETAIL_COPY.openDocumentFailed, PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, PROJECT_DOCUMENT_SELECTION_COPY.sourceChanged,
+      PROJECT_DOCUMENT_SELECTION_COPY.busy,
+    ];
+    for (const line of lines) expect(line).not.toMatch(/document/i);
+    expect(PROJECT_DETAIL_COPY.removeDocumentFailed).toBe('Could not remove the photo. Check the project and try again.');
+  });
 });
