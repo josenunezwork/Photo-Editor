@@ -1339,6 +1339,8 @@ it('stops an in-flight sample trial without closing the dialog or mutating store
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
   const stopBtn = await screen.findByRole('button', { name: COPY.stopTrial });
   expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
+  const bar = screen.getByRole('progressbar', { name: COPY.trying(0, 3) });
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['0', '3']);
   expect((screen.getByRole('button', { name: COPY.back }) as HTMLButtonElement).disabled).toBe(true);
 
   const firstTrial = { refId: 'a', witness: { id: 'a' }, trial: { sample: { id: 'a' }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
@@ -1347,6 +1349,7 @@ it('stops an in-flight sample trial without closing the dialog or mutating store
   } } } as never, reason: null } as unknown as ProjectSampleTrial;
   act(() => capturedProgress?.(1, firstTrial));
   expect(screen.getByText(COPY.trying(1, 3))).toBeTruthy();
+  expect(bar.getAttribute('aria-valuenow')).toBe('1');
 
   fireEvent.click(stopBtn);
   expect(capturedSignal?.aborted).toBe(true);

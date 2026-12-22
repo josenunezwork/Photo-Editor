@@ -163,6 +163,40 @@ it('renames an on-device Look directly to sample trial (skipping Settings) and k
   expect(await savedLookOnlyRenamed(version, renamedVersion)).toBe(true);
 });
 
+it('opens Rename with the name selected, takes Enter, and lets Esc or Cancel leave the field without closing the dialog', async () => {
+  await savedLook();
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={[]} /></TooltipProvider>);
+  const more = await screen.findByRole('button', { name: COPY.reviewMore });
+  const openRename = async () => {
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
+    return screen.getByLabelText(COPY.renameTo) as HTMLInputElement;
+  };
+  const field = await openRename();
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(document.activeElement).toBe(field);
+  expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe(field.value);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByLabelText(COPY.renameTo)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(more);
+
+  await openRename();
+  await user.click(screen.getByRole('button', { name: COPY.cancel }));
+  expect(screen.queryByLabelText(COPY.renameTo)).toBeNull();
+  expect(document.activeElement).toBe(more);
+
+  await openRename();
+  // The unchanged name is not a rename, so Enter does nothing until it is edited.
+  await user.keyboard('{Enter}');
+  expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+  await user.keyboard('Typed name{Enter}');
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1]).toMatchObject({ definition: { name: 'Typed name' } });
+});
+
 it('renames an engine Look directly to sample trial and updates both definition and recipe names', async () => {
   const settings = { ...HAND_BUILT_DEFAULTS, name: 'Engine look', request: 'Engine look' };
   const base = await handBuiltMethodVersion(settings);
@@ -188,6 +222,21 @@ it('renames an engine Look directly to sample trial and updates both definition 
     definition: { name: 'Engine look v2', artifact: { recipe: { name: 'Engine look v2' } } },
   });
   expect(await savedLookOnlyRenamed(engineVersion, renamedVersion)).toBe(true);
+});
+
+it('says what a file save did above the saved looks, where a long list cannot push it out of sight', async () => {
+  await savedLook();
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.saveLookFile }));
+  const message = await waitFor(() => {
+    const found = document.querySelector('[data-project-methods-message]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  const list = screen.getByRole('heading', { name: COPY.savedTitle });
+  expect(message.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('routes Look rename to Samples when fewer than 3 original sample photos remain', async () => {

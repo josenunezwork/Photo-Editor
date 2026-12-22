@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { Check } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
@@ -168,7 +168,13 @@ function LeavingAfter({ pixels, dimmed, label, onDone }: {
   </div>;
 }
 
-function SamplePair({ refId, photo, trial, state, updating = null, motion = null, lookKey = '', sheen = false }: {
+/** The picture a sample can be judged by: its result, or the draft of one that did not pass. */
+function sampleCandidate(trial: ProjectSampleTrial | undefined): LocalMethodCandidate | undefined {
+  const result = trial?.trial?.result;
+  return result?.status === 'checks-passed' ? result.candidate : result?.draft;
+}
+
+function SamplePair({ refId, photo, trial, state, updating = null, motion = null, lookKey = '', sheen = false, onEnlarge }: {
   readonly refId: string;
   readonly photo: LibraryDocumentRef | undefined;
   readonly trial: ProjectSampleTrial | undefined;
@@ -181,8 +187,8 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
   readonly lookKey?: string;
   /** The look model is downloading: the house sheen sits over an After frame that has no result yet. */
   readonly sheen?: boolean;
+  readonly onEnlarge: () => void;
 }) {
-  const [large, setLarge] = useState(false);
   const item = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     if (!motion || reducedMotion() || typeof item.current?.animate !== 'function') return;
@@ -194,7 +200,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
   const title = photo?.title ?? refId;
   const result = trial?.trial?.result;
   const passed = result?.status === 'checks-passed';
-  const candidate = result?.status === 'checks-passed' ? result.candidate : result?.draft;
+  const candidate = sampleCandidate(trial);
   const pixels = useMemo(() => candidate ? prepareMethodComparison(candidate, PAIR_EDGE, undefined, false).whole : null, [candidate]);
   const reason = trial && !passed ? trial.reason ?? METHODS_COPY.noSampleResult : null;
   const trying = (state === 'trying' && !trial) || updating === 'trying';
@@ -228,22 +234,38 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
     data-catalogue-look-proposal-sample-motion={motion ?? undefined}
     data-catalogue-look-proposal-sample-state={updating ? 'updating' : trial ? (passed ? 'passed' : 'failed') : state}>
     {pixels ? <button aria-label={COPY.enlarge(title)} className="focus-ring grid grid-cols-2 gap-1 rounded text-left"
-      data-catalogue-look-proposal-enlarge onClick={() => setLarge(true)} type="button">{frames}</button>
+      data-catalogue-look-proposal-enlarge onClick={onEnlarge} type="button">{frames}</button>
       : <div className="grid grid-cols-2 gap-1">{frames}</div>}
     {/* The reason is the useful part: a long file name takes the ellipsis on its own line, the reason is shown in full. */}
     <p className="min-w-0 truncate text-[11px] text-secondary" title={reason ? COPY.trialFailed(title, reason) : title}>{title}</p>
     {reason && !updating ? <p className="min-w-0 break-words text-[11px] text-secondary" data-catalogue-look-proposal-reason>{reason}</p> : null}
-    {large && pixels && candidate ? <LargePair candidate={candidate} onClose={() => setLarge(false)} title={title} /> : null}
   </li>;
 }
 
-/** One sample's before and after at a size that shows the product's edge and margin; closes back to its pair. */
-function LargePair({ candidate, title, onClose }: {
-  readonly candidate: LocalMethodCandidate;
-  readonly title: string;
+/** One sample's before and after at a size that shows the product's edge and margin; steps through the other samples that have a picture. */
+function LargePair({ samples, currentId, onShow, onClose }: {
+  readonly samples: readonly { readonly id: string; readonly title: string; readonly candidate: LocalMethodCandidate }[];
+  readonly currentId: string;
+  readonly onShow: (id: string) => void;
   readonly onClose: () => void;
 }) {
+  const index = samples.findIndex(sample => sample.id === currentId);
+  const { candidate, title } = samples[index]!;
   const pixels = useMemo(() => prepareMethodComparison(candidate, LARGE_EDGE, undefined, false).whole, [candidate]);
+  // Wraps at both ends, so neither button ever goes dead under the pointer or the focus.
+  const step = (by: 1 | -1) => onShow(samples[(index + by + samples.length) % samples.length]!.id);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      stepRef.current(event.key === 'ArrowRight' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   return <Dialog open title={COPY.largeTitle(title)} onOpenChange={open => { if (!open) onClose(); }}
     surfaceWidthClass="w-[min(1000px,calc(100vw-24px))]">
     <div className="grid grid-cols-2 gap-2" data-catalogue-look-proposal-large>
@@ -256,6 +278,11 @@ function LargePair({ candidate, title, onClose }: {
         <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       </figure>
     </div>
+    {samples.length > 1 ? <div className="mt-2 flex items-center justify-center gap-2" data-catalogue-look-proposal-large-steps>
+      <button className={GHOST} onClick={() => step(-1)} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.largePrevious}</button>
+      <span className="text-[12px] tabular-nums text-secondary" role="status">{COPY.largePosition(index + 1, samples.length)}</span>
+      <button className={GHOST} onClick={() => step(1)} type="button">{COPY.largeNext}<ChevronRight aria-hidden="true" className="h-4 w-4" /></button>
+    </div> : null}
   </Dialog>;
 }
 
@@ -465,6 +492,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [largeId, setLargeId] = useState<string | null>(null);
   const adjustId = useId();
   // The first tries can widen the margin by themselves. The look is put into words only once they have ended (or
   // the person changed it), so the line never rewrites itself from "Tight framing" to "Roomy framing".
@@ -507,6 +535,15 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // shows as waiting for that retry, not as a failure the person must act on.
   const trialFor = (id: string) => current ? trials.find(trial => trial.refId === id && !previousTrials.includes(id)
     && !(proposal.sizingFixAhead && trial.enlargementFraming)) : undefined;
+  const previousFor = (id: string) => !trialFor(id) && chips.adjusted ? chips.lastShown.get(id) : undefined;
+  // Exactly the pairs on screen that can be opened; one that loses its picture leaves the larger view too.
+  const largeSamples = largeId === null ? [] : sampleSlots.flatMap(({ id }) => {
+    const candidate = sampleCandidate(trialFor(id) ?? previousFor(id));
+    return candidate ? [{ id, candidate, title: documentById.get(id)?.title ?? id }] : [];
+  });
+  const largeShown = largeSamples.some(sample => sample.id === largeId) ? largeId : null;
+  // Forgotten once closed that way, so a later result for the same sample does not open the view by itself.
+  useEffect(() => { if (largeId !== null && largeShown === null) setLargeId(null); }, [largeId, largeShown]);
   const doneCount = samples.filter(id => trialFor(id)).length;
   const nextId = trialProgress !== null ? samples.find(id => !trialFor(id)) : undefined;
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
@@ -586,8 +623,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
       {sampleSlots.map(({ id, motion }) => {
         const trial = trialFor(id);
-        const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
-        return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion}
+        const previous = previousFor(id);
+        return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion} onEnlarge={() => setLargeId(id)}
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
@@ -644,11 +681,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
         {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className={GHOST}
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
-          {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
+          {COPY.adjust}<ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`} /></button> : null}
         <button className={`${GHOST} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
     </div>
+    {largeShown !== null ? <LargePair currentId={largeShown} onClose={() => setLargeId(null)} onShow={setLargeId} samples={largeSamples} /> : null}
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
       {changeWithAskButton ? <span className="ml-auto">{changeWithAskButton}</span> : null}

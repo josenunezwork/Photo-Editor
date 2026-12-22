@@ -1,6 +1,6 @@
 import type { OtherProjectSavedLook } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
+import { GHOST, PRIMARY, TINTED } from './projectMethodsStyles';
 
 function placeholderTileDataUrl(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -33,8 +33,9 @@ export function ProjectMethodOtherProjectsView({
   readonly busy: boolean;
   readonly onSelect: (look: OtherProjectSavedLook) => void;
 }) {
-  return <section aria-labelledby="project-methods-other-projects" className={SECTION}>
-    <h3 className="text-[13px] font-semibold text-primary" id="project-methods-other-projects">{COPY.otherProjectsTitle}</h3>
+  return <section aria-labelledby="project-methods-other-projects" className="grid gap-3">
+    {/* The visible title is in the dialog's step header. */}
+    <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-other-projects" tabIndex={-1}>{COPY.otherProjectsTitle}</h3>
     <p className="text-[12px] text-secondary">{COPY.otherProjectsHelp}</p>
     {failed ? <p className="text-[12px] text-primary" role="status">{COPY.otherProjectsFailed}</p>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.otherProjectsLoading}</p>

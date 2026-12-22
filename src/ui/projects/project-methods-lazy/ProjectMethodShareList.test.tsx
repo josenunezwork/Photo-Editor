@@ -136,6 +136,10 @@ it('uses a saved look from another project through sample trials and records Fro
 
     await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
     expect(screen.getByText(COPY.otherProjectsHelp)).toBeTruthy();
+    // The same compact frame as Saved Looks, with one visible title in the step header and focus on the step.
+    expect(screen.getByRole('dialog', { name: COPY.title }).className).toContain('w-[min(720px,calc(100vw-32px))]');
+    expect(document.querySelector('[data-project-method-step-title]')?.textContent).toBe(COPY.otherProjectsTitle);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: COPY.otherProjectsTitle })));
     const card = await screen.findByText('Mailboxes Look');
     const row = card.closest('[data-project-method-other-look]') as HTMLElement;
     expect(within(row).getByText(COPY.fromProject('Mailboxes Catalogue'))).toBeTruthy();
@@ -170,7 +174,7 @@ it('uses a saved look from another project through sample trials and records Fro
     fireEvent.click(saveButton);
 
     await screen.findByRole('heading', { name: COPY.runTitle });
-    expect(screen.getByText(COPY.fromProject('Mailboxes Catalogue'))).toBeTruthy();
+    expect(screen.getByText(COPY.fromProject('Mailboxes Catalogue'), { exact: false })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.back }));
     await screen.findByRole('heading', { name: COPY.savedTitle });

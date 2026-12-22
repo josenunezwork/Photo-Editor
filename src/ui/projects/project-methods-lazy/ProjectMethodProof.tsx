@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -81,7 +82,8 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       .catch(() => setMaskState({ status: 'unavailable' }));
   };
 
-  return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded bg-panel-raised p-3" data-project-method-sample={trial.refId}
+  // The verdict reads from across the grid: a thin accent ring marks the samples that count towards Save Look.
+  return <li className={`grid min-w-0 grid-cols-1 content-start gap-2 rounded bg-panel-raised p-3 ${accepted && !previousSettings ? 'ring-1 ring-accent' : ''}`} data-project-method-sample={trial.refId}
     data-project-method-sample-state={previousSettings ? 'previous-settings' : accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
     {!passed && maskInspector ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -149,7 +151,8 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:bg-accent-surface aria-pressed:text-primary`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
+      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:bg-accent-surface aria-pressed:text-primary`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">
+        {accepted ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={GHOST_TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? replaceButton : null}
     </div> : <>

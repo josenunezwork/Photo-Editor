@@ -349,6 +349,42 @@ it('shows a sample refused for enlarging its product as waiting while the automa
   expect(document.querySelector('[data-catalogue-look-proposal-sample="b"]')!.textContent).toContain('would enlarge');
 });
 
+it('steps through the samples in the larger view with the buttons and the arrow keys, skipping one with no picture', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const frame = { width: 1, height: 1, rgba: new Uint8Array(4) };
+  const passed = (refId: string) => ({ refId, reason: null, trial: { result: { status: 'checks-passed', candidate: {
+    transform: { scale: 1, translateX: 0, translateY: 0 }, source: frame, preview: frame, width: 1, height: 1 } } } });
+  const proposal = mocks.proposal as { authoring: Record<string, unknown>; chips: Record<string, unknown> };
+  proposal.chips = { ...proposal.chips, adjusted: false };
+  proposal.authoring = { ...proposal.authoring, trials: [passed('a'), { refId: 'b', reason: 'No result', trial: { result: { status: 'needs-check', receipt: { failures: [] } } } }, passed('c')] };
+  try {
+    const { rerender } = renderPanel();
+    const opener = screen.getByRole('button', { name: COPY.enlarge('a') });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(within(screen.getByRole('dialog', { name: COPY.largeTitle('a') })).getByText(COPY.largePosition(1, 2))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.largeNext }));
+    expect(within(screen.getByRole('dialog', { name: COPY.largeTitle('c') })).getByText(COPY.largePosition(2, 2))).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog', { name: COPY.largeTitle('a') })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByRole('dialog', { name: COPY.largeTitle('c') })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.largePrevious }));
+    expect(screen.getByRole('dialog', { name: COPY.largeTitle('a') })).toBeTruthy();
+    // A sample that loses its picture closes the view, and getting one again does not reopen it.
+    const panel = <CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} />;
+    const trials = proposal.authoring.trials;
+    proposal.authoring = { ...proposal.authoring, trials: [] };
+    rerender(panel);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    proposal.authoring = { ...proposal.authoring, trials };
+    rerender(<CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} />);
+    expect(screen.getByRole('button', { name: COPY.enlarge('a') })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+});
+
 it('holds Undo Change, Fill More, Smaller Size and Keep Logos with the reason that holds them, and lets them work once free', () => {
   const proposal = mocks.proposal as Record<string, unknown> & { chips: object; authoring: object };
   const fillMore = vi.fn(); const choose = vi.fn();
