@@ -657,8 +657,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {
-    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts'))
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'hosted'))
       .toBe('library-project-sync-sidecars');
+    // Only hosted accounts sync, so the other builds drop the module and must not emit an empty chunk for it.
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'standalone')).toBeUndefined();
     expect(emittedChunkFileName('library-project-sync-sidecars')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-sync-sidecars-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-project-sync-sidecars-abc123.js');

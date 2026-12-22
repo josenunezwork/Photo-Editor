@@ -1092,7 +1092,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.
-  { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
+  // Only hosted accounts sync; the other builds drop the module, and a pin there would emit an empty chunk.
+  { chunk: 'library-project-sync-sidecars', match: 'exact', modes: ['hosted'], path: 'src/lib/library/projectSyncSidecars.ts' },
   // RF1: Rollup split the source-map-derived Replay set from `agent-run` and
   // introduced an emitted two-chunk static cycle. Both chunks were already
   // fetched together, so bind the 129 sources shared by every artifact to the
