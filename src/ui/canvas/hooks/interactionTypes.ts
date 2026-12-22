@@ -510,7 +510,8 @@ export interface VectorEditInteraction {
   readonly pointerId: number;
   readonly layerId: string;
   readonly ref: VectorAnchorRef;
-  readonly kind: VectorHandleKind;
+  /** `radius` is a corner grip of a drawn rectangle; its `ref` names the corner, not an anchor. */
+  readonly kind: VectorHandleKind | 'radius';
   readonly startContent: VectorContent;
   readonly grabOffset: PointShape;
   /** Latched once Alt is observed mid-drag: the handle stays independent for the rest of the gesture. */

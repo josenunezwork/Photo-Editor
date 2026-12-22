@@ -67,6 +67,7 @@ import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarg
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   prepareSourceToDocumentPoint,
   sourceSelectionToDocumentOwned,
@@ -196,6 +197,7 @@ import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasAction
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
+import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
@@ -7585,7 +7587,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const last = placed[placed.length - 1];
       const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
         ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
-        : [...placed, { x: docPoint.x, y: docPoint.y }];
+        : [...placed, last ? snapAngleEndpoint(last, docPoint, event.shiftKey) : { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
@@ -7600,8 +7602,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'directSelect') {
       const layer = activeLayerOf(document);
       const content = layer?.vector ?? null;
+      // A press off this layer's own anchors, on another shape, moves on to that shape.
+      const takeUpShapeHere = () => {
+        const [over] = layersAtDocumentPoint(document, docPoint);
+        if (!over?.vector || over.id === layer?.id || layerHasLockedAncestry(document, over)) return;
+        useEditorStore.getState().setActiveLayer(over.id);
+        event.preventDefault();
+      };
 
       if (!layer || !content) {
+        takeUpShapeHere();
+        return;
+      }
+
+      const grip = hitCornerGrip(rectCornerGrips(layer, content, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom);
+      if (grip) {
+        event.preventDefault();
+        const pressed = tryDocumentToSourcePoint(layer, docPoint);
+        if (layer.locked || !pressed) return;
+        setInteraction({
+          type: 'vectorEdit', pointerId: event.pointerId, layerId: layer.id, ref: grip.ref, kind: 'radius',
+          startContent: content, grabOffset: { x: -pressed.x, y: -pressed.y }, breakTangent: false, currentDocument: docPoint, previewContent: content,
+        });
+        event.currentTarget.setPointerCapture(event.pointerId);
         return;
       }
 
@@ -7616,6 +7639,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!hit) {
         store.setVectorSelection(null);
+        takeUpShapeHere();
         return;
       }
 
@@ -8143,6 +8167,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const vectorHoverLayer = activeTool === 'directSelect' && !interaction && event.buttons === 0 ? activeLayerOf(document) : null;
     const overVectorAnchor = vectorHoverLayer?.vector
       ? hitTestProjectedVectorAnchors(projectVectorAnchors(vectorHoverLayer, vectorHoverLayer.vector), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
+        || hitCornerGrip(rectCornerGrips(vectorHoverLayer, vectorHoverLayer.vector, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
@@ -8579,7 +8604,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = sourcePoint && { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
       // Alt latches for the rest of the gesture (the Illustrator convention):
       // once the tangent is broken the handle stays independent.
-      const breakTangent = interaction.breakTangent || (interaction.kind !== 'anchor' && event.altKey);
+      const breakTangent = interaction.breakTangent || ((interaction.kind === 'hIn' || interaction.kind === 'hOut') && event.altKey);
 
       // An un-invertible quad frame is absent. Abandon the FRAME (keep the last
       // good preview); never let a failed projection become geometry.
@@ -8591,7 +8616,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // previewContent derives from the pristine startContent every frame;
       // frame-to-frame accumulation drifts with pointer sample rate.
-      const previewContent = interaction.kind === 'anchor'
+      const rect = interaction.kind === 'radius' ? roundedRectOf(interaction.startContent.shapes[interaction.ref.shapeIndex]!.path) : null;
+      const previewContent = interaction.kind === 'radius'
+        // A corner's grab offset is the press itself, negated, so `target` is the distance dragged.
+        ? rect ? withCornerRadius(interaction.startContent, interaction.ref.shapeIndex, draggedCornerRadius(rect, interaction.ref.anchorIndex, { x: 0, y: 0 }, target)) : interaction.startContent
+        : interaction.kind === 'anchor'
         ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
         : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
 
@@ -8610,14 +8639,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (anchor) {
           const anchors = [...interaction.anchors];
-          anchors[index] = penAnchorWithSymmetricHandles(anchor, docPoint);
+          anchors[index] = penAnchorWithSymmetricHandles(anchor, snapAngleEndpoint(anchor, docPoint, event.shiftKey));
           setInteraction({ ...interaction, anchors, cursor: docPoint });
           event.preventDefault();
           return;
         }
       }
 
-      setInteraction({ ...interaction, cursor: docPoint });
+      // Shift keeps the next segment on a multiple of 45°, except onto the first anchor, which closes the path.
+      const last = interaction.anchors.at(-1);
+      const cursor = last && !penDraftCanClose(interaction.anchors, docPoint, viewport.zoom)
+        ? snapAngleEndpoint(last, docPoint, event.shiftKey) : docPoint;
+      setInteraction({ ...interaction, cursor });
       event.preventDefault();
       return;
     }
@@ -9099,7 +9132,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
         }
 

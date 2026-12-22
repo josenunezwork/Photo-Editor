@@ -180,7 +180,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import {
-  anchorPositionText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
+  anchorPositionText, cornerRadiusText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
 } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -214,6 +214,7 @@ import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/p
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
 import { paintDraftShape } from './overlay/draftShapePainter';
 import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
@@ -5221,10 +5222,22 @@ export function CanvasView() {
             ? interaction
             : null;
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
-          const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
+          const rounding = vectorEdit?.kind === 'radius' ? vectorEdit : null;
+          const selected = activeTool === 'directSelect' && !rounding ? vectorEdit?.ref ?? vectorSelection : null;
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
           drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
+
+          if (activeTool === 'directSelect' && (!vectorEdit || rounding)) {
+            for (const grip of rectCornerGrips(vectorLayer, content, viewport.zoom)) {
+              const at = toScreen(grip.documentPoint);
+              const held = rounding !== null && sameAnchorRef(grip.ref, rounding.ref);
+              const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+              drawHandle(context, 'round', at, canvasInk, held ? 'active' : over ? 'hover' : 'rest');
+              const radius = held ? roundedRectOf(content.shapes[grip.ref.shapeIndex]!.path)?.radius : undefined;
+              if (rounding && radius !== undefined) drawHudPill(cornerRadiusText(radius), toScreen(rounding.currentDocument));
+            }
+          }
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
