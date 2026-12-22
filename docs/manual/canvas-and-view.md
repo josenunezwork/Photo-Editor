@@ -106,15 +106,14 @@ step up together when an Ask strip takes the bottom of the canvas. Left to right
 holds:
 
 **Zoom out** · the zoom percentage field · **Zoom in** · **Fit on screen** · **Actual size** ·
-the Before/After compare button · **Show rulers** / **Hide rulers** · **Show pixel grid** /
-**Hide pixel grid**.
+the Before/After compare button (once the photo has an effect) · **Guides**. Rulers and the pixel grid
+are in the **View** menu. **Zoom out** and **Zoom in** go unavailable at 2% and 6400%.
 
 The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its accessible name is
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
-current zoom. **Actual size** is the only control in the bar with visible text: it reads **100%**,
-the same way the Navigator's does, so the bar holds no glyph whose meaning you have to guess. With
-no document open every control in the bar is disabled and the tooltips change to sentences like
-*Open a document to zoom in* and *Open a document to use rulers*.
+current zoom. **Fit on screen** reads **Fit** and **Actual size** reads **100%**, the same way the
+Navigator's does. With no document open every control in the bar is disabled and the tooltips change
+to sentences like *Open a document to zoom in*.
 
 ### The zoom readout
 
@@ -304,7 +303,7 @@ answers to are read once, when you first reach it.
 
 ### Inspecting existing guides
 
-Choose **Guides…** beside the rulers control to inspect existing guides, including hidden,
+Choose **Guides** (the ruler icon) at the end of the zoom bar to inspect existing guides, including hidden,
 offscreen and overlapping ones. Filter by orientation and choose a row to review its coordinate.
 Choosing a row leaves the canvas and document unchanged.
 

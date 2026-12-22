@@ -18,7 +18,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
+import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -104,7 +104,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   tooltip: ReactNode;
 }) {
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
-  // state is aria-disabled on the same focusable button, as Guides… does beside it.
+  // state is aria-disabled on the same focusable button, as Guides does beside it.
   return (
     <Tooltip content={tooltip} side="bottom">
       <button
@@ -152,13 +152,6 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
 });
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-
-/**
- * The zoom field's notice floats 40 px above the bar's own bottom inset, as a sibling: inside the bar it
- * widened the bar and the width the bar publishes, so the bell and the bottom action bar jumped sideways.
- * It offsets from the bar's seat rather than repeating its arithmetic: the seat is declared once, in canvasCornerSeats.
- */
-const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
 
 /** The bar's own copy: the zoom limits, and the hold-to-peek state built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
@@ -305,13 +298,13 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
         not an icon. `Scan` already means "fit the selection in view" both in
         the selection HUD a few pixels away and in the Navigator's own
         Selection button, so an icon here made one glyph carry two opposite
-        meanings inside one viewport. The percentage is the only label in this
-        bar a user does not have to guess.
+        meanings inside one viewport. The percentage is a label no one has
+        to guess.
       */}
       <ViewBarActualSizeButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
-      {/* A photo with no effect has nothing to compare: the dead button and its divider wait until one exists. */}
-      {hasDocument && comparisonDisabled ? null : <>
-        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      {/* A photo with no effect has nothing to compare: the dead button waits until one exists. */}
+      {hasDocument && comparisonDisabled ? null : (
         <ViewBarButton
           active={comparisonActive}
           className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
@@ -322,10 +315,10 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           onClick={buttons.compare}
           tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY.peekBeforeEffectsTooltip : comparisonHudTooltip}
         />
-      </>}
+      )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
-    {zoomDraft.notice ? <p className={VIEW_BAR_NOTE_CLASS} id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE}>{zoomDraft.notice}</p> : null}
+    {zoomDraft.notice ? <p className={VIEW_BAR_NOTE_CLASS} id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTE_STYLE}>{zoomDraft.notice}</p> : null}
     </>
   );
 });

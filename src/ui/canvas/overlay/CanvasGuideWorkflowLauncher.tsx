@@ -1,6 +1,8 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { Ruler } from 'lucide-react';
+
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -253,11 +255,14 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
   return <>
     {/* Below the row: above it the tip covered Keep and Discard on the Ask draft bar. */}
     <Tooltip content={hasDocument ? COPY.tooltip : COPY.noDocument} side="bottom">
-      <button ref={launchRef} aria-disabled={!hasDocument || review.visit !== null || undefined} aria-haspopup="dialog"
-        className="btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11"
+      <button ref={launchRef} aria-disabled={!hasDocument || review.visit !== null || undefined} aria-haspopup="dialog" aria-label={COPY.launch}
+        className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         // A refusal is a passing note: it leaves with focus so the row returns to its own width and centre.
         onBlur={() => setReview((previous) => previous.visit === null && previous.message ? { visit: null, Body: null, message: '' } : previous)}
-        onClick={(event) => { if (hasDocument) void open(new WeakRef(event.currentTarget)); }} type="button">{COPY.launch}</button>
+        onClick={(event) => { if (hasDocument) void open(new WeakRef(event.currentTarget)); }} type="button">
+        {/* The glyph its own window and New Guide wear. */}
+        <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
     </Tooltip>
     {review.visit && Body ? <Body visit={review.visit} message={review.message} available={available} present={present}
       retire={retire} reviewCurrent={reviewCurrent} close={close} /> : null}

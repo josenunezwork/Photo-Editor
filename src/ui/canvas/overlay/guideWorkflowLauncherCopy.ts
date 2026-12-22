@@ -1,6 +1,7 @@
 export const GUIDE_WORKFLOW_LAUNCHER_COPY = {
   launch: 'Guides…',
-  tooltip: 'Add, move, or delete guides',
+  /** The button is an icon, so its tooltip opens with its name. */
+  tooltip: 'Guides: add, move, or delete',
   noDocument: 'Open or create a document to use guides',
   loading: 'Opening guides…',
   cancelLoading: 'Cancel',
