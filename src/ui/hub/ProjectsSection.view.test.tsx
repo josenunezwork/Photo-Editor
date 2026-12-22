@@ -191,7 +191,7 @@ it('keeps the drop hint for a small library and drops it once there are four pro
   expect(four.container.querySelector('[data-hub-drop-hint="true"]')).toBeNull();
 });
 
-it('orders the Projects header select, icon-only Brand Kits, New Project…, then Import Folder… as the one filled button', () => {
+it('orders the Projects header select, ghost New Project…, Import Folder… as the one filled button, a divider, then icon-only Brand Kits', () => {
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
@@ -202,8 +202,15 @@ it('orders the Projects header select, icon-only Brand Kits, New Project…, the
   const kits = screen.getByRole('button', { name: 'Brand Kits' });
   expect(kits.textContent).toBe('');
   expect(kits.className).toContain('w-7');
-  expect(kits.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const divider = header.querySelector('[data-project-header-divider]')!;
   expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(folder.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.className).toContain('bg-hairline');
+  // New Project… is the quiet one: no fill at rest, the hover wash only.
+  expect(create.className).toContain('bg-transparent');
+  expect(create.className).toContain('hover:bg-hover');
+  expect(create.className).not.toContain('bg-button-fill');
   // Only Import Folder… leads, at the same 28 px height as its neighbours.
   expect(folder.className).toBe(PRIMARY);
   expect(folder.className).toContain('min-h-7');

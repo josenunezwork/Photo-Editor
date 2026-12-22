@@ -1411,6 +1411,19 @@ export function ProjectsSection() {
               value={sortOrder}
             />
           </div>
+          <button
+            aria-busy={creation.pending}
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
+            data-project-create="true"
+            disabled={creation.busy}
+            onClick={event => creation.begin(event.currentTarget)}
+            type="button"
+          >
+            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+          </button>
+          {importFolderButton}
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
           <BrandKitsButton />
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
               to ask for, and on `null` the API is absent so the request would fail silently. One
@@ -1428,18 +1441,6 @@ export function ProjectsSection() {
               </button>
             </Tooltip>
           ) : null}
-          <button
-            aria-busy={creation.pending}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-            data-project-create="true"
-            disabled={creation.busy}
-            onClick={event => creation.begin(event.currentTarget)}
-            type="button"
-          >
-            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
-          </button>
-          {importFolderButton}
           <BrowserRefreshButton />
         </div>
       ) : null}
