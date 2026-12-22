@@ -136,6 +136,10 @@ export function ProjectPanel() {
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
+  // Re-importing a linked photo replaces its link with a stored copy, even while this confirmation is open: describe what is there now.
+  const removeRef = removeTarget
+    ? projects.find(project => project.id === removeTarget.project.id)?.documents.find(ref => ref.id === removeTarget.ref.id) ?? removeTarget.ref
+    : null;
   // The pressed ✕ leaves with its row before the confirmation closes, so focus goes to that project's menu.
   const removedFromRef = useRef<string | null>(null);
   // Local admission stays on workingRef; the Save Version lease additionally
@@ -753,15 +757,15 @@ export function ProjectPanel() {
       />
 
       <ConfirmDialog
-        body={removeTarget
-          ? 'Remove “' + removeTarget.ref.title + '” from ' + removeTarget.project.name
+        body={removeTarget && removeRef
+          ? 'Remove “' + removeRef.title + '” from ' + removeTarget.project.name
             + '? '
-            + (removeTarget.ref.source.kind === 'handle'
+            + (removeRef.source.kind === 'handle'
               ? 'The linked file stays on your device.'
               : 'Its stored snapshot will be deleted.')
           : ''}
         confirmLabel="Remove Document"
-        facts={removeTarget ? removeFacts(removeTarget.ref) : undefined}
+        facts={removeRef ? removeFacts(removeRef) : undefined}
         icon={X}
         subtitle={removeTarget ? 'From ' + removeTarget.project.name : undefined}
         tone="danger"

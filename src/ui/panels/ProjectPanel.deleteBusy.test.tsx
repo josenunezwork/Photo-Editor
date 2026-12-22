@@ -330,6 +330,20 @@ describe('ProjectPanel Remove Document while busy', () => {
     expect(screen.getByRole('alertdialog', { name: 'Remove Document' })).toBe(dialog);
   });
 
+  it('describes the photo as it is now when a linked photo becomes a stored one while the confirmation is open', async () => {
+    mocks.actions.current = makeActions();
+    const linked = snapshotRef({ source: { kind: 'handle', handleId: 'handle-1' } as unknown as LibraryDocumentRef['source'] });
+    useLibraryStore.setState({ projects: [project({ documents: [linked] })] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Remove Document' });
+    expect(within(dialog).getByText('The linked file stays on your device')).toBeTruthy();
+    act(() => { useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] }); });
+    expect(within(dialog).getByText('Its stored snapshot will be deleted')).toBeTruthy();
+    expect(within(dialog).queryByText('The linked file stays on your device')).toBeNull();
+  });
+
   it('hands focus to the project’s menu once the removed row is gone', async () => {
     const { confirm } = await openRemove(userEvent.setup());
     removeDocumentFromProject.mockImplementationOnce(async () => { useLibraryStore.setState({ projects: [project()] }); });
