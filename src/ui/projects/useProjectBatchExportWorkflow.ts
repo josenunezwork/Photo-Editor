@@ -14,7 +14,7 @@ import {
 } from '@/lib/library/exportRecord/exportRecordWriter';
 import { teeProjectExport, type ExportTee } from '@/lib/library/exportRecord/exportTee';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { beginProjectExportInFlight, newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
@@ -79,6 +79,8 @@ export interface ProjectExportRecordHold {
   drop: () => void;
   /** Every export receipt held since the last release or drop, oldest first (one per preset that settled). */
   receipts: () => readonly ProjectExportReceipt[];
+  /** One running-export record for the whole batch: the first preset starts it, and release or drop ends it. */
+  inFlight?: (begin: () => ProjectExportInFlight) => void;
   /** Every structured preset settlement captured since the last release or drop, oldest first. */
   settlements?: () => readonly HeldPresetExportSettlement[];
 }
@@ -86,6 +88,8 @@ export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
   let receipts: ProjectExportReceipt[] = [];
   let captured: HeldPresetExportSettlement[] = [];
+  let running = null as ProjectExportInFlight | null;
+  const endRunning = () => { running?.end(); running = null; };
   return {
     hold: (write, receipt) => {
       pending.push(write);
@@ -100,8 +104,10 @@ export function createProjectExportRecordHold(): ProjectExportRecordHold {
       receipts = [];
       captured = [];
       for (const write of writes) write();
+      endRunning();
     },
-    drop: () => { pending = []; receipts = []; captured = []; },
+    drop: () => { pending = []; receipts = []; captured = []; endRunning(); },
+    inFlight: begin => { running ??= begin(); },
     receipts: () => receipts,
     settlements: () => captured,
   };
@@ -114,7 +120,7 @@ export function createProjectExportRecordHold(): ProjectExportRecordHold {
 export function recordAggregatePresetExport(
   recordHold: ProjectExportRecordHold,
   options: {
-    readonly outcome: ProjectExportActivityOutcome;
+    readonly outcome: Exclude<ProjectExportActivityOutcome, 'interrupted'>;
     readonly merged: ControlledProjectExportResult | null;
     /** Photos written by every preset; empty when a preset was not run, stopped early, or the ZIP was not saved. */
     readonly delivered: readonly string[];
@@ -493,6 +499,12 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     attempt.unsubscribe = () => { unsubscribeLibrary(); unsubscribeEditor(); unsubscribeStudio(); observer?.disconnect(); };
     setView(attempt.view);
     publishRunning(attempt);
+    // The receipt this export leaves if its tab closes. A ZIP saves nothing until it ends, and in a several-preset batch
+    // a photo counts only once every preset wrote it, so neither ever claims a photo here.
+    const beginInFlight = () => beginProjectExportInFlight({ id: receiptId, projectId: targetId, projectCreatedAt: createdAt,
+      delivery: deps.delivery?.kind ?? 'downloads', total: documents.length });
+    const inFlight = recordHold ? null : beginInFlight();
+    recordHold?.inFlight?.(beginInFlight);
     attempt.wakeLock.acquire();
     try {
       const result = await runControlledProjectExport(documents.slice(), runDeps, {
@@ -502,6 +514,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         sourceChangedReason: COPY.sourceChanged,
         progress: ({ finishing, ...progress }) => {
           settledCounts = { requested: progress.requested, failed: progress.failed };
+          inFlight?.update({ requested: deps.delivery?.kind === 'zip' ? 0 : progress.requested, failed: progress.failed });
           if (!attempt.current()) return;
           const running = !attempt.stopped;
           if (running && isExportFinishing(attempt.view.pace) && !finishing) return;
@@ -570,6 +583,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       return null;
     } finally {
       attempt.pending = false;
+      inFlight?.end();
       clearRunningProjectExport(receiptId);
       attempt.wakeLock.release();
       attempt.paceSamples = [];
