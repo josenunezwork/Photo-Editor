@@ -13,7 +13,7 @@
  * guide ids against it while painting the draft guide.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
 import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
@@ -21,7 +21,7 @@ import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import { GUIDE_SNAP_FADE_STEPS, guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
-import type { RulerTick } from '@/lib/shell/rulers';
+import { buildRulerTicks, type RulerTick } from '@/lib/shell/rulers';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
@@ -339,7 +339,17 @@ const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
 
-export function RulerOverlay({
+const NO_RULER_TICKS: RulerTick[] = [];
+
+/** One axis of ruler ticks, the same array until that axis moves, so an unrelated canvas render repaints no ruler. */
+export function useRulerTicks(shown: boolean, documentLength: number, viewportLength: number, viewportStart: number, zoom: number): RulerTick[] {
+  return useMemo(
+    () => shown ? buildRulerTicks({ documentLength, viewportLength, viewportStart, zoom }) : NO_RULER_TICKS,
+    [documentLength, shown, viewportLength, viewportStart, zoom],
+  );
+}
+
+export const RulerOverlay = memo(function RulerOverlay({
   canvasHeight,
   canvasWidth,
   dpr,
@@ -474,4 +484,4 @@ export function RulerOverlay({
       </div>
     </>
   );
-}
+});

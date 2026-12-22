@@ -54,6 +54,22 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
   failedPages.get(renderer)?.delete(document.id);
 }
 
+/**
+ * Call before the session is disposed (disposal forgets which resources the document owned) and run the
+ * result after it: clearing History is what recycles a backup into the renderer's staging slot.
+ */
+export function closedDocumentRelease(renderer: () => Compositor | null, document: Document): () => void {
+  const opened = renderer();
+  const ids = opened ? documentResourceIds(opened, document) : [];
+  return () => {
+    const current = renderer();
+    if (!current) return;
+    failedPages.get(current)?.delete(document.id);
+    // `false`: another document is already showing, and its warm caches must stay.
+    current.releaseDocumentPagingResources?.(document.id, [...new Set([...ids, ...document.layers.map(layer => layer.id)])], false);
+  };
+}
+
 export function residentTabBytes(renderer: Compositor, tab: DocumentTabSession): number {
   if (!tab.session?.document) return 0;
   const document = tab.session.document;
