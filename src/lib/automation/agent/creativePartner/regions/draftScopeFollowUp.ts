@@ -14,6 +14,8 @@ import type {
   CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusedV1,
   CreativeAssignmentRegionV1, CreativeAssignmentScopeV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { readLookExclusionV1 } from './lookExclusion';
+import { SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './subjectNouns';
 import type { SubjectBackgroundCapabilityV1 } from './subjectBackgroundCapability';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
@@ -47,13 +49,16 @@ const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to) )?(?:(?:on )?(?:the )?(?:whole|entire|full) (?:photo|image|picture)|everywhere)(?: instead)?$/u, 'whole-photo'],
 ];
 
+const ONLY_PRODUCT = new RegExp(`^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?(?:${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE})|(?:the )?(?:${SUBJECT_PRODUCT_NOUN_SOURCE}|${SUBJECT_SCENE_NOUN_SOURCE}) only)(?: instead)?$`, 'u');
+
 /** Recognizes scope-redirecting follow-ups ("only the background", "keep the sky as it was") on the local route. */
 export function readDraftScopeFollowUpV1(text: string, origin: CreativeAssignmentAttemptV1['origin']): DraftScopeTargetV1 | null {
   if (origin !== 'local' || typeof text !== 'string') return null;
   for (const cleaned of normalizeScopeCandidates(text)) {
     for (const [pattern, target] of SCOPE_PATTERNS) if (pattern.test(cleaned)) return target;
+    if (ONLY_PRODUCT.test(cleaned)) return 'subject';
   }
-  return null;
+  return readLookExclusionV1(text)?.target ?? null;
 }
 
 export function isSkyScopeFollowUpV1(text: string): boolean {
@@ -273,6 +278,8 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
   target: DraftScopeTargetV1;
   region: CreativeAssignmentRegionV1 | null;
   subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
+  /** A look said with the part it leaves out: its clauses keep the message's words, and every look moves. */
+  exclusion?: Readonly<{ wording: string; clauseOffset: number }>;
 }>): Readonly<{ code: 'interpreted'; brief: NonNullable<ReturnType<typeof parseCreativeAssignmentBriefV1>>; graph: CreativeAssignmentGraphV1; submittedClauseIds: readonly string[] }> | CreativeAssignmentRefusedV1 | null {
   const { request, target, region } = input;
   const base = input.baselineGraph ?? { ...request.graph, operations: [], regions: [], protection: null };
@@ -321,9 +328,9 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
         === canonicalStableJson(valuesOf(clause.operation), CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
   });
 
-  let idx = 0;
+  let idx = input.exclusion?.clauseOffset ?? 0;
   for (const [kind, entry] of deltaByKind) {
-    const scopeForOp: CreativeAssignmentScopeV1 = kind === 'vignette' && deltaByKind.size > 1 ? { kind: 'whole-photo' } : targetScope;
+    const scopeForOp: CreativeAssignmentScopeV1 = kind === 'vignette' && deltaByKind.size > 1 && !input.exclusion ? { kind: 'whole-photo' } : targetScope;
     const support = creativeAssignmentOperationSupportV1({
       operation: entry.value,
       scope: scopeForOp,
@@ -336,7 +343,7 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
     submittedIds.push(clauseId);
     nextClauses.push({
       clauseId,
-      wording: request.text,
+      wording: input.exclusion?.wording ?? request.text,
       required: true,
       acceptanceMethod: 'mechanical',
       operation: entry.value,
@@ -349,7 +356,10 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
     if (support === 'executable') {
       submittedSlotKeys.add(`${scopeForOp.kind === 'whole-photo' ? 'global' : `region:${scopeForOp.regionId}`}:${kind}`);
       const slot = operations.findIndex(item => item.kind === kind && sameScope(item.scope, scopeForOp));
-      const built: CreativeAssignmentOperationV1 = { ...entry.value, scope: { ...scopeForOp }, instanceId: entry.instanceId };
+      // The earlier look on this control stays in its own slot, so the moved change needs an identity of its own.
+      const instanceId = operations.some((item, index) => index !== slot && item.instanceId === entry.instanceId)
+        ? `owned-${clauseId}` : entry.instanceId;
+      const built: CreativeAssignmentOperationV1 = { ...entry.value, scope: { ...scopeForOp }, instanceId };
       if (slot >= 0) operations[slot] = built; else operations.push(built);
     }
   }
