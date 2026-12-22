@@ -4,21 +4,21 @@
  * no intent ever names engine work. A photo no safe change can bring into line is left out, and said.
  */
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import {
+  MAX_MEASURED_MILLI_EV, MAX_MEASURED_TEMPERATURE_PERMILLE, MAX_MEASURED_TINT_PERMILLE, type MeasuredPhotoCorrection,
+} from '@/lib/automation/agent/creativePartner/measuredPhotoCorrection';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetBackgroundFillIntent, AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
+import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
 import { luma } from './consistencyMeasurement';
 import { photoLight, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 
 type Rgb = readonly [number, number, number];
 
 const linear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-/** More than two stops is a different photograph, not a correction. */
-const MAX_FIX_MILLI_EV = 2000;
-/** One set's limit (MAX_FIX_PHOTOS), held here so opening the check loads none of Ask; its test ties the two. */
-export const MAX_FIX_PHOTOS = 300;
-const MAX_TINT = 0.25;
-const MAX_TEMPERATURE = 0.6;
+const MAX_TINT = MAX_MEASURED_TINT_PERMILLE / 1000;
+const MAX_TEMPERATURE = MAX_MEASURED_TEMPERATURE_PERMILLE / 1000;
 const MAX_FRAME_EDGE = 4096;
 const MAX_FRAME_PIXELS = 4_194_304;
 
@@ -27,7 +27,7 @@ function exposureFor(photo: ConsistencyMeasurement, normals: ConsistencyNormals,
   const to = photo.backdrop && normals.backdrop ? luma(...normals.backdrop) : normals.light;
   if (to === null || from <= 0.01) return null;
   const exposureMilliEv = Math.round(Math.log2(linear(to) / linear(from)) * 1000);
-  return Math.abs(exposureMilliEv) >= 20 && Math.abs(exposureMilliEv) <= MAX_FIX_MILLI_EV ? { kind: 'exposure', exposureMilliEv } : null;
+  return Math.abs(exposureMilliEv) >= 20 && Math.abs(exposureMilliEv) <= MAX_MEASURED_MILLI_EV ? { kind: 'exposure', exposureMilliEv } : null;
 }
 
 /**
@@ -111,11 +111,11 @@ export function consistencyFix(kind: ConsistencyKind, photos: readonly Consisten
   } satisfies AskSetCompiledIntent;
   const light = kind === 'darker' || kind === 'brighter', cast = kind === 'warm' || kind === 'cool' || kind === 'green' || kind === 'pink';
   if (light || cast) {
-    const operations: Record<string, readonly CreativeAssignmentOperationValueV1[]> = {};
-    for (const { refId, measurement } of photos) {
+    const operations: Record<string, MeasuredPhotoCorrection> = {};
+    for (const { refId, sourceKey, measurement } of photos) {
       const exposure = light ? exposureFor(measurement, normals) : null;
       const change = light ? exposure ? [exposure] : [] : castFor(measurement, normals);
-      if (change.length) operations[refId] = change;
+      if (change.length) operations[refId] = { sourceKey, operations: change };
     }
     const able = Object.keys(operations), refIds = able.slice(0, MAX_FIX_PHOTOS);
     if (!refIds.length) return null;

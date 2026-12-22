@@ -18,7 +18,7 @@ import { GHOST, TINTED } from '@/ui/projects/projectButtonStyles';
 import { CONSISTENCY_COPY as COPY } from './consistencyCopy';
 import { consistencyReport, type ConsistencyGroup, type ConsistencyKind, type ConsistencyNormals, type ConsistencyPhoto } from './consistencyFindings';
 import { consistencyFix } from './consistencyFixes';
-import { consistencyCheckState, startConsistencyCheck, subscribeConsistencyCheck } from './consistencySession';
+import { consistencyCheckState, startConsistencyCheck, stopConsistencyCheck, subscribeConsistencyCheck } from './consistencySession';
 
 const THUMBS = 9;
 /** The whole project's match before the last fix pressed here, so the next look can say what it did. This session only. */
@@ -75,12 +75,16 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
   const [choosing, setChoosing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  /** False when the stored choices could not be read: writing now would replace them with these alone. */
+  const settingsRead = useRef(false);
   const check = useSyncExternalStore(subscribeConsistencyCheck, consistencyCheckState);
   const { id: projectId, createdAt } = project;
 
   useEffect(() => {
     let open = true;
-    void readConsistencySettings({ id: projectId, createdAt }).catch(() => DEFAULT_CONSISTENCY_SETTINGS).then(value => { if (open) setSettings(value); });
+    void readConsistencySettings({ id: projectId, createdAt }).then(value => {
+      if (open) { settingsRead.current = true; setSettings(value); }
+    }, () => { if (open) { settingsRead.current = false; setSettings(DEFAULT_CONSISTENCY_SETTINGS); } });
     void loadBrandKitColors().then(colors => { if (open) setBrandColors(colors); });
     return () => { open = false; };
   }, [projectId, createdAt]);
@@ -105,6 +109,7 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
     setNote(null);
     // The score now moves for another reason than the fix.
     scoreBeforeFix.delete(projectId);
+    if (!settingsRead.current) { setNote(COPY.settingsFailed); return; }
     void writeConsistencySettings(project, next).catch(() => setNote(COPY.settingsFailed));
   };
   const leave = (kind: ConsistencyKind, refIds: readonly string[], alone: boolean) => {
@@ -152,7 +157,10 @@ export function ConsistencyDialog({ project, selectedIds, fixBlocked, askAvailab
             <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => startConsistencyCheck(project, selectedOnly ? new Set(selectedIds) : null, true)}>{COPY.tryAgain}</button>
           </div> : running ? <div className="grid gap-2" data-consistency-progress>
-            <p className="text-[15px] font-semibold tabular-nums text-primary">{COPY.measuring(check.done, check.total)}</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[15px] font-semibold tabular-nums text-primary">{COPY.measuring(check.done, check.total)}</p>
+              <button type="button" className={GHOST} data-consistency-stop="true" onClick={() => { stopConsistencyCheck(); onClose(); }}>{COPY.stop}</button>
+            </div>
             <SpokenProgress phase="checking" text={COPY.measuring(check.done, check.total)} done={check.done} total={check.total} />
             <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={check.total ? check.done * 100 / check.total : 0} /></div>
             <p className="text-[12px] text-secondary">{COPY.measuringNote}</p>

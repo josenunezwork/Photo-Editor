@@ -204,6 +204,8 @@ export interface InternalTileData {
   steerWords: string[];
   /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
   drafted?: boolean;
+  /** The photo read for this draft is the version its measured correction (`intent.photoOperations`) was measured from. */
+  measuredCurrent?: boolean;
   undoReceipt: AskSetUndoReceipt | null;
   /** The "fixed with Ask" record this photo's Keep wrote (it was held by a run), with the record it replaced; its Undo puts that back. */
   heldFix?: AskSetHeldFix;
@@ -378,4 +380,4 @@ export type AskSetReplanTileData = Pick<
   | 'operations'
   | 'undoDraftStack'
   | 'steerWords'
-> & Partial<Pick<InternalTileData, 'projectRefId'>>;
+> & Partial<Pick<InternalTileData, 'projectRefId' | 'measuredCurrent'>>;

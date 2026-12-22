@@ -232,6 +232,7 @@ export function compileTileOperations(
   let operations = compileSetPhotoOperations({
     intent,
     projectRefId: internal.projectRefId,
+    measuredCurrent: internal.measuredCurrent,
     size,
     statistics: internal.statistics,
     sample: internal.statsSample,

@@ -10,6 +10,7 @@ import {
   type ConsistencyMeasurement, type ConsistencyPhotoRow, type ConsistencyProjectKey,
 } from '@/lib/library/projectConsistencyStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { WORKSPACE_ERASE_EVENT } from '@/lib/hosted/localPrivacy';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ConsistencyPhoto } from './consistencyFindings';
 import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
@@ -98,14 +99,15 @@ async function run(project: LibraryProject, documents: readonly LibraryDocumentR
   const rows = await readConsistencyRows(project).catch(() => new Map<string, ConsistencyPhotoRow>());
   const live = new Set(project.documents.map(ref => ref.id));
   void removeConsistencyRows(project, [...rows.keys()].filter(id => !live.has(id))).catch(() => undefined);
-  const found = new Map<string, ConsistencyMeasurement>();
+  const found = new Map<string, ConsistencyPhoto>();
   let done = 0, next = 0, published = 0;
   let unsaved: ConsistencyPhotoRow[] = [];
-  const photos = () => documents.flatMap(ref => { const measurement = found.get(ref.id); return measurement ? [{ refId: ref.id, measurement }] : []; });
+  const photos = () => documents.flatMap(ref => { const photo = found.get(ref.id); return photo ? [photo] : []; });
   const save = async () => {
     const batch = unsaved;
     unsaved = [];
-    if (batch.length && stillThere(project)) await writeConsistencyRows(project, batch).catch(() => undefined);
+    // What a stopped check measured is kept; after a workspace erase nothing may be written back.
+    if (signal.reason !== WORKSPACE_ERASE_EVENT && batch.length && stillThere(project)) await writeConsistencyRows(project, batch).catch(() => undefined);
   };
   const tell = (phase: ConsistencyCheckState['phase']) => {
     if (signal.aborted) return;
@@ -127,7 +129,7 @@ async function run(project: LibraryProject, documents: readonly LibraryDocumentR
           if (unsaved.length >= WRITE_BATCH) void save();
         }
         done++;
-        if (measurement) found.set(ref.id, measurement);
+        if (source && measurement) found.set(ref.id, { refId: ref.id, sourceKey: source.key, measurement });
         if (performance.now() - published >= PUBLISH_MS) {
           tell('running');
           await new Promise(resolve => setTimeout(resolve, 0));
@@ -145,7 +147,7 @@ export function startConsistencyCheck(project: LibraryProject, ids: ReadonlySet<
   const documents = project.documents.filter(ref => ref.source.kind !== 'placeholder' && (!ids || ids.has(ref.id)));
   const signature = JSON.stringify([project.id, project.createdAt, documents.map(ref => [ref.id, photoMeasurementSourceKey(ref)])]);
   // A finished check stands unless a linked file could have changed on disk since; cached photos make that re-read cheap.
-  const linked = documents.some(ref => ref.source.kind === 'handle');
+  const linked = documents.some(ref => ref.source.kind !== 'snapshot');
   if (!again && running?.signature === signature && (state.phase === 'running' || (state.phase === 'done' && !linked))) return;
   running?.controller.abort();
   const controller = new AbortController();
@@ -156,8 +158,9 @@ export function startConsistencyCheck(project: LibraryProject, ids: ReadonlySet<
   });
 }
 
-export function stopConsistencyCheck(): void {
-  running?.controller.abort();
+export function stopConsistencyCheck(reason?: string): void {
+  running?.controller.abort(reason);
   running = null;
   publish(IDLE);
 }
+globalThis.addEventListener?.(WORKSPACE_ERASE_EVENT, () => { stopConsistencyCheck(WORKSPACE_ERASE_EVENT); });

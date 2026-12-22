@@ -12,7 +12,8 @@ export const CONSISTENCY_KINDS = [
 ] as const;
 export type ConsistencyKind = (typeof CONSISTENCY_KINDS)[number];
 
-export interface ConsistencyPhoto { readonly refId: string; readonly measurement: ConsistencyMeasurement }
+/** `sourceKey` names the photo version the measurement was taken from. */
+export interface ConsistencyPhoto { readonly refId: string; readonly sourceKey: string; readonly measurement: ConsistencyMeasurement }
 
 export interface ConsistencyNormals {
   /** Null wherever the set is mixed. */

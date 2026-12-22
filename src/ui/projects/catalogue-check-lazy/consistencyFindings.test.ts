@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_ASK_SET_PHOTOS } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { DEFAULT_CONSISTENCY_SETTINGS, type ConsistencySettings } from '@/lib/library/projectConsistencyStore';
-import { consistencyFix, MAX_FIX_PHOTOS } from './consistencyFixes';
+import { MAX_FIX_PHOTOS } from '@/lib/shell/askSetFixRequest';
+import { consistencyFix } from './consistencyFixes';
 import { consistencyReport, type ConsistencyKind, type ConsistencyPhoto } from './consistencyFindings';
 import { measureConsistencyPhoto } from './consistencyMeasurement';
 
@@ -66,7 +67,7 @@ function draw(input: Drawing) {
   return { width, height, data: out, sourceWidth: width * sourceScale, sourceHeight: height * sourceScale };
 }
 const measured = (refId: string, raster: ReturnType<typeof draw>): ConsistencyPhoto => ({
-  refId, measurement: measureConsistencyPhoto(raster, downsamplePixelBuffer(raster, 320), raster.sourceWidth, raster.sourceHeight),
+  refId, sourceKey: 'v1', measurement: measureConsistencyPhoto(raster, downsamplePixelBuffer(raster, 320), raster.sourceWidth, raster.sourceHeight),
 });
 const photo = (refId: string, input: Drawing) => measured(refId, draw(input));
 
@@ -142,7 +143,7 @@ describe('Check Consistency findings', () => {
       expect(before.score).toBe(92);
       const fix = consistencyFix(kind, [odd], before.normals, 'words')!;
       expect(fix.intent.engineStepWords).toBeNull();
-      for (const operation of fix.intent.photoOperations!.odd!) for (let i = 0; i < raster.data.length; i += 4) for (let c = 0; c < 3; c++) {
+      for (const operation of fix.intent.photoOperations!.odd!.operations) for (let i = 0; i < raster.data.length; i += 4) for (let c = 0; c < 3; c++) {
         const value = raster.data[i + c]!;
         if (operation.kind === 'exposure') raster.data[i + c] = toByte(toLinear(value) * 2 ** (operation.exposureMilliEv / 1000));
         if (operation.kind === 'temperature') {
@@ -183,7 +184,7 @@ describe('Check Consistency findings', () => {
   it('never plans more photos than one set takes', () => {
     expect(MAX_FIX_PHOTOS).toBe(MAX_ASK_SET_PHOTOS);
     const odd = photo('odd', { ...CLEAN[0]!, light: -0.7 }).measurement;
-    const many = Array.from({ length: 350 }, (_, i) => ({ refId: `p${i}`, measurement: odd }));
+    const many = Array.from({ length: 350 }, (_, i) => ({ refId: `p${i}`, sourceKey: 'v1', measurement: odd }));
     expect(consistencyFix('darker', many, report(clean).normals, 'words')).toMatchObject({ refIds: { length: 300 }, later: 50, cannot: 0 });
   });
 

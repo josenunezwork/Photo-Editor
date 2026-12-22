@@ -83,6 +83,7 @@ export const CONSISTENCY_COPY = {
   unreadable: (count: number) => `${photos(count)} could not be read and ${count === 1 ? 'is' : 'are'} not counted.`,
   failed: 'The check stopped. Your photos were not changed.',
   tryAgain: 'Try Again',
+  stop: 'Stop',
   close: 'Close',
   scope: 'Photos to check',
   scopeSelected: (count: number) => `${count.toLocaleString('en-US')} Selected`,
@@ -130,6 +131,6 @@ export const CONSISTENCY_COPY = {
   showOne: (name: string) => `Show ${name} in the project`,
   more: (count: number) => `+${count.toLocaleString('en-US')}`,
   noPreview: 'No preview',
-  settingsFailed: 'This choice could not be saved, so it lasts until you close the app.',
+  settingsFailed: 'This choice could not be saved, so it lasts until you close this window.',
   noFixStarted: 'The fix could not start. Open the project page and try again.',
 } as const;

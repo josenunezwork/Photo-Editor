@@ -1,6 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import type { MeasuredPhotoCorrection } from './measuredPhotoCorrection';
 import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { SET_FRAMING_COPY } from './setFramingCopy';
@@ -48,8 +49,8 @@ export interface AskSetCompiledIntent {
   readonly reuseCurrentLook?: boolean;
   /** Exact operations captured from the source photo, used when relative words hit a per-photo no-op guard. */
   readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
-  /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. */
-  readonly photoOperations?: Readonly<Record<string, readonly CreativeAssignmentOperationValueV1[]>>;
+  /** Light and color measured for each project photo by Check Consistency, keyed by its project photo id. Never engine work. */
+  readonly photoOperations?: Readonly<Record<string, MeasuredPhotoCorrection>>;
 }
 
 export interface ReadAskSetRequestOptions {
