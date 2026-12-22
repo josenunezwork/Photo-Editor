@@ -39,8 +39,11 @@ export const ACTIVITY_COPY = {
   emptyRecipeHistory: 'No activity in this project yet',
   emptyRecipeHistoryHint: 'Looks you run on these photos appear here.',
   showAllProjects: 'Show All Projects',
-  /** The Hub corner's line for a Look that finished in the last hour; the summary is History's own row line. */
-  finishedLook: (lookName: string, summary: string) => `Look · ${lookName} · ${summary}`,
+  /** The Hub corner's line for a Look that finished in the last hour: History's own row line, then the name, which may be cut. */
+  finishedLook: (lookName: string, summary: string) => `${summary} · ${lookName}`,
+  /** The Hub corner's words for the rest of the list. "Runs" sets these apart from a finished look's photos that need you. */
+  runsNeedYou: (count: number) => `${countNoun(count, 'run')} ${count === 1 ? 'needs' : 'need'} you`,
+  pausedCount: (count: number) => `${count} paused`,
   /** Under the newest run of the same Look and project: how many older ones are folded away, and how many still wait on you. */
   earlierRuns: (count: number, needYou: number) =>
     `${countNoun(count, 'earlier run')}${needYou > 0 ? ` · ${needYou} ${needYou === 1 ? 'needs' : 'need'} you` : ''}`,

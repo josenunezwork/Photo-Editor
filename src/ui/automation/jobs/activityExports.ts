@@ -2,10 +2,8 @@ import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/lib
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import type { RunningProjectExport } from '@/ui/projects/runningProjectExports';
+import { ACTIVITY_EXPORT_WINDOW_MS } from './activityExportWindow';
 import { ACTIVITY_COPY } from './automationJobsCopy';
-
-/** Activity lists exports from the last day; Recents keeps the full receipt list. */
-export const ACTIVITY_EXPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface ActivityExportRowBase {
   readonly key: string;

@@ -46,9 +46,11 @@ import {
 } from './AutomationWorkspaceHost';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
+import { clearRunningProjectExport, publishRunningProjectExport } from '@/ui/projects/runningProjectExports';
 import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
 import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
+import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -331,15 +333,15 @@ describe('Hub Activity', () => {
   it('names a Look that finished within the last hour, then lets it go', () => {
     const finishedAt = 10_000_000;
     const look = finishedLook('succeeded', finishedAt);
-    expect(hubActivityLine([look], finishedAt)).toBe('Look · Clean White · 9 done · 3 need you');
-    expect(hubActivityLine([look], finishedAt + HUB_FINISHED_RUN_WINDOW_MS)).toBe('Look · Clean White · 9 done · 3 need you');
+    expect(hubActivityLine([look], finishedAt)).toBe('9 done · 3 need you · Clean White');
+    expect(hubActivityLine([look], finishedAt + HUB_FINISHED_RUN_WINDOW_MS)).toBe('9 done · 3 need you · Clean White');
     expect(hubActivityLine([look], finishedAt + HUB_FINISHED_RUN_WINDOW_MS + 1)).toBeNull();
     expect(HUB_FINISHED_RUN_WINDOW_MS).toBe(60 * 60 * 1000);
   });
 
   it('names a Look that finished after the Hub clock last ticked', () => {
     const look = finishedLook('succeeded', 10_030_000);
-    expect(hubActivityLine([look], 10_000_000)).toBe('Look · Clean White · 9 done · 3 need you');
+    expect(hubActivityLine([look], 10_000_000)).toBe('9 done · 3 need you · Clean White');
   });
 
   it('shows the newest finished Look, and work in progress before any finished one', () => {
@@ -347,11 +349,51 @@ describe('Hub Activity', () => {
     const newer = finishedLook('cancelled', 2_000);
     newer.id = 'newer';
     newer.plan = { ...newer.plan, recipeSnapshot: { ...newer.plan.recipeSnapshot, name: 'Soft Grey' } };
-    expect(hubActivityLine([older, newer], 3_000)).toBe('Look · Soft Grey · Stopped · 9 done · 3 need you');
+    expect(hubActivityLine([older, newer], 3_000)).toBe('Stopped · 9 done · 3 need you · Soft Grey');
 
     const running = job('running');
     running.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
     expect(hubActivityLine([older, running], 3_000)).toBe('Applying 4 of 10');
+  });
+
+  it('counts everything going on instead of naming only one of it', () => {
+    const running = job('running');
+    running.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
+    const exporting = { id: 'export', projectId: 'p', projectCreatedAt: 1, processed: 23, total: 60, stopping: false, stop: () => undefined };
+    expect(hubActivityLine([], 0, [exporting])).toBe('Exporting 23 of 60');
+    expect(hubActivityLine([running, job('failed')])).toBe('Applying 4 of 10 · 1 run needs you');
+    expect(hubActivityLine([job('failed'), job('queued')], 0, [exporting])).toBe('Exporting 23 of 60 · 1 run needs you · 1 queued');
+    expect(hubActivityLine([running, job('queued')], 0, [exporting])).toBe('2 running · 1 queued');
+    expect(automationJobsLauncherSummary([running], healthyJobs, 1)).toMatchObject({ activeCount: 2, ariaLabel: 'Open activity, 2 active' });
+  });
+
+  it('says what a stopped Look never reached, and stops asking about resolved photos', () => {
+    const look = finishedLook('cancelled', 1_000);
+    look.batchSummary = { ...look.batchSummary!, total: 20 };
+    expect(hubActivityLine([look], 1_000, [], 0)).toBe('Stopped · 9 done · 3 resolved · 8 not reached · Clean White');
+  });
+
+  it('keeps Activity reachable in the Hub when there is only an export', () => {
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    try {
+      useEditorStore.setState({ hubOpen: true });
+      useAutomationJobsStore.setState({ jobs: [] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      const launcher = () => container.querySelector('[data-automation-jobs-launcher]');
+      expect(launcher()).toBeNull();
+      act(() => publishRunningProjectExport({ id: 'export', projectId: 'p', projectCreatedAt: 1, processed: 23, total: 60, stopping: false, stop: () => undefined }));
+      expect(launcher()?.textContent).toContain('Exporting 23 of 60');
+      act(() => clearRunningProjectExport('export'));
+      expect(launcher()).toBeNull();
+      act(() => recordProjectExportReceipt({ id: 'export', projectId: 'p', projectCreatedAt: 1, at: Date.now(), delivery: 'zip', total: 60, requested: 60, failed: 0, unrequested: 0, outcome: 'completed' }));
+      expect(launcher()?.textContent).toBe(ACTIVITY_COPY.title);
+    } finally {
+      clearRunningProjectExport('export');
+      localStorage.clear();
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
   });
 
   it('leaves finished recipe runs off the corner even within the hour', () => {
@@ -370,7 +412,7 @@ describe('Hub Activity', () => {
       useEditorStore.setState({ hubOpen: true });
       useAutomationJobsStore.setState({ jobs: [finishedLook('succeeded', start - HUB_FINISHED_RUN_WINDOW_MS + 30_000)] });
       const { container } = render(createElement(AutomationWorkspaceHost));
-      expect(container.querySelector('#hub-activity-progress')?.textContent).toBe('Look · Clean White · 9 done · 3 need you');
+      expect(container.querySelector('#hub-activity-progress')?.textContent).toBe('9 done · 3 need you · Clean White');
       act(() => { vi.advanceTimersByTime(60_000); });
       expect(container.querySelector('#hub-activity-progress')).toBeNull();
       expect(container.querySelector('[data-automation-jobs-launcher]')?.textContent).toBe(ACTIVITY_COPY.title);
