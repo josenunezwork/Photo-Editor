@@ -239,7 +239,7 @@ describe('HotFolderPanel', () => {
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).toContain('3 new photos are waiting for you.');
+    expect(text).toContain('3 new photos are in the project and don’t have the Look yet.');
     expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });
@@ -284,6 +284,8 @@ describe('HotFolderPanel', () => {
     const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
+    for (const label of ['In queue', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
+    expect(activity.textContent).toContain('3 in queue · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
   });
 

@@ -73,8 +73,8 @@ const UI = {
   activityHeading: 'Photos',
   stateWatching: 'Watching',
   statePaused: 'Paused',
-  statWaiting: 'Waiting',
-  statSaved: 'Saved',
+  statQueued: 'In queue',
+  statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   detailsSummary: 'How watched folders work',
   detailLocalLabel: 'Photos stay on this device',
@@ -551,7 +551,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
-                      { label: UI.statWaiting, value: String(status.queued) },
+                      { label: UI.statQueued, value: String(status.queued) },
                       { label: UI.statSaved, value: String(status.done) },
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
