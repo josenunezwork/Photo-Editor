@@ -5018,12 +5018,14 @@ export function CanvasView() {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          lightInk: lightHandleInk,
         });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          lightInk: lightHandleInk,
         });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic

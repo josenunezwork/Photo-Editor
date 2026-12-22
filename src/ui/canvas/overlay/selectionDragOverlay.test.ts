@@ -121,7 +121,7 @@ describe('selectionDragOverlay', () => {
       points: [{ x: 20, y: 30 }, { x: 140, y: 110 }, { x: 90, y: 150 }],
       toScreen: (p) => p,
       canvasSize: { width: 800, height: 600 },
-      cursorScreen: { x: 90, y: 150 },
+      cursorScreen: { x: 90, y: 150 }, lightInk: null,
     });
     expect(freehand.calls.find(([name]) => name === 'fillText')?.[1]).toBe('120 × 120 px');
 
@@ -131,7 +131,7 @@ describe('selectionDragOverlay', () => {
       points: [{ x: 20, y: 30 }, { x: 140, y: 110 }, { x: 90, y: 150 }],
       toScreen: (p) => p,
       canvasSize: { width: 800, height: 600 },
-      cursorScreen: { x: 90, y: 150 },
+      cursorScreen: { x: 90, y: 150 }, lightInk: null,
     });
     expect(ringAssist.calls.find(([name]) => name === 'fillText')).toBeUndefined();
   });
@@ -148,21 +148,50 @@ describe('selectionDragOverlay', () => {
       return fills[0];
     };
     const polygon = (preview: { x: number; y: number }) => firstFill((context) => drawLassoDragOverlay(context, {
-      mode: 'polygon', points, preview, toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+      mode: 'polygon', points, preview, toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null, lightInk: null,
     }));
     const magnetic = (cursor: { x: number; y: number }) => firstFill((context) => drawMagneticLassoDragOverlay(context, {
       type: 'magneticLasso', anchors: points, cursor, segments: [], livePath: [], livePathFallback: false,
-    }, { toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null }));
+    }, { toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null, lightInk: null }));
 
     // 24 document px = 6 screen px: on target. 40 document px = 10 screen px: off.
-    expect(polygon({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(polygon({ x: 64, y: 40 })).toBe('#54a7ff');
     expect(polygon({ x: 80, y: 40 })).toBe('#1f1f22');
-    expect(magnetic({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(magnetic({ x: 64, y: 40 })).toBe('#54a7ff');
     expect(magnetic({ x: 80, y: 40 })).toBe('#1f1f22');
     // Two polygon points cannot close.
     expect(firstFill((context) => drawLassoDragOverlay(context, {
       mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
-      canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+      canvasSize: { width: 800, height: 600 }, cursorScreen: null, lightInk: null,
     }))).toBe('#1f1f22');
+  });
+
+  it('draws every selection drag in one ink per appearance', () => {
+    const shared = { toScreen: (p: { x: number; y: number }) => p, canvasSize: { width: 800, height: 600 }, cursorScreen: null };
+    const points = [{ x: 40, y: 40 }, { x: 200, y: 40 }, { x: 200, y: 200 }];
+    const inks = (lightInk: string | null) => {
+      const strokes: unknown[][] = [];
+      const record = (draw: (context: CanvasRenderingContext2D) => void) => {
+        const { context } = createMockContext();
+        const seen: unknown[] = [];
+        const stroke = () => { seen.push(context.strokeStyle); };
+        context.stroke = stroke as CanvasRenderingContext2D['stroke'];
+        context.strokeRect = stroke as CanvasRenderingContext2D['strokeRect'];
+        draw(context);
+        strokes.push([...new Set(seen.slice(0, 2))]);
+      };
+      record((context) => drawMarqueeDragOverlay(context, {
+        ...shared, rect: { x: 40, y: 40, w: 160, h: 160 }, currentDocPoint: { x: 200, y: 200 }, shape: 'ellipse', documentBounds: null, dpr: 1, lightInk,
+      }));
+      record((context) => drawLassoDragOverlay(context, { ...shared, mode: 'freehand', points, lightInk }));
+      record((context) => drawMagneticLassoDragOverlay(context, {
+        type: 'magneticLasso', anchors: points, cursor: null, segments: [points], livePath: [], livePathFallback: false,
+      }, { ...shared, lightInk }));
+      return strokes;
+    };
+    const dark = ['rgba(12,14,18,0.78)', '#54a7ff'];
+    const light = ['rgba(255,255,255,0.82)', '#1d4ed8'];
+    expect(inks(null)).toEqual([dark, dark, dark]);
+    expect(inks('#1d4ed8')).toEqual([light, light, light]);
   });
 });
