@@ -10578,7 +10578,7 @@ export function CanvasView() {
       .map(item => getHandleFromDataTransferItem(item));
     void handleCanvasDrop(files, handles);
   }, [handleCanvasDrop]);
-  const dragActive = useWindowFileDrop(handleWindowDrop);
+  const fileDrag = useWindowFileDrop(handleWindowDrop);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
@@ -11159,7 +11159,7 @@ export function CanvasView() {
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
-  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen);
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag);
   const inlineTextLayer = inlineTextEdit
     ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
@@ -11352,7 +11352,7 @@ export function CanvasView() {
         )
       ) : null}
       {/* On the Hub, its own whole-window overlay says what a drop does. */}
-      {dragActive && !hubOpen ? (
+      {fileDrag && !hubOpen ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
           className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}
@@ -12235,6 +12235,13 @@ export function CanvasView() {
           </div>
         </div>
       </Dialog>
+      {fileDrag && !hubOpen ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-3 z-20 rounded-lg border-2 border-dashed border-accent motion-safe:animate-fade-in"
+          data-canvas-drop-outline="true"
+        />
+      ) : null}
     </section>
     {hubOpen ? (
       <ProjectHub

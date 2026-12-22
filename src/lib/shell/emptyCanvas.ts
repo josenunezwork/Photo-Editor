@@ -164,7 +164,26 @@ export function layersPanelExtraDroppedFilesMessage(
   return `${verb} 1 of ${total.toString()} — ${countNoun(leftOut, 'file')} left out. ${retry}`;
 }
 
-export function emptyCanvasDropOverlayMeta(hasDocument: boolean): EmptyCanvasDropOverlayMeta {
+/** Layered files open on their own, never as one layer, though the browser calls them images too. */
+const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
+
+/**
+ * `drag` is what the held files show before the drop; without it the notice names both outcomes.
+ * Several files always open as tabs, and one plain image is placed, so each gets its one sentence.
+ */
+export function emptyCanvasDropOverlayMeta(
+  hasDocument: boolean,
+  drag?: { readonly count: number; readonly type: string } | null,
+): EmptyCanvasDropOverlayMeta {
+  if (drag && drag.count > 1) {
+    const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
+    return { ariaLabel: label, label };
+  }
+  if (hasDocument && drag && drag.type.startsWith('image/') && !LAYERED_IMAGE_TYPE.test(drag.type)) {
+    const label = 'Drop to place as a layer';
+    return { ariaLabel: label, label };
+  }
+
   if (hasDocument) {
     return {
       ariaLabel: 'Drop image to place as a layer, or drop GIMPshop project to open it',
