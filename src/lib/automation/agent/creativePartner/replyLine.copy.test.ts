@@ -37,6 +37,7 @@ it.each([
   [COPY.splitTone(false, '10%'), 'Warm highlights and cool shadows, 10%'],
   [COPY.splitTone(true, '10%'), 'Cool highlights and warm shadows, 10%'],
   [COPY.lessColor('yellow'), 'Less yellow'],
+  [COPY.skipped(['add a border']), 'One part wasn’t applied here.'],
   [COPY.skipped(['add a border', 'remove a sign']), 'Some parts weren’t applied here.'],
   [COPY.skipped(['add a border']), 'One part wasn’t applied here.'],
   [COPY.atLimit(['warmth', 'contrast']), 'That’s as far as I can take warmth and contrast here.'],
