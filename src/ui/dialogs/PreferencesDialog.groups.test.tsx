@@ -117,22 +117,22 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByText('Foreground')).toBeNull();
   });
 
-  it('closes from both the pinned Done primary button and the header close control', () => {
+  it('closes from both the pinned quiet Close button and the header close control', () => {
     const onOpenChange = vi.fn();
     renderPreferences(true, vi.fn(), vi.fn(), onOpenChange);
 
-    const done = screen.getByRole('button', { name: 'Done' });
-    expect(done.className).toContain('bg-action');
-    expect(screen.getByRole('button', { name: /close/iu })).toBeTruthy();
+    const done = screen.getByRole('button', { name: 'Close' });
+    expect(done.className).not.toContain('bg-action');
+    expect(screen.getByRole('button', { name: /^Close Preferences/u })).toBeTruthy();
     fireEvent.click(done);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('renders Reset Workspace and Done as accessible buttons and omits Reset Colors', () => {
+  it('renders Reset Workspace and Close as accessible buttons and omits Reset Colors', () => {
     renderPreferences();
 
     expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 

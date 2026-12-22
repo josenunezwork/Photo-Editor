@@ -24,7 +24,7 @@ Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. Yo
 In the desktop app **Cmd+,** opens **Accounts** instead, so the menu row shows no key there and
 Keyboard Shortcuts lists the key as **Accounts**.
 
-The dialog is titled **Preferences**. Close it with **Done** in the footer, the **✕** in the header
+The dialog is titled **Preferences**. Close it with **Close** in the footer, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 

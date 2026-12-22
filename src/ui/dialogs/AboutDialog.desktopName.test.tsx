@@ -58,11 +58,11 @@ describe('About dialog name', () => {
     expect(text).not.toContain('GEGL');
     expect(text).toContain("Blend modes, colour tools, filters and selections follow GIMP's behaviour, and adjustments stay editable.");
   });
-  it('closes when Done is clicked in the footer', () => {
+  it('closes when Close is clicked in the footer', () => {
     host.value = { keys: null, accounts: null };
     const onOpenChange = vi.fn();
     render(<AboutDialog open onOpenChange={onOpenChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

@@ -207,7 +207,8 @@ describe('ShortcutsDialog dialogParts visual language', () => {
       expect(heading.className).toContain('text-[11px]');
     }
 
-    const doneButton = screen.getByRole('button', { name: 'Done' });
+    const doneButton = screen.getByRole('button', { name: 'Close' });
+    expect(doneButton.className).not.toContain('bg-action');
     await user.click(doneButton);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
