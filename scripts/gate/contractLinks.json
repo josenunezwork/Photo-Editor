@@ -15,6 +15,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/primitives/Spot.test.tsx",
+      "reason": "Scans UI sources so an empty state names a spot illustration and the drawings stay in one lazy module.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],
