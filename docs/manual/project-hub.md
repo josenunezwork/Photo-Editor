@@ -232,6 +232,23 @@ account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*)
 This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
+### Brand Kits
+
+A brand kit keeps what a shop reuses: a logo, up to eight colors, a heading font and a body font, and one
+saved look to start a set from. Open it from **Brand Kits** in the Projects toolbar, from a project's
+options menu, or from **File ▸ Brand Kits…** (also in Search Commands) anywhere in the app.
+
+- **Logo** and **Logo for Dark Backgrounds** take a PNG, JPEG, WebP or SVG, dropped or chosen. Files up to
+  20 MB and 8192 pixels are accepted (an SVG up to 1 MB); the kit keeps a PNG no larger than 2048 pixels and
+  2 MB, without the file's name or metadata. An SVG is kept as a picture.
+- **Heading Font** and **Body Font** come from the Text tool's list, and then come first in it.
+- With a photo open, **Place Logo** puts the logo on it as its own layer, in the middle at up to 40% of the
+  photo's width or height. A kit with both logos asks which one.
+
+Kits stay on this device: project backups, cloud backup and Ask never include them. **Save to File…** writes the
+name, colors, fonts and look to a `.brand-kit.json` file and leaves the logo out. Deleting a kit deletes its
+logos; a logo already placed on a photo is that photo's layer and stays.
+
 **Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
 Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted

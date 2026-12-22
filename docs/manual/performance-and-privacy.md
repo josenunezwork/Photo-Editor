@@ -257,6 +257,7 @@ silently sweeps these stores.
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
+| `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
 
 ### Library budgets
 
@@ -284,7 +285,7 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
-`gimpshop.recentColors.v1`,
+`gimpshop.recentColors.v1`, `gimpshop.brandKits.v1` (brand kits: names, colors, fonts and looks),
 `gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 
 ### The device-storage meter

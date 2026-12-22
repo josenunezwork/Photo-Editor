@@ -170,6 +170,9 @@ document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
 
+A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **File ▸ Brand Kits…**, then
+**Place Logo**.
+
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping

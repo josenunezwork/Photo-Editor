@@ -49,6 +49,7 @@ export const PROJECT_DETAIL_COPY = {
   runRecipe: 'Apply Recorded Steps…',
   /** Unlike Run Automation… below it, this writes versions as it runs, but only for photos its steps change. */
   runRecipeDetail: 'Saves a new version of each photo it changes, as it runs',
+  brandKits: 'Brand Kits…',
   recipeHistory: 'Project Activity…',
   recipeNeedsPhotos: 'Add photos before applying recorded steps',
   recipeIngestBusy: 'Finish adding files before applying recorded steps',

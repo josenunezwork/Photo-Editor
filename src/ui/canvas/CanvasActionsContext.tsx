@@ -194,6 +194,8 @@ export interface OpenImageFileOptions {
   recordRecent?: boolean;
   /** The image came from the clipboard, so `pastePlacement` decides where it lands. */
   pasted?: boolean;
+  /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */
+  placeWithin?: number;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */

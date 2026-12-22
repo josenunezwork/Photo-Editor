@@ -940,7 +940,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { viewport, canvasSize } = useEditorStore.getState();
       const placement = options.pasted
         ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
-        : centredPlacement(currentDocument, layer.size);
+        : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
