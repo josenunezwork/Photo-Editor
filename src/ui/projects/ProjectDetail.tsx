@@ -86,6 +86,7 @@ import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
+import { useProjectGridMarquee } from './useProjectGridMarquee';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
@@ -1246,6 +1247,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
+  });
+  const marqueeRef = useProjectGridMarquee({
+    // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
+    pane: tileCull.paneRef, enabled: !working && askResults === null, selecting: selection.enabled, selected: selection.ids,
+    photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
+    select: selection.replace,
   });
   useProjectGridUndo({
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
@@ -4460,6 +4467,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             className="min-w-0" key={ref.id} role="listitem">{renderGridTile(ref)}</div>)}
         </div>
       </>)}
+      {/* Placed and shown by `useProjectGridMarquee`, never by a render. */}
+      <div aria-hidden="true" className="pointer-events-none absolute z-10 rounded-sm border border-accent bg-accent-veil" data-project-marquee="" hidden ref={marqueeRef} />
 
       <ProjectDocumentSelectionToolbar
         onAddToProject={opener => {

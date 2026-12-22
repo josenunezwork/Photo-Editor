@@ -208,3 +208,23 @@ export function projectGridVisibleRange(layout: ProjectGridLayout, top: number, 
   if (overlapStart >= 0) return { startRow: overlapStart, endRow: overlapEnd };
   return { startRow: first, endRow: first + 1 };
 }
+
+/** The photos whose tile a box touches, in the grid's own coordinates, whether or not their rows are mounted. */
+export function projectGridIndexesInBox(
+  layout: ProjectGridLayout,
+  count: number,
+  width: number,
+  box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+  gap = PROJECT_GRID_GAP,
+): number[] {
+  const stride = (width + gap) / layout.columns;
+  const found: number[] = [];
+  for (let row = Math.max(0, rowAfter(layout.offsets, layout.rows, box.top) - 1); row < layout.rows && layout.offsets[row] < box.bottom; row += 1) {
+    if (layout.offsets[row + 1] - gap <= box.top) continue;
+    for (let column = 0; column < layout.columns; column += 1) {
+      const index = row * layout.columns + column;
+      if (index < count && column * stride < box.right && (column + 1) * stride - gap > box.left) found.push(index);
+    }
+  }
+  return found;
+}

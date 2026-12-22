@@ -517,7 +517,15 @@ export function ProjectProductFamiliesGrid({
       return true;
     },
     groups: () => sections.map(section => section.photos.map(photo => photo.id)),
-  }), [layout.photoRows, revealPhoto, sections]);
+    photosInBox: box => {
+      const pane = paneRef.current;
+      const body = sectionRef.current?.querySelector('[data-product-family-body]');
+      if (!pane || !body) return [];
+      // Every group's rows start at the same left edge; their tops are already in the pane's content coordinates.
+      const left = body.getBoundingClientRect().left - pane.getBoundingClientRect().left - pane.clientLeft + pane.scrollLeft;
+      return productFamilyPhotosInBox(layout, sections, { left, width: tileSize.width, gap: id => metrics.get(id)?.gap ?? 8 }, box);
+    },
+  }), [layout, metrics, revealPhoto, sections, tileSize.width]);
   useLayoutEffect(() => { consumedHit.current = null; }, [projectId]);
   useLayoutEffect(() => {
     if (hit === null || hit === consumedHit.current || layout.photoRows.has(hit) || !photoIdCounts.has(hit)) return;

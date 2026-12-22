@@ -519,6 +519,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: adding ? new Set([id]) : new Set<string>(),
       };
     }),
+    /** The whole selection at once, as a dragged box sets it; leaves Select mode as it is. */
+    replace: (next: ReadonlySet<string>, anchorId: string | null) => setSelection(value => ({
+      ...value, ids: new Set(next), anchorId, rangeIds: new Set<string>(),
+    })),
     selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
       if (shown.length === 0) return value;
       return {

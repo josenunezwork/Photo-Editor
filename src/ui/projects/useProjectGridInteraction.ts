@@ -2,9 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
-  isMostlySquareProject, projectGridColumns, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
+  isMostlySquareProject, projectGridColumns, projectGridIndexesInBox, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
   type ProjectGridLayout, type ProjectGridRange,
 } from './projectGridViewState';
+import type { MarqueeBox } from './useProjectGridMarquee';
 import { lastProjectTileSpot, projectSpotLanding, projectSpotNeighbour, projectTileSpotInFlatGrid, projectTileTarget, type ProjectTileSpot } from './projectTileSpot';
 
 interface GridPorts {
@@ -637,6 +638,19 @@ export function useProjectGridInteraction(ports: GridPorts) {
     revealPhoto,
     /** Scrolls a shown photo to the top of the view and focuses it, without selecting it. A saved scroll still waiting to be restored gives way. */
     landOnPhoto,
+    /** Photos of the flat grid whose tile a selection box touches, mounted or not. */
+    photosInBox: (box: MarqueeBox): readonly string[] => {
+      const pane = ports.pane.current;
+      const element = gridRef.current;
+      const { layout: current, shown } = latest.current;
+      if (!pane || !element || !current) return [];
+      const paneRect = pane.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      const left = rect.left - paneRect.left - pane.clientLeft + pane.scrollLeft;
+      const top = rect.top - paneRect.top - pane.clientTop + pane.scrollTop;
+      return projectGridIndexesInBox(current, shown.length, element.clientWidth,
+        { left: box.left - left, right: box.right - left, top: box.top - top, bottom: box.bottom - top }).map(index => shown[index]!.id);
+    },
     isRevealing: (id: string) => pendingReveal.current?.id === id,
     beginRename,
     returnToPhoto,
