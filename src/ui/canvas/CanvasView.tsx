@@ -11712,7 +11712,7 @@ export function CanvasView() {
       }) : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <div
-          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
+          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[11px] font-medium tracking-normal text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
           data-effect-comparison-label="before"
           style={{
             left: (comparisonGeometry.visibleDocumentRect.left + comparisonGeometry.visibleDocumentRect.right) * 0.5,
@@ -11726,7 +11726,7 @@ export function CanvasView() {
         <>
           {comparisonGeometry.beforeRect.width >= 104 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="before"
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
@@ -11738,7 +11738,7 @@ export function CanvasView() {
           ) : null}
           {comparisonGeometry.afterRect.width >= 72 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="after"
               style={{
                 right: canvasSize.width - comparisonGeometry.afterRect.right + 8,
@@ -11978,7 +11978,7 @@ export function CanvasView() {
         ports={editorGuardPorts}
       /></Suspense> : null}
       <div
-        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
         hidden
         ref={healEdgeReadoutRef}
