@@ -3125,27 +3125,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onShowAll: () => photoQuery.change({ lookState: 'any' }),
     onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
   };
-  // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
-  // behind one line; Show Look reveals it for the rest of this selection.
-  const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
-  useEffect(() => { if (!selectionBarVisible) setLookRevealedForSelection(false); }, [selectionBarVisible]);
-  // Only while something is selected: with Select Photos on and nothing chosen (as right after Leave Alone), the strip
-  // shows, so the person sees its count drop at once.
-  const lookHiddenForSelection = lookProposalShown && selection.ids.size > 0 && !lookRevealedForSelection;
-  const lookProposalRegionRef = useRef<HTMLDivElement | null>(null);
-  const showLookRef = useRef<HTMLButtonElement | null>(null);
-  const focusLookOnReveal = useRef(false);
-  useLayoutEffect(() => {
-    const region = lookProposalRegionRef.current;
-    if (!region) return;
-    if (lookHiddenForSelection) {
-      if (region.contains(document.activeElement)) showLookRef.current?.focus({ preventScroll: true });
-    } else if (focusLookOnReveal.current) {
-      focusLookOnReveal.current = false;
-      region.querySelector<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
-        ?.focus({ preventScroll: true });
-    }
-  }, [lookHiddenForSelection]);
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
@@ -4269,21 +4248,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>)}
       </section> : null}
 
-      {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
-      {lookHiddenForSelection && !lookFolded && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
-        <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
-        <button className={SECONDARY}
-          onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
-      </div> : null}
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
-          onClick={() => { setLookFoldedFor(null); if (lookHiddenForSelection) setLookRevealedForSelection(true); }} type="button">{ASK_SET_GRID_COPY.showLook}</button>
+          onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready}
+        modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense> : null}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -4301,12 +4274,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
-      {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
+      {/* The row keeps its height while it has nothing to say. A click on a photo fills it, and photos that moved then
+          put a double click's second press on something else, so the photo never opened. */}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
       {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
         // The line carries no side padding of its own: this seat puts its text on the strip's text edge.
-        ? <div className="px-3" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
+        ? <div className="min-h-7 px-3" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
@@ -4588,7 +4562,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             const first = grid.window.start + offset * grid.window.columns;
             return <ProjectGridRow end={Math.min(first + grid.window.columns, grid.window.start + grid.window.items.length)} gridId={gridId}
               key={first} row={Math.floor(first / grid.window.columns)} start={first} />;
-        onOpenOne={onlySelected ? opener => openGridPhoto(onlySelected, opener) : undefined}
           })}
           {grid.window.items.map((ref, offset) => <div aria-colindex={(offset % grid.window.columns) + 1} className="min-w-0"
             id={projectGridCellId(gridId, grid.window.start + offset)} key={ref.id} role="gridcell">{renderGridTile(ref)}</div>)}
@@ -4614,6 +4587,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
           snapshotOpen.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
+        onOpenOne={onlySelected ? opener => openGridPhoto(onlySelected, opener) : undefined}
         inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
         onInspect={selection.toggleInspection}
         onCreateProject={opener => {
