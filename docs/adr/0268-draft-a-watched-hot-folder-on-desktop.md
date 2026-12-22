@@ -57,3 +57,6 @@ Decided by the lane under the owner's delegation. The record now matches the app
 - **The counts say what happened.** `Could not add` counts only photos that are not in the project. A photo that was added
   but whose look failed to start is `Added, look did not start`. A photo the person removed from the project counts as
   neither; one that comes back is counted again, and its Keep is saved. The ledger's format does not change.
+- **A project in Recently deleted gets no unattended work.** Deleting it (lane mb-s12-r6) pauses its watched folder with
+  that reason: no photo is read or added, no run is submitted, and nothing is written to the output folder, the ledger
+  included. Restoring the project starts nothing; the person presses `Resume`. A run already submitted carries on.

@@ -88,6 +88,7 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
     const hf = createHotFolder(config(), {
       folders: fake.asSection(),
       isIngestable: (name) => name.endsWith('.jpg'),
+      projectDeleted: () => false,
       addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
       runLook: async () => 'started',
       photoHead: () => 'h1',
@@ -127,6 +128,7 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
     const hf = createHotFolder(config(), {
       folders: fake.asSection(),
       isIngestable: (name) => name.endsWith('.jpg'),
+      projectDeleted: () => false,
       addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
       runLook: async (ids) => {
         runLookCalls.push([...ids]);
@@ -182,6 +184,7 @@ describe('hotFolder — a watcher that ends without a word', () => {
     const hf = createHotFolder(config(), {
       folders: fake.asSection(),
       isIngestable: name => name.endsWith('.jpg'),
+      projectDeleted: () => false,
       addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
       runLook: async () => 'not-turned-on',
       photoHead: () => 'h1',

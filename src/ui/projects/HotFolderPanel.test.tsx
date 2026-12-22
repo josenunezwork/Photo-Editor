@@ -186,6 +186,7 @@ describe('HotFolderPanel', () => {
     [{ kind: 'paused', reason: 'gone' }, 'Missing'],
     [{ kind: 'paused', reason: 'failed' }, 'Stopped'],
     [{ kind: 'paused', reason: 'person' }, 'Paused'],
+    [{ kind: 'paused', reason: 'project-deleted' }, 'Paused'],
     [{ kind: 'watching' }, 'Watching'],
   ] as const)('names the state beside the folder: %o', async (status, label) => {
     runAs({ ...status, ...counts });
@@ -204,6 +205,15 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'paused', reason: 'person', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain('New photos in “Old”, and results you keep, wait until you resume.');
+  });
+
+  it('says why a folder is idle after its project was deleted and restored', async () => {
+    const status = { kind: 'paused', reason: 'project-deleted', ...counts, waiting: 0, asking: 0 } as const;
+    expect(hotFolderLaunchLabel(status)).toBe(COPY.launchPaused);
+    runAs(status);
+    await openRunningPanel(COPY.launchPaused);
+    expect(screen.getByRole('dialog').textContent).toContain('Watching “Old” stopped when this project was deleted. Nothing is added, run or saved until you resume.');
+    expect(screen.getByRole('button', { name: COPY.resume })).toBeTruthy();
   });
 
   it('does not offer the picker for other pauses', async () => {
@@ -459,8 +469,8 @@ describe('HotFolderPanel one-click switch', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('resumes one the person paused, and only on their click', async () => {
-    show({ kind: 'paused', reason: 'person', ...counts });
+  it.each(['person', 'project-deleted'] as const)('resumes one paused with nothing to put right, and only on their click: %s', async (reason) => {
+    show({ kind: 'paused', reason, ...counts });
     expect(start).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.resumeWatching })); });
     expect(start).toHaveBeenCalledTimes(1);
@@ -549,6 +559,24 @@ describe('a watched folder\'s run', () => {
     expect(submit).not.toHaveBeenCalled();
     expect(await events('run-started')).toHaveLength(0);
     expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('starts nothing for a deleted project, or one deleted while the photos are being read, and shows no failure', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    const [live] = fake.projects as Record<string, unknown>[];
+    const port = deps();
+    expect(port.projectDeleted()).toBe(false);
+    fake.projects = [{ ...live, deletedAt: 1 }];
+    expect(port.projectDeleted()).toBe(true);
+    expect(await port.runLook(ids, () => true)).toBe('not-turned-on');
+    expect(fake.submissionPolicies).toEqual([]);
+    fake.projects = [live];
+    fake.whileReading = async () => { fake.projects = [{ ...live, deletedAt: 1 }]; };
+    expect(await port.runLook(ids, () => true)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+    fake.projects = [];
+    expect(port.projectDeleted()).toBe(true);
   });
 
   it('submits nothing when the person unticks while the photos are being read', async () => {

@@ -39,7 +39,7 @@ import {
   DialogStatRow,
 } from '@/ui/primitives/dialogParts';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
-import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
+import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
@@ -94,6 +94,7 @@ function findEnabledLooksLauncher(): HTMLButtonElement | null {
 
 const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
+const projectDeleted = (projectId: string): boolean => { const project = currentProject(projectId); return !project || project.deletedAt !== undefined; };
 
 /** A kept result changes the photo's head; the hot folder compares this key to the one it saw on add. */
 function headOf(ref: LibraryDocumentRef): string {
@@ -145,6 +146,7 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
   return {
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
+    projectDeleted: () => projectDeleted(projectId),
     addPhoto,
     // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
     reshot: reshotPort(projectId),
@@ -166,7 +168,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       }).map(item => item.documentId));
       recordKeptFiles(stale.size === 0 ? project : { ...project, documents: project.documents.filter(ref => !stale.has(ref.id)) }, written);
     },
-    async runLook(documentIds, watching) {
+    async runLook(documentIds, folderWatching) {
+      // In Recently deleted nothing starts, whoever asks. `not-turned-on`, never `failed`: the photos wait as they are.
+      const watching = () => folderWatching() && !projectDeleted(projectId);
+      if (!watching()) return 'not-turned-on';
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
@@ -453,7 +458,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
   const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'failed');
   const stateLabel = status.kind === 'watching' ? UI.stateWatching
     : status.kind === 'paused' && status.reason === 'gone' ? UI.stateMissing
-      : status.kind === 'paused' && status.reason !== undefined && status.reason !== 'person' ? UI.stateStopped : UI.statePaused;
+      : status.kind === 'paused' && !hotFolderResumable(status.reason) ? UI.stateStopped : UI.statePaused;
 
   // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
   const chooseAgain = async () => {
@@ -477,7 +482,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
   const countsUnknown = status.kind === 'paused' && noPhotos
     && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
 
-  const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
+  const switchable = status.kind === 'watching' || (status.kind === 'paused' && hotFolderResumable(status.reason));
   const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
 
   return (

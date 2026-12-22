@@ -96,6 +96,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
   const deps: HotFolderDeps = {
     folders: folder.section,
     isIngestable,
+    projectDeleted: () => false,
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
       added.push(file.name);
@@ -119,6 +120,103 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
   };
   return { folder, hot, deps, added, runs, heads, tick, timers };
 }
+
+describe('a deleted project', () => {
+  const trash = (extra: Partial<HotFolderDeps> = {}) => {
+    const state = { deleted: false };
+    const h = harness(undefined, { extra: { projectDeleted: () => state.deleted, ...extra } });
+    h.folder.put('a.jpg', 'aaa');
+    return { ...h, state };
+  };
+  const stopped = { kind: 'paused', reason: 'project-deleted' };
+
+  it('reads, adds and writes nothing, and only a Resume after the restore starts it again', async () => {
+    const h = trash();
+    await h.hot.start();
+    h.state.deleted = true;
+    await h.tick();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect(h.folder.watching).toBe(false);
+    h.state.deleted = false;
+    h.folder.emit(['a.jpg']);
+    h.hot.recheck();
+    await h.hot.collectKept();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect([h.folder.reads, h.added, h.runs, h.folder.writes]).toEqual([[], [], [], []]);
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+  });
+
+  it('does not start, not even by Resume', async () => {
+    const h = trash();
+    h.state.deleted = true;
+    await h.hot.start();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect(h.folder.watching).toBe(false);
+    expect(h.timers).toEqual([]);
+  });
+
+  it('a photo refused because the project was deleted is new again after a Resume, not failed', async () => {
+    let refuse = true;
+    const h = trash({ addPhoto: async () => {
+      if (!refuse) return { kind: 'added', documentId: 'doc1', head: 'h0' };
+      h.state.deleted = true;
+      return { kind: 'failed' };
+    } });
+    h.heads.set('doc1', 'h0');
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ ...stopped, failed: 0 });
+    expect(h.folder.writes).toEqual([]);
+    h.state.deleted = false;
+    refuse = false;
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+  });
+
+  it('starts no run and writes no record when it is deleted after its photos were added', async () => {
+    const h = trash({ addPhoto: async () => { h.state.deleted = true; return { kind: 'added', documentId: 'doc1', head: 'h0' }; } });
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([]);
+    expect(h.folder.writes).toEqual([]);
+  });
+
+  it('tells a run still reading photos to stop, and a restore meanwhile does not let it go on', async () => {
+    const seen: boolean[] = [];
+    const h = trash({ runLook: async (_ids, watching) => {
+      seen.push(watching());
+      h.state.deleted = true;
+      seen.push(watching());
+      h.state.deleted = false;
+      seen.push(watching());
+      return 'not-turned-on';
+    } });
+    await h.hot.start();
+    await h.tick();
+    expect(seen).toEqual([true, false, false]);
+    expect(h.hot.status()).toMatchObject(stopped);
+  });
+
+  it('writes no kept result, also when it is deleted while the result is exported; a Resume writes it', async () => {
+    const h = trash({ exportPhoto: async () => { if (!restored) h.state.deleted = true; return new File(['r'], 'out.png'); } });
+    let restored = false;
+    await h.hot.start();
+    await h.tick();
+    const before = h.folder.writes.length;
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.folder.writes).toHaveLength(before);
+    expect(h.hot.status()).toMatchObject(stopped);
+    h.state.deleted = false;
+    restored = true;
+    await h.hot.start();
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+  });
+});
 
 describe('hot folder', () => {
   it('adds and runs a new photo once, after two listings agree on it', async () => {
