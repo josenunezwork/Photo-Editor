@@ -181,7 +181,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop, MAX_STRAIGHTEN } from '@/tools/cropGeometry';
+import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop, MAX_STRAIGHTEN } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -190,6 +190,7 @@ import {
   cornersWithMovedCorner,
   cornersScaledFromHandle,
   cropCursorClass,
+  cropPressTurns,
   cursorClassForTransformHandle,
   hitCropTarget,
   hitTransformHandle,
@@ -2543,12 +2544,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (syncModifierKeys(false, false)) {
         refreshMarqueeForModifiers(false, false);
       }
-      // The release of a Draw Horizon line may never arrive: put its angle back now.
+      // The release of a Draw Horizon line or a turn may never arrive: put its angle back now.
       const live = interactionRef.current;
-      if (live?.type === 'crop' && live.horizon) {
+      const held = live?.type === 'crop' ? live.horizon ?? live.turn : undefined;
+      if (live?.type === 'crop' && held) {
         const container = containerRef.current;
-        if (container?.hasPointerCapture?.(live.horizon.pointerId)) container.releasePointerCapture(live.horizon.pointerId);
-        const next = { ...live, angle: live.horizon.baseAngle, horizon: undefined };
+        if (container?.hasPointerCapture?.(held.pointerId)) container.releasePointerCapture(held.pointerId);
+        const next = { ...live, angle: held.baseAngle, horizon: undefined, turn: undefined };
         interactionRef.current = next;
         setInteraction(next);
       }
@@ -7052,6 +7054,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (started) setCropHoverTarget(target);
         return;
       }
+      if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
+        if (startRectPointer(event, {
+          ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
+        })) setCropHoverTarget('turn');
+        return;
+      }
     }
 
     const transformLayer = activeTool === 'transform' ? activeRasterLayer(document) : null;
@@ -7843,7 +7851,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             // Draw Horizon: a press anywhere draws the line, so no resize cursor.
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-          return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+          if (!rectHasArea(cropRect)) return null;
+          return hitCropTarget(cropRect, docPoint, viewport.zoom) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? 'turn' : null);
         })()
       : null;
 
@@ -8028,6 +8037,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ? clampNumber(interaction.horizon.baseAngle + horizonCorrection(interaction.horizon.start, docPoint), -MAX_STRAIGHTEN, MAX_STRAIGHTEN)
         : undefined;
       setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint, proposed } });
+      event.preventDefault();
+      return;
+    }
+
+    if (document && interaction?.type === 'crop' && interaction.turn?.pointerId === event.pointerId) {
+      const { baseAngle, start } = interaction.turn;
+      setInteraction({ ...interaction, current: docPoint, angle: cropTurnAngle(baseAngle, start, docPoint, document, event.shiftKey) });
       event.preventDefault();
       return;
     }
@@ -8568,11 +8584,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    // A Draw Horizon line that did not end in a release on the Crop tool puts
-    // back the angle it started from; the box stays.
-    if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId
+    // A Draw Horizon line or a turn that did not end in a release on the Crop
+    // tool puts back the angle it started from; the box stays.
+    const heldTurn = interaction?.type === 'crop' ? interaction.horizon ?? interaction.turn : undefined;
+    if (interaction?.type === 'crop' && heldTurn?.pointerId === event.pointerId
       && (cancelled || event.type !== 'pointerup' || activeTool !== 'crop')) {
-      setInteraction({ ...interaction, angle: interaction.horizon.baseAngle, horizon: undefined });
+      setInteraction({ ...interaction, angle: heldTurn.baseAngle, horizon: undefined, turn: undefined });
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       return;
     }
@@ -8726,6 +8743,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const { proposed } = interaction.horizon;
         setInteraction(proposed === undefined ? { ...interaction, horizon: undefined } : { ...interaction, angle: proposed, horizon: undefined, drawHorizon: false });
       }
+      if (interaction.turn?.pointerId === event.pointerId) setInteraction({ ...interaction, turn: undefined });
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
       const drag = interaction.drag?.pointerId === event.pointerId ? interaction.drag : null;
       const isClick = drag && (drag.kind === 'draw'
@@ -9043,15 +9061,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      // Draw Horizon: Escape mid-line drops the line and its angle; Escape
-      // while armed leaves the mode. The box stays either way.
+      // Escape mid-line or mid-turn puts the angle back; Escape while Draw
+      // Horizon is armed leaves the mode. The box stays either way.
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
-        && interaction?.type === 'crop' && (interaction.horizon || interaction.drawHorizon)) {
-        const horizon = interaction.horizon;
+        && interaction?.type === 'crop' && (interaction.horizon || interaction.turn || interaction.drawHorizon)) {
+        const held = interaction.horizon ?? interaction.turn;
         const cropContainer = containerRef.current;
-        if (horizon && cropContainer?.hasPointerCapture(horizon.pointerId)) cropContainer.releasePointerCapture(horizon.pointerId);
-        const next = horizon
-          ? { ...interaction, angle: horizon.baseAngle, horizon: undefined }
+        if (held && cropContainer?.hasPointerCapture(held.pointerId)) cropContainer.releasePointerCapture(held.pointerId);
+        const next = held
+          ? { ...interaction, angle: held.baseAngle, horizon: undefined, turn: undefined }
           : { ...interaction, drawHorizon: false };
         interactionRef.current = next;
         setInteraction(next);
@@ -9387,7 +9405,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => setWheelTarget(null);
   }, [containerRef, setWheelTarget]);
 
-  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
+  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.turn ? 'turn' : interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'

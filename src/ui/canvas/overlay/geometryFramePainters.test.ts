@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { cropHandlePoint } from '@/ui/canvas/geometry/rectTransform';
 
-import { cropGripPaths, drawCropFrame } from './geometryFramePainters';
+import { cropGripPaths, drawCropFrame, drawCropGrid } from './geometryFramePainters';
 
 const box = { x: 10, y: 20, w: 300, h: 200 };
 
@@ -48,4 +48,12 @@ describe('crop frame', () => {
     }
     expect(strokes.filter((stroke) => stroke.ink === '#ffffff' && stroke.width === 5)).toHaveLength(1);
   });
+});
+
+it('draws thirds, and a finer grid while the photo turns', () => {
+  for (const [mode, lines] of [['rest', 4], ['dragging', 4], ['turning', 16]] as const) {
+    const { context } = recordingContext();
+    drawCropGrid(context, box, mode);
+    expect(context.moveTo).toHaveBeenCalledTimes(lines);
+  }
 });

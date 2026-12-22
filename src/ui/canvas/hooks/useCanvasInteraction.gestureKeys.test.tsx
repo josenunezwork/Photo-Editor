@@ -667,6 +667,29 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     expect(crop(canvas)).toMatchObject({ rect: box, drawHorizon: false, horizon: false });
   });
 
+  it('turns the photo from outside a corner or off the photo, keeps the box, and Escape puts the angle back', () => {
+    const canvas = openCrop({ rect: box });
+    pointer(canvas, 'pointermove', [50, 5]);
+    expect(canvas.dataset.cursor).not.toContain('cursor-transform-rotate');
+    for (const start of [[95, 90], [120, 50]] as const) {
+      pointer(canvas, 'pointermove', start);
+      expect(canvas.dataset.cursor).toContain('cursor-transform-rotate');
+      pointer(canvas, 'pointerdown', start);
+      pointer(canvas, 'pointermove', [start[0], start[1] + 8]);
+      const turned = crop(canvas)!;
+      expect(turned.angle).toBeGreaterThan(0.05);
+      expect(turned.rect).toEqual(box);
+      key({ key: 'Escape' });
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+      pointer(canvas, 'pointerup', [start[0], start[1] + 8]);
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+    }
+    pointer(canvas, 'pointerdown', [120, 50]);
+    pointer(canvas, 'pointermove', [120, 90]);
+    pointer(canvas, 'pointerup', [120, 90]);
+    expect(crop(canvas)?.angle).toBeCloseTo(29.7 * Math.PI / 180);
+  });
+
   it('drawing a new box keeps the photo as turned as it was', () => {
     const canvas = openCrop({ angle: 0.05 });
     pointer(canvas, 'pointerdown', [50, 10]);

@@ -458,7 +458,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -5167,28 +5167,20 @@ export function CanvasView() {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect, interaction.drag !== undefined);
+          const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
+          drawCropShield(cropRect, turning || interaction.drag !== undefined);
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
           const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
-          context.beginPath();
-          context.moveTo(a.x + w / 3, a.y);
-          context.lineTo(a.x + w / 3, a.y + h);
-          context.moveTo(a.x + (w * 2) / 3, a.y);
-          context.lineTo(a.x + (w * 2) / 3, a.y + h);
-          context.moveTo(a.x, a.y + h / 3);
-          context.lineTo(a.x + w, a.y + h / 3);
-          context.moveTo(a.x, a.y + (h * 2) / 3);
-          context.lineTo(a.x + w, a.y + (h * 2) / 3);
-          context.stroke();
+          drawCropGrid(context, { x: a.x, y: a.y, w, h }, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
           drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
             drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end);
           }
+          if (interaction.turn) drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current));
         }
       } else if (interaction?.type === 'transform') {
         const corners = interaction.corners ?? null;
@@ -11367,6 +11359,9 @@ export function CanvasView() {
         onConstrainChange={(constrain) => {
           useCropSession.setState({ constrain });
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onTurning={(turning) => {
+          setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
         }}
         onDrawHorizon={() => {
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);

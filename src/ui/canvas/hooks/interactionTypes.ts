@@ -331,6 +331,10 @@ interface RectInteraction {
    * the photo keeps still until then, or the edge being traced would turn away from the pointer. Unset while too short.
    */
   horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; proposed?: number };
+  /** The straighten slider is held, which shows the fine grid. */
+  turning?: boolean;
+  /** A drag beside the crop box that turns the photo; Escape puts baseAngle back. */
+  turn?: { pointerId: number; start: LocalPoint; baseAngle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

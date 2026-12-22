@@ -8,6 +8,18 @@ import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 /** Straighten turns a photo at most this far either way. */
 export const MAX_STRAIGHTEN = Math.PI / 4;
 
+/**
+ * The straighten angle while a drag beside the box swings round the middle of the photo, the point it turns about.
+ * Whole tenths of a degree, so the readout is exactly what is kept; Shift stops on every 15°.
+ */
+export function cropTurnAngle(baseAngle: number, start: PointShape, current: PointShape, size: { width: number; height: number }, shiftKey: boolean): number {
+  const from = Math.atan2(start.y - size.height / 2, start.x - size.width / 2);
+  const swing = Math.atan2(current.y - size.height / 2, current.x - size.width / 2) - from;
+  const turned = baseAngle + Math.atan2(Math.sin(swing), Math.cos(swing));
+  const step = Math.PI / (shiftKey ? 12 : 1800);
+  return Math.max(-MAX_STRAIGHTEN, Math.min(MAX_STRAIGHTEN, Math.round(turned / step) * step)) || 0;
+}
+
 export function horizonCorrection(start: PointShape, end: PointShape): number {
   if (Math.hypot(end.x - start.x, end.y - start.y) < 2) return 0;
   let angle = Math.atan2(end.y - start.y, end.x - start.x);

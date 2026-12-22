@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, cropTurnAngle, documentForCropRotation, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -146,4 +146,12 @@ describe('dragging a crop', () => {
     expect(resizedCropRect(base, 20, 10, 'se', { ...free, altKey: true })).toEqual({ x: 230, y: 140, w: 140, h: 100 });
     expect(resizedCropRect({ ...base, x: 20 }, 300, 0, 'e', { ...free, altKey: true })).toEqual({ x: 0, y: 150, w: 140, h: 80 });
   });
+});
+
+it('turns with the pointer round the middle of the photo, in tenths, up to 45° and across the ±180° seam', () => {
+  const size = { width: 200, height: 200 }, degrees = (radians: number) => radians * 180 / Math.PI;
+  expect(degrees(cropTurnAngle(0, { x: 200, y: 100 }, { x: 200, y: 110 }, size, false))).toBeCloseTo(5.7);
+  expect(degrees(cropTurnAngle(0, { x: 0, y: 99 }, { x: 0, y: 101 }, size, false))).toBeCloseTo(-1.1);
+  expect(degrees(cropTurnAngle(0, { x: 200, y: 100 }, { x: 100, y: 200 }, size, false))).toBeCloseTo(45);
+  expect(degrees(cropTurnAngle(0.1, { x: 200, y: 100 }, { x: 200, y: 120 }, size, true))).toBeCloseTo(15);
 });
