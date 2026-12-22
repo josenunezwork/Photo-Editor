@@ -18,12 +18,13 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  SquareDashed,
   ExternalLink,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
-import { Brush, Eraser, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
+import { Brush, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
 import {
   Fragment,
   memo,
@@ -2454,8 +2455,9 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
     return Layers;
   }
 
+  // The Layers panel's add-mask button; the Eraser's glyph made a mask step read as an erase.
   if (icon === 'mask') {
-    return Eraser;
+    return SquareDashed;
   }
 
   if (icon === 'adjustment') {
