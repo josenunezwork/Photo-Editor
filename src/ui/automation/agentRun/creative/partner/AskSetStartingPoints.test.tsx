@@ -113,6 +113,10 @@ describe('AskSetStartingPoints', () => {
     cleanup();
     expect(render(<AskSetStartingPoints label={null} sendable={false} onChoose={vi.fn()} renderChip={pick} />).container
       .querySelector('[data-ask-set-starters]')).toBeNull();
+    cleanup();
+    // The Ideas rows offer the same jobs, so one of the two shows at a time.
+    expect(render(<AskSetStartingPoints label={null} sendable ideasOpen onChoose={vi.fn()} renderChip={pick} />).container
+      .querySelector('[data-ask-set-starters]')).toBeNull();
   });
 
   it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', async () => {
