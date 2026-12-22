@@ -10,6 +10,10 @@ it('says a plain photo by its name alone', () => {
   expect(projectTileSpokenName(photo())).toBe('mug-03');
 });
 
+it('says its place in the grid right after a name another photo shares', () => {
+  expect(projectTileSpokenName(photo(), { nameNumber: 4, lookState: 'kept' })).toBe('mug-03, #4, kept');
+});
+
 it('says that a ready result is not kept yet, and a kept one is', () => {
   expect(projectTileSpokenName(photo(), { lookState: 'ready' })).toBe('mug-03, ready, not kept');
   expect(projectTileSpokenName(photo(), { lookState: 'kept' })).toBe('mug-03, kept');

@@ -17,6 +17,7 @@ import { registerProjectMethodImportGuard } from '@/ui/projects/projectMethodsRe
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { consumeProjectMethodRunStart, projectMethodRunStart, saveProvenProjectMethod,
   startProjectMethodRun, subscribeProjectMethodRunStarts } from './projectMethodFlow';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import * as savedLooks from './projectMethodSavedLooks';
 
 afterEach(() => {
@@ -210,6 +211,20 @@ it('reports distinct reasons when photo reading or submission cannot start a job
   submit.mockResolvedValueOnce({ status: 'conflict', job });
   await expect(run('run-project-look', request, null, submit)).rejects.toThrow(PROJECT_MANAGEMENT_COPY.lookStartConflict);
   expect((await automationJobsDatabase.list()).jobs).toHaveLength(1);
+});
+
+it('queues nothing when the look is deleted while its photos are read', async () => {
+  const { request, version, sources } = await savedLookFixture();
+  vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
+  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
+  let deleted = false;
+  vi.spyOn(sourceReader, 'readProjectMethodSource').mockImplementation(async (_project, id) => {
+    if (!deleted) { deleted = true; expect(await deleteSavedLook(request.projectId, [version])).toBe(true); }
+    return sources.find(source => source.identity === id)!;
+  });
+  const submit = vi.fn();
+  await expect(run('run-project-look', request, null, submit)).rejects.toThrow(COPY.retryUnavailable);
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('refuses more than 256 photos before reading or queueing them', async () => {

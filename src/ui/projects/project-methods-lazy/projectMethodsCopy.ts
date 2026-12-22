@@ -450,6 +450,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. ${leftToProcess
     ? `${PROJECT_CARD_COPY.leftToProcess(leftToProcess)}.` : 'You can review the results already prepared.'}`,
   runFailed: 'Couldn’t apply the look. Check the photos and try again.',
+  lookDeleted: 'This look was deleted, so it wasn’t applied. No photo changed.',
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',

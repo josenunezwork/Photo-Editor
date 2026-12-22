@@ -23,6 +23,7 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
+import { DELETE_LOOK_COPY } from '@/ui/projects/look-versions/lookVersionCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
@@ -783,7 +784,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   expect(meta.className.split(/\s+/)).toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
-  // Look changes first (Edit, Rename, teach a step, versions), then outputs.
+  // Look changes first (Edit, Rename, teach a step, versions), then outputs, then Delete.
   expect(items.map(item => item.textContent)).toEqual([
     EDIT_COPY.editLook,
     COPY.rename,
@@ -791,6 +792,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
     PROOF_SHEET_COPY.launch,
     COPY.exportKept,
     COPY.saveLookFile,
+    DELETE_LOOK_COPY.launch,
   ]);
   expect(items[0]?.getAttribute('title')).toBe(EDIT_COPY.editLookHelp);
   expect(items.every(item => !item.hasAttribute('data-disabled'))).toBe(true);
@@ -804,7 +806,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const minimalItems = await screen.findAllByRole('menuitem');
-  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, COPY.manageVersions, COPY.saveLookFile]);
+  expect(minimalItems.map(item => item.textContent)).toEqual([EDIT_COPY.editLook, COPY.rename, COPY.manageVersions, COPY.saveLookFile, DELETE_LOOK_COPY.launch]);
   second.unmount();
   readKept.mockRestore();
 });
