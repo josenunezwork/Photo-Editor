@@ -45,10 +45,11 @@ function body(ctx: CanvasRenderingContext2D, color: string, x: number, y: number
 export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SampleProductSpec, width: number, height: number): void {
   ctx.fillStyle = spec.background;
   ctx.fillRect(0, 0, width, height);
-  // Soft backdrop falloff so it reads as a photo, not a flat swatch.
+  // Soft backdrop falloff so it reads as a photo, not a flat swatch. Kept this gentle so the plain-background step
+  // finds every product by itself: a stronger one would make the first look ask for a model download.
   const falloff = ctx.createRadialGradient(width / 2, height * 0.35, width * 0.1, width / 2, height / 2, width * 0.8);
-  falloff.addColorStop(0, 'rgba(255,255,255,0.18)');
-  falloff.addColorStop(1, 'rgba(0,0,0,0.16)');
+  falloff.addColorStop(0, 'rgba(255,255,255,0.05)');
+  falloff.addColorStop(1, 'rgba(0,0,0,0.035)');
   ctx.fillStyle = falloff;
   ctx.fillRect(0, 0, width, height);
 
@@ -59,27 +60,31 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
   const bottom = cy + h / 2;
 
   const w = h * sampleProductAspect(spec.kind);
-  const shadow = ctx.createRadialGradient(cx, bottom, 1, cx, bottom, w * 0.9);
-  shadow.addColorStop(0, 'rgba(0,0,0,0.35)');
+  // A small, soft contact shadow: it seats the product, and fades out before a cut-out could mistake it for a base.
+  ctx.save();
+  ctx.translate(cx, bottom - h * 0.01);
+  ctx.scale(1, 0.09);
+  const shadow = ctx.createRadialGradient(0, 0, w * 0.3, 0, 0, w * 0.6);
+  shadow.addColorStop(0, 'rgba(0,0,0,0.3)');
+  shadow.addColorStop(0.6, 'rgba(0,0,0,0.1)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = shadow;
-  ctx.beginPath();
-  ctx.ellipse(cx, bottom, w * 0.9, h * 0.06, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(-w, -w, w * 2, w * 2);
+  ctx.restore();
 
   const left = cx - w / 2;
   switch (spec.kind) {
     case 'mug': {
-      ctx.strokeStyle = spec.color;
-      ctx.lineWidth = w * 0.11;
-      ctx.beginPath();
-      ctx.ellipse(left + w, top + h * 0.45, w * 0.2, h * 0.2, 0, -Math.PI / 2, Math.PI / 2);
-      ctx.stroke();
       body(ctx, spec.color, left, top, w, h, w * 0.08);
       ctx.fillStyle = spec.accent;
       ctx.beginPath();
       ctx.ellipse(cx, top + h * 0.02, w / 2, h * 0.05, 0, 0, Math.PI * 2);
       ctx.fill();
+      // The handle faces the camera: a loop beside the mug would show the backdrop through it, which stays in a cut-out.
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      roundedRect(ctx, cx + w * 0.06, top + h * 0.27, w * 0.2, h * 0.5, w * 0.1);
+      ctx.fill();
+      body(ctx, spec.color, cx + w * 0.04, top + h * 0.24, w * 0.17, h * 0.5, w * 0.085);
       break;
     }
     case 'bottle': {

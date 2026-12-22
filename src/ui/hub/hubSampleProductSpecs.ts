@@ -23,12 +23,12 @@ export interface SampleProductSpec {
 }
 
 export const SAMPLE_PRODUCT_SPECS: readonly SampleProductSpec[] = Object.freeze([
-  { file: 'Ceramic mug.jpg', kind: 'mug', color: '#3f6f8f', accent: '#e9e4da', background: '#d9d4cb', exposure: 0.82, cast: 'rgba(255,170,90,0.16)', x: 0.42, y: 0.56, scale: 0.42 },
-  { file: 'Water bottle.jpg', kind: 'bottle', color: '#2f8f6a', accent: '#1f2a2e', background: '#f3f4f6', exposure: 1.12, cast: null, x: 0.5, y: 0.5, scale: 0.7 },
-  { file: 'Gift box.jpg', kind: 'box', color: '#c2453c', accent: '#f1c75b', background: '#c9d3dc', exposure: 0.95, cast: 'rgba(90,140,255,0.14)', x: 0.58, y: 0.6, scale: 0.4 },
-  { file: 'Honey jar.jpg', kind: 'jar', color: '#d99a2b', accent: '#5b3a1e', background: '#ece3d3', exposure: 1.04, cast: 'rgba(255,200,120,0.1)', x: 0.47, y: 0.48, scale: 0.5 },
-  { file: 'Hand cream.jpg', kind: 'tube', color: '#e8dfe8', accent: '#7b4f8f', background: '#b8b2a8', exposure: 0.74, cast: null, x: 0.55, y: 0.52, scale: 0.62 },
-  { file: 'Sparkling can.jpg', kind: 'can', color: '#e2e5e8', accent: '#1f7fbf', background: '#fbfaf7', exposure: 1.18, cast: 'rgba(120,255,170,0.08)', x: 0.38, y: 0.5, scale: 0.5 },
+  { file: 'Ceramic mug.jpg', kind: 'mug', color: '#3f6f8f', accent: '#e9e4da', background: '#d9d4cb', exposure: 0.82, cast: 'rgba(255,170,90,0.16)', x: 0.42, y: 0.55, scale: 0.6 },
+  { file: 'Water bottle.jpg', kind: 'bottle', color: '#2f8f6a', accent: '#1f2a2e', background: '#f3f4f6', exposure: 1.12, cast: null, x: 0.5, y: 0.5, scale: 0.78 },
+  { file: 'Gift box.jpg', kind: 'box', color: '#c2453c', accent: '#f1c75b', background: '#c9d3dc', exposure: 0.95, cast: 'rgba(90,140,255,0.14)', x: 0.57, y: 0.6, scale: 0.5 },
+  { file: 'Honey jar.jpg', kind: 'jar', color: '#d99a2b', accent: '#5b3a1e', background: '#ece3d3', exposure: 1.04, cast: 'rgba(255,200,120,0.1)', x: 0.46, y: 0.47, scale: 0.62 },
+  { file: 'Hand cream.jpg', kind: 'tube', color: '#efe6ee', accent: '#7b4f8f', background: '#8f9189', exposure: 0.8, cast: null, x: 0.55, y: 0.52, scale: 0.72 },
+  { file: 'Sparkling can.jpg', kind: 'can', color: '#1f7fbf', accent: '#dbe5ea', background: '#fbfaf7', exposure: 1.1, cast: 'rgba(120,255,170,0.08)', x: 0.38, y: 0.5, scale: 0.64 },
 ]);
 
 /** Product width over its height, shared by the drawn photo and Start's small picture of it. */
