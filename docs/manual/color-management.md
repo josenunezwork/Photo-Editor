@@ -23,7 +23,7 @@ not there:
 
 | Surface | Essentials | Pro |
 | --- | --- | --- |
-| **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the **Stack, history & color** group |
+| **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the upper group with Layers and History |
 | Foreground/background swatches | Toolbar | Toolbar |
 | **Scopes** panel | Not shown | Dock panel titled **Scopes**, in the **Adjust and tools** group |
 | **Histogram** | **Adjust ▸ Histogram**, or **Search Commands** → **Histogram** | Same |
@@ -396,7 +396,7 @@ live in that space**. They are not used to render, convert, or proof anything.
 | Path | Behaviour |
 | --- | --- |
 | `.gimpshop` project | Round-trips. The bytes are stored as the archive asset `profiles/source.icc` and the summary lives in the manifest's colour settings. |
-| PSD export | Omitted, with the warning *"The source ICC profile cannot be written through ag-psd and was omitted."* |
+| PSD export | Omitted, with the warning *"The source ICC profile cannot be written in PSD exports and was omitted."* |
 | OpenRaster | No profile handling. |
 | Encoded raster exports | The writer uses sRGB for the converted pixels. |
 | Project Export Photos | With **Full size (native dimensions)** and **Automatic** background, a structurally plain source PNG can be copied byte for byte. A PNG with profile, text, EXIF, or other ancillary metadata is re-encoded in sRGB without carrying those source fields. |
@@ -418,10 +418,10 @@ settings keep smaller photos at their original scale.
 **16-bit TIFF.** In **File ▸ Export Image…**'s full form (Pro, or **More export
 options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
 each time). 16-bit requires the float compositing pipeline; on an RGBA8 fallback
-device the option is disabled with the reason *"16-bit output needs the float
-compositing pipeline, which this device's WebGL2 lacks"*. It is TIFF-only,
-exports at the native document size (the size queue is locked: *"16-bit TIFF
-locks the queue to one native-size file — the resampling path is 8-bit only."*),
+device the option is disabled with the reason *"This device cannot export at 16-bit color. Choose 8-bit to
+export here."* It is TIFF-only,
+exports at the native document size (the size queue is locked: *"16-bit TIFF exports one full-size file and keeps your 8-bit sizes for
+presets."*),
 and no encoded-size estimate is shown because the live preview snapshot is 8-bit.
 The honest description of the depth: the pipeline is float16, so a 16-bit
 container captures roughly 11–12 effective bits after sRGB encoding — better than
@@ -575,24 +575,20 @@ correct white balance cast`.
 Choose it, then click the image; the toast reads *"Click the image to inspect its
 pixel provenance."*
 
-The dialog is titled **Pixel Provenance Inspector**, described as *"Each value is
-a read-only checkpoint from the actual GPU compositor, in pipeline order."*
+The dialog is titled **Pixel provenance**. Each row shows this pixel's colour after one step, top to
+bottom in the order they apply.
 
 - A summary block names the coordinate, the largest contributor (for example
-  *"Curves on "Grade" moved this pixel most (ΔE 6.12)."*), and the final colour.
-- One closed section per contributing layer, headed with the layer name and its
-  stage count; opened, it shows a `Mask N% · Opacity N% · <blend mode>` line and
-  the layer's table. Columns are **Stage**,
-  **Contribution**, and **Output**.
-- Stage kinds cover the layer source, each adjustment, layer styles, the mask,
-  opacity, and the blend. Each row states whether the value is a *"Pointwise
-  value (single-pixel readback from the canonical render)"* or a *"Full-resolution
-  value (spatial or structural stage)"*, lists that stage's parameters, and marks
-  a bypassed node **Disabled**.
-- **Contribution** is CIE76 ΔE from the previous checkpoint. Runs of consecutive
+  *Curves on “Grade” moved this pixel most (ΔE 6.12).*), and the final colour.
+- One closed section per contributing layer, headed with the layer name and its step count; opened, it shows a `Mask N% · Opacity N% · <blend mode>` line and
+  the layer's table. Columns are **Step**, **Change**, and **Result**.
+- Steps cover the layer source, each adjustment, layer styles, the mask,
+  opacity, and the blend. Each row says *Measured at this pixel* or *Measured at full size*, lists that step's parameters,
+  and marks a bypassed node **Off**.
+- **Change** is CIE76 ΔE from the previous checkpoint. Runs of consecutive
   stages that all fall below ΔE 1.00 collapse into one row reading
-  *"N stages, no visible change (ΔE below 1.00)"*, which expands on click.
-- **Output** shows the hex, `RGBA8 (r, g, b, a)`, and — when the deep readback is
+  *"N steps, no visible change (ΔE below 1.00)"*, which expands on click.
+- **Result** shows the hex, `RGBA8 (r, g, b, a)`, and — when the deep readback is
   available on this device — `RGBA16 (…)` as well.
 - At most **64** stages are evaluated. If the cap is hit, a notice states how
   many of the planned stages were evaluated and that the omitted ones were not
@@ -603,7 +599,7 @@ a read-only checkpoint from the actual GPU compositor, in pipeline order."*
 **"Open a document to read its waveform, parade, and vectorscope."**
 The Scopes panel has nothing to sample. Open or create a document.
 
-**The Histogram section says "Tone readout" and the graph is empty.**
+**The Histogram graph is empty.**
 The histogram is built from the active *raster* layer. A group, adjustment, or
 text layer produces no sample, and neither does a raster layer with no GPU
 texture yet. Select a pixel layer.
@@ -620,7 +616,7 @@ to sample."**
 There is no document, or no rendered composite to read. Open a document and let
 it render.
 
-**"Color Range matched no pixels at that reference color and tolerance."**
+**Color Range selected nothing.**
 Raise the threshold or pick a reference colour closer to what is actually in the
 image.
 
@@ -642,8 +638,8 @@ transparent.
 No document is open, or the compositor is unavailable.
 
 **Clipboard failures.** Copy and paste actions report a specific cause where they
-have one: *"Clipboard does not contain any valid HEX colors."*, *"Palette does
-not contain any valid HEX colors."*, *"Color is not a valid HEX value."*, or
+have one: *"No color found in the clipboard. Copy a HEX or CSS color such as #ff8000 or rgb(255, 128, 0)."*, *"The
+palette has no valid HEX colors. Choose or add a color and try again."*, *"Color is not a valid HEX value."*, or
 *"Copying text to the clipboard is not supported in this browser."* If the
 browser reports the document is not focused, the message adds *"Click inside the
 editor and try again."*

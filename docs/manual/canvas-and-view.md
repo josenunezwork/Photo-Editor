@@ -480,7 +480,7 @@ is open. Annotations are shown by default.
 - They are saved in native `.gimpshop` projects, as an optional additive field. A project with no
   notes omits the field entirely, and a malformed note row is dropped on load instead of making the
   archive unreadable.
-- They survive the crash-recovery checkpoint.
+- They are included in the crash-recovery copy.
 - They **never become pixels**. Exports, clipboard copies, flattened images, Library snapshots,
   history thumbnails, and Ask draft captures are all produced from compositor bytes, and the
   annotation overlay is not an input to that boundary.
