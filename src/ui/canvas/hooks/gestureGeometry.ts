@@ -272,7 +272,7 @@ export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number |
 /** Everything a dragged guide can land on: the canvas and each visible layer, by edges and centre. */
 export function documentGuideSnapTargets(document: EditorDocument, orientation: GuideOrientation): GuideSnapTarget[] {
   const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible);
-  return guideSnapTargets(orientation, document, layers.map(layerDocumentBounds));
+  return guideSnapTargets(orientation, document, layers.map(layerContentBounds));
 }
 export function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
   return orientation === 'vertical' ? point.x : point.y;
