@@ -38,8 +38,16 @@ function renderParam(spec: SliderParamSpec, value: number | number[]) {
   );
 }
 
+/** The row's one figure and what the slider announces for it. */
+function readout(range: string) {
+  return [
+    screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Amount ' + range + ' value' }).value,
+    screen.getByRole('slider', { name: 'Amount ' + range }).getAttribute('aria-valuetext'),
+  ];
+}
+
 describe('ParamControl integer-step readout', () => {
-  it('omits trailing .0 on a vector scrub readout when step is a whole number', () => {
+  it('omits trailing .0 on a vector row figure when step is a whole number', () => {
     const spec: SliderParamSpec = {
       name: 'amount',
       label: 'Amount',
@@ -51,12 +59,12 @@ describe('ParamControl integer-step readout', () => {
     };
     renderParam(spec, [25, -40, 0]);
 
-    expect(document.querySelector('[data-scrub-readout="Shadows"]')?.textContent).toBe('25');
-    expect(document.querySelector('[data-scrub-readout="Midtones"]')?.textContent).toBe('-40');
-    expect(document.querySelector('[data-scrub-readout="Highlights"]')?.textContent).toBe('0');
+    expect(readout('Shadows')).toEqual(['25', '25']);
+    expect(readout('Midtones')).toEqual(['-40', '-40']);
+    expect(readout('Highlights')).toEqual(['0', '0']);
   });
 
-  it('keeps the decimal place on a vector scrub readout when step is fractional', () => {
+  it('keeps the decimal place on a vector row figure when step is fractional', () => {
     const spec: SliderParamSpec = {
       name: 'amount',
       label: 'Amount',
@@ -68,7 +76,7 @@ describe('ParamControl integer-step readout', () => {
     };
     renderParam(spec, [12.5, 0, 0]);
 
-    expect(document.querySelector('[data-scrub-readout="Shadows"]')?.textContent).toBe('12.5');
+    expect(readout('Shadows')).toEqual(['12.5', '12.5']);
   });
 
   it('omits trailing .0 in scalar slider aria-valuetext for integer steps and keeps it for fractional steps', () => {

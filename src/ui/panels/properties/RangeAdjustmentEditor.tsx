@@ -149,7 +149,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
           ? COPY[spec.name] : spec.label}
         displayScale={node.type === 'hue-saturation' ? HUE_SATURATION_DISPLAY[spec.name] : undefined}
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
-        onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
+        onSet={next => setParam(spec.name, next)} spec={spec} value={value} />)}
     </div>
     <AdjustmentDisclosure id={node.type + '-shared'} title={ADJUSTMENT_DISCLOSURE_COPY.range}>
       <div role="group" aria-label={COPY.effectWide}>
