@@ -5,19 +5,20 @@ import type {
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
-  title: 'Target Results',
+  title: 'Results',
   review: 'Review Results',
-  matchingPreparing: 'Preparing matching targets CSV…',
-  noMatchingDownload: 'No captured targets match these criteria. No download was requested.',
-  readFailed: 'Could not read the local target results. Refresh Results to try again.',
+  matchingPreparing: 'Preparing matching results CSV…',
+  noMatchingDownload: 'No photos match these filters. No download was requested.',
+  readFailed: 'Could not read these results on this device. Refresh Results to try again.',
   missing: 'This run is no longer available in local storage.',
-  corruptJob: 'This run’s durable metadata is inconsistent. Target outcomes cannot be verified.',
-  unsupported: 'Target Results is available for project recipe and set runs.',
+  corruptJob: 'This run’s saved record is inconsistent, so its photo outcomes cannot be verified.',
+  unsupported: 'Results are available for runs of recorded steps and sets.',
   download: 'Download Results CSV',
   preparing: 'Preparing Results…',
-  preparationFailed: 'Could not prepare the target results CSV. No download was requested.',
-  downloadUnconfirmed: 'The target results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
-  noDownload: 'This snapshot has no targets. No download was created.',
+  preparationFailed: 'Could not prepare the results CSV. No download was requested.',
+  downloadUnconfirmed: 'The results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
+  noDownload: 'These results have no photos. No download was created.',
+  // The next six are also the CSV's column headings, a file format: the review on screen has its own.
   ordinal: 'Ordinal',
   name: 'Target Name',
   status: 'Status',
@@ -45,9 +46,9 @@ export function automationJobTargetResultsUnavailable(result: AutomationJobTarge
 }
 
 export function automationJobTargetResultsDownloadRequested(rowCount: number): string {
-  return `Target results CSV download requested for ${countNoun(rowCount, 'target')}. Confirm it saved.`;
+  return `Results CSV download requested for ${countNoun(rowCount, 'photo')}. Confirm it saved.`;
 }
 
 export function automationJobMatchingTargetResultsDownloadRequested(rowCount: number): string {
-  return `Matching targets CSV download requested for ${countNoun(rowCount, 'captured target')} using the criteria captured when you chose Download. Confirm it saved.`;
+  return `Matching results CSV download requested for ${countNoun(rowCount, 'photo')}, using the filters set when you chose Download. Confirm it saved.`;
 }

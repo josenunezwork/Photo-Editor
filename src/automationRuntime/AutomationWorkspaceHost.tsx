@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-import { Activity, BriefcaseBusiness } from 'lucide-react';
+import { Activity } from 'lucide-react';
 
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -15,7 +15,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
-import { automationJobDisplayName, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
+import { automationJobDisplayName, automationJobEndedAt, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
 import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
@@ -105,7 +105,7 @@ export function automationJobsLauncherSummary(
       activeCount,
       attentionCount,
       badge: 'attention',
-      ariaLabel: `Open activity, ${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention`,
+      ariaLabel: `${ACTIVITY_COPY.open}, ${ACTIVITY_COPY.attentionCount(attentionCount)}`,
     };
   }
   if (activeCount > 0) {
@@ -131,7 +131,7 @@ export function projectTargetDocumentIds(
   );
 }
 
-/** How long a finished Look stays on the Hub's corner after its last update. */
+/** How long a finished Look stays on the Hub's corner after it ended. */
 export const HUB_FINISHED_RUN_WINDOW_MS = 60 * 60 * 1000;
 
 /**
@@ -148,7 +148,7 @@ export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0
   const finished = sections.find(section => section.id === 'history')?.jobs
     .find(candidate => candidate.plan.kind === 'project-method-v1');
   // The Hub's clock ticks once a minute, so a Look that finishes between ticks reads as slightly in the future: keep it.
-  if (!finished || Math.abs(now - finished.updatedAt) > HUB_FINISHED_RUN_WINDOW_MS) return null;
+  if (!finished || Math.abs(now - automationJobEndedAt(finished)) > HUB_FINISHED_RUN_WINDOW_MS) return null;
   return ACTIVITY_COPY.finishedLook(
     automationJobDisplayName(finished),
     activityLookRunSummary(finished.status, automationJobStatCounts(finished)),
@@ -492,7 +492,7 @@ export function AutomationWorkspaceHost() {
               ) : null}
             </>
           ) : <>
-            <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
+            <Activity aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
             {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
             <span className={launcherSummary.badge ? undefined : 'sr-only'}>Activity</span>
             {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}

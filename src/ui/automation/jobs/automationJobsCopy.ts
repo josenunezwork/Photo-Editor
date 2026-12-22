@@ -18,10 +18,14 @@ export const ACTIVITY_COPY = {
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
+  moreActions: 'More actions',
+  files: (count: number) => `Files (${count.toLocaleString()})`,
   savedOnDevice: 'Activity is saved on this device.',
   learnMore: 'Learn more',
   runningCount: (count: number) => `${count} running`,
   queuedCount: (count: number) => `${count} queued`,
+  /** Spoken when the last run settles; the counts above speak otherwise. */
+  idle: 'Nothing running.',
   attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
   jobFailed: 'This run couldn’t finish. Some photos may already be done. Review the results before trying again.',
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
@@ -34,6 +38,9 @@ export const ACTIVITY_COPY = {
   showAllProjects: 'Show All Projects',
   /** The Hub corner's line for a Look that finished in the last hour; the summary is History's own row line. */
   finishedLook: (lookName: string, summary: string) => `Look · ${lookName} · ${summary}`,
+  /** Under the newest run of the same Look and project: how many older ones are folded away, and how many still wait on you. */
+  earlierRuns: (count: number, needYou: number) =>
+    `${countNoun(count, 'earlier run')}${needYou > 0 ? ` · ${needYou} ${needYou === 1 ? 'needs' : 'need'} you` : ''}`,
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.
@@ -96,6 +103,7 @@ export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
   placeholder: 'Search recorded steps, Look or project name',
   clear: 'Clear Search',
   noResults: 'No activity matches this search.',
+  waiting: 'Search is ready once the run you opened is found.',
 });
 
 export function automationJobsHistorySearchCount(
@@ -153,6 +161,8 @@ export function automationJobsBatchOutcomeSummary(
 export function activityLookRunSummary(
   status: AutomationJobRecord['status'],
   counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number } | null,
+  /** Photos the run ended before reaching; a finished run has none. */
+  notReached = 0,
 ): string {
   const parts: string[] = [];
   if (counts) {
@@ -171,5 +181,6 @@ export function activityLookRunSummary(
       : status === 'interrupted'
         ? 'Interrupted'
         : PROJECT_RUN_STATUS_COPY.paused;
+  if (notReached > 0) parts.push(`${notReached} not reached`);
   return parts.length > 0 ? `${head} · ${parts.join(' · ')}` : head;
 }

@@ -763,6 +763,7 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/AutomationJobsDialog.tsx',
   'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
   'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
+  'src/ui/automation/jobs/activityHistory.ts',
   // Only the dialog imports the Exports section; left off, it became a precached orphan of this chunk.
   'src/ui/automation/jobs/ActivityExportsSection.tsx',
   'src/ui/automation/jobs/activityExports.ts',
