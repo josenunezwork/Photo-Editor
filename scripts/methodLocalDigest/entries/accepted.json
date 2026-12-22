@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 71,
+  "epoch": 72,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -99,7 +99,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",
-      "row": "083d1c03dd0d62128fe23d2d3b0799190a72020094cc02c9479c3fd10f4031ed",
+      "row": "2941c68ce183afdd5bfaf928011b57ea9295bb7e89d6b8b349b2017ce9f89dc8",
       "accepted": "2941c68ce183afdd5bfaf928011b57ea9295bb7e89d6b8b349b2017ce9f89dc8"
     },
     {
@@ -299,7 +299,7 @@
     },
     {
       "file": "src/lib/dimensions.ts",
-      "row": "38abac4b8dca978cad0bd38002425bf45f820915db419ed4f53c425b0f900d55",
+      "row": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b",
       "accepted": "1419abbfcabb782752a69b9e85d9c0f13a0b4dd167f4f8e251a8f8fb3c4e891b"
     },
     {
@@ -469,7 +469,7 @@
     },
     {
       "file": "src/lib/library/projectDocuments.ts",
-      "row": "aa94147b82c77cd65625cbe7a0dd944c91bb31a48a807a882832b74da711fa61",
+      "row": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1",
       "accepted": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1"
     },
     {
@@ -574,12 +574,12 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "row": "8f8f3d3d64cfa7a5d9fe78e45b635dbff58c25fb5fdd8b7f209de076ac0b8641",
+      "row": "f6ca062171a3d5c126dc6210e47b1c4003c36fdb1d67d739907461b39f901b17",
       "accepted": "f6ca062171a3d5c126dc6210e47b1c4003c36fdb1d67d739907461b39f901b17"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
-      "row": "9b03819b5791ac59428f79080d4441c5931d2c6496bb8b00287aeb90a1acc676",
+      "row": "b5ce3933e0e3b52a79c3864296142da0aa3e9362eebbfe29f48e786fd13f6158",
       "accepted": "b5ce3933e0e3b52a79c3864296142da0aa3e9362eebbfe29f48e786fd13f6158"
     },
     {
@@ -954,7 +954,7 @@
     },
     {
       "file": "src/lib/shell/copyFormat.ts",
-      "row": "3754cab2a2313eafc2ab2dfc6645de3c07347908622af278339eb20fbf0310c8",
+      "row": "bf14e752a09de1720c8595a3aa637e611d68a6903f5a9c3699cfceedd02a3072",
       "accepted": "bf14e752a09de1720c8595a3aa637e611d68a6903f5a9c3699cfceedd02a3072"
     },
     {
