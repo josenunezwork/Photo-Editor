@@ -532,4 +532,37 @@ describe('audit shortcut bindings and modifier isolation', () => {
     fireEvent.keyDown(canvas, { key: 'c', ctrlKey: true });
     expect(copyCompositeToClipboard.mock.calls.slice(2)).toEqual([[undefined, 'selection'], [undefined, 'selection']]);
   });
+
+  it('Shift+1–0 sets the brush Flow from the physical digit, and only where nothing else owns the key', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Flow'));
+    useEditorStore.setState({ hubOpen: false });
+    const dialogs = makeDialogs();
+    function FlowHarness() {
+      useGlobalKeymap(null, dialogs);
+      return <><div data-testid="flow-canvas" tabIndex={-1} /><input data-testid="flow-input" type="text" /></>;
+    }
+    render(<FlowHarness />);
+    const canvas = screen.getByTestId('flow-canvas');
+    const options = () => useEditorStore.getState().toolOptions;
+    useEditorStore.getState().setActiveTool('brush');
+    useEditorStore.getState().updateToolOptions({ brushFlow: 35, brushOpacity: 80 });
+
+    // fireEvent returns false when the key was claimed.
+    expect(fireEvent.keyDown(canvas, { key: '#', code: 'Digit3', shiftKey: true })).toBe(false);
+    expect(options()).toMatchObject({ brushFlow: 30, brushOpacity: 80 });
+    fireEvent.keyDown(canvas, { key: ')', code: 'Digit0', shiftKey: true });
+    expect(options()).toMatchObject({ brushFlow: 100, brushOpacity: 80 });
+
+    fireEvent.keyDown(screen.getByTestId('flow-input'), { key: '%', code: 'Digit5', shiftKey: true });
+    fireEvent.keyDown(canvas, { key: '%', code: 'Digit5', shiftKey: true, metaKey: true });
+    fireEvent.keyDown(canvas, { key: '%', code: 'Digit5', shiftKey: true, altKey: true });
+    // On a Swiss keyboard Shift+1 prints "+", the next-blend-mode key.
+    fireEvent.keyDown(canvas, { key: '+', code: 'Digit1', shiftKey: true });
+    expect(options().brushFlow).toBe(100);
+
+    useEditorStore.getState().setActiveTool('move');
+    expect(fireEvent.keyDown(canvas, { key: '%', code: 'Digit5', shiftKey: true })).toBe(true);
+    expect(options().brushFlow).toBe(100);
+    expect(useEditorStore.getState().document!.layers[0]!.opacity).toBe(1);
+  });
 });

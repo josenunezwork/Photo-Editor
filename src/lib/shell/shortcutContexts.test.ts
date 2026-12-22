@@ -133,7 +133,7 @@ describe('Searching the sheet', () => {
     expect(found('/')).toEqual(['Open Ask']);
     expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));
     expect(found('?')).toEqual(['Keyboard shortcuts']);
-    expect(found('3')).toEqual(['Set layer or active paint tool opacity']);
+    expect(found('3')).toEqual(['Set layer or active paint tool opacity', 'Set brush flow']);
   });
 
   it('takes the words in any order when nothing reads exactly like the query', () => {

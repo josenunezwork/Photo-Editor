@@ -5,6 +5,7 @@ import {
   TOOL_SHORTCUTS,
   adjacentLayerId,
   OPACITY_DIGIT_CHORD_MS,
+  applyFlowKey,
   applyOpacityKey,
   ariaKeyShortcut,
   blendModeKeyDirection,
@@ -1239,6 +1240,22 @@ describe('applyOpacityKey', () => {
 
     expect(applyOpacityKey({ activeTool: 'smudge', document: makeDoc('layer-1'), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
     expect(setLayerOpacity).toHaveBeenCalledWith('layer-1', 1);
+  });
+});
+
+describe('applyFlowKey', () => {
+  const press = (activeTool: ToolId, digit: number) => {
+    const updateToolOptions = vi.fn();
+    return { handled: applyFlowKey({ activeTool, updateToolOptions }, digit), calls: updateToolOptions.mock.calls };
+  };
+
+  it.each(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge'] as const)('sets the Flow of %s', (tool) => {
+    expect(press(tool, 3)).toEqual({ handled: true, calls: [[{ brushFlow: 30 }]] });
+    expect(press(tool, 0)).toEqual({ handled: true, calls: [[{ brushFlow: 100 }]] });
+  });
+
+  it.each(['smudge', 'heal', 'bucket', 'gradient', 'move', 'marquee'] as const)('leaves %s, which has no Flow, alone', (tool) => {
+    expect(press(tool, 5)).toEqual({ handled: false, calls: [] });
   });
 });
 

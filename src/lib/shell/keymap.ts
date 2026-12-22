@@ -688,6 +688,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Shift+1–9 and Shift+0 set the paint tool's Flow, as the bare digits set its opacity. Shift changes the
+      // character, so this reads the physical digit; keys that print "/", "?", "+" or a bracket were claimed above.
+      const flowDigit = event.shiftKey && !event.altKey ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
+      if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
+        event.preventDefault();
+        return;
+      }
+
       if (key === 'x' && !event.shiftKey) {
         store.swapColors();
         event.preventDefault();
@@ -981,6 +989,16 @@ export function applyOpacityKey(
     : { documentId: store.document.id, layerId: activeLayer.id, digit, atMs: nowMs, coalesceKey };
   const layerPercent = combines ? previous.digit * 10 + digit : percent;
   if (admitLayerEdit()) store.setLayerOpacity(activeLayer.id, layerPercent / 100, { coalesceKey });
+  return true;
+}
+
+/** Apply a Shift+0–9 key to the paint tools that have a Flow slider: 1–9 are 10–90%, 0 is 100%. */
+export function applyFlowKey(
+  store: Pick<ReturnType<typeof useEditorStore.getState>, 'activeTool' | 'updateToolOptions'>,
+  digit: number,
+): boolean {
+  if (!toolHasFamily(store.activeTool, 'paint-dab') || store.activeTool === 'smudge' || store.activeTool === 'heal') return false;
+  store.updateToolOptions({ brushFlow: digit === 0 ? 100 : digit * 10 });
   return true;
 }
 

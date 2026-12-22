@@ -310,6 +310,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
+      { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
       { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },
     ],
