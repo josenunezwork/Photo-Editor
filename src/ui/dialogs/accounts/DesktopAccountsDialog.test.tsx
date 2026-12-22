@@ -104,7 +104,10 @@ describe('DesktopAccountsDialog', () => {
     const keyUse = screen.getByRole('switch', { name: 'Let the image engine use this key' });
     const spend = document.getElementById(keyUse.getAttribute('aria-describedby')!);
     expect(spend?.textContent).toBe('It can then spend with this key: on image generation, and on planning and review when Ask plans with it.');
-    expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-muted']));
+    expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-[11px]', 'text-muted']));
+    // Drawn as a Preferences switch row, indented past the name column so it reads as belonging to this key.
+    expect(keyUse.parentElement?.firstElementChild).toBe(keyUse);
+    expect(keyUse.parentElement?.className.split(' ')).toContain('pl-[120px]');
   });
 
   it('speaks plainly: no versions, a next step for Can’t tell, not-signed-in planners marked, no Terminal command by default', async () => {

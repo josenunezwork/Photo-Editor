@@ -59,6 +59,8 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
 }
 
 const ROW = 'grid gap-1 border-t border-hairline py-2.5 first:border-t-0';
+// The name column (w-28) plus the row's gap: a key's second lines start under its status, not under its name.
+const UNDER_STATUS = 'pl-[120px]';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
 const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), summary';
 // Beside its glyph a status shows only what the glyph does not say ("Ends in 1234" by the key, "Signed in" by the
@@ -298,15 +300,15 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
         <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
       </form>}
     </div>
-    {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
+    {tested !== null ? <p role="status" data-key-test={tested} className={clsx('flex items-center gap-1.5', UNDER_STATUS)}>
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
-    {saved && setup !== null ? <div className="flex items-start gap-2">
+    {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
         className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
         onClick={event => void toggle(event)}>
         <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
       </button>
-      <span className="leading-4">{COPY.keyUse}<span className="block text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
+      <span className="min-w-0 leading-5 text-primary">{COPY.keyUse}<span className="block text-[11px] leading-snug text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-[11px] leading-snug text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
     {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
     {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
