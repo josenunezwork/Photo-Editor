@@ -1017,7 +1017,7 @@
 
     /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
        Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. */
-    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre).is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
+    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
       outline: 1px solid var(--border-control);
       outline-offset: -1px;
     }
