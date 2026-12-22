@@ -90,10 +90,10 @@ One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
-| **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
+| **Reset Workspace** | In the *Panels and view* row. Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
-appears beside it to say so. When it is live, pressing it opens a confirmation that
+appears under the row's name to say so. When it is live, pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and

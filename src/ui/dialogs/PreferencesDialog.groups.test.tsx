@@ -133,6 +133,15 @@ describe('PreferencesDialog groups', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('keeps Reset Workspace in the Editor box beside the name of what it resets, and leaves Close alone in the footer', () => {
+    renderPreferences();
+    const editor = screen.getByRole('region', { name: 'Editor' });
+    const reset = within(editor).getByRole('button', { name: 'Reset Workspace' });
+    expect(within(reset.parentElement!).getByText('Panels and view')).toBeTruthy();
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect([...close.parentElement!.querySelectorAll('button')]).toEqual([close]);
+  });
+
   it('renders Reset Workspace and Close as accessible buttons and omits Reset Colors', () => {
     renderPreferences();
 

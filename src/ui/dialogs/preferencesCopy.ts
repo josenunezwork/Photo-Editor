@@ -16,8 +16,10 @@ export const PREFERENCES_COPY = Object.freeze({
   workspaceHeading: 'Editor',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
+  /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
+  layout: 'Panels and view',
   resetWorkspace: 'Reset Workspace',
-  /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
+  /** Why Reset Workspace is off, shown under the row's name rather than left to a hover. */
   resetWorkspaceReason: 'Already the default layout.',
 });
 
