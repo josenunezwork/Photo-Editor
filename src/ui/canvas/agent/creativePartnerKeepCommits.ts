@@ -364,7 +364,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
     };
     const extraLayers = hasModelAdjustments
-      ? afterModelDocument.layers.slice(beforeDocument.layers.length).map(layer => ({
+      ? afterModelDocument.layers.slice(1).map(layer => ({
           ...structuredClone(layer),
           size: { w: targetWidth, h: targetHeight },
         }))
@@ -425,6 +425,8 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
+  // A background kept earlier is drawn into these pixels, so its own layer goes: its mask lies where the product was.
+  const layersChange = hasModelAdjustments || afterModelDocument.layers.length !== beforeDocument.layers.length;
   let witness;
   try {
     witness = commitWholeLayerPixelOpTransaction({
@@ -441,7 +443,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
       commit: () => guard.publish(state => (
-        hasModelAdjustments
+        layersChange
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,

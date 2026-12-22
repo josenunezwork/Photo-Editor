@@ -472,7 +472,10 @@ export function AskExperience(props: AskExperienceProps) {
   // tool or preset that matched one of its words.
   // The runtime's own clauses come first; the sentence is split here only when it returned one.
   const unclearClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-clarification').map(clause => clause.wording) ?? [];
-  const requestParts = !clarificationRefused || view.decision?.kind === 'constraint' ? null
+  // Beside a draft of the rest, only the unclear part is asked about: the whole sentence would ask again for what is on the photo.
+  const unclearBesideDraft = view.decision?.kind === 'partial' && view.currentDraft !== null && view.reply?.kind === 'draft' && !currentLocalFailure
+    && unclearClauses.length === 1 ? unclearClauses[0]! : null;
+  const requestParts = !clarificationRefused || view.decision?.kind === 'constraint' || unclearBesideDraft !== null ? null
     : unclearClauses.length >= 2 && !currentLocalFailure ? unclearClauses
       : askRequestParts(currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || '');
   const questionKey = `${view.sessionId}:${latestMessage?.id ?? currentLocalFailure?.eventId ?? view.viewRevision}`;
@@ -544,7 +547,7 @@ export function AskExperience(props: AskExperienceProps) {
   const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
   const wordsForTools = requestParts ? [] : retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [retouchWords] : toolWords;
   // A better selection does not help a request that has to wait for the draft's own Keep.
-  const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
+  const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideNoise || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
   const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
@@ -931,7 +934,7 @@ export function AskExperience(props: AskExperienceProps) {
       ? lastKept.current.name : null;
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
       ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
-      : view.reply.text;
+      : view.reply.change ?? view.reply.text;
   }
   // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
   // back by its Undo), the bar leaves its operations out of the name and the count.
@@ -1086,16 +1089,17 @@ export function AskExperience(props: AskExperienceProps) {
   const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? sayFailure(currentFailure) : null;
   const setReplyLine = !setReviewOpen ? null
     : (props.setReviewPreparing ? props.setReviewStatus : latestMessage?.reply) ?? props.setReviewStatus ?? null;
-  const affectedWords = clarificationRefused
+  const affectedWords = unclearBesideDraft ?? (clarificationRefused
     ? currentLocalFailure ? draft.text : latestWords || view.brief?.originalText || ''
-    : questionClauses[0]?.wording ?? latestWords;
+    : questionClauses[0]?.wording ?? latestWords);
   const direction = stripConversationalEdgesV1(affectedWords).replace(/^make (?:it|(?:the|this) photo) /u, '');
   const options = view.decision?.kind === 'constraint' ? null
     : /^(?:warmer (?:and|or|but) cooler|cooler (?:and|or|but) warmer)$/u.test(direction)
       ? { question: ASK_COPY.temperatureQuestion, answers: [ASK_COPY.warmerAnswer, ASK_COPY.coolerAnswer] }
       : /^(?:brighter (?:and|or|but) darker|darker (?:and|or|but) brighter)$/u.test(direction)
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] }
-        : requestParts ? askPartsOptions(requestParts) : null;
+        : requestParts ? askPartsOptions(requestParts)
+          : unclearBesideDraft !== null ? { question: ASK_COPY.clarification(unclearBesideDraft), answers: askPartsOptions([unclearBesideDraft]).answers } : null;
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;

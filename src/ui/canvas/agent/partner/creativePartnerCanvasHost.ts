@@ -14,6 +14,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { productEditNeedsFlatPhotoV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
@@ -703,7 +704,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   });
   type PhotoStepRequest = Parameters<CreativeAssignmentStagePortsV1['interpret']>[0]
     & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
-  const productEditNextStep = (request: PhotoStepRequest) => hasUnkeptDraftOperationsV1(request.graph, keptGraph()?.draft.graph ?? null)
+  const productEditNextStep = (request: PhotoStepRequest, besideNoise = false) => besideNoise ? PRODUCT_DRAFT_COPY.besideNoise : hasUnkeptDraftOperationsV1(request.graph, keptGraph()?.draft.graph ?? null)
     ? PRODUCT_DRAFT_COPY.besideDraft : PRODUCT_DRAFT_COPY.layered;
   /** Centring and a floor shadow on a photo that is not one flat layer: said before a subject is looked for. */
   const photoBlocksProductEdit = (request: PhotoStepRequest, operation: ProductEditValue): boolean => {
@@ -738,14 +739,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       productDraftFailure = productEditNextStep(request);
       return refused('unsupported');
     }
-    if (!native?.productEditBlock?.(interpreted.graph)) return interpreted;
+    const block = native?.productEditBlock?.(interpreted.graph);
+    if (!block) return interpreted;
     if (request.graph.operations.some(isProductEdit)) {
       productDraftFailure = PRODUCT_DRAFT_COPY.besideProduct;
       return refused('unsupported');
     }
     const operations = interpreted.graph.operations.filter(operation => !isProductEdit(operation));
     if (JSON.stringify(operations) === JSON.stringify(request.graph.operations)) {
-      productDraftFailure = productEditNextStep(request);
+      productDraftFailure = productEditNextStep(request, block === 'beside' && !productEditNeedsFlatPhotoV1({ operations }));
       return refused('unsupported');
     }
     const clauses = interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable'

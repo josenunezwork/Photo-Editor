@@ -38,10 +38,10 @@ export const ASK_SUBJECT_REFUSAL_STEPS: Readonly<Record<keyof typeof SUBJECT_BAC
   translucent: null, unavailable: 'try-again', 'needs-draft': null, 'stale-source': 'try-again',
 };
 
-export const ASK_PRODUCT_REFUSAL_STEPS: Readonly<Record<ProductDraftRefusal | 'besideDraft' | 'besideProduct', AskRefusalStep | null>> = {
+export const ASK_PRODUCT_REFUSAL_STEPS: Readonly<Record<ProductDraftRefusal | 'besideDraft' | 'besideNoise' | 'besideProduct', AskRefusalStep | null>> = {
   noSubject: null, enlargement: null, noFloor: null, layered: 'flatten-image',
   // Keep is the next step, and the draft already has that button.
-  besideDraft: null, besideProduct: null,
+  besideDraft: null, besideNoise: null, besideProduct: null,
 };
 
 export const ASK_REFUSAL_CAUSE_STEPS: Readonly<Record<Exclude<AskRefusalCause, 'project'>, AskRefusalStep | null>> = {

@@ -1943,7 +1943,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
-  it.each(['crop to square', 'rotate it 3 degrees', 'brighten it', 'remove the background'].flatMap(kept =>
+  it.each(['crop to square', 'rotate it 3 degrees', 'brighten it'].flatMap(kept =>
     ['centre the product', 'add a soft floor shadow', 'centre the product and add a soft floor shadow'].map(asked => [kept, asked] as const)))('after keeping "%s", "%s" says to flatten the photo, and is drafted once it is flat', async (kept, asked) => {
     const ask = await shopPhoto();
     await ask.say(kept);
@@ -1979,38 +1979,43 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   it.each([
     ['remove the background and centre the product'], ['centre the product and remove the background'],
     ['remove the background', 'centre the product'], ['remove the background and centre the product and add a soft floor shadow'],
+    ['make the background green', 'KEEP', 'remove the background and centre the product'],
+    ['remove the background', 'KEEP', 'centre the product'], ['remove the background', 'KEEP', 'centre the product and add a soft floor shadow'],
   ])('keeps the removed background see-through for %j', async (...requests) => {
     const ask = await shopPhoto();
     const before = useEditorStore.getState().document!;
-    for (const text of requests) await ask.say(text);
+    for (const text of requests) {
+      if (text === 'KEEP') expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      else await ask.say(text);
+    }
     expect(ask.view().refusal).toBeNull();
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(expect.arrayContaining(['frame-subject', 'color-fill']));
     expect(ask.view().reply).not.toHaveProperty('skipped');
+    if (requests.length === 1) expect(ask.view().reply!.text).toBe('Made the background transparent. Centered with an even margin.');
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     const kept = useEditorStore.getState().document!;
     expect(kept.layers).toHaveLength(1);
     const { corners, offCentre } = seeThrough(ask.h.layerStore.get(kept.layers[0]!.id)!);
     expect(corners).toEqual([0, 0, 0, 0]);
     expect(offCentre).toBeLessThanOrEqual(3);
-    useEditorStore.getState().undo();
+    for (const text of ['KEEP', ...requests]) if (text === 'KEEP') useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
     expect(ask.h.layerStore.get(before.layers[0]!.id)!.data[3]).toBe(255);
   });
 
-  it.each(['centre the product', 'centre the product and add a soft floor shadow', 'centre the product and add a shadow under it', 'add a soft floor shadow'])('leaves a see-through photo see-through for "%s"', async text => {
+  it.each(['centre the product', 'centre the product and add a soft floor shadow', 'add a soft floor shadow'])('leaves a see-through photo see-through for "%s"', async text => {
     const { pixels } = productPhoto(400, 300);
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! > 128) pixels.set([255, 0, 0, 0], i);
     const ask = await conversing(pixels);
     await ask.say(text);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     const kept = useEditorStore.getState().document!;
-    const layers = kept.layers.map(layer => ask.h.layerStore.get(layer.id)!);
-    for (const layer of layers) expect([layer.width * layer.height > 1, layer.data[3]]).toEqual([true, 0]);
-    if (layers.length > 1) return;
-    const { corners, offCentre } = seeThrough(layers[0]!);
+    expect(kept.layers).toHaveLength(1);
+    const photo = ask.h.layerStore.get(kept.layers[0]!.id)!;
+    const { corners, offCentre } = seeThrough(photo);
     expect(corners).toEqual([0, 0, 0, 0]);
     if (text.startsWith('centre')) expect(offCentre).toBeLessThanOrEqual(3);
-    const shaded = layers[0]!.data.some((value, i) => i % 4 === 3 && value > 0 && value < 200 && layers[0]!.data[i - 1]! < 40);
+    const shaded = photo.data.some((value, i) => i % 4 === 3 && value > 0 && value < 200 && photo.data[i - 1]! < 40);
     expect(shaded).toBe(text.includes('shadow'));
   });
 

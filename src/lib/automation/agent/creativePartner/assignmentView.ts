@@ -22,8 +22,9 @@ export type CreativeAssignmentReplyV1 =
   /**
    * MAGIC1 L2: `skipped` lists, in the person's words, the parts of a partly understood request that
    * Ask did not do; the text already names them. Absent when everything asked for was done.
+   * `change` is then the text without them: what is on the photo.
    */
-  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[]; skipped?: readonly string[] }>
+  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[]; skipped?: readonly string[]; change?: string }>
   /**
    * A hint means the request changed nothing: the draft on the photo (if any) is still shown and
    * still keepable, and no decision was raised. MAGIC1 L2 adds `needs-area`, `unclear` (nothing could

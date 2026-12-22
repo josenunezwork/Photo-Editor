@@ -58,7 +58,7 @@ describe('every refusal code has a sentence and a decided step', () => {
     [CAUSE['busy-background'], 'The background isn’t plain enough for this. Ask for a white background first.', 'white-background'],
     [CAUSE['marked-area'], 'This works on the whole photo, not on a marked area. Clear the area, then ask again.', 'clear-area'],
     [CAUSE['needs-connection'], MODEL_START_COPY.message, 'try-again'],
-    [PRODUCT.layered, 'I can only do this on one photo layer without a mask. Use Flatten Image, then ask again.', 'flatten-image'],
+    [PRODUCT.layered, 'I can only do this on one photo layer without a mask. Use Flatten Image and Continue From This Photo, then ask again.', 'flatten-image'],
     [askSourceRefusalCopy({ reason: 'capacity' }), ASK_PHOTO_TOO_LARGE, 'image-size'],
     [ASK_REFUSAL_COPY['mask-hides-photo'], ASK_REFUSAL_COPY['mask-hides-photo'], 'apply-layer-mask'],
   ])('%s', (sentence, words, step) => {

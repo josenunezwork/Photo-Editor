@@ -21,7 +21,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
@@ -1192,7 +1192,7 @@ describe('subject and background limitations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Flatten Image' }));
     expect(run).toHaveBeenCalledOnce();
   });
-  it.each([PRODUCT_DRAFT_COPY.besideDraft, PRODUCT_DRAFT_COPY.besideProduct])('offers no selection tool for "%s"', reason => {
+  it.each([PRODUCT_DRAFT_COPY.besideDraft, PRODUCT_DRAFT_COPY.besideNoise, PRODUCT_DRAFT_COPY.besideProduct])('offers no selection tool for "%s"', reason => {
     const lasso = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() }];
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), subjectBackgroundFailure: reason,
       messages: [{ id: 'request', role: 'user', text: 'center the product' }], editorCommands: lasso, getEditorCommands: () => lasso })} />);
@@ -1364,12 +1364,15 @@ it('lists every part left out beside a draft when one of them is unclear, and na
   const brighter = clause('brighter', 'make it 20% brighter', 'needs-clarification', null);
   const blurred = { ...made!, wording: 'blur the background' };
   const change = 'Blurred the background.', left = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, false);
-  const view: CreativeAssignmentViewV1 = { ...checked, brief: { ...checked.brief!, clauses: [centre, brighter, blurred] },
+  const view: CreativeAssignmentViewV1 = { ...checked, currentDraft: { ...checked.currentDraft!, graph: { ...checked.currentDraft!.graph, operations: checked.currentDraft!.graph.operations.slice(0, 1) } },
+    brief: { ...checked.brief!, clauses: [centre, brighter, blurred] },
     decision: { kind: 'partial', decisionId: 'review', attempt: creativeAssignmentAttemptFixtureV1(),
       branchIds: [checked.currentDraft!.branchId], clauseIds: ['centre', 'brighter'], delegatedResolutionAllowed: false },
     reply: { kind: 'draft', text: `${change} One part wasn’t applied here. ${left}`, change, parts: [], skipped: [centre.wording, brighter.wording] } };
   const text = `${centre.wording} and ${brighter.wording} and ${blurred.wording}`, onReply = vi.fn();
-  const input = props({ view, messages: [{ id: 'one', role: 'user', text }], onReply });
+  const input = props({ view, messages: [{ id: 'one', role: 'user', text }], onReply, presentation: 'column',
+    photo: { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) } });
+  const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
   const mounted = render(<AskExperience {...input} />);
   const [reply, replyDrafted] = onReply.mock.lastCall!;
   mounted.rerender(<AskExperience {...input} messages={[{ id: 'one', role: 'user', text, reply, replyDrafted }]} />);
@@ -1380,6 +1383,7 @@ it('lists every part left out beside a draft when one of them is unclear, and na
   expect(reply).toContain(brighter.wording);
   expect(reply).not.toContain(blurred.wording);
   expect(document.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('Blurred the background');
+  workspace.remove();
 });
 
 it('does not retain the old reply while a successor is queued or still rendering', async () => {

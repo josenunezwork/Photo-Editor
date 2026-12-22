@@ -3,7 +3,7 @@ import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColo
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
-import { describeColorFillLabelV1, describeRequestedFillV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -149,8 +149,13 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
   skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part wasn’t' : 'Some parts weren’t'} applied here.`,
   /** Centring or a floor shadow left out of a draft it cannot join; the rest of the request is on the photo. */
-  skippedProductEdit: (frame: boolean, shadow: boolean) => `${frame && shadow ? 'Framing the product and a floor shadow need' : frame
-    ? 'Framing the product needs' : 'A floor shadow needs'} a flat photo: Keep this, use Flatten Image, then ask again.`,
+  skippedProductEdit: (frame: boolean, shadow: boolean, needsFlatPhoto = true): string => {
+    const both = frame && shadow, what = both ? 'Framing the product and a floor shadow' : frame ? 'Framing the product' : 'A floor shadow';
+    return `${what} ${needsFlatPhoto ? `need${both ? '' : 's'} a flat photo` : `${both ? 'are' : 'is'} done alone`}: ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.productEditNext(needsFlatPhoto)}`;
+  },
+  /** What to do before asking for a left-out centring or floor shadow again. */
+  productEditNext: (needsFlatPhoto: boolean): string => needsFlatPhoto
+    ? 'Keep this, Flatten Image, Continue From This Photo, then ask again.' : 'Keep this, then ask again.',
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
   skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part needs' : 'Some parts need'} the image engine.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
@@ -291,6 +296,11 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
 }
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, words for exposure (never EV), or pixels. */
+/** Noise reduction keeps the photo one flat layer. Any other edit beside a centring or floor shadow leaves layers or a larger photo. */
+export function productEditNeedsFlatPhotoV1(draft: Pick<CreativeAssignmentGraphV1, 'operations'>): boolean {
+  return draft.operations.some(operation => operation.kind !== 'denoise');
+}
+
 function amount(change: CreativeAssignmentFieldChangeV1): string {
   if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
@@ -412,8 +422,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const notes: string[] = [];
     if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
     if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
-    if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow')));
-    return Object.freeze({ kind: 'draft' as const, text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: replyParts, skipped });
+    if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow'), productEditNeedsFlatPhotoV1(after)));
+    const change = `${text.replace(/[.]+$/u, '')}.`;
+    return Object.freeze({ kind: 'draft' as const, text: `${change} ${notes.join(' ')}`, change, parts: replyParts, skipped });
   };
   if (input.undone === true || changes.length > 0 && namesCreativeAssignmentChangeToUndoV1(repairedInput.text)) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
@@ -506,10 +517,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const toAngle = changes[0]!.to;
     return reply(toAngle === 0 ? copy.backToPhoto : copy.straightened(formatStraightenDegreesV1(toAngle)));
   }
+  // Centring or a shadow drafted with a new background: the reply names both.
+  const newFill = changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region') ? findSubjectBackdropV1(after) : null;
+  const onNewBackground = (sentence: string) => newFill
+    ? `${copy.backgroundReplaced(describeRequestedFillV1(input.text, newFill.redByte, newFill.greenByte, newFill.blueByte, newFill.transparentPermille))} ${sentence}` : sentence;
   const frameOp = after.operations.find(op => op.kind === 'frame-subject');
   if (frameOp && frameOp.kind === 'frame-subject' && changes.some(change => change.kind === 'frame-subject')) {
     if (frameOp.squarePixels !== undefined) return reply(copy.squareProductFrame(frameOp.squarePixels, frameOp.marginPermille / 10), false);
-    return reply(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin, false);
+    return reply(onNewBackground(frameOp.square === 1 ? copy.extendedSquareBackdrop : copy.framedEvenMargin), false);
   }
   const shadowOp = after.operations.find(op => op.kind === 'floor-shadow');
   if (shadowOp && shadowOp.kind === 'floor-shadow' && changes.some(change => change.kind === 'floor-shadow')) {
@@ -522,9 +537,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
         }
         return reply(shadowOp.strengthPermille > previous.strengthPermille ? copy.contactShadowDarker : copy.contactShadowLighter, false);
       }
-      return reply(copy.contactShadowAdded, false);
+      return reply(onNewBackground(copy.contactShadowAdded), false);
     }
-    return reply(copy.addedFloorShadow, false);
+    return reply(onNewBackground(copy.addedFloorShadow), false);
   }
   const cropChanges = changes.filter(change => change.kind === 'crop');
   if (cropChanges.length > 0) {
