@@ -10,6 +10,9 @@ import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import { RecordedTryOnPhotos } from './RecordedTryOnPhotos';
 import { RECORDED_ASK_MODEL_COPY, RECORDED_SHEET_COPY } from './recordedSheetModel';
 
+// No footer Close button: the header X (and Escape) is the one way out, through the same discard step.
+const HEADER_CLOSE = /^Close .* dialog$/u;
+
 function parsed() {
   const result = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
   if (!result.ok) throw new Error('fixture');
@@ -45,7 +48,7 @@ it('sheet safety: Escape with recorded steps asks first and keeps the steps; Dis
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.keepEditing }));
   expect(screen.queryByText(RECORDED_SHEET_COPY.discardQuestion)).toBeNull();
   expect(closed).toBe(0);
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.close }));
+  fireEvent.click(screen.getByRole('button', { name: HEADER_CLOSE }));
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.discard }));
   expect(closed).toBe(1);
 });
@@ -61,7 +64,7 @@ it('sheet safety: disabled Save explains why beside the buttons; Save says where
   await waitFor(() => expect(document.body.textContent).toMatch(/Run Automation…/u));
   expect(document.body.textContent).toMatch(/Automation saved/u);
   // Saved work closes without asking.
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.close }));
+  fireEvent.click(screen.getByRole('button', { name: HEADER_CLOSE }));
   expect(closed).toBe(1);
 });
 
@@ -88,4 +91,14 @@ it('try on photos: shows progress right after picking and a clear error when non
   await waitFor(() => expect(document.body.textContent).toMatch(/Trying on 3 photos/u));
   release();
   await waitFor(() => expect(document.body.textContent).toMatch(/None of the 3 photos could be read/u));
+});
+
+it('sheet footer: no footer Close beside Run, Save to file and Save; the header X still asks before discarding', () => {
+  let closed = 0;
+  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[fixedStep()]} onClose={() => { closed += 1; }} raster={null} />);
+  expect(screen.queryByRole('button', { name: RECORDED_SHEET_COPY.close })).toBeNull();
+  expect(screen.getByRole('button', { name: RECORDED_SHEET_COPY.saveToFile })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: HEADER_CLOSE }));
+  expect(screen.getByText(RECORDED_SHEET_COPY.discardQuestion)).toBeTruthy();
+  expect(closed).toBe(0);
 });
