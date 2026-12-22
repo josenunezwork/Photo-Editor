@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "88e0d58e11604266f33fb4e79d507857ea38b49f",
-  "editorRevision": "88e0d58e11604266f33fb4e79d507857ea38b49f",
+  "qualifiedBase": "2e5577c76172dccb194b2644219c978cf9f1cba4",
+  "editorRevision": "2e5577c76172dccb194b2644219c978cf9f1cba4",
   "files": [
     {
       "path": "index.html",
@@ -21101,8 +21101,8 @@
     },
     {
       "path": "src/ui/projects/HotFolderPanel.tsx",
-      "sha256": "a8c9d79ac34515777608709224bbdea09c1c400171c74452768deb6c0c2cb16b",
-      "bytes": 44351
+      "sha256": "1697a3901669e45eb168bcef6a672daaccf2fcbae0c603516091133bf6da1882",
+      "bytes": 44392
     },
     {
       "path": "src/ui/projects/ImageSizePackOwner.tsx",
@@ -21386,8 +21386,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "97eaba6ce3c56955d42279e8108f6726bd1971efbcdc5f2e465882e14668841f",
-      "bytes": 36160
+      "sha256": "1d1e382e135081f3efab068ca4906face9c0e048470dee43a0833b9ff15922b1",
+      "bytes": 36201
     },
     {
       "path": "src/ui/projects/SettleIn.tsx",
@@ -23421,8 +23421,8 @@
     },
     {
       "path": "src/ui/projects/projectMenuOpener.ts",
-      "sha256": "15dec0b4453f9a3030f72dc39d68ab1ace8b80d4259b0f55f62cc1df19aca33f",
-      "bytes": 1935
+      "sha256": "88b67f42df21ff8a6002d47d2e02dd294a35e0500c555a3e5d9cf7c039d552af",
+      "bytes": 1212
     },
     {
       "path": "src/ui/projects/projectMethodFixRecords.ts",
@@ -23910,6 +23910,11 @@
       "bytes": 22961
     },
     {
+      "path": "src/ui/projects/useProjectMenuOpener.ts",
+      "sha256": "4319a09f335608571608540f6b34bf9014a87504a7176a2cf2d8aa28f7ac1266",
+      "bytes": 1104
+    },
+    {
       "path": "src/ui/projects/useProjectMethodCoverage.ts",
       "sha256": "6cef3d69b6b664c7fc569c42a50e211f126c940d39bdb675670a0d0e0b7882b0",
       "bytes": 2838
@@ -24066,8 +24071,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "562bde951e12cc079620ae18793761937ab661585ba3fa3ac3aa1e070c9d3025",
-      "bytes": 232490
+      "sha256": "ae821da667b240e64db502b239e2133e95b533688dfbb1c1151a6c2ec40229b8",
+      "bytes": 232537
     }
   ]
 }
