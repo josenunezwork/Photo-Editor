@@ -26,6 +26,8 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
   onClamp?: (typed: number, committed: number) => void;
   onCommit: (value: number) => void;
   onEnterCommit?: (value: number) => void;
+  /** Reads a `math` field's text in place of plain arithmetic, for a field that also takes units ("50%", "8 in"). */
+  readEntry?: (text: string, current: number) => number | null;
   value: number;
 }
 
@@ -69,7 +71,7 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, readEntry = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelledRef = useRef(false);
   const selectOnPointerUpRef = useRef(false);
@@ -107,7 +109,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   const resolveDraft = (text: string | null): number | null => {
     if (!math) return resolveNumericDraft(text, value);
     if (text === null) return null;
-    const result = evaluateNumberExpression(text, value);
+    const result = readEntry(text, value);
     return result === null || result === value ? null : result;
   };
 
@@ -148,7 +150,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     const field = event.currentTarget;
     const multiplier = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
     const step = Number(field.step);
-    const base = math ? evaluateNumberExpression(field.value, value) : (field.value.trim() === '' ? null : Number(field.value));
+    const base = math ? readEntry(field.value, value) : (field.value.trim() === '' ? null : Number(field.value));
     const from = base !== null && Number.isFinite(base) ? base : value;
     const direction = event.key === 'ArrowUp' ? 1 : -1;
     const amount = (step > 0 && Number.isFinite(step) ? step : 1) * multiplier;
@@ -170,7 +172,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     const field = event.currentTarget;
     const inModal = isInsideOpenModalLayer(field);
     if (event.key === 'Enter') {
-      const entered = math ? (evaluateNumberExpression(field.value, value) ?? Number.NaN) : field.valueAsNumber;
+      const entered = math ? (readEntry(field.value, value) ?? Number.NaN) : field.valueAsNumber;
       if (!onEnterCommit && inModal && field.form?.querySelector('[data-dialog-form-submit]')) {
         // Render the typed value before native submission reads the form.
         // An unfinished draft restores the field without applying the dialog.
