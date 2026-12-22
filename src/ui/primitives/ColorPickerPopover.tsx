@@ -384,7 +384,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
               onClick={() => void runEyedropper()}
               type="button"
             >
-              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 16 16" width="14"><path d="M10.5 2.5l3 3-2 2-3-3zM8.5 4.5l-6 6V13.5h3l6-6" /></svg>
+              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5 * 16 / 14} viewBox="0 0 16 16" width="14"><path d="M8.1 5.4L3 10.5V13H5.5L10.6 7.9M3 13L2.25 13.75M7.25 4.5L11.5 8.75" /><path d="M9.5 4.5L11.2 2.6a1.8 1.8 0 0 1 2.2 2.2L11.5 6.5Z" fill="currentColor" /></svg>
             </button>
           </Tooltip>
         ) : null}

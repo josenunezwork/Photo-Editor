@@ -131,7 +131,9 @@ export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookStat
 const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const GLYPH_RING = 6.25;
-const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx: 8, cy: 8 } as const;
+/** 1.25 px at the 12 px these are drawn at, the icon family's weight for that size. */
+const GLYPH_STROKE = 1.25 * 16 / 12;
+const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: GLYPH_STROKE, cx: 8, cy: 8 } as const;
 
 /**
  * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
@@ -144,8 +146,8 @@ export function ProjectLookGlyph({ state, leftOut = false }: { state: Exclude<Pr
     {state === 'ready' ? <circle {...glyphStroke} r={GLYPH_RING - 0.5} strokeDasharray="2.6 2.6" strokeLinecap="round" /> : null}
     {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
     {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
-    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d={leftOut ? 'M5.2 8H10.8' : 'M5.2 8.2L7.2 10.2L10.8 6'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
-    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></> : null}
+    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d={leftOut ? 'M5.2 8H10.8' : 'M5.2 8.2L7.2 10.2L10.8 6'} fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" strokeLinejoin="round" /></> : null}
+    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" /></> : null}
   </svg>;
 }
 
@@ -171,7 +173,7 @@ function ProjectRunDoneGlyph() {
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
-    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" strokeLinejoin="round"
       pathLength={100} strokeDasharray="100" />
   </svg>;
 }
