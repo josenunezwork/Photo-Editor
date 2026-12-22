@@ -1315,7 +1315,7 @@ function ColorSpectrumControl({
           aria-valuemin={0}
           aria-valuenow={saturationPercent}
           aria-valuetext={`Saturation ${saturationPercent}%, brightness ${valuePercent}%`}
-          className="focus-ring relative h-[clamp(40px,calc(26.67vh-152px),88px)] w-full [[data-experience-mode=essentials]_&]:h-28 cursor-crosshair rounded border border-strong touch-none"
+          className="focus-ring relative h-[clamp(32px,calc(31.11vh-192px),88px)] w-full [[data-experience-mode=essentials]_&]:h-28 cursor-crosshair rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
           onBlur={finishKeyRun}
