@@ -72,6 +72,7 @@ import {
 } from './syncCopy';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SwitchFace } from '@/ui/primitives/Switch';
 /**
  * Cloud-backup UI for the IMP7 Projects browser (see the design brief). Every
  * export here early-returns `null` unless `useHostedAccess().enabled && grant`,
@@ -515,7 +516,7 @@ function HostedCloudBackupSection({
           {authorityUnknown ? (
             <span
               aria-label={authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING}
-              className="inline-flex h-5 min-w-9 items-center justify-center text-secondary"
+              className="inline-flex h-[18px] min-w-[30px] items-center justify-center text-secondary"
               data-cloud-backup-checking="true"
               role="status"
             >
@@ -528,33 +529,25 @@ function HostedCloudBackupSection({
               <DisabledCloudAction
                 ariaChecked={enabled}
                 ariaLabel={CLOUD_BACKUP_TOGGLE_LABEL}
-                className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro ' + (enabled ? 'bg-accent' : 'bg-control-fill')}
+                className="focus-ring inline-flex shrink-0 rounded-full"
                 dataAttributes={{ 'data-cloud-backup-toggle': 'true' }}
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className={'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')} />
+                <span className="opacity-40"><SwitchFace on={enabled} /></span>
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
             aria-checked={enabled}
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
-            className={
-              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:opacity-100 ' +
-              (enabled ? 'bg-accent' : 'bg-[var(--control-edge)]')
-            }
+            className="focus-ring inline-flex shrink-0 rounded-full disabled:cursor-default disabled:opacity-40"
             data-cloud-backup-toggle="true"
             id="cloud-backup-toggle"
             onClick={toggle}
             role="switch"
             type="button"
           >
-            <span
-              className={
-                'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' +
-                (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')
-              }
-            />
+            <SwitchFace on={enabled} />
           </button>}
         </div>
 

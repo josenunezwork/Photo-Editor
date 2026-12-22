@@ -189,12 +189,10 @@ describe('ProjectMethodCapabilitySteps', () => {
     // No connector above the first step; one above each later step.
     expect(container.querySelectorAll('[data-project-method-step-connector]')).toHaveLength(2);
     expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-connector]')).toBeNull();
-    const track = container.querySelector('[data-project-method-step="a"] [data-project-method-switch-track]') as HTMLElement;
-    expect(track.className).toContain('w-7');
-    expect(track.className).toContain('h-4');
-    const knob = track.querySelector('[data-project-method-switch-knob]') as HTMLElement;
-    expect(knob.style.transform).toBe('translateX(12px)');
-    expect(knob.style.transition).toContain('transform var(--motion-base) var(--ease-switch)');
+    // The shared Switch's paint, so a step's switch is the same control as every other one.
+    const face = container.querySelector('[data-project-method-step="a"] [data-switch-face]') as HTMLElement;
+    expect(face.getAttribute('data-switch-face')).toBe('on');
+    expect(face.firstElementChild?.className).toContain('translate-x-3');
   });
 
   it('keeps the switch and every glyph decorative and still under reduced motion', () => {
@@ -202,8 +200,9 @@ describe('ProjectMethodCapabilitySteps', () => {
     window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), media: query })) as unknown as typeof window.matchMedia;
     try {
       const { container } = render(<ProjectMethodCapabilitySteps capabilities={[makeBinding()]} onToggleCapability={vi.fn()} />);
-      const knob = container.querySelector('[data-project-method-switch-knob]') as HTMLElement;
-      expect(knob.style.transition).toBe('none');
+      const face = container.querySelector('[data-switch-face]') as HTMLElement;
+      expect(face.getAttribute('aria-hidden')).toBe('true');
+      expect(face.firstElementChild?.className).toContain('motion-reduce:transition-none');
       expect(container.querySelector('[data-project-method-step-glyph]')?.getAttribute('aria-hidden')).toBe('true');
       expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
     } finally {

@@ -6,7 +6,7 @@
  * and never mutate a document or saved look directly. Only type-imports `SavedCapability` so
  * `project-method-capability` stays off the entry and top-level dialog chunks.
  */
-import { useId, type CSSProperties, type ReactElement } from 'react';
+import { useId, type ReactElement } from 'react';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   isMethodCapabilityBindingEnabled,
@@ -16,6 +16,7 @@ import {
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
+import { SwitchFace } from '@/ui/primitives/Switch';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
@@ -67,59 +68,6 @@ export function StepGlyph({ kind }: { readonly kind: StepKind }) {
     >
       {GLYPH_PATHS[kind]}
     </svg>
-  );
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-/**
- * 1.5px join in the gap above a step, centred on the glyph column and running card edge to card edge, with a
- * chevron node in the middle. Dashed and muted where it passes a switched-off step.
- */
-function StepConnector({ bridged }: { readonly bridged: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute -top-4 left-[18px] flex h-4 w-3 -translate-x-1/2 flex-col items-center text-secondary"
-      data-project-method-step-connector={bridged ? 'bridged' : 'direct'}
-      style={{ opacity: bridged ? 0.55 : 1 }}
-    >
-      <span
-        className="block w-0 flex-1"
-        style={{ borderLeft: `1.5px ${bridged ? 'dashed' : 'solid'} currentColor` }}
-      />
-      <svg
-        className="absolute top-1/2 -translate-y-1/2 rounded-full bg-panel"
-        fill="none" height="10" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 10 10" width="10"
-      >
-        <path d="M2.5 3.5L5 6.5l2.5-3" />
-      </svg>
-    </span>
-  );
-}
-
-/** 28x16 switch visual; the knob springs like the shared Switch, the track fills with the action hue. */
-function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
-  const still = prefersReducedMotion();
-  const track: CSSProperties = {
-    transition: still ? 'none' : 'background-color var(--motion-fast) var(--ease-out)',
-  };
-  const knob: CSSProperties = {
-    transform: `translateX(${enabled ? 12 : 0}px)`,
-    transition: still ? 'none' : 'transform var(--motion-base) var(--ease-switch)',
-  };
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-[var(--control-edge)]'}`}
-      data-project-method-switch-track={enabled ? 'on' : 'off'}
-      style={track}
-    >
-      <span className={`block h-3 w-3 rounded-full shadow-sm ${enabled ? 'bg-on-action' : 'bg-white'}`} data-project-method-switch-knob="" style={knob} />
-    </span>
   );
 }
 
@@ -254,7 +202,7 @@ export function ProjectMethodCapabilitySteps({
                             role="switch"
                             type="button"
                           >
-                            <SwitchVisual enabled={enabled} />
+                            <SwitchFace on={enabled} />
                             <span>{isToggling ? COPY.updatingStep : enabled ? COPY.stepOn : COPY.stepOff}</span>
                           </button>
                         ) : null}
