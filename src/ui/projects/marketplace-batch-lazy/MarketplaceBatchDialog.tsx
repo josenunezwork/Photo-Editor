@@ -29,12 +29,18 @@ const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = BUTTON_SECONDARY_LARGE;
 const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const card = (selected: boolean, unavailable = false) => 'relative flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-floating p-3 text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
   (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
 const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
 const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;
 const profileLabel = (id: string) => ids.find(known => known === id) ? MARKETPLACE_PROFILES[id as (typeof ids)[number]].label : id;
+/** The canvas each profile exports. An adaptive one shrinks for a small photo; Walmart's is the minimum the person types. */
+const outputHint = (id: (typeof ids)[number]) => {
+  if (id === 'walmart') return COPY.sizeYouSet;
+  const { exportCanvas: { width, height }, adaptiveCanvas } = MARKETPLACE_PROFILES[id];
+  return adaptiveCanvas ? COPY.sizeUpTo(dimensionText(width, height)) : dimensionText(width, height);
+};
 // Neutral glyphs per profile: no marketplace logos.
 const PROFILE_GLYPHS: Record<(typeof ids)[number], LucideIcon> = { 'amazon-main': Package, shopify: Store, ebay: Tag, walmart: ShoppingCart };
 // The guide caveat is said once for the list, naming the profiles only when it does not cover all of them.
@@ -260,13 +266,13 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.profiles}</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{ids.map(id => { const on = profiles.includes(id); const Glyph = PROFILE_GLYPHS[id]; return <label className={card(on)} key={id}><input className="sr-only" type="checkbox" checked={on} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} />
           <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
-          <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span>{on && <CheckBadge />}</label>; })}</div>
+          <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span><span className={'text-[11px] tabular-nums ' + (on ? 'text-secondary' : 'text-muted')}>{outputHint(id)}</span>{on && <CheckBadge />}</label>; })}</div>
         {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
         {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
       </fieldset>
       <fieldset disabled={locked} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shadow}</legend>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
-          <ShadowSample id={preset.id} /><span className="text-[13px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off, true)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
+          <ShadowSample id={preset.id} /><span className="min-w-0 text-[12px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
         <p className="text-[11px] text-muted" id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
       {error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
       <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
@@ -287,7 +293,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
                 <DialogDetails summary={COPY.measurements}><ul className="space-y-0.5 break-words text-[11px] text-muted">{reasons.map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul></DialogDetails></>}
             </div></article>; })}</div>
         {result.skipped.map(({ item, reason }, index) => <p className="text-[12px] text-secondary" key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p className="text-[11px] text-muted">{COPY.notChecked}</p>
-        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3>{result.report.summary.warned > 0 && <Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} />}{!canDownload && <p className="text-[12px] text-secondary">{result.report.summary.warned > 0 ? COPY.nonePassedButWarned : COPY.nonePassed}</p>}<div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3>{result.report.summary.warned > 0 && <Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} />}{!canDownload && <p className="text-[12px] text-secondary">{result.report.summary.warned > 0 ? COPY.nonePassedButWarned : COPY.nonePassed}</p>}<div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(profileLabel(output.profileId))}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
     </div>
   </Dialog>;
@@ -300,11 +306,11 @@ function CheckBadge() {
 /** A synthetic product (a bottle shape) on white, drawn with the preset's kind of shadow. Not a photo. */
 function ShadowSample({ id }: { id: ShadowPresetId }) {
   const filter = `marketplace-shadow-${id}`;
-  return <svg aria-hidden="true" className="mb-1 h-14 w-full rounded bg-white" viewBox="0 0 80 56" preserveAspectRatio="xMidYMid meet">
+  return <svg aria-hidden="true" className="h-9 w-9 shrink-0 rounded bg-white" viewBox="12 0 56 56" preserveAspectRatio="xMidYMid meet">
     <defs><filter id={filter} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={id === 'contact-firm' ? 1 : id === 'drop-soft' ? 3 : 2} /></filter></defs>
     {id === 'contact-soft' && <ellipse cx="40" cy="47" rx="13" ry="3" fill="#000" opacity="0.28" filter={`url(#${filter})`} />}
     {id === 'contact-firm' && <ellipse cx="40" cy="47" rx="11" ry="2" fill="#000" opacity="0.5" filter={`url(#${filter})`} />}
     {id === 'drop-soft' && <g filter={`url(#${filter})`} opacity="0.25"><path d="M35 12h10v6l4 5v25H31V23l4-5z" fill="#000" transform="translate(5 3) skewX(-12)" /><ellipse cx="40" cy="47" rx="12" ry="2.5" fill="#000" /></g>}
-    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#5b7fa6" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#3e5b7c" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e8eef5" />
+    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#85888d" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#5c5f64" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#eeeeef" />
   </svg>;
 }

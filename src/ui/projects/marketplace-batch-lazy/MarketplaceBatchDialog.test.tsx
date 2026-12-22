@@ -46,6 +46,10 @@ describe('marketplace dialog', () => {
     const profiles = screen.getByRole('group', { name: COPY.profiles });
     expect(profiles.getAttribute('aria-describedby')).toBe(screen.getByText(caveat).id);
     for (const name of [/Amazon/, /Shopify/, /eBay/, /Walmart/]) expect(within(profiles).getByRole('checkbox', { name }).closest('label')?.textContent).not.toContain('third-party');
+    // Each card says the size it makes, read from the profile the run uses.
+    expect(within(profiles).getByRole('checkbox', { name: /Amazon/ }).closest('label')!.textContent).toContain('Up to 2000 × 2000 px');
+    expect(within(profiles).getByRole('checkbox', { name: /Shopify/ }).closest('label')!.textContent).toMatch(/image2048 × 2048 px/);
+    expect(within(profiles).getByRole('checkbox', { name: /Walmart/ }).closest('label')!.textContent).toContain(COPY.sizeYouSet);
     expect(screen.getByText(COPY.shadowRefusal)).toBeTruthy();
     expect(COPY.sourceStatus(['eBay listing photo'])).toContain('eBay listing photo');
   });
