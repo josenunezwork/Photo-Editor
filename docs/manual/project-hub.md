@@ -384,10 +384,10 @@ queue a deterministic recipe or run a recorded automation across the project, op
 ▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
-**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and a look is
-suggested for them. Your original files stay where they are."* and buttons to add photos or a folder;
+**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more photos and GIMPshop
+suggests a look: one background, size and framing for all of them. Your original files stay where they are."* and buttons to add photos or a folder;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
-above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
+above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
 
 ## Adding files to a project
