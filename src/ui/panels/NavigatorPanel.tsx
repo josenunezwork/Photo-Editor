@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Layers, Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -142,7 +142,6 @@ function NavigatorActionButton({
   tooltip: string;
 }) {
   const reasonId = useId();
-  const className = TEXT_BUTTON_CLASS;
 
   // One <button> in both states: swapping elements when availability flips (Cmd+D clears the
   // selection, the active layer becomes a group) would drop keyboard focus to the page body.
@@ -152,7 +151,7 @@ function NavigatorActionButton({
         aria-describedby={disabled ? reasonId : undefined}
         aria-disabled={disabled ? 'true' : undefined}
         aria-label={label}
-        className={className}
+        className={TEXT_BUTTON_CLASS}
         onClick={() => { if (!disabled) onClick(); }}
         type="button"
       >
@@ -207,21 +206,20 @@ export function NavigatorPanel() {
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
   const fitSelectionMeta = {
-    label: 'Fit view to selection',
-    reason: hasDocument ? 'Make a selection first.' : 'Open or create a document first.',
-    tooltip: 'Zoom to fit the selection',
+    label: 'Fit Selection',
+    reason: 'Make a selection first.',
+    tooltip: 'Zoom to the selection',
   };
-  const fitLayerReason = !hasDocument
-    ? 'Open or create a document first.'
-    : activeLayer === null
-      ? 'There is no layer to fit.'
-      : activeLayer.type === 'group'
-        ? 'Groups have no bounds of their own; pick a layer inside it.'
-        : 'This layer is empty.';
+  // Read only while a document is open: without one the whole panel is its empty state.
+  const fitLayerReason = activeLayer === null
+    ? 'Select a layer first.'
+    : activeLayer.type === 'group'
+      ? 'Select a layer inside this group.'
+      : 'This layer is empty.';
   const fitLayerMeta = {
-    label: 'Fit view to layer',
+    label: 'Fit Layer',
     reason: fitLayerReason,
-    tooltip: 'Zoom to fit the active layer',
+    tooltip: 'Zoom to the active layer',
   };
 
   const draw = useCallback(() => {
@@ -603,8 +601,7 @@ export function NavigatorPanel() {
               reason={fitSelectionMeta.reason}
               tooltip={fitSelectionMeta.tooltip}
             >
-              <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Selection</span>
+              <span className="truncate">{fitSelectionMeta.label}</span>
             </NavigatorActionButton>
             <NavigatorActionButton
               disabled={!canFitLayer}
@@ -613,8 +610,7 @@ export function NavigatorPanel() {
               reason={fitLayerMeta.reason}
               tooltip={fitLayerMeta.tooltip}
             >
-              <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Layer</span>
+              <span className="truncate">{fitLayerMeta.label}</span>
             </NavigatorActionButton>
           </div>
           <NavigatorViewMemory />

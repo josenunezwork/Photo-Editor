@@ -443,8 +443,8 @@ describe('NavigatorPanel', () => {
     const user = userEvent.setup();
     render(<NavigatorPanel />);
 
-    expect(screen.getByRole('button', { name: 'Fit view to selection' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Fit view to layer' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Fit Selection' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Fit Layer' })).not.toBeNull();
 
     const selection = rasterizeRectangle(
       { x: 100, y: 80, w: 120, h: 60 },
@@ -452,13 +452,13 @@ describe('NavigatorPanel', () => {
     );
     act(() => useEditorStore.setState({ document: { ...document, selection } }));
 
-    await user.click(screen.getByRole('button', { name: 'Fit view to selection' }));
+    await user.click(screen.getByRole('button', { name: 'Fit Selection' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport(selection.bounds as NonNullable<typeof selection.bounds>, 1600, 1000, 800, 500),
     );
 
     act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
-    await user.click(screen.getByRole('button', { name: 'Fit view to layer' }));
+    await user.click(screen.getByRole('button', { name: 'Fit Layer' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport({ x: 400, y: 200, w: 200, h: 100 }, 1600, 1000, 800, 500),
     );
@@ -487,29 +487,35 @@ describe('NavigatorPanel', () => {
 
     it('says there is no selection, keeping the name', () => {
       setup({});
-      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+      expect(reasonOf('Fit Selection')).toBe('Make a selection first.');
+    });
+
+    it('prints the whole name on each button, like the View menu', () => {
+      setup({});
+      expect(screen.getByRole('button', { name: 'Fit Selection' }).textContent).toContain('Fit Selection');
+      expect(screen.getByRole('button', { name: 'Fit Layer' }).textContent).toBe('Fit Layer');
     });
 
     it('says there is no layer', () => {
       const base = createBlankDocument(1600, 1000, 'No layer');
       useEditorStore.setState({ document: { ...base, layers: [] } as never, resourceBridge: null });
       render(<NavigatorPanel />);
-      expect(reasonOf('Fit view to layer')).toBe('There is no layer to fit.');
+      expect(reasonOf('Fit Layer')).toBe('Select a layer first.');
     });
 
     it('explains a group', () => {
       setup({ type: 'group' }, true);
-      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+      expect(reasonOf('Fit Layer')).toBe('Select a layer inside this group.');
     });
 
     it('explains an empty layer', () => {
       setup({ size: { h: 0, w: 0 } }, true);
-      expect(reasonOf('Fit view to layer')).toBe('This layer is empty.');
+      expect(reasonOf('Fit Layer')).toBe('This layer is empty.');
     });
 
-    it('keeps focus on Fit view to selection when the selection clears, and ignores clicks while unavailable', async () => {
+    it('keeps focus on Fit Selection when the selection clears, and ignores clicks while unavailable', async () => {
       setup({}, true);
-      const button = screen.getByRole('button', { name: 'Fit view to selection' });
+      const button = screen.getByRole('button', { name: 'Fit Selection' });
       expect(button.getAttribute('aria-disabled')).toBeNull();
       act(() => button.focus());
       expect(document.activeElement).toBe(button);
@@ -517,20 +523,20 @@ describe('NavigatorPanel', () => {
       act(() => useEditorStore.setState({ document: { ...state.document, selection: null } as never }));
       expect(document.activeElement).toBe(button);
       expect(button.isConnected).toBe(true);
-      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+      expect(reasonOf('Fit Selection')).toBe('Make a selection first.');
       fireEvent.click(button);
       expect(useEditorStore.getState().viewport).toEqual({ panX: 0, panY: 0, zoom: 1 });
     });
 
-    it('keeps focus on Fit view to layer when the active layer becomes a group', () => {
+    it('keeps focus on Fit Layer when the active layer becomes a group', () => {
       setup({}, true);
-      const button = screen.getByRole('button', { name: 'Fit view to layer' });
+      const button = screen.getByRole('button', { name: 'Fit Layer' });
       act(() => button.focus());
       const state = useEditorStore.getState();
       const doc = state.document as NonNullable<typeof state.document>;
       act(() => useEditorStore.setState({ document: { ...doc, layers: [{ ...doc.layers[0], type: 'group' }] } as never }));
       expect(document.activeElement).toBe(button);
-      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+      expect(reasonOf('Fit Layer')).toBe('Select a layer inside this group.');
     });
   });
 
