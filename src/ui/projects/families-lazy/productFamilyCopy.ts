@@ -52,7 +52,9 @@ export const PRODUCT_FAMILY_COPY = {
   /** Follows the line about a move that left a product with one photo. */
   lastPhotoLeft: (familyLabel: string) => `${familyLabel} had one photo left, which is now not grouped.`,
   renamed: (familyLabel: string) => `Product renamed to ${familyLabel}.`,
-  merged: (familyLabel: string, targetLabel: string) => `${familyLabel} merged into ${targetLabel}.`,
+  /** The count is every photo the merge moved, those a filter hides included. */
+  merged: (familyLabel: string, count: number, targetLabel: string) => `${familyLabel} (${countNoun(count, 'photo')}) merged into ${targetLabel}.`,
+  automaticAgain: (count: number) => `Automatic grouping is back for ${countNoun(count, 'photo')}.`,
   looseTitle: 'Not grouped',
   looseHint: 'Drag a photo onto a product to add it, or here to set it apart.',
   looseEmptyHint: 'Drag a photo onto another to start a product, or use its menu.',
@@ -65,7 +67,6 @@ export const PRODUCT_FAMILY_COPY = {
   framingSize: 'Product size varies',
   framingPosition: 'Product position shifts',
   framingProportions: 'Photo proportions differ',
-  savedCorrection: 'Product grouping updated.',
   failedCorrection: 'Couldn’t save the grouping. Try again.',
   undo: 'Undo',
 } as const;

@@ -318,7 +318,7 @@ describe('merging and ungrouping', () => {
     await openMenu(user, COPY.groupActions('Honey Jar'));
     await submenu(user, COPY.mergeInto);
     await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
-    expect(await screen.findByText(COPY.merged('Honey Jar', 'Door Engraving'))).toBeTruthy();
+    expect(await screen.findByText(COPY.merged('Honey Jar', 2, 'Door Engraving'))).toBeTruthy();
     expect(members('Door Engraving')).toEqual(['d1', 'd2', 'd3', 'j1', 'j2']);
     expect(screen.queryByRole('region', { name: 'Honey Jar' })).toBeNull();
     unmount();
@@ -341,6 +341,15 @@ describe('merging and ungrouping', () => {
     await submenu(user, COPY.mergeInto);
     await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
     expect((write.mock.calls[0]![0] as DocumentProductFamilyUpdate[]).map(update => update.refId)).toEqual(['j1', 'j2']);
+    // One of the two was on the page, and the line counts both; focus goes to the one that is.
+    expect(await screen.findByText(COPY.merged('Honey Jar', 2, 'Door Engraving'))).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(target('j1')));
+    await openMenu(user, COPY.groupActions('Door Engraving'));
+    await user.click(screen.getByRole('menuitem', { name: COPY.groupAutomatically }));
+    expect(await screen.findByText(COPY.automaticAgain(2))).toBeTruthy();
+    await openMenu(user, COPY.groupActions('Honey Jar'));
+    await submenu(user, COPY.mergeInto);
+    await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
     await openMenu(user, COPY.groupActions('Door Engraving'));
     await user.click(screen.getByRole('menuitem', { name: COPY.ungroup }));
     expect(await screen.findByText(COPY.ungrouped(5))).toBeTruthy();

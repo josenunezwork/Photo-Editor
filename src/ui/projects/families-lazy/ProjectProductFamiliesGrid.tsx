@@ -708,10 +708,13 @@ export function ProjectProductFamiliesGrid({
       ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
       : setDocumentsProductFamily(projectId, updates);
 
+  /** The first of these photos on the page: a product's hidden photos change with it, and cannot take focus. */
+  const shownOf = (ids: readonly string[]): string | null => ids.find(id => photoIdCounts.has(id)) ?? ids[0] ?? null;
+
   const applyOverrides = async (
     updates: readonly DocumentProductFamilyUpdate[],
-    restoreFocus: boolean | 'elsewhere' = false,
-    saved: string = COPY.savedCorrection,
+    restoreFocus: boolean | 'elsewhere',
+    saved: string,
   ): Promise<boolean> => {
     if (working || savingRef.current || updates.length === 0) return false;
     const hadFocusInside = restoreFocus === 'elsewhere' ? false : restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
@@ -721,7 +724,7 @@ export function ProjectProductFamiliesGrid({
     try {
       const result = await writeProductFamilyUpdates(updates);
       if (result.status === 'changed') {
-        if (hadFocusInside) pendingFocusPhotoIdRef.current = updates[updates.length - 1]!.refId;
+        if (hadFocusInside) pendingFocusPhotoIdRef.current = shownOf(updates.map(update => update.refId).reverse());
         setLastChange(result.receipt ?? null);
         setStatusNotice({ error: false, message: saved });
         return true;
@@ -739,13 +742,12 @@ export function ProjectProductFamiliesGrid({
   const undoOverride = async (change: ProjectChange) => {
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
-    undonePhotoIdRef.current = change.changes[0]?.id ?? null;
+    const focusId = shownOf(change.changes.map(({ id }) => id));
+    undonePhotoIdRef.current = focusId;
     setSaving(true);
     try {
       const message = await undoProjectGridChange(change);
-      if (hadFocusInside && change.changes[0]) {
-        pendingFocusPhotoIdRef.current = change.changes[0].id;
-      }
+      if (hadFocusInside && focusId) pendingFocusPhotoIdRef.current = focusId;
       setStatusNotice({ error: false, message, undid: change });
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
@@ -788,7 +790,7 @@ export function ProjectProductFamiliesGrid({
     const target: LibraryProductFamilyOverride = { kind: 'family', ...productForPair(anchor, draggedIds, projectDocuments()) };
     // A photo left alone in its product still stores that product: joining it again writes only the dragged photos.
     const joining = anchor.productFamily?.kind === 'family' && anchor.productFamily.id === target.id ? draggedIds : [anchor.id, ...draggedIds];
-    await applyOverrides(joining.map(refId => ({ refId, productFamily: target })), restoreFocus);
+    await applyOverrides(joining.map(refId => ({ refId, productFamily: target })), restoreFocus, COPY.movedTo(draggedIds.length, target.label));
   };
 
   const [allFindings, setAllFindings] = useState(false);
@@ -807,16 +809,17 @@ export function ProjectProductFamiliesGrid({
    * Moves photos to a product, or out of every product with null, skipping those already there. Only the moved photos
    * are written: the ones left behind keep their product because grouping still counts the moved ones as its evidence.
    */
-  const movePhotos = (ids: readonly string[], target: ProductFamilyGroup | null, restoreFocus = false) => {
+  const movePhotos = (ids: readonly string[], target: ProductFamilyGroup | null, restoreFocus = false, mergedFrom?: string) => {
     const there = new Set(target ? target.memberIds : projection.loose.map(photo => photo.id));
     const moving = ids.filter(id => !there.has(id));
-    const productFamily: LibraryProductFamilyOverride = target ? { kind: 'family', id: target.id, label: target.label } : { kind: 'loose' };
+    const productFamily: LibraryProductFamilyOverride = target ? { kind: 'family', id: target.storedId, label: target.label } : { kind: 'loose' };
     // A product found by shape alone is named after one of its photos, and would strand the moved ones if that photo
     // left the project. A move into it stores it on all of them, before the moved photos, which take focus.
-    const staying = target?.id.startsWith(SHAPE_FAMILY_PREFIX) && moving.length > 0
+    const staying = target?.storedId.startsWith(SHAPE_FAMILY_PREFIX) && moving.length > 0
       ? projectDocuments().filter(photo => there.has(photo.id) && !isProductFamilyOverride(photo.productFamily)).map(photo => photo.id) : [];
     return applyOverrides([...staying, ...moving].map(refId => ({ refId, productFamily })), restoreFocus,
-      movedLine(target ? COPY.movedTo(moving.length, target.label) : COPY.ungrouped(moving.length), moving, target?.id));
+      movedLine(!target ? COPY.ungrouped(moving.length)
+        : mergedFrom !== undefined ? COPY.merged(mergedFrom, moving.length, target.label) : COPY.movedTo(moving.length, target.label), moving, target?.id));
   };
   const projectDocuments = () => useLibraryStore.getState().projects.find(entry => entry.id === projectId)?.documents ?? projectPhotos;
   const makeProduct = async (ids: readonly string[]) => {
@@ -839,8 +842,10 @@ export function ProjectProductFamiliesGrid({
   };
   /** Of these photos, the ones a person placed. */
   const placedByHand = (ids: readonly string[]) => ids.filter(id => isProductFamilyOverride(documentsById.get(id)?.productFamily));
-  const groupAutomatically = (ids: readonly string[], restoreFocus = true) =>
-    applyOverrides(placedByHand(ids).map(refId => ({ refId, productFamily: null })), restoreFocus);
+  const groupAutomatically = (ids: readonly string[]) => {
+    const placed = placedByHand(ids);
+    return applyOverrides(placed.map(refId => ({ refId, productFamily: null })), true, COPY.automaticAgain(placed.length));
+  };
   const beginDrag = (event: DragEvent, ids: readonly string[], refId: string) => {
     event.stopPropagation();
     startDrag();
@@ -1519,10 +1524,7 @@ export function ProjectProductFamiliesGrid({
                     family={family}
                     offerAutomatic={byHand}
                     onAutomatic={() => void groupAutomatically(family.memberIds)}
-                    onMerge={target => void applyOverrides(
-                      family.memberIds.map(refId => ({ refId, productFamily: { kind: 'family', id: target.id, label: target.label } })),
-                      true, COPY.merged(family.label, target.label),
-                    )}
+                    onMerge={target => void movePhotos(family.memberIds, target, true, family.label)}
                     onRename={() => setRenamingId(family.id)}
                     onUngroup={() => void movePhotos(family.memberIds, null, true)}
                     others={projection.families.filter(candidate => candidate.id !== family.id)}

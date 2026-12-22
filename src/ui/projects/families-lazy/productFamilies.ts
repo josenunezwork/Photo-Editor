@@ -39,6 +39,8 @@ export interface ProductNameStem {
 
 export interface ProductFamilyGroup {
   readonly id: string;
+  /** The id a photo moved here must store: the one its hand-placed photos already do, which can be an older one. */
+  readonly storedId: string;
   readonly label: string;
   /** Its shown photos, in the order they are shown. */
   readonly photos: readonly LibraryDocumentRef[];
@@ -516,6 +518,10 @@ export function groupProductFamilies(
   };
   const targets = new Map([...forcedFamily].map(([photoId, target]) => [photoId, { ...target, id: currentId(target.id) }]));
 
+  // A second id in a joined group would count as a second product, and part its photos again.
+  const storedIds = new Map<string, string>();
+  for (const [id, current] of joined) if (!storedIds.has(current) && !forcedTargetIds.has(current)) storedIds.set(current, id);
+
   interface PlacedFamily { id: string; label: string; members: Item[]; autoCount: number }
   const placed = new Map<string, PlacedFamily>();
   const automaticLabels = new Map<string, ReadonlySet<string>>();
@@ -561,6 +567,7 @@ export function groupProductFamilies(
   // In the order their first photos are shown.
   const families = [...shownMembers].map(([family, members]): ProductFamilyGroup => ({
     id: family.id,
+    storedId: storedIds.get(family.id) ?? family.id,
     label: family.label,
     photos: members,
     memberIds: family.members.map(member => member.photo.id),

@@ -2,6 +2,7 @@
 // What a move between products stores, photo by photo, against the real Library: before, after, Undo, Redo and reload.
 import { IDBFactory } from 'fake-indexeddb';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -182,6 +183,41 @@ describe('a move changes only the photos moved', () => {
     expect(products()).toEqual({ Stool: ['s1', 's2'], '-': ['cut', 'hall'] });
     await drag('hall', () => product('Stool'));
     expect(products()).toEqual({ Stool: ['s1', 's2', 'hall'], '-': ['cut'] });
+  });
+
+  it('a third photo onto a pair made from a room scene joins it, and the pair stays', async () => {
+    const view = await open([photo('scene', 'stool-blue.png'), photo('hall', 'gym-hall.png'), photo('club', 'club-house.png')]);
+    await drag('hall', () => tile('scene'));
+    const pair = { stored: await stored(), products: products() };
+    expect(pair.products).toEqual({ Stool: ['scene', 'hall'], '-': ['club'] });
+    await drag('club', () => product('Stool'));
+    expect(newestProjectChange(projectId, 1)!.changes.map(change => change.id)).toEqual(['club']);
+    expect(products()).toEqual({ Stool: ['scene', 'hall', 'club'], '-': [] });
+    await undoRedoReload(pair, view);
+  });
+
+  it('a photo onto room scenes that hold two moved before scenes had an id: those two stay', async () => {
+    const old = { kind: 'family', id: 'stem:stool', label: 'Stool' } as const;
+    const view = await open([photo('s1', 'stool-blue.png'), photo('s2', 'stool-white.png'), photo('h1', 'gym-hall.png', null, old), photo('h2', 'corridor.png', null, old), photo('club', 'club-house.png')]);
+    const before = { stored: await stored(), products: products() };
+    expect(before.products).toEqual({ Stool: ['s1', 's2', 'h1', 'h2'], '-': ['club'] });
+    await drag('club', () => product('Stool'));
+    expect(products()).toEqual({ Stool: ['s1', 's2', 'h1', 'h2', 'club'], '-': [] });
+    await undoRedoReload(before, view);
+  });
+
+  it('a product merged into one known only by its shape stores both, like a move', async () => {
+    const user = userEvent.setup();
+    const view = await open([photo('a', 'IMG_001.png', TALL), photo('b', 'IMG_002.png', TALL), photo('lamp1', 'lamp-black-front.png', WIDE), photo('lamp2', 'lamp-blue-front.png', WIDE)]);
+    const before = { stored: {}, products: { 'Product 1': ['a', 'b'], Lamp: ['lamp1', 'lamp2'], '-': [] } };
+    expect(products()).toEqual(before.products);
+    await user.click(screen.getByRole('button', { name: COPY.groupActions('Lamp') }));
+    (await screen.findByRole('menuitem', { name: COPY.mergeInto })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Product 1' }));
+    expect(await screen.findByText(COPY.merged('Lamp', 2, 'Product 1'))).toBeTruthy();
+    expect(await stored()).toEqual({ a: 'shape:a', b: 'shape:a', lamp1: 'shape:a', lamp2: 'shape:a' });
+    await undoRedoReload(before, view);
   });
 
   it('into a product known only by its shape: that product is stored too, so it outlives the photo it is named after', async () => {
