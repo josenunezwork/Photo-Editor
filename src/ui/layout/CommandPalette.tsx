@@ -38,12 +38,12 @@ import {
   firstActiveResultIndex,
   nextActiveResultIndex,
   commandPaletteRowAppliesAtOnce,
-  rankPaletteCommands,
   type MatchRange,
   type PaletteCommand,
   type PaletteEmptyState,
   type PaletteQueryInsight,
 } from '@/lib/command/commandPalette';
+import { searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
 import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
 import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
@@ -185,7 +185,7 @@ export function CommandPalette({
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
   const rankedMatches = useMemo(
-    () => rankPaletteCommands(commands, query, commands.length, recentCommandIds, commandPaletteDisplayTitle),
+    () => searchPaletteCommands(commands, query, recentCommandIds, commandPaletteDisplayTitle).matches,
     [commands, query, recentCommandIds],
   );
   // Opened with nothing typed and no group chosen, where commands wait on a document or the editor (the Project

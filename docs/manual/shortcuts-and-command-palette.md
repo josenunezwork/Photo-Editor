@@ -90,11 +90,13 @@ Search **Open Documents** to reach the document finder from the editor, Hub or Z
 only opens navigation input. Search there, inspect results with Up/Down, then press Enter to request
 the selected tab. A refused switch keeps the finder and your search available.
 
-Type anything. Matching is a **greedy subsequence fuzzy match**, so `nwlyr` finds *New Layer* and
+Type anything. Letters match when they run together or start words, so `nl` finds *New Layer* and
 `expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
-alias). Scoring rewards, in rough order of weight: a match at the very start
-of the label, a match at the start of a word, and runs of consecutive characters; it penalises large
-gaps and mildly prefers shorter labels.
+alias). Several words may come in any order and may name the menu or the tool: `blur gaussian`,
+`filter blur`, `text tool` and `invert selection` all find their command. *Colour*, *grey* and
+*centre* work as well as the American spellings the commands use. Scoring rewards, in rough order of
+weight: a match at the very start of the label, a match at the start of a word, whole words, and runs
+of consecutive characters; it penalises large gaps and mildly prefers shorter labels.
 
 Each command is matched against three things, in this order of preference:
 
