@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7471c04c620ebe6cead0138bf8c37dbe31d598ee",
-  "editorRevision": "7471c04c620ebe6cead0138bf8c37dbe31d598ee",
+  "qualifiedBase": "48da1182158115db8a42bf3b87850d2c18a4e967",
+  "editorRevision": "48da1182158115db8a42bf3b87850d2c18a4e967",
   "files": [
     {
       "path": "index.html",
@@ -15171,8 +15171,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "22b8573cfe9b6df7e9466c9366319316e3cae92c718d032e097ed4c810eaed26",
-      "bytes": 616457
+      "sha256": "f8e6893ae2014671d1deb2d494377a81026e766205af37f4c74d5676cb234207",
+      "bytes": 615350
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "dec15c2d9e6c250bb56ef33a5fa24355ce25ee5598d2f24ddd33d2283b24a26f",
-      "bytes": 16850
+      "sha256": "63ec949f89c2d6e0e29670dd7eed74cd23e511bda2140ed60aeca4fa8028225c",
+      "bytes": 17062
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15821,8 +15821,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "e12352bcca2c27372fadd0713ca37155db8d60879c97a8372d4e31df1d9047b0",
-      "bytes": 9656
+      "sha256": "795b4aaada9e08b94ec8dcd7a076d57ab641d25b5529870321d70bbb290aaa76",
+      "bytes": 11104
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -15966,8 +15966,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextInput.tsx",
-      "sha256": "e51c410d0011092118ee1797d81ecd727da9a5c5a1e471efcba51bdd87230fab",
-      "bytes": 3605
+      "sha256": "45bcdcb270276a1c0a628e3cb87cca8e7effc888f8dc5c544e4cb4195a365e3d",
+      "bytes": 4758
     },
     {
       "path": "src/ui/canvas/overlay/InstantEffectPill.copy.ts",
