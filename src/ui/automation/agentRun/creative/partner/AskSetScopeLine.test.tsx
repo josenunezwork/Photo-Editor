@@ -8,6 +8,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { publishShownGridPhotos } from '@/ui/projects/askSetGridBridge';
 import { publishAskProjectStandingNeedYou, resetAskProjectStanding } from '@/ui/projects/askProjectStanding';
 import { publishAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import { AskSetScopeLine, type AskSetScopeLineProps } from './AskSetScopeLine';
@@ -129,7 +131,7 @@ it('offers one photo first only for a request that treats each photo alone on th
 });
 
 it('counts the drafts its words can still change, not the photos already kept', () => {
-  const tile = (n: number, status: string) => ({ id: `t${n}`, ordinal: n, name: `Photo ${n}`, projectRefId: `p${n}`, status, afterUrl: null,
+  const tile = (n: number, status: string) => ({ id: `t${n}`, ordinal: n, name: `Photo ${n}`, projectRefId: `p${n}`, status, afterUrl: status === 'ready' ? `blob:${n}` : null,
     checked: false, skipped: false, isReferenceSource: false, busyAction: null, matteConfidence: 'none' });
   const publish = (statuses: readonly string[]) => publishAskSetGrid({ projectId: project.id, label: 'warmer', preparing: false, preparedCount: 3,
     keepingAll: false, keepProgress: null, onToggle: vi.fn(), onKeepAll: vi.fn(), onDiscard: vi.fn(), onStop: vi.fn(),
@@ -144,6 +146,51 @@ it('counts the drafts its words can still change, not the photos already kept', 
     act(() => publish(['kept', 'kept', 'kept']));
     expect(said()).toBeNull();
   } finally { publishAskSetGrid(null); }
+});
+
+it('says how many photos a filter leaves on the grid, and offers exactly those', () => {
+  publishShownGridPhotos(project.id, ['p4', 'p2']);
+  try {
+    line();
+    expect(trigger().textContent).toBe('All 5 photos · 2 shown');
+    fireEvent.click(trigger());
+    // Numbered as the grid shows them; the hidden ones follow.
+    expect(names()).toEqual(['Cedar Shelf 2', 'Birch Bench 2', 'Birch Bench 1', 'Cedar Shelf 1', 'Lamp']);
+    fireEvent.click(screen.getByRole('radio', { name: 'The 2 photos shown' }));
+    expect(projectPhotoSelection(project.id)).toEqual(['p4', 'p2']);
+    expect(trigger().textContent).toBe('These 2 photos');
+  } finally { act(() => publishShownGridPhotos(project.id, null)); }
+});
+
+it('keeps project order for words the image engine takes', () => {
+  publishShownGridPhotos(project.id, ['p5', 'p4', 'p3', 'p2', 'p1']);
+  try {
+    line({ request: read('remove the shadows') });
+    fireEvent.click(trigger());
+    expect(names()).toEqual(titles);
+  } finally { act(() => publishShownGridPhotos(project.id, null)); }
+});
+
+it('takes the photos Ask’s own review lists, until another choice puts the review away', () => {
+  const list = (ids: readonly string[]) => useProjectTriageStore.setState({ view: { projectId: project.id, createdAt: project.createdAt, token: {}, phase: 'ready', done: 5, total: 5,
+    offer: null, undo: null, message: null, busy: false, result: { request: { kind: 'dark' }, flag: 'reject', measured: 5, unavailable: 0, summary: '', photos: ids.map(id => ({ id, score: 1, reason: '' })) } } });
+  publishShownGridPhotos(project.id, ['p2', 'p5']);
+  try {
+    list(['p5', 'p2']);
+    line({ request: read('brighten these') });
+    expect(trigger().textContent).toBe('These 2 photos');
+    fireEvent.click(trigger());
+    expect(names()).toEqual(['Birch Bench 2', 'Lamp']);
+    fireEvent.click(screen.getByRole('radio', { name: 'All 5 photos' }));
+    expect(useProjectTriageStore.getState().view).toBeNull();
+    expect(trigger().textContent).toContain('All 5 photos');
+  } finally { act(() => { publishShownGridPhotos(project.id, null); useProjectTriageStore.setState({ view: null }); }); }
+});
+
+it('says when only the photos that look one way are meant, before they are measured', () => {
+  line({ request: { ...read('brighten all of these')!, scope: 'selection' }, looks: 'dark' });
+  expect(trigger().textContent).toBe('All 5 photos · only the dark ones');
+  expect(screen.queryByRole('button', { name: 'Try One First' })).toBeNull();
 });
 
 it('names the photo that Try One First drafts, in the order the request takes them', () => {

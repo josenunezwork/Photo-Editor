@@ -11,6 +11,15 @@ function readsAsChange(label: string): boolean {
   return /^(?:(?:a bit |slightly |much )?(?:more|less) \S|\S+er$)/iu.test(label.trim());
 }
 
+const NAMED_UNCHANGED = 2;
+/** The photos a request left alone, by name while there are few. */
+function unchangedLine(names: readonly string[], unmatched: boolean): string {
+  if (names.length === 0) return '';
+  const who = names.length <= NAMED_UNCHANGED ? names.join(' and ') : `The other ${names.length}`;
+  if (unmatched) return `${who} ${names.length === 1 ? 'has' : 'have'} no similar photo to match.`;
+  return `${who} stayed the same.`;
+}
+
 /** A project Ask result painted on the grid: the bar across the top of the grid and the panel's one line. */
 export const ASK_SET_GRID_COPY = {
   region: 'Ask drafts',
@@ -19,6 +28,8 @@ export const ASK_SET_GRID_COPY = {
     const word = titleWord(label);
     return word ? `${countNoun(drafts, 'draft')} · ${word}` : countNoun(drafts, 'draft');
   },
+  /** Drafts on photos a filter hides. */
+  hiddenDrafts: (count: number) => `${count} not shown`,
   keptLine: (kept: number, label: string) => {
     const word = titleWord(label);
     return word ? `${kept} kept · ${word}` : `${kept} kept`;
@@ -29,6 +40,8 @@ export const ASK_SET_GRID_COPY = {
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   /** A tile's state with the number Ask calls the photo by: the grid's own order can be another one. */
   numbered: (word: string, number: number) => `${word} · #${number}`,
+  /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
+  tileNote: { unchanged: 'No change', skipped: 'Skipped', reference: 'Reference' },
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
   keepCount: (count: number) => `Keep ${count} Selected`,
@@ -43,9 +56,16 @@ export const ASK_SET_GRID_COPY = {
   done: 'Done',
   stop: 'Stop',
   /** The panel's one line once the drafts are on the grid. */
-  panelLine: (drafts: number, total: number, label: string) => {
+  panelLine: (drafts: number, total: number, label: string, rest: { readonly reference?: string | null; readonly unchanged?: readonly string[];
+    /** The unchanged photos had no similar photo in the set to be matched to. */ readonly unmatched?: boolean } = {}) => {
     const change = label.trim().toLocaleLowerCase();
+    const left = rest.unchanged ?? [];
+    if (rest.reference) {
+      if (drafts === 0) return `No drafts were made. ${left.length === 1 ? 'The other photo already looks' : 'The other photos already look'} like ${rest.reference}.`;
+      return [`Matched ${countNoun(drafts, 'photo')} to ${rest.reference}. Check ${drafts === 1 ? 'it' : 'them'} on the grid.`, unchangedLine(left, false)].filter(Boolean).join(' ');
+    }
     if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
+    if (left.length > 0 && drafts < total) return `${readsAsChange(change) ? `Made ${drafts} of ${total} ${change}` : `Made ${drafts} of ${total} drafts on the grid`}. ${unchangedLine(left, rest.unmatched === true)}`;
     if (readsAsChange(change)) {
       if (total === 1) return `Made it ${change}. Check it on the grid.`;
       return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;

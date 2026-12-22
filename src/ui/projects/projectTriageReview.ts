@@ -8,7 +8,7 @@ import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectTriageStore, type ProjectTriageView, type TriageFlagRefusal } from '@/state/projectTriageStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { finishTriageReview, startTriageReview } from './projectTriageActions';
+import { finishTriageReview, startTriageReview, type PhotoTriageAnswer } from './projectTriageActions';
 
 // Ask's project photo review and the write of its flags, loaded at first use behind `projectTriageActions`.
 
@@ -16,10 +16,10 @@ function refreshProject(project: NonNullable<Awaited<ReturnType<typeof loadProje
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.createdAt === project.createdAt ? project : item) }));
 }
 
-export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest, again: readonly string[] = []): Promise<void> {
+export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest, again: readonly string[] = []): Promise<PhotoTriageAnswer | null> {
   const abort = startTriageReview();
   const project = await loadProjectStrict(projectId);
-  if (abort.signal.aborted || !project) return;
+  if (abort.signal.aborted || !project) return null;
   const available = new Set(project.documents.map(ref => ref.id));
   const token = {}, selected = (again.length ? again : projectPhotoSelection(projectId)).filter(id => available.has(id));
   useProjectTriageStore.setState({ view: { projectId, createdAt: project.createdAt, token, phase: 'measuring', done: 0,
@@ -34,7 +34,7 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
     // An empty selection means the whole project, which is not what the person asked to review again.
     patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.photosLeft });
     finishTriageReview(abort);
-    return;
+    return null;
   }
   try {
     const photos = request.kind === 'eyes' ? [] : await readProjectPhotoEvidence(projectId, {
@@ -53,7 +53,10 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
     refreshProject(fresh);
     const result = triageProjectPhotos(photos, request);
     patch({ phase: 'ready', result, offer: captureTriageFlagChange(fresh, result.photos.map(photo => photo.id), result.flag) });
-  } catch { if (!abort.signal.aborted) patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.failed }); }
+    const titles = new Map(photos.map(photo => [photo.id, photo.title]));
+    const line = PHOTO_TRIAGE_COPY.answer(request.kind, result.photos.map(photo => titles.get(photo.id) ?? photo.id), result.measured, result.unavailable);
+    return { line: line ?? result.summary, found: result.photos.length, token };
+  } catch { if (!abort.signal.aborted) patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.failed }); return null; }
   finally { finishTriageReview(abort); }
 }
 

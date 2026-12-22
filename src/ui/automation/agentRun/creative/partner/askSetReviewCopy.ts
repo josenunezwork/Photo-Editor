@@ -31,6 +31,16 @@ function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly str
   ].join(' · ');
 }
 
+/** Photo numbers as a person would write them: "#2, #4–#9", so a change to 60 photos never lists 60 numbers. */
+export function photoNumbers(ordinals: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of ordinals) {
+    const last = runs.at(-1);
+    if (last && n === last[1] + 1) last[1] = n; else runs.push([n, n]);
+  }
+  return runs.map(([from, to]) => to - from >= 3 ? `#${from}–#${to}` : Array.from({ length: to - from + 1 }, (_, i) => `#${from + i}`).join(', ')).join(', ');
+}
+
 export const ASK_SET_REVIEW_COPY = {
   ...ASK_SET_REVIEW_THREAD_COPY,
   title: 'Review',
@@ -200,7 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
   storageBeforeKeep: (fits: number, total: number) => `Storage can safely fit an estimated ${fits} of ${countNoun(total, 'selected photo')}. Nothing was kept. Untick photos or free space in Projects, then try Keep again. Existing versions stay available.`,
   engineNotice: (words: string) => `“${words}” needs the image engine.`,
   engineSharing: 'Nothing leaves this device unless you send it.',
-  engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, crop, white background…)',
+  engineUnavailableInBuild: 'These changes need the image engine, which this build doesn’t include. Try a change the editor can make on this device (brighter, warmer, sharper, white background…)',
   engineCost: (totalPhotos: number, totalFormattedCost: string) =>
     `About ${totalFormattedCost} for ${countNoun(totalPhotos, 'photo')}.`,
   engineEstimateUnavailable: 'A cost estimate is unavailable. Review your spending limit before sending.',
@@ -253,6 +263,7 @@ export const ASK_SET_REVIEW_COPY = {
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,
+  replyNoSetCrop: 'Ask can’t crop or straighten several photos at once yet. Open one photo to do that. These photos are unchanged.',
   replySetTooLarge: (total: number, limit: number, canUseProjectLook: boolean) => canUseProjectLook
     ? `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and this set has ${total}. Select up to ${limit}, or use a project look for all ${total}.`
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
@@ -289,13 +300,15 @@ export const ASK_SET_REVIEW_COPY = {
   replyRepeatNotStarted: 'The other photos didn’t open. Try the offer again.',
   replyRepeatUnreadable: 'Those words can’t be tried on other photos. Open one and ask there.',
   replyNotUpdated: (ordinals: readonly number[]) =>
-    `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Try Again on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
+    `${photoNumbers(ordinals)} couldn’t be updated. Use Try Again on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
-    `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
+    `Updated ${photoNumbers(ordinals)} (${words}).`,
+  /** Whether a reply is the line above: the turn changed drafts another request made. */
+  isAdjustedTiles: (line: string) => /^Updated #\d/u.test(line),
   replyKeptUnchanged: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} stay${ordinals.length === 1 ? 's' : ''} as kept. Undo first to change ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedTiles: (ordinals: readonly number[]) =>
-    `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
+    `Skipped ${photoNumbers(ordinals)}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Selected ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',

@@ -77,3 +77,35 @@ it('keeps an intentional dark background out of exposure flags when no subject m
   const result = triageProjectPhotos([photo('product', { exposure: { mean: 0.2, median: 0.02, shadowsClipped: 0.5, highlightsClipped: 0 } })], { kind: 'blur-exposure' });
   expect(result.photos).toEqual([]);
 });
+
+describe('which ones are too dark', () => {
+  const lit = (id: string, mean: number, subject?: number) => photo(id, { exposure: { mean, median: mean, shadowsClipped: 0, highlightsClipped: 0 },
+    ...(subject === undefined ? {} : { subject: { exposure: { mean: subject, median: subject, shadowsClipped: 0, highlightsClipped: 0 } } as PhotoMeasurements['subject'] }) });
+
+  it('reads the question, never an instruction or one photo’s own area', () => {
+    expect(parsePhotoTriageRequest('which ones are too dark?')).toEqual({ kind: 'dark' });
+    expect(parsePhotoTriageRequest('are any of these too bright?')).toEqual({ kind: 'bright' });
+    expect(parsePhotoTriageRequest('are any of these blurry?')).toEqual({ kind: 'blur' });
+    for (const text of ['these are too dark', 'brighten the dark ones', 'which part is too dark?', 'make the photos darker']) expect(parsePhotoTriageRequest(text)).toBeNull();
+  });
+  it('lists the photos that stand out from the set, darkest first, and none in an even set', () => {
+    const set = [lit('a', 0.6), lit('b', 0.62), lit('c', 0.4), lit('d', 0.15), lit('e', 0.61)];
+    const dark = triageProjectPhotos(set, { kind: 'dark' });
+    expect(dark.photos.map(pick => pick.id)).toEqual(['d', 'c']);
+    expect(triageProjectPhotos([lit('a', 0.6), lit('b', 0.62)], { kind: 'dark' }).photos).toEqual([]);
+    expect(triageProjectPhotos([lit('a', 0.6), lit('b', 0.62), lit('c', 0.9)], { kind: 'bright' }).photos.map(pick => pick.id)).toEqual(['c']);
+  });
+  it('never calls a well-lit photo dark for the color of its product', () => {
+    const set = [lit('a', 0.8, 0.6), lit('b', 0.82, 0.62), lit('navy mug', 0.7, 0.1)];
+    expect(triageProjectPhotos(set, { kind: 'dark' }).photos).toEqual([]);
+    const large = photo('large dark product', { exposure: { mean: 0.35, median: 0.8, shadowsClipped: 0, highlightsClipped: 0 } });
+    expect(triageProjectPhotos([...set, large], { kind: 'dark' }).photos).toEqual([]);
+  });
+  it('answers in counts and names, short once there are many', () => {
+    expect(PHOTO_TRIAGE_COPY.answer('dark', ['Mug', 'Jar'], 6)).toBe('2 of 6 look too dark: Mug and Jar.');
+    expect(PHOTO_TRIAGE_COPY.answer('dark', ['Mug'], 6)).toBe('1 of 6 looks too dark: Mug.');
+    expect(PHOTO_TRIAGE_COPY.answer('dark', [], 6)).toBe('None of these 6 photos look too dark.');
+    expect(PHOTO_TRIAGE_COPY.answer('dark', Array.from({ length: 9 }, (_, i) => `p${i}`), 60)).toBe('9 of 60 look too dark.');
+    expect(PHOTO_TRIAGE_COPY.answer('best', ['Mug'], 6)).toBeNull();
+  });
+});

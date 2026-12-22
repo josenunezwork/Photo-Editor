@@ -34,7 +34,12 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
   const keepableTileIds: string[] = [];
   let drafts = 0, kept = 0;
   for (const tile of tiles) {
-    if (!tile.projectRefId || tile.isReferenceSource || byRef.has(tile.projectRefId)) continue;
+    if (!tile.projectRefId || byRef.has(tile.projectRefId)) continue;
+    if (tile.isReferenceSource) {
+      byRef.set(tile.projectRefId, { tileId: tile.id, refId: tile.projectRefId, name: tile.name, number: tiles.length > 1 ? tile.ordinal : null,
+        afterUrl: null, included: false, includable: false, state: 'none', note: 'reference' });
+      continue;
+    }
     const state = tileState(tile);
     if (state === 'ready') drafts += 1;
     if (state === 'kept') kept += 1;
@@ -45,6 +50,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
       tileId: tile.id, refId: tile.projectRefId, name: tile.name, number: tiles.length > 1 ? tile.ordinal : null,
       afterUrl: state === 'ready' ? tile.afterUrl : null,
       included, includable: state === 'ready' && canKeepSetTile(tile), state,
+      note: state !== 'none' ? null : tile.skipped ? 'skipped' : tile.noChange ? 'unchanged' : null,
     });
     if (state !== 'none') states.set(tile.projectRefId, state);
   }
