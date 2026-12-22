@@ -8,6 +8,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectSettingsReuseOwner, EffectSettingsReuseResult } from '@/ui/panels/properties/effectSettingsReuseOwner';
 import { reuseOwnsState } from '@/ui/panels/properties/effectSettingsReuseOwner';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import {
@@ -218,10 +219,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                 const chosen = draft.source?.nodeId === source.nodeId && draft.source.layerId === source.layerId;
                 return <ChoiceControl checked={chosen}
                   className={
-                    'flex w-full rounded-floating px-3 transition-[background-color,box-shadow] duration-150 ease-pro ' +
-                    (chosen
-                      ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill hover:bg-control-fill-hover')
+                    'flex w-full rounded-floating px-3 ' + choiceCardLabel(chosen)
                   }
                   key={JSON.stringify([source.layerId, source.nodeId])}
                   label={<span className="min-w-0 text-[12px] font-medium [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>}

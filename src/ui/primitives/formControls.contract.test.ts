@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { choiceCard, choiceCardLabel } from './choiceCard';
 import { FIELD_CLASS, TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from './textFieldClass';
 
 /** docs/DESIGN_SYSTEM.md, "Form controls": every field wears the shared face, and the marks stay visible in it. */
@@ -27,6 +28,12 @@ const IN_PLACE: Readonly<Record<string, number>> = {
   '/src/ui/projects/ProjectDetail.tsx': 1,
   '/src/ui/projects/project-methods-lazy/ProjectMethodRequest.tsx': 1,
 };
+
+/** A color swatch, whose picture is the choice, and Teach's cards, whose input is a sibling and not inside the label. */
+const CHOSEN_EDGE_ELSEWHERE: readonly string[] = [
+  '/src/ui/primitives/ColorSwatch.tsx',
+  '/src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx',
+];
 
 /** The opening tag starting at `start`, with braces balanced so an arrow function's `>` does not end it. */
 function openingTag(source: string, start: number): string {
@@ -70,6 +77,23 @@ describe('form controls', () => {
           'aria-[invalid=true]:ring-danger', 'disabled:bg-[var(--button-disabled-fill)]']) expect(tokens).toContain(token);
       }
     }
+  });
+
+  it('draws every choice card from the one recipe: a fill at rest, an ink edge only when chosen', () => {
+    const chosenEdge = 'shadow-[inset_0_0_0_1.5px_var(--accent)]';
+    const spelledOut = Object.entries(sources)
+      .filter(([path, source]) => !path.includes('.test.') && source.includes(chosenEdge)).map(([path]) => path);
+    expect(spelledOut).toEqual(CHOSEN_EDGE_ELSEWHERE);
+    for (const card of [choiceCard(false), choiceCardLabel(false)]) {
+      expect(card.split(' ')).toContain('bg-control-fill');
+      expect(card).not.toContain('var(--accent)');
+    }
+    for (const card of [choiceCard(true), choiceCardLabel(true)]) expect(card).toContain(chosenEdge);
+  });
+
+  it('starts the words of a dialog field and a panel field 8 px in, as a Select does', () => {
+    for (const size of ['dialog', 'panel'] as const) for (const recipe of [FIELD_CLASS, TEXT_AREA_CLASS]) expect(recipe[size].split(' ')).toContain('px-2');
+    expect(sources['/src/ui/primitives/Select.tsx']).toContain('px-2');
   });
 
   it('lets a check mark, a radio dot and a switch knob outrank the preflight reset', () => {

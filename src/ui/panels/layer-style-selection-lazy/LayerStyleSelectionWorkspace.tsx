@@ -10,6 +10,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, DialogPreviewStrip, type DialogFact } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -38,10 +39,8 @@ const TARGET_PAGE_SIZE = 10;
 const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
-const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating bg-control-fill p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] '
-  + 'transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover '
-  + 'has-[:checked]:bg-accent-surface has-[:checked]:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-has '
-  + 'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
+const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating p-2.5 text-left '
+  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
 
 type SwatchStyle = { readonly type: LayerStylePreset['styles'][number]['type']; readonly params?: Record<string, number | string | boolean> };
 const colorOf = (style: SwatchStyle, key: string, fallback: string) => {

@@ -442,7 +442,7 @@ action, quiet fills and ghosts, never from a row of equal outlines (draft-mb-but
 | Icon | `BUTTON_ICON`, `_SMALL`, `_MINI` | as Ghost | glyph in `--text-secondary` | A 28, 24 or 20 px square; every icon-only button has a tooltip and a name. |
 | Toggle | `BUTTON_TOGGLE`, `BUTTON_CHIP_TOGGLE` | as Ghost; on `--accent-surface-strong` | on `--text-primary` | Stays on. Set `aria-pressed`, never a second class. |
 | Segment | `ToggleGroup`, or `BUTTON_SEGMENT` in `SEGMENT_TRACK` | chosen `--segment-thumb`, raised | chosen `--text-primary` | One choice of a few, side by side. Regular weight: the thumb marks the choice. |
-| Chip | `BUTTON_CHIP`, `BUTTON_CHIP_GHOST` | as Secondary or Ghost | `--text-primary` | A 24 px round suggestion or small action in running content. |
+| Chip | `BUTTON_CHIP`, `BUTTON_CHIP_GHOST` | as Secondary or Ghost | `--text-primary` | A 24 px round suggestion or small action in running content. One that can be removed is `CHIP_REMOVABLE` with its × inside. |
 
 The rule in short:
 
@@ -542,7 +542,7 @@ layout only (width, margin, a minimum height for a text area), never a fill, an 
 - **Sizes.** 28 px with 12 px text in panels, option bars and Ask; 32 px with 13 px text in dialogs. 8 px radius. A coarse
   pointer raises both to 44 px. Check marks are 16 px, a switch 30 × 18, a color chip 22; the row around them is the target.
 - **Fields** (`TextField`, `TEXT_FIELD_CLASS`, `FIELD_CLASS`, `TEXT_AREA_CLASS`, `NumberInput`, `SearchInput`) are
-  `--field-fill` with no edge. Hover lifts the fill, focus draws the shared ring, a refused value a 1 px `--danger` edge,
+  `--field-fill` with no edge, and words start 8 px in, as a Select's do. Hover lifts the fill, focus draws the shared ring, a refused value a 1 px `--danger` edge,
   disabled goes flat with quiet words. A placeholder is `--text-muted`, never the browser's grey.
 - **Numbers** are tabular and right-aligned, with the unit muted inside the field. Drag the label to scrub, Shift ×10,
   Alt fine; type arithmetic where the field allows it. More than one value reads "Mixed" in the placeholder's tone.
@@ -550,7 +550,10 @@ layout only (width, margin, a minimum height for a text area), never a fill, an 
   halo, a press widens the halo. A ± control fills from its zero, whose tick stays on the track. The value sits on the
   label row; a bubble repeats it over the thumb only during a drag. Double-click the thumb or the name to reset.
 - **Row.** Name left, figure right on one baseline, track below. The figure ends where the track ends (`flush`).
-- **Marks.** Checked, mixed (a dash) and chosen are `--on-accent` on `--accent`.
+- **Marks.** Checked, mixed (a dash) and chosen are `--on-accent` on `--accent`. A check on a photo (`on-photo-check`) is a
+  white box in a dark casing over a dark veil, so it shows on any backdrop in both appearances.
+- **Choice cards** (`src/ui/primitives/choiceCard.ts`): `--control-fill` with no line at rest, one step lighter on hover,
+  `--accent-surface` with a 1.5 px ink edge when chosen, the shared ring on focus. Increased contrast outlines the resting card.
 - **Nothing moves when a value changes.** A figure grows into its own side of the row, a select is as wide as its
   widest option (up to 16 characters), the drag bubble floats.
 - `src/ui/primitives/formControls.contract.test.ts` holds this: no hand-written field recipe outside the primitives.

@@ -942,7 +942,7 @@ export function ProjectProductFamiliesGrid({
             <Checkbox
               aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title)}
               checked={selected}
-              className="absolute left-1.5 top-1.5 z-10"
+              className="on-photo-check absolute left-1.5 top-1.5 z-10"
               disabled={working}
               label=""
               onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.shownPhotos)}

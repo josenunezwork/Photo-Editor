@@ -7,6 +7,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { SAM_SELECTION_MAX_DIMENSION, SAM_SELECTION_MAX_PIXELS, SAM_SELECTION_MAX_PROMPTS, SAM_SELECTION_VERSION, type SamSelectionBox, type SamSelectionPoint, type SamSelectionScoreKind } from '@/lib/segmentation/samSelectionProtocol';
+import { choiceCard } from '@/ui/primitives/choiceCard';
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
@@ -195,11 +196,7 @@ function SamCandidateCards({
               aria-checked={isSelected}
               aria-disabled={disabled || undefined}
               className={
-                'focus-ring flex min-w-0 flex-col items-start gap-1.5 rounded-floating p-2.5 text-left ' +
-                'transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
-                (isSelected
-                  ? 'bg-accent-surface'
-                  : 'bg-control-fill hover:bg-control-fill-hover') +
+                'flex min-w-0 flex-col items-start gap-1.5 rounded-floating p-2.5 text-left ' + choiceCard(isSelected) +
                 (disabled ? ' cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] hover:bg-[var(--button-disabled-fill)] active:scale-100' : '')
               }
               key={index}
