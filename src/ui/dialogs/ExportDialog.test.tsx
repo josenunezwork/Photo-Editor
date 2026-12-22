@@ -3098,7 +3098,7 @@ describe('Export Image on a photo larger than 2048 px', () => {
     openOnPhoto({ kind: 'full' });
     await showLimit(user);
     expect(await screen.findByText(exportByteLimitEstimate(800_000, 900_000))).toBeTruthy();
-    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^Estimated/u);
+    expect(exportByteLimitEstimate(800_000, 900_000)).toMatch(/^This file: about /u);
     expect(screen.queryByText(EXPORT_BYTE_LIMIT_COPY.unknown)).toBeNull();
     const hold = await holdButton(user);
     expect(hold.getAttribute('aria-disabled')).toBe('true');

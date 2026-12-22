@@ -22,7 +22,7 @@ it('names the size limit once on screen: the title is for assistive technology a
 
 it('insets the Export body 16 px, the same as its footer', () => {
   const source = readFileSync(resolve(process.cwd(), 'src/ui/dialogs/ExportDialog.tsx'), 'utf8');
-  expect(source).toContain('gap-6 overflow-y-auto px-4 pb-4 pt-3 md:grid-cols');
+  expect(source).toContain('gap-6 overflow-y-auto px-4 pb-4 pt-3\'');
   expect(source).toContain('justify-between pl-4 pr-3');
   expect(source).not.toContain('overflow-y-auto px-5 pb-5 pt-3');
 });

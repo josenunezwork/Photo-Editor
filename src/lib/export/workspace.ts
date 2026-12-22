@@ -44,6 +44,7 @@ export interface ExportEstimateEligibility {
   reason: string;
 }
 
+export { formatExportBytes } from './exportByteText';
 export { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE };
 
 export const EXPORT_WORKSPACE_PRESETS_STORAGE_KEY = 'gimpshop:export-workspace-presets';
@@ -189,33 +190,6 @@ export function exportEstimateEligibility(
     eligible: true,
     reason: 'Measured from the full-size image with these settings.',
   };
-}
-
-export function formatExportBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) {
-    return 'Unknown';
-  }
-
-  // Units and precision are picked from the rounded value, so 1023.7 B reads
-  // "1.0 KB" rather than "1024 B".
-  const wholeBytes = Math.round(bytes);
-  if (wholeBytes < 1024) {
-    return wholeBytes.toString() + ' B';
-  }
-
-  const kilobytes = roundedExportUnit(bytes / 1024, 1, 0);
-  if (Number(kilobytes) < 1024) {
-    return kilobytes + ' KB';
-  }
-
-  return roundedExportUnit(bytes / (1024 * 1024), 2, 1) + ' MB';
-}
-
-/** Fixed text with `smallDigits` below 10 and `largeDigits` once the rounded value reaches 10. */
-function roundedExportUnit(value: number, smallDigits: number, largeDigits: number): string {
-  const small = value.toFixed(smallDigits);
-
-  return Number(small) < 10 ? small : value.toFixed(largeDigits);
 }
 
 /** Resolves one name without normalizing away an editable queue row. */

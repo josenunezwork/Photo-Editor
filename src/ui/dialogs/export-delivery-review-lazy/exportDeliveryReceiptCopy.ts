@@ -1,4 +1,5 @@
 import { formatDpi } from '@/lib/document/documentStats';
+import { exportLimitText } from '@/lib/export/exportByteText';
 import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
 
@@ -57,6 +58,6 @@ export const exportReceiptFileValue = (file: ExportDeliveryReceiptFile) => {
 };
 export const exportReceiptMoreFiles = (count: number) => countNoun(count, 'more file');
 export const exportReceiptByteLimit = (maximum: number | undefined) => maximum === undefined
-  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + countNoun(maximum, 'byte');
+  ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + exportLimitText(maximum);
 export const exportReceiptFileCount = (total: number, queued: number) =>
   countNoun(total, 'file') + ' chosen · ' + countNoun(queued, 'file') + ' prepared. Files you didn’t choose aren’t included.';

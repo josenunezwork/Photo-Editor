@@ -2,6 +2,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportWorkspacePreset } from '@/lib/export/workspace';
+import { exportLimitText } from '@/lib/export/exportByteText';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
@@ -143,7 +144,7 @@ export const exportPresetDeliveryCountSummary = (preset: ExportWorkspacePreset) 
 };
 export const exportPresetDeliveryLimitSummary = (preset: ExportWorkspacePreset) => {
   const maxBytes = exportPresetDelivery(preset).maxBytes;
-  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + countNoun(maxBytes, 'byte');
+  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + exportLimitText(maxBytes);
 };
 export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'automatic file name ending');
 

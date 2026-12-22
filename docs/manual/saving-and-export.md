@@ -399,8 +399,8 @@ sixteen independent bits of scene information, and the app does not claim it is.
 
 ### Limit each exported file
 
-Tick **Limit each exported file** to set an optional limit in Bytes, decimal kB or decimal MB. The
-dialog shows the exact byte count and captures the limit with the run. It applies separately to
+Tick **Limit each exported file** to set an optional limit in Bytes, KB or MB (1 KB is
+1,000 bytes, as in Finder). The dialog shows the limit beside the file's size in the same units and captures the limit with the run. It applies separately to
 each selected file. Delivery presets store the exact byte limit, including unlimited; applying a
 preset displays a saved limit in Bytes. The default is unlimited.
 
