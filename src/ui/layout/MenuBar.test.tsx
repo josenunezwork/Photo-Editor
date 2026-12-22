@@ -1558,7 +1558,7 @@ describe('menu information architecture', () => {
     expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
   });
 
-  it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+  it('folds Image into short groups: Auto, the op categories, geometry in four parts, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
     expect(capturedMenu('Image').map(menuRowShape)).toEqual([
@@ -1572,12 +1572,15 @@ describe('menu information architecture', () => {
       'Image Size…',
       'Content-Aware Scale…',
       'Canvas Size…',
+      '-',
       'Flip Horizontal',
       'Flip Vertical',
-      'Rotate 90° CW',
-      'Rotate 90° CCW',
+      'Rotate 90° Right',
+      'Rotate 90° Left',
       'Rotate 180°',
+      '-',
       'Crop to Selection',
+      '-',
       'Flatten Image',
       '-',
       'Repair & Detail ▸11',
@@ -2135,7 +2138,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° CW', 'Rotate 90° CCW']) {
+    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2152,7 +2155,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
     await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° CCW' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);

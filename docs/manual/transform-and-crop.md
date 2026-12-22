@@ -28,7 +28,7 @@ discard stored pixels; those are called out explicitly below.
 
 | Changes display geometry only (source pixels untouched) | Rewrites or discards stored pixels |
 | --- | --- |
-| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Horizontal / Flip Vertical, Image ▸ Rotate 90° CW / CCW, Flip Layer Horizontal / Vertical |
+| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Horizontal / Flip Vertical, Image ▸ Rotate 90° Right / Left, Flip Layer Horizontal / Vertical |
 
 Both kinds go on the undo stack as a single named command. "Rewrites stored pixels" means the change
 is undoable while it remains in history, not that it is un-undoable.
@@ -51,7 +51,7 @@ adjustment layers cannot carry one.
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
-| Rotate 90° CW / CCW / 180° (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
+| Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate 90° Right / Rotate 90° Left / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
@@ -348,7 +348,7 @@ so on a tablet these two buttons are the whole exit.
   reappears if you enlarge the canvas again or move the layer.
 
 Every geometry command reports itself by name when it finishes, fails, or cannot be undone — *Crop
-applied.*, *Rotate 90° CW applied.*, *Flip Vertical applied.*, *Scale image applied.*, *Canvas size
+applied.*, *Rotate 90° Right applied.*, *Flip Vertical applied.*, *Scale image applied.*, *Canvas size
 applied.* Crop, Scale Image, Canvas Size, both flips and both rotations previously shared one
 sentence, *Geometry change applied.*, which named none of them.
 - Guides are re-mapped into the new canvas.
@@ -462,7 +462,7 @@ toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Con
 
 ## Whole-document flips and quarter turns
 
-**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° CW, Rotate 90° CCW, Rotate 180°. No confirmation
+**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° Right, Rotate 90° Left, Rotate 180°. No confirmation
 dialog; each is a single undoable command with a matching history label.
 
 If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the
@@ -472,7 +472,7 @@ appearing to do nothing.
 - **Flip Horizontal / Flip Vertical** mirror every non-group layer's texture *and* mask on the GPU,
   mirror each layer's offset within the document, negate each layer's rotation, and mirror the guides.
   Document dimensions are unchanged.
-- **Rotate 90° CW / CCW** rotate every non-group layer's texture and mask, swap the document's width
+- **Rotate 90° Right / Left** rotate every non-group layer's texture and mask, swap the document's width
   and height, swap each layer's source and display dimensions, re-place each layer's offset, and rotate
   the guides.
 
@@ -510,7 +510,7 @@ content. Reposition affected notes by hand.
 Every command in this chapter is a single entry in the History panel with the labels quoted above
 (**Move layer**, **Nudge group**, **Free transform**, **Skew transform**, **Perspective transform**,
 **Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
-**Rotate 90° CW**, **Crop layer to canvas**, **Reset layer transform**, and so on).
+**Rotate 90° Right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
 
 History rows carry composite thumbnails. Hovering a row previews that past state without changing
 the document; leaving it restores the current canvas. Keyboard focus browses rows, while Enter or

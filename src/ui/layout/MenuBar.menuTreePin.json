@@ -670,6 +670,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Flip Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first"
@@ -680,14 +683,16 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Rotate 90° CW",
+            "label": "Rotate 90° Right",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
           },
           {
-            "label": "Rotate 90° CCW",
+            "label": "Rotate 90° Left",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
           },
           {
             "label": "Rotate 180°",
@@ -697,10 +702,16 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Crop to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Flatten Image",
@@ -866,6 +877,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",
@@ -3517,6 +3540,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Flip Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first"
@@ -3527,14 +3553,16 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Rotate 90° CW",
+            "label": "Rotate 90° Right",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
           },
           {
-            "label": "Rotate 90° CCW",
+            "label": "Rotate 90° Left",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
           },
           {
             "label": "Rotate 180°",
@@ -3544,10 +3572,16 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Crop to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Flatten Image",
@@ -3725,6 +3759,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",
@@ -6369,6 +6415,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Flip Horizontal",
             "disabled": false
           },
@@ -6377,12 +6426,14 @@
             "disabled": false
           },
           {
-            "label": "Rotate 90° CW",
-            "disabled": false
+            "label": "Rotate 90° Right",
+            "disabled": false,
+            "menuOnly": true
           },
           {
-            "label": "Rotate 90° CCW",
-            "disabled": false
+            "label": "Rotate 90° Left",
+            "disabled": false,
+            "menuOnly": true
           },
           {
             "label": "Rotate 180°",
@@ -6391,10 +6442,16 @@
             "sideEffect": "reversible-edit"
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Crop to Selection",
             "disabled": true,
             "disabledReason": "Make a selection first (M)",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Flatten Image",
@@ -6571,6 +6628,14 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",

@@ -32,7 +32,7 @@ const OPERATIONS: readonly DocumentGeometryOperation[] = [
 describe('geometry edit copy', () => {
   it('names the operation the user asked for in every outcome sentence', () => {
     expect(geometryEditSuccessMessage(CROP)).toBe('Crop applied.');
-    expect(geometryEditSuccessMessage({ kind: 'rotate-90-cw' })).toBe('Rotate 90° CW applied.');
+    expect(geometryEditSuccessMessage({ kind: 'rotate-90-cw' })).toBe('Rotate 90° Right applied.');
     expect(geometryEditSuccessMessage(RESIZE)).toBe('Canvas size applied.');
     expect(geometryEditFailedMessage({ kind: 'flip-vertical' })).toBe('Flip Vertical could not be applied.');
     expect(geometryEditRecoveryRequiredMessage(SCALE)).toBe(

@@ -19,6 +19,8 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Copy Automation Recipe Pack': 'Copy Recipes',
   'Copy LLM Automation Prompt': 'Copy AI Prompt',
   'Download Automation Recipe Pack': 'Download Recipes',
+  'Rotate 90° CW': 'Rotate 90° Right',
+  'Rotate 90° CCW': 'Rotate 90° Left',
   'Rotate Layer 90° CCW': 'Rotate Layer 90° Left',
   'Rotate Layer 90° CW': 'Rotate Layer 90° Right',
   'Median Filter…': 'Remove Specks…',

@@ -173,11 +173,13 @@ describe('MenuBar workspace jargon', () => {
   });
 
   // u-menuwords4: three filter names and the Handoff sample read plainly; titles and ids do not move. (The Image
-  // rotate rows keep CW/CCW for now: the Ask phrasing survey builds its command list from the menu pin's shown rows.)
+  // rotate rows say Right and Left as the Layer rows do.)
   const PLAIN_ROWS: ReadonlyArray<readonly [label: string, title: string, id: string]> = [
     ['Remove Specks…', 'Median Filter', 'editor.image.median-filter'],
     ['Reduce Colors…', 'Quantize Colors', 'editor.image.quantize-colors'],
     ['Cell Mosaic…', 'Superpixel Mosaic', 'editor.image.superpixel-mosaic'],
+    ['Rotate 90° Right', 'Rotate 90° CW', 'editor.image.rotate-90-cw'],
+    ['Rotate 90° Left', 'Rotate 90° CCW', 'editor.image.rotate-90-ccw'],
     ['Local Contrast…', 'Adaptive Equalize (CLAHE)', 'editor.image.adaptive-equalize-clahe'],
   ];
 
@@ -186,7 +188,7 @@ describe('MenuBar workspace jargon', () => {
       const { rows, labels } = renderMenus(mode);
       const commands = registered;
       cleanup();
-      expect(labels.filter((label) => /^Median Filter|^Quantize Colors|^Superpixel Mosaic|^Adaptive Equalize|^Try Sample: Handoff$/u.test(label)), mode).toEqual([]);
+      expect(labels.filter((label) => /^Rotate 90° C|^Median Filter|^Quantize Colors|^Superpixel Mosaic|^Adaptive Equalize|^Try Sample: Handoff$/u.test(label)), mode).toEqual([]);
       for (const [label, title, id] of PLAIN_ROWS) {
         const row = rows.find((item) => item.label === label);
         expect(row?.menuOnly, `${mode} ${label}`).toBe(true);
