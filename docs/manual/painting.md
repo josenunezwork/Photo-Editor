@@ -548,6 +548,7 @@ canvas, and updates the buffer.
 - **Rate** (0–100, default 50) is the only tool-specific control.
 - Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Drags color** pill.
   Smudge is deliberately iterative: overlapping passes keep pulling color further.
+- Up to Spacing 25% the drag is continuous, so a speck becomes one streak. A wider Spacing leaves separate dabs.
 - Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
 - There is no paint-color flow and no GIMP-style *no-erasing* option in this version.
 - Each stroke retains a full-layer snapshot for Undo, which is why long smudge strokes on a large
