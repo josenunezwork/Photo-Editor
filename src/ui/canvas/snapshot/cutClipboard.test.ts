@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_CUT_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
+import * as clipboardImageWrite from '@/lib/clipboard/clipboardImageWrite';
 import * as encode from '@/lib/export/encode';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -23,11 +24,11 @@ function cut(overrides: Partial<Parameters<typeof copyLayerPixelsForCut>[0]> = {
   });
 }
 
-let write: MockInstance<typeof encode.copyImageBlobToClipboard>;
+let write: MockInstance<typeof clipboardImageWrite.copyImageBlobToClipboard>;
 beforeEach(() => {
   rememberCopiedRegion(null);
   vi.spyOn(encode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
-  write = vi.spyOn(encode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+  write = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
 });
 afterEach(() => { vi.restoreAllMocks(); });
 

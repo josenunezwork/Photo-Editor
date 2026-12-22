@@ -12,6 +12,7 @@ import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePla
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
+import * as clipboardImageWrite from '@/lib/clipboard/clipboardImageWrite';
 import * as exportEncode from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 
@@ -68,7 +69,7 @@ describe('useCompositeExport', () => {
     } as unknown as Compositor;
     const blob = new Blob(['selection'], { type: 'image/png' });
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(blob);
-    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
     const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
     try {
       await result.current.copyCompositeToClipboard(undefined, 'selection');
@@ -110,7 +111,7 @@ describe('useCompositeExport', () => {
     data.set([9, 8, 7, 128], 5 * 4);
     const read = vi.fn((_document: EditorDocument) => ({ width: 3, height: 2, data }));
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
-    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: { readCompositePixelsSrgb: read } as unknown as Compositor }, showToast })));
     try {
@@ -137,7 +138,7 @@ describe('useCompositeExport', () => {
     useEditorStore.setState({ document: { ...document, selection: createSelectionFromMask(2, 1, new Float32Array([1, 0])) } });
     const data = new Uint8Array(8);
     const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
-    const copy = vi.spyOn(exportEncode, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
+    const copy = vi.spyOn(clipboardImageWrite, 'copyImageBlobToClipboard').mockResolvedValue(undefined);
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({
       compositorRef: { current: { readCompositePixelsSrgb: () => ({ width: 2, height: 1, data }) } as unknown as Compositor }, showToast,

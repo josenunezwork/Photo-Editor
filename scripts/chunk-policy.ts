@@ -278,6 +278,8 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerAlign.ts',
   'src/lib/layer/layerAlignment.ts',
   'src/lib/layer/layerBlendPreview.ts',
+  'src/lib/layer/layerContentBounds.ts',
+  'src/lib/layer/layerContentPlacement.ts',
   'src/lib/layer/layerGrouping.ts',
   'src/lib/layer/layerMeta.ts',
   'src/lib/layer/layerNames.ts',
