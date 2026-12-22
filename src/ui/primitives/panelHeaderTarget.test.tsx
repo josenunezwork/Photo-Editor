@@ -58,17 +58,17 @@ describe('Panel header badge', () => {
     );
 
   it('renders no label for a badge with nothing to say, and keeps the summary in the name', () => {
-    renderBadge('muted', '0/0', '0 undo states and 0 redo states');
+    renderBadge('muted', '0/0', '0 undo steps and 0 redo steps');
 
-    const toggle = screen.getByRole('button', { name: 'Collapse History panel. 0 undo states and 0 redo states' });
+    const toggle = screen.getByRole('button', { name: 'Collapse History panel. 0 undo steps and 0 redo steps' });
 
     expect(toggle.textContent).toBe('History');
   });
 
   it('renders the label when the badge carries a count', () => {
-    renderBadge('active', '3/1', '3 undo states and 1 redo state');
+    renderBadge('active', '3/1', '3 undo steps and 1 redo step');
 
-    const toggle = screen.getByRole('button', { name: 'Collapse History panel. 3 undo states and 1 redo state' });
+    const toggle = screen.getByRole('button', { name: 'Collapse History panel. 3 undo steps and 1 redo step' });
 
     expect(toggle.textContent).toBe('History3/1');
   });

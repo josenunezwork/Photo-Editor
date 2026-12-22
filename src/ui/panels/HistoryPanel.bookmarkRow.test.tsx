@@ -149,16 +149,16 @@ describe('HistoryRow phase badge', () => {
   it('shows no visible Undo pill on a past row, while its name still starts with the action', () => {
     const row = renderTimelineRow(0, 2);
     expect(row.textContent).not.toMatch(/Undo/);
-    expect(row.getAttribute('aria-label')).toMatch(/^Undo to this state: Brush stroke/);
+    expect(row.getAttribute('aria-label')).toMatch(/^Undo to this step: Brush stroke/);
   });
 
-  it('marks a redo row with an icon whose word is only for screen readers', () => {
+  it('draws nothing extra on a redo row, and keeps its word for screen readers (the divider above says Undone)', () => {
     const row = renderTimelineRow(3, 1);
     const badge = row.querySelector('[data-history-phase-badge="future"]');
     expect(badge).not.toBeNull();
-    expect(badge!.querySelector('svg')).not.toBeNull();
-    const word = Array.from(badge!.querySelectorAll('span')).find(span => span.textContent === 'Redo');
-    expect(word?.className).toContain('sr-only');
+    expect(badge!.querySelector('svg')).toBeNull();
+    expect(badge!.textContent).toBe('Redo');
+    expect(badge!.className).toContain('sr-only');
   });
 
   it('marks the current row once for the eye (wash, bar, bold) and keeps the word for screen readers only', () => {

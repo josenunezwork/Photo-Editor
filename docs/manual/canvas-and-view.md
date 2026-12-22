@@ -493,7 +493,7 @@ is open. Annotations are shown by default.
 ## Other things that appear over the canvas
 
 **History scrubbing.** Hovering or keyboard-focusing a row in the History panel paints that past
-state over the canvas as a preview image, announced as *Previewing history state: \<label\>. Release
+state over the canvas as a preview image, announced as *Previewing history step: \<label\>. Release
 or move focus away to restore the current canvas.* Nothing is committed; moving away restores the
 live canvas. Clicking the row is what actually jumps. See the History chapter.
 

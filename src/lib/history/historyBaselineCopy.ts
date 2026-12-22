@@ -1,1 +1,1 @@
-export const HISTORY_BASELINE_LABEL = 'Earliest state';
+export const HISTORY_BASELINE_LABEL = 'Starting point';

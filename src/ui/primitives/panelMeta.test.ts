@@ -18,12 +18,12 @@ describe('panelHeaderToggleMeta', () => {
   it('includes live badge context in the panel header affordance', () => {
     expect(
       panelHeaderToggleMeta('History', false, {
-        ariaLabel: '3 undo states and 1 redo state',
-        tooltip: '3 undo states and 1 redo state',
+        ariaLabel: '3 undo steps and 1 redo step',
+        tooltip: '3 undo steps and 1 redo step',
       }, 'MacIntel'),
     ).toEqual({
       // The counts stay in the accessible name only; the tooltip does not repeat them.
-      ariaLabel: 'Collapse History panel. 3 undo states and 1 redo state',
+      ariaLabel: 'Collapse History panel. 3 undo steps and 1 redo step',
       tooltip: 'Collapse History (⌥-click: only this panel)',
     });
   });
