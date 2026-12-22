@@ -1119,7 +1119,7 @@ export function ToolOptionsBar() {
             crop
             onChange={(cropAspectRatio) => {
               if (cropAspectRatio !== 'custom') { selectCropPreset(cropAspectRatio, actions?.startCropPreview); return; }
-              useCropSession.setState({ custom: true });
+              useCropSession.setState({ custom: true, flipped: false });
               actions?.startCropPreview?.('canvas', undefined, true);
             }}
             value={customCropRatio ? 'custom' : options.cropAspectRatio}

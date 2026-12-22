@@ -310,9 +310,10 @@ keeps the turned box inside the photo. The mask of a look or group is cut to the
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
 For precise entry without drawing first, choose **Start from → Whole photo** or **Start from → Selection**.
-The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
-box. Starting from the whole photo again focuses the existing fields and preserves unfinished text. Starting
-from Selection requires an active selection and does not replace an existing preview. Starting a
+Over an open box, either one replaces it: Whole photo keeps the straighten angle, and Selection, which
+frames the box around an active selection, starts unturned. Choosing another ratio reshapes the open box
+where it is, and **Free** lets go of the ratio without changing the box. **Flip** turns the ratio on its
+side; choosing a ratio from the list always gives it the way it is written. Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
 
 ### Crop presets from Ask or Search Commands
@@ -320,10 +321,9 @@ preview changes no document pixels or History; **Apply crop** remains the commit
 Type “crop to square” or “crop 16:9” in Ask or **Search Commands** (`Cmd/Ctrl+K`), then choose
 the offered crop command. The available commands are **Crop: Square (1:1)**, **Crop: 4:3**,
 **Crop: 4:5**, **Crop: 3:2**, **Crop: 16:9**, **Crop: 9:16** and **Crop: Original Ratio**.
-They select Crop and start a centred frame fitted inside the current canvas. Adjust the frame
+They select Crop and start a centred frame fitted inside the current canvas, or reshape the open one. Adjust the frame
 before choosing **Apply crop**; starting a preset changes no document pixels or History.
-**Cancel crop** leaves the document as it was. This differs from **Start from → Whole photo**, which
-uses the exact canvas bounds instead of fitting them to the chosen ratio.
+**Cancel crop** leaves the document as it was.
 
 **Modifiers and keys:**
 
