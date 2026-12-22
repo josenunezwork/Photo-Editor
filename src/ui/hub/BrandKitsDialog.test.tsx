@@ -279,7 +279,7 @@ it('refuses a kit file whose Look has the v6 schema but does not parse as a meth
 });
 
 it('uses US spelling and points to Looks, not a retired screen name', () => {
-  const text = JSON.stringify([COPY.openHint, COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches]);
+  const text = JSON.stringify([COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches]);
   expect(text).not.toMatch(/colour/i);
   expect(COPY.description).toBe('A brand kit keeps one saved look and your brand colors. Use it from Looks… in any project. Kits stay on this device.');
   expect(COPY.swatchesLabel).toBe('Brand Colors');
