@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Pencil } from 'lucide-react';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { Dialog } from '@/ui/primitives';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
-import { SECONDARY } from './projectButtonStyles';
+import { PRIMARY, SECONDARY } from './projectButtonStyles';
 import { ProjectUndoButton } from './ProjectUndoButton';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
@@ -78,7 +79,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
   return <Dialog open icon={Pencil} title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
     <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
       <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
-        <input autoFocus className="control-field focus-ring mt-1 h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={256}
+        <input autoFocus className={TEXT_FIELD_CLASS.dialog + ' mt-1'} maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
       <p className="mt-2 text-[12px] text-secondary">{RENAME_PATTERN_HELP}</p>
@@ -89,7 +90,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
       {message ? <p role="alert" className="my-2 text-[12px] text-secondary">{message}</p> : null}
       <div className="flex justify-end gap-2"><button aria-disabled={busy || undefined} className={SECONDARY} type="button" onClick={() => { if (!busy) onClose(); }}>{COPY.cancel}</button>
         {/* While busy, the click (and Enter's implicit click) is refused so the form never submits twice. */}
-        <button aria-disabled={(busy && changes.length > 0) || undefined} className={SECONDARY} disabled={changes.length === 0}
+        <button aria-disabled={(busy && changes.length > 0) || undefined} className={PRIMARY} disabled={changes.length === 0}
           onClick={event => { if (busy) event.preventDefault(); }} type="submit">{COPY.save}</button></div>
     </form>
   </Dialog>;

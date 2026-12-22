@@ -43,14 +43,14 @@ export function arrowText(before: string, after: string): string {
 }
 
 /**
- * `'1 layer'` / `'2 layers'`, with the non-finite and negative clamp `layerCountText` already had.
+ * `'1 layer'` / `'2 layers'` / `'5,000 photos'`, with the non-finite and negative clamp `layerCountText` already had.
  *
  * A count whose value is provably never 1 still comes through here: it costs nothing, and the
  * proof rots the first time someone changes the filter upstream.
  */
 export function countNoun(count: number, singular: string, plural: string = singular + 's'): string {
   const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-  return safeCount.toString() + ' ' + (safeCount === 1 ? singular : plural);
+  return safeCount.toLocaleString('en-US') + ' ' + (safeCount === 1 ? singular : plural);
 }
 
 /**
@@ -77,6 +77,11 @@ export function numberText(value: number, maxDecimals: number = 2): string {
 export function percentText(fraction: number, maxDecimals: number = 0): string {
   const text = numberText(fraction * 100, maxDecimals);
   return text === '—' ? text : text + '%';
+}
+
+/** `'+26%'`, `'−12%'`, `'0%'`: a change already in whole percents, no space before the sign's number or the `%`. */
+export function signedPercentText(percent: number): string {
+  return (percent > 0 ? '+' : percent < 0 ? '−' : '') + Math.abs(percent).toString() + '%';
 }
 
 /**

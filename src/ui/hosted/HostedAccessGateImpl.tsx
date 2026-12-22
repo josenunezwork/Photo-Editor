@@ -11,19 +11,19 @@ import {
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import {
   CircleAlert,
-  Clock3,
+  Clock,
   CreditCard,
   HardDrive,
-  LockKeyhole,
+  Lock,
   LogOut,
   Mail,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   TriangleAlert,
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   accessSession,
@@ -74,6 +74,8 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentCo
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 type GateState =
   | { phase: 'booting' | 'checking' | 'signed-out' }
@@ -984,7 +986,7 @@ function HostedFrame({
           <header className="flex items-start gap-3 px-6 pb-0 pt-5">
             {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
             <div className="min-w-0 flex-1">
-              <h1 className="text-[17px] font-semibold leading-6 text-primary">{title}</h1>
+              <h1 className="text-[20px] font-semibold leading-6 text-primary">{title}</h1>
               {subtitle ? <p className="mt-0.5 text-[12px] leading-4 text-secondary">{subtitle}</p> : null}
             </div>
           </header>
@@ -1013,7 +1015,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
         <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-surface text-accent">
           <BusyMark size={24} />
         </span>
-        <h1 className="mt-4 text-[17px] font-semibold leading-6 text-primary">
+        <h1 className="mt-4 text-[20px] font-semibold leading-6 text-primary">
           {checking ? 'Finding an available workspace' : 'Securing your workspace'}
         </h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">
@@ -1098,7 +1100,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           </a>
         </p>
       ) : undefined}
-      icon={LockKeyhole}
+      icon={Lock}
       subtitle="GIMPshop Web · Private pixels, hosted access"
       title="Open your editing workspace"
       tone="tool"
@@ -1118,7 +1120,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
         <input
           autoComplete="email"
           autoFocus
-          className="focus-ring mt-1.5 h-10 w-full rounded bg-control-fill px-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mt-1.5'}
           id="hosted-sign-in-email"
           onChange={(event) => setEmail(event.target.value)}
           placeholder="you@example.com"
@@ -1140,7 +1142,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           type="submit"
         >
           {submitting ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Mail aria-hidden="true" className="h-4 w-4" />}
-          {submitting ? 'Sending secure link…' : captchaToken ? 'Continue with email' : 'Complete the security check'}
+          <SteadyLabel busy={submitting} rest={captchaToken ? 'Continue with email' : 'Complete the security check'} working="Sending secure link…" />
         </button>
       </form>
       <p className="mt-3 text-center text-[11px] leading-4 text-muted">
@@ -1155,7 +1157,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           <span>Images stay local</span>
         </div>
         <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
-          <Clock3 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+          <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
           <span>Seats release automatically</span>
         </div>
       </div>
@@ -1240,7 +1242,7 @@ function HostedCapacityScreen({
         type="button"
       >
         {billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
-        {billingBusy ? 'Opening secure checkout…' : 'Get guaranteed access'}
+        <SteadyLabel busy={billingBusy} rest="Get guaranteed access" working="Opening secure checkout…" />
       </button>
       <p className="mt-2.5 text-center text-[11px] leading-4 text-muted">
         Review the current price, taxes, and renewal terms in secure Stripe Checkout before paying. See the{' '}

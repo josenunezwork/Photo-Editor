@@ -2,11 +2,13 @@ import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { ChevronRight, CircleHelp, Download } from 'lucide-react';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { TooltipIconButton } from '@/ui/primitives';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile, DialogStatRow, type DialogTone } from '@/ui/primitives/dialogParts';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptCounts } from './exportDeliveryReceiptModel';
 import type { ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as COPY, exportDeliveryReceiptSummary } from './exportDeliveryReceiptOwnerCopy';
+import { Spot } from '@/ui/primitives/Spot';
 
 export interface ExportDeliveryReceiptReviewProps {
   readonly receipt: ExportDeliveryReceipt;
@@ -62,9 +64,7 @@ function receiptStats(counts: ExportDeliveryReceiptCounts): readonly { label: st
 }
 
 const DISCLOSURE_BUTTON_CLASS =
-  'focus-ring inline-flex min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-secondary '
-  + 'transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] '
-  + 'aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100';
+  BUTTON_GHOST.replace('px-3', 'px-2');
 
 /** Details load on a gesture; visit, replacement and closing retire every pending request. */
 export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear }: ReceiptContext & {
@@ -136,7 +136,7 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
   return <section aria-label={COPY.title} className="space-y-3 rounded-floating bg-elevated p-3">
     {receipt ? <>
       <div className="flex items-center gap-2.5">
-        <DialogIconTile icon={Download} tone={receiptTone(receipt)} />
+        {receiptTone(receipt) === 'success' ? <Spot name="exported" size={64} /> : <DialogIconTile icon={Download} tone={receiptTone(receipt)} />}
         <div className="min-w-0 flex-1">
           <p className="break-words text-[13px] font-semibold leading-4 text-primary">{receiptOutcomeTitle(receipt.outcome)}</p>
           <p className="truncate text-[11px] leading-4 text-secondary" title={subtitle}>{subtitle}</p>

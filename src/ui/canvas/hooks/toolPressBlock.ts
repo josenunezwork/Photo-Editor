@@ -34,8 +34,10 @@ export interface ToolPressBlockInput {
   readonly moveAutoSelect?: 'off' | 'layer' | 'group';
   /** Guides are on screen: a Move press on one drags it whatever the layer, so move never blocks. */
   readonly guidesShown?: boolean;
-  /** This document has a Clone source point. Absent means unknown, and Clone is not blocked. */
+  /** This document has a Clone and Healing source. Absent means unknown, or a tool that needs none (Spot Healing), and nothing is blocked. */
   readonly cloneSourceSet?: boolean;
+  /** Healing is on Sampled rather than Spot Healing. */
+  readonly healSampled?: boolean;
   /** The Layers panel selection: a Move press carries all of it when it holds the target. */
   readonly selectedLayerIds?: readonly string[];
 }
@@ -93,7 +95,9 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (layer.vector) return block('shape');
   // The clone session refuses a press without a source only once the stroke
   // begins (`cloneSessionMachine.prepareBegin`); a source press sets one instead.
-  if (activeTool === 'clone' && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
+  // Sampled healing refuses the same way; a press that marks Ask's spot is not a stroke.
+  const needsSource = activeTool === 'clone' || (activeTool === 'heal' && input.healSampled === true && !spotPointArmed);
+  if (needsSource && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
   return null;
 }
 

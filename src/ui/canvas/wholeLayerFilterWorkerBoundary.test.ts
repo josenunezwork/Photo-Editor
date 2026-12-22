@@ -105,7 +105,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // core for a second on a result that can never be applied, and it is what bumps the generation
     // so an A→B→A switch back to a structurally identical document cannot revive the old reply.
     const canvas = await canvasSource();
-    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');");
+    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was canceled.');");
     expect(effect, 'the document-invalidation abort must exist').toBeGreaterThan(-1);
     expect(canvas.slice(effect, effect + 200)).toContain('}, [document]);');
   });
@@ -172,7 +172,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
   it('fails fast on a non-overlapping selection before paying for the GPU readback', async () => {
     const body = runWholeLayerPixelOpBody(await canvasSource());
     const defer = body.indexOf('await deferHeavyWork(');
-    const identityFence = body.indexOf("noOpReason = 'The active document changed before the operation could begin.';", defer);
+    const identityFence = body.indexOf('noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;', defer);
     const coverageCheck = body.indexOf('const coverage = wholeLayerFilterCoverage(', defer);
     const readback = body.indexOf('compositor.readLayerPixelsSrgbAsync(liveLayer', defer);
 

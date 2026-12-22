@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -138,6 +138,8 @@ async function pressSendCard() {
   fireEvent.click(send);
 }
 
+// The host loads the engine's panel on first use; loading it here keeps that time out of the waits below.
+beforeAll(async () => { await import('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost'); });
 beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 afterEach(() => {
   cleanup();

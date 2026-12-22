@@ -148,6 +148,14 @@ describe('Select All and keyed selection runs', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
+  it('Invert with nothing selected changes nothing, instead of leaving an invisible empty selection', () => {
+    useEditorStore.getState().selectNone();
+    const before = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().invertSelection();
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(before);
+  });
+
   it('Select All still replaces a full-canvas partial or feathered selection', () => {
     const half = rectSelection(0, 0, 32, 24);
     half.data.fill(0.5);

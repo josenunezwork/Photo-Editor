@@ -28,7 +28,8 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
   }, [triggerRef]);
   return <section aria-label={COPY.title} className="mt-3 space-y-3 rounded-panel bg-panel p-3 text-[11px] text-secondary" id={id} ref={sectionRef} tabIndex={-1}>
     <p className="text-[13px] text-secondary">{COPY.description}</p>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    {/* One page has nowhere to go: two dead buttons would lead the list. */}
+    {projection.pages > 1 ? <div className="flex flex-wrap items-center justify-between gap-2">
       <button aria-disabled={projection.page === 0} className={SECONDARY_LIFTED} onClick={() => {
         if (isCurrentView() && projection.page > 0) setPage(projection.page - 1);
       }} type="button">{COPY.previous}</button>
@@ -36,7 +37,7 @@ export function ProjectDocumentSelectionInspector({ id, documents, selected, sho
       <button aria-disabled={projection.page + 1 === projection.pages} className={SECONDARY_LIFTED} onClick={() => {
         if (isCurrentView() && projection.page + 1 < projection.pages) setPage(projection.page + 1);
       }} type="button">{COPY.next}</button>
-    </div>
+    </div> : null}
     {projection.rows.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : <ul className="max-h-72 space-y-1 overflow-y-auto" ref={list}>
       {projection.rows.map(row => <li className="flex flex-wrap items-center justify-between gap-3 rounded bg-panel-raised px-3 py-2" key={row.id}>
         <div className="min-w-0 flex-1">

@@ -4,7 +4,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-const DRAFT_BAR = '[data-ask-draft-bar]';
+/** The bar, or the Kept pill an engine result leaves with no bar around it: both take the seat, and the view bar yields. */
+const DRAFT_BAR = '[data-ask-draft-bar], [data-general-image-settled] [data-ask-kept-pill]';
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
 const ASK_PANEL = '[data-creative-partner-host="true"]';
 /** The one-row draft bar's height, reserved before the first draft has shown its own. */
@@ -52,7 +53,7 @@ const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}, ${DRAFT_ROW_SEATS}, 
 /** `RulerOverlay`'s `w-7` vertical strip, present whenever the horizontal ruler is. */
 const VERTICAL_RULER_WIDTH_PX = 28;
 /** The fit inset eases over this long when the draft bar starts or stops needing room. */
-const DRAFT_EASE_MS = 200;
+const DRAFT_EASE_MS = MOTION_MS.move;
 const ZERO_INSETS: CanvasFitInsets = { top: 0, bottom: 0 };
 
 function containsFitSeat(node: Node): boolean {

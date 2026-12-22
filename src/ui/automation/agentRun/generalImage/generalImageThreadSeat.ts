@@ -27,6 +27,8 @@ export interface GeneralImagePausedTurn {
  */
 export interface GeneralImageThreadSeat {
   readonly onLiveTurn: (turn: GeneralImageLiveTurn | null) => void;
+  /** The panel shows the card (or form) that starts a request; false once a request ran, or the panel is gone. */
+  readonly onStartShown?: (shown: boolean) => void;
   /** The run is paused (its own status reads the paused sentence), or null once it is not. */
   readonly onPausedTurn?: (turn: GeneralImagePausedTurn | null) => void;
   /**

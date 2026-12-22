@@ -192,7 +192,7 @@ describe('AutomationPanel image publication call paths', () => {
     expect(screen.getByLabelText('AI edit harness result')).toBeTruthy();
   });
 
-  it('publishes status and success after a successful Agent Command image open', async () => {
+  it('publishes status without a toast after a successful Agent Command image open', async () => {
     const actions = createActions();
     const showToast = actions.showToast as unknown as ReturnType<typeof vi.fn>;
     const openImageFile = actions.openImageFile as unknown as ReturnType<typeof vi.fn>;
@@ -206,6 +206,6 @@ describe('AutomationPanel image publication call paths', () => {
 
     expect(openImageFile).toHaveBeenCalledTimes(1);
     expect(JSON.parse(result.value) as { hasDocument?: boolean }).toMatchObject({ hasDocument: true });
-    expect(showToast).toHaveBeenCalledWith('Opened image from Agent Command', 'success');
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

@@ -21,7 +21,7 @@ describe('resizing on the GPU and on the CPU', () => {
           (0, eval)('import("/src/engine/gl/quad.ts")'), (0, eval)('import("/src/engine/gl/separableResample.ts")'),
           (0, eval)('import("/src/engine/gl/rawTextureSnapshot.ts")'), (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
           (0, eval)('import("/src/lib/export/resize.ts")'),
-        ]) as [typeof import('./context'), typeof import('./texture'), typeof import('./quad'), typeof import('./separableResample'), typeof import('./rawTextureSnapshot'), typeof import('../documentGeometryResources'), typeof import('@/lib/export/resize')];
+        ]) as [typeof import('./context'), typeof import('./texture'), typeof import('./quad'), typeof import('./separableResample'), typeof import('./rawTextureSnapshot'), typeof import('@/engine/documentGeometryResources'), typeof import('@/lib/export/resize')];
         const { gl } = createGL(document.createElement('canvas'));
         const color = await (0, eval)('import("/src/lib/color/color.ts")') as typeof import('@/lib/color/color');
         const sw = 90, sh = 71;
