@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_MS } from './motion';
+import { COMPARE_PILL_CLASS } from './beforeCompare';
 
 export { usePrefersReducedMotion };
 
@@ -20,8 +21,6 @@ const EASING = 'var(--ease-out)';
 
 /** The line that rides the divider: white, with a dark hairline so it reads on both bright and dark photos. */
 export const COMPARE_LINE_CLASS = 'pointer-events-none w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]';
-/** The pill: dark glass with white text, the same on both themes because it sits on a photo. */
-export const COMPARE_PILL_CLASS = 'pointer-events-none absolute select-none whitespace-nowrap rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium leading-4 text-white';
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 

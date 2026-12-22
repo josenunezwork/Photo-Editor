@@ -133,8 +133,8 @@ detail that was clipped out of the source.
    “half as much” or “twice as much”. These change the draft, not the document. If several changes
    make the reference unclear, name the adjustment, such as “less contrast”. Inversion is an
    on/off change, so it has no strength to scale.
-4. **Compare.** Hold **Hold to See Before** with the mouse, Space or Enter to see the photo before
-   the draft. Release it to return. Fit leaves room for the review bar above the photo.
+4. **Compare.** Click **Before** to see the photo without the draft, and click it again to return. A
+   longer press, or holding **H**, shows Before only until you let go. Fit leaves room for the review bar above the photo.
 5. **Decide.** **Discard** drops the whole unkept draft, including its accumulated changes; the next
    request starts from the actual photo. **Keep** applies the checked result as one editable
    History step. Previewing, steering and discarding add no History entries.

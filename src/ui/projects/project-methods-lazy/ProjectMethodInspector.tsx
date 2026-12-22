@@ -8,6 +8,7 @@ import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } f
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
+import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -116,6 +117,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
+  const beginBeforePeek = useBeforeKeyPeek();
   const [showGuides, setShowGuides] = useState(false);
   // Reference: the pinned result beside this one. Swapping outlives Previous and Next, like the side itself.
   const [swapped, setSwapped] = useState(false);
@@ -253,7 +255,10 @@ export function ProjectMethodInspector(props: InspectorProps) {
           else if (key === 's') setSide(current => current === 'split' ? 'after' : 'split');
           else if (key === 'e') onOpenInEditor?.(editorButton.current!);
           else if (key === 'r') setSwapped(current => !current);
-          else setSide(current => current === 'before' ? 'after' : 'before');
+          else if (!event.repeat) {
+            beginBeforePeek(side === 'before' ? null : () => setSide(current => current === 'before' ? side : current));
+            setSide(side === 'before' ? 'after' : 'before');
+          }
         }}>
         <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline px-3">
           <div className="flex min-w-0 items-center gap-1">

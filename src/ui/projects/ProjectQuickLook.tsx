@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { useBeforeKeyPeek, useBeforePress } from '@/ui/hooks/useBeforePress';
+import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
@@ -75,14 +77,17 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     if (!node && beforeToggle.current === document.activeElement) closeButton.current?.focus();
     beforeToggle.current = node;
   }, []);
-  const toggleBefore = useCallback(() => {
+  const showBefore = useCallback((requested: boolean) => {
     setComparison(current => {
-      const requested = !current.requested;
+      // Letting go of a hold whose read already failed must not clear the reason it failed.
+      if (current.requested === requested) return current;
       // Reuse the same read if someone switches back to After while the original is loading.
       const reading = current.reading || (requested && !current.image);
       return { ...current, requested, reading, error: undefined };
     });
   }, []);
+  const beforePress = useBeforePress({ showing: beforeRequested, onChange: showBefore });
+  const beginBeforePeek = useBeforeKeyPeek();
 
   useEffect(() => {
     if (!readingBefore) return;
@@ -143,12 +148,14 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       } else if (canCompare && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) toggleBefore();
+        if (event.repeat) return;
+        beginBeforePeek(beforeRequested ? null : () => showBefore(false));
+        showBefore(!beforeRequested);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [canCompare, onClose, onNavigate, shortcutsOpen, toggleBefore]);
+  }, [beforeRequested, beginBeforePeek, canCompare, onClose, onNavigate, shortcutsOpen, showBefore]);
 
   const currentLoaded = loaded?.photoId === photo.id ? loaded : null;
   const stored = useLibraryThumbnailSource(photo.thumbnail);
@@ -161,16 +168,16 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
-        {canCompare ? <button
+        {canCompare ? <Tooltip content={beforeRequested ? BEFORE_COPY.backTip : BEFORE_COPY.tip} shortcut="B" side="top"><button
           aria-keyshortcuts="B"
           aria-pressed={beforeRequested}
           className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center whitespace-nowrap bg-control-fill hover:bg-control-fill-hover aria-pressed:bg-active aria-pressed:text-primary`}
-          onClick={toggleBefore}
+          {...beforePress}
           ref={setBeforeToggle}
           type="button"
         >
-          {COPY.quickLookShowBefore}
-        </button> : null}
+          {COPY.quickLookBefore}
+        </button></Tooltip> : null}
       </div>
       <span className="hidden min-w-0 truncate text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
       <div className="flex items-center gap-1">
@@ -232,9 +239,8 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           role="img"
           width={beforeImage.width}
         /> : source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
-        <span className={versionLabel ? 'pointer-events-none absolute left-3 top-3 rounded-full bg-elevated px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)]' : 'sr-only'} role="status">
-          {versionLabel}
-        </span>
+        {versionLabel ? <BeforePill className="left-2 top-2" side={beforeImage ? 'before' : 'after'} /> : null}
+        <span className="sr-only" data-quick-look-version="true" role="status">{versionLabel}</span>
       </div>
       <p className={status ? 'mt-2 text-[12px] text-secondary' : 'sr-only'} role="status">{status}</p>
       {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="quicklook" onOpenChange={setShortcutsOpen} open /></Suspense> : null}

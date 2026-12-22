@@ -59,7 +59,7 @@ function effectComparisonLabel(input: WorkspaceSummaryInput): string {
   const splitPercent = Math.round(split * 100).toString() + '%';
 
   if (input.compareEffectsPeek) {
-    return 'Before effects peek · split ' + splitPercent + ' retained';
+    return 'Before · split ' + splitPercent + ' retained';
   }
 
   if (input.compareEffectsEnabled) {

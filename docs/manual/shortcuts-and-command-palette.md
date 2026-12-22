@@ -544,14 +544,13 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Show or hide rulers | Cmd/Ctrl+R |
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
-| Compare effects before and after | Y |
-| Hold to peek before effects; on a mask, show or hide its overlay | \ |
-| Hold to peek without the selected adjustment | Shift+\ |
+| Compare Before and After | Y |
+| Hold to see Before; with a mask targeted, show its overlay | \ |
+| Hold to see Before for the selected adjustment only | Shift+\ |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
-adjustment) are held, not toggled — release to return. While peeking, a label reads *Before effects ·
-release \ to return*. The peek is also cleared if the window loses focus or the tab is hidden, so a
+adjustment) are held, not toggled — release to return. While peeking, the photo is labelled *Before*. The peek is also cleared if the window loses focus or the tab is hidden, so a
 chord that steals focus cannot strand you in it.
 
 ### Project, Quick Look, Checking, and Review contexts

@@ -324,7 +324,7 @@ const WIPE_KEY_STEP = 10;
 const wipeClip = (percent: number) => `inset(0 ${100 - percent}% 0 0)`;
 
 /**
- * A small living preview of the look on the first sample that passed: it rests on After with a Before tab; pointer x
+ * A small living preview of the look on the first sample that passed: it rests on After, and its tab says so; pointer x
  * (or the arrow keys, once focused) wipes Before across it. Nothing moves at rest; the wipe follows the pointer
  * directly and eases back in 160 ms when it leaves. A slider, so the keyboard has the same path as the pointer.
  * The strip shows its three pairs instead; Ask's project row is where this is drawn.
@@ -346,7 +346,12 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
       line.current.style.left = `${value}%`;
       line.current.style.opacity = value > 0 && value < 100 ? '1' : '0';
     }
-    if (tab.current) { tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`; tab.current.style.opacity = value > 6 ? '0' : '1'; }
+    if (tab.current) {
+      // One small tab names the version filling the frame; part-way across neither does, and the line says so.
+      tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`;
+      tab.current.style.opacity = value > 6 && value < 94 ? '0' : '1';
+      tab.current.textContent = value > 50 ? PREVIEW_COPY.before : PREVIEW_COPY.after;
+    }
     host.current?.setAttribute('aria-valuenow', String(Math.round(value)));
     host.current?.setAttribute('aria-valuetext', PREVIEW_COPY.valueText(value));
   };
@@ -377,7 +382,7 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
     </div>
     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.35)]" ref={line} style={{ left: '0%', opacity: 0 }} />
     <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-3 text-secondary"
-      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.before}</span>
+      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.after}</span>
   </div>;
 }
 

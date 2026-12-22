@@ -258,7 +258,7 @@ describe('StatusBar', () => {
     expect(cursorCell.className).not.toContain('invisible');
     expect(footer.lastElementChild).toBe(cursorCell);
     expectStatusField(/Color pipeline: .*8-bit GPU fallback/, 'RGB/Linear U8');
-    expectStatusField('Without effects and with effects comparison, split at 25%', 'Without effects 25% · With effects');
+    expectStatusField('Before and After comparison, split at 25%', 'Before 25% · After');
     expectStatusField(/^Active layer: Background · Raster layer/);
     const targetField = expectStatusField('Editing pixels for Background', 'Pixels');
     expect(targetField.parentElement!.parentElement!.className).toContain('min-[1440px]:inline');

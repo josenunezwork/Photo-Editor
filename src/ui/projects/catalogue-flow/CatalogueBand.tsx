@@ -22,6 +22,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
 import { Tooltip } from '@/ui/primitives';
+import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -408,7 +409,7 @@ export interface CatalogueBefore {
 }
 
 /** A press shorter than this is a click: Before stays on until the next click. Longer is a hold, released on lift. */
-export const BEFORE_CLICK_MS = 300;
+export const BEFORE_CLICK_MS = BEFORE_HOLD_MS;
 
 /**
  * Before answers both gestures. A click turns the originals on and the next click turns them off (a click used to
@@ -441,7 +442,7 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
     state.down = false;
     if (state.at !== Number.NEGATIVE_INFINITY) onHold(false);
   };
-  return <Tooltip content={RESULT_GRID_COPY.beforeHint} side="top">
+  return <Tooltip content={held ? BEFORE_COPY.backTip : RESULT_GRID_COPY.beforeHint} side="top">
     <button type="button" className={GHOST_TOGGLE} aria-pressed={held} data-catalogue-band-before="true"
       onPointerDown={event => { if (event.button === 0) down(); }}
       onPointerUp={up} onPointerLeave={drop} onPointerCancel={drop}

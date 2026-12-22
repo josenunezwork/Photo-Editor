@@ -494,7 +494,8 @@ normalized document-space divider position. They are absent from `Document`, his
 and `.gimpshop` manifests. The compositor's internal `effects-bypassed` traversal skips adjustment layers, layer/group
 adjustment stacks, and layer styles without calling the normal zero-effect executor path, so it cannot evict canonical
 effect caches. Pixels, text, masks, selection clipping, visibility, opacity, transforms, hierarchy, and blend modes
-remain identical on both sides; this is why the UI says **Before effects**, never **Original**.
+remain identical on both sides; this is why the UI says **Before**, never **Original**, and the control's tooltip says
+what Before leaves out.
 
 The bypassed frame is presented once and copied from the drawing buffer into a canvas-sized RGBA8 screen texture.
 The canonical full frame is then presented, and a small overlay shader restores the captured Before pixels only inside
@@ -639,7 +640,7 @@ beside the row; hover and keyboard focus immediately audition at viewport resolu
 ([ADR 0121](adr/0121-ask-split-starting-points.md), [ADR 0126](adr/0126-photo-specific-starting-points.md)).
 `AskConversation.tsx` presents the person's words and a short reply; request
 reuse and interpretation details live in More Options. `AskPhotoDraft.tsx` portals the draft
-bar over the photo with Hold to See Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
+bar over the photo with Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
 the session is quiet; the comparison is presentation only. The bar keeps the Keep position
 stable during checking, and `useAskKeep.ts` gates Keep in the UI while the host's private boundary verifies
 native-operations correspondence and applies the edit at full document size ([ADR 0106](adr/0106-drafts-preview-keep-applies.md)). After Keep,

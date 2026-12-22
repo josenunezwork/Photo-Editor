@@ -31,7 +31,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 /** Keys while Quick Look is open (`ProjectQuickLook`). */
 export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'Arrow keys' },
-  { action: 'Switch between before and after', shortcut: 'B' },
+  { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
   { action: 'Close Quick Look', shortcut: 'Space / Esc' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
@@ -63,8 +63,8 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Keep the photo', shortcut: 'Enter' },
   { action: 'Fit or actual size', shortcut: 'F' },
   { action: 'Move around the photo', shortcut: 'Arrow keys' },
-  { action: 'Switch between before and after', shortcut: 'B' },
-  { action: 'Split view', shortcut: 'S' },
+  { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
+  { action: 'Split into Before and After', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },
   { action: 'Move on after each Hold', shortcut: 'A' },
   { action: 'Previous or next photo', shortcut: 'J / K' },

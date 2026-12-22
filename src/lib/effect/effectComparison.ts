@@ -295,7 +295,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
   const totalCount = effectCount + styleCount;
   const label = comparisonCountLabel(effectCount, styleCount);
   const scope = totalCount > 0
-    ? 'Before effects bypasses ' + label.toLowerCase() + '. Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.'
+    ? 'Before leaves out ' + label.toLowerCase() + '. Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.'
     : 'Add or enable an effect, layer style, or adjustment layer to compare.';
 
   return {
@@ -340,7 +340,7 @@ export function effectComparisonControlMeta(
   // Never strand an active comparison without an exit during a transient
   // document/eligibility race.
   const disabledReason = checked ? null : entryDisabledReason;
-  const action = checked ? 'Exit effects comparison' : 'Compare effects';
+  const action = checked ? 'Hide Before and After' : 'Show Before and After';
   const shortcutSuffix = shortcut.trim() ? ' (' + shortcut.trim() + ')' : '';
   const scope = checked && !summary.available
     ? 'Return to the current After view.'
@@ -353,15 +353,15 @@ export function effectComparisonControlMeta(
     disabledReason,
     hudLabel: disabledReason ?? action,
     hudTooltip: disabledReason ?? action + shortcutSuffix + '. ' + scope,
-    menuLabel: 'Compare Effects',
-    menuTooltip: disabledReason ?? 'Toggle a draggable Before effects and After split' + shortcutSuffix + '. ' + scope,
+    menuLabel: 'Before and After',
+    menuTooltip: disabledReason ?? 'Toggle a draggable Before and After split' + shortcutSuffix + '. ' + scope,
     shortcut,
   };
 }
 
 export function effectComparisonSliderValueText(split: number): string {
   const before = Math.round(normalizeEffectComparisonSplit(split) * 100);
-  return before.toString() + '% Before effects, ' + (100 - before).toString() + '% After';
+  return before.toString() + '% Before, ' + (100 - before).toString() + '% After';
 }
 
 export function effectComparisonSplitFromPointer(

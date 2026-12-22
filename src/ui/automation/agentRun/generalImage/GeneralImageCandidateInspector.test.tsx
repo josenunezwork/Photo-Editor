@@ -49,8 +49,8 @@ describe('GeneralImageCandidateInspector', () => {
     expect(slider.getAttribute('aria-valuetext')).toContain('75%');
     fireEvent.click(screen.getByRole('combobox', { name: COMPARE.mode }));
     fireEvent.click(screen.getByRole('option', { name: GENERAL_IMAGE_COPY.compareToggle }));
-    fireEvent.click(screen.getByRole('button', { name: COMPARE.showingCandidate }));
-    expect(screen.getByRole('button', { name: COMPARE.showingSource })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COMPARE.source }));
+    expect(screen.getByRole('button', { name: COMPARE.source }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(document.activeElement ?? fit, { key: 'Escape', code: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));

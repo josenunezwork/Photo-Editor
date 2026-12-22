@@ -361,17 +361,17 @@ This is a way to judge live, non-destructive work against the same document with
 | Route | Notes |
 | --- | --- |
 | **Y** | Toggles the split comparison |
-| **View ▸ Before and After** | Checkable menu toggle. In Search Commands, search `compare effects`. |
+| **View ▸ Before and After** | Checkable menu toggle. In Search Commands, search `before and after`. |
 | The split-view button in the canvas zoom bar | Same toggle |
-| Hold **\\** | Momentary full-canvas *Before effects* peek; releasing restores the exact prior view |
+| Hold **\\** | Momentary full-canvas *Before* peek; releasing restores the exact prior view |
 | **Escape** | Leaves the comparison |
 
-### What "Before effects" means
+### What "Before" means here
 
 It is precise, not nostalgic. It is **not** the file you imported. The app describes the bypass in
 its own status text:
 
-> Before effects bypasses \<n effects · n styles\>. Pixel edits, masks, transforms, opacity,
+> Before leaves out \<n effects · n styles\>. Pixel edits, masks, transforms, opacity,
 > visibility, and blending remain visible.
 
 Only enabled, actually-contributing **effect nodes, adjustment layers, and layer styles** are
@@ -395,14 +395,14 @@ move 1%; Shift moves 10%; double-click resets.*
 | Double-click | Resets to a 50/50 split |
 | **Escape** | Exits the comparison entirely |
 
-Its value text is spoken as, for example, *50% Before effects, 50% After*.
+Its value text is spoken as, for example, *50% Before, 50% After*.
 
-The left side is labelled **Before effects** and the right **After**, but each label appears only if
-its side is wide enough (roughly 104 px and 72 px respectively), so pushing the divider to an edge
+The left side is labelled **Before** and the right **After**, but each label appears only if
+its side is wide enough (roughly 72 px), so pushing the divider to an edge
 hides the label on the squeezed side rather than overlapping it. During a `\` peek the label reads
-**Before effects · release \ to return**.
+**Before**; during a `Shift+\` peek it also names the adjustment left out, as in *Before · without Levels*.
 
-The status bar mirrors the state as **Without effects 50% · With effects**, or as **Without effects** during a peek.
+The status bar mirrors the state as **Before 50% · After**, or as **Before** during a peek.
 
 ### Boundaries
 
@@ -571,7 +571,7 @@ resize, image scale, flip, and 90° rotation. Annotations are not part of those 
 the coordinate it was placed at. Coordinates are clamped into the image when a note is placed, moved,
 or loaded from a project file, but not when the document's geometry changes underneath it.
 
-**"Compare Effects is greyed out."** The disabled reason says which case you are in: *Open or create
+**"Before and After is greyed out."** The disabled reason says which case you are in: *Open or create
 a document before comparing effects*, or *Add or enable an effect, layer style, or adjustment layer
 to compare*. A document with only paint, crops, and transforms has nothing for the comparison to
 bypass.
@@ -618,9 +618,9 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Show or hide rulers | **Cmd+R** |
 | Show or hide guides | **Cmd+;** |
 | Show or hide pixel grid | **Cmd+'** |
-| Compare effects before and after | **Y** |
-| Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | **\\** |
-| Hold to peek without the selected adjustment | **Shift+\\** |
+| Compare Before and After | **Y** |
+| Hold to see Before; with a mask targeted, show its overlay | **\\** |
+| Hold to see Before for the selected adjustment only | **Shift+\\** |
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |

@@ -6,6 +6,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
+import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
@@ -457,8 +458,7 @@ function ProjectGridTileView({
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
-        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] font-medium leading-4 text-secondary shadow-sm '
-          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
+        {draft && (peeking || showOriginal) ? <span className={COMPARE_PILL_CLASS + ' top-1.5 ' + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (

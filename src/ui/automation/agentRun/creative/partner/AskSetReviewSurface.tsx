@@ -1,7 +1,9 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
+import { BEFORE_COPY, BeforePill } from '@/ui/primitives/beforeCompare';
 import { createPortal } from 'react-dom';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -274,6 +276,7 @@ function InspectionOverlay({
   const imageRef = useRef<HTMLImageElement>(null);
   const [beforeSelected, setShowingBefore] = useState(false);
   const [beforeHeld, setBeforeHeld] = useState(false);
+  const beforePress = useBeforePress({ showing: beforeSelected, onChange: setShowingBefore });
   const [loadedImageKey, setLoadedImageKey] = useState<string | null>(null);
   const pan = useScrollViewportPan(scrollRef, !inspection.loading);
   const index = tiles.findIndex(tile => tile.id === inspection.tileId);
@@ -457,12 +460,12 @@ function InspectionOverlay({
           <AskTip content={askKeyTitle(COPY.inspectNext, '→')}><button type="button" className={INSPECT_ICON_CLASS}
             aria-label={COPY.inspectNext} aria-keyshortcuts="ArrowRight" aria-disabled={nextRefused || undefined}
             onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
-          {inspection.afterUrl ? <AskTip content={askKeyTitle(COPY.beforeTag, 'hold H')}><button
+          {inspection.afterUrl ? <AskTip content={askKeyTitle(beforeSelected ? BEFORE_COPY.backTip : BEFORE_COPY.tip, ASK_ARIA_KEYS.before)}><button
             type="button"
             className={INSPECT_BEFORE_CLASS}
             aria-pressed={showingBefore}
             aria-keyshortcuts={ASK_ARIA_KEYS.before}
-            onClick={() => setShowingBefore(prev => !prev)}
+            {...beforePress}
           >
             {COPY.beforeTag}
           </button></AskTip> : null}
@@ -506,6 +509,7 @@ function InspectionOverlay({
           ) : null}
         </div>
       ) : null}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
         className={`focus-ring grid min-h-0 flex-1 touch-none select-none overflow-auto bg-canvas p-4 [scrollbar-gutter:stable_both-edges] ${pointable ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
@@ -545,6 +549,9 @@ function InspectionOverlay({
             className="m-auto max-w-none rounded bg-white shadow"
           />
         ) : null}
+      </div>
+      {/* Outside the scroller, so it stays in view while the photo pans. */}
+      {inspection.afterUrl && showingBefore && activeUrl && !inspection.loading && !inspection.error ? <BeforePill className="left-2 top-2" /> : null}
       </div>
     </section>
   );

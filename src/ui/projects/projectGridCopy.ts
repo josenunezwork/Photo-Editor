@@ -39,14 +39,13 @@ export const PROJECT_GRID_COPY = {
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',
   quickLookHint: 'Arrows browse photos · Esc closes',
-  quickLookCompareHint: 'Arrows browse photos · B compares · Esc closes',
-  quickLookShowBefore: 'Show Before',
+  quickLookCompareHint: 'Arrows browse photos · B shows Before · Esc closes',
   quickLookBefore: 'Before',
   quickLookAfter: 'After',
   quickLookBeforeImage: (title: string) => `Before: ${title}`,
-  quickLookBeforeLoading: 'Reading the before photo…',
+  quickLookBeforeLoading: 'Reading Before…',
   quickLookBeforeNoAccess: 'Before needs access to the original file.',
-  quickLookBeforeUnavailable: 'The before photo can’t be read on this device.',
+  quickLookBeforeUnavailable: 'Before can’t be read on this device.',
   /** The photo right-click menu; Rename uses `renameMenu` / `renameMenuOne` above, as the selection toolbar does. */
   menu: {
     open: 'Open', pick: 'Pick', reject: 'Reject', clearFlag: 'Clear Flag',

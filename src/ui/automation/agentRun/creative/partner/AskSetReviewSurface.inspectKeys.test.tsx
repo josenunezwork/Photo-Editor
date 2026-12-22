@@ -219,9 +219,20 @@ it('supports K to keep and held H to preview Before in the 100% view, refusing K
   fireEvent.keyDown(viewport, { key: 'h' });
   fireEvent.keyUp(window, { key: 'h' });
   expect(image().getAttribute('src')).toBe('blob:before');
+  expect(document.querySelector('[data-before-pill]')!.textContent).toBe('Before');
   fireEvent.click(named(COPY.beforeTag));
   expect(image().getAttribute('src')).toBe('blob:after');
   expect(named(COPY.beforeTag).getAttribute('aria-pressed')).toBe('false');
+  expect(document.querySelector('[data-before-pill]')).toBeNull();
+
+  // Pressing and holding the button peeks, as it does on a single draft.
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  fireEvent.pointerDown(named(COPY.beforeTag), { button: 0, pointerId: 1 });
+  expect(image().getAttribute('src')).toBe('blob:before');
+  now.mockReturnValue(1500);
+  fireEvent.pointerUp(named(COPY.beforeTag), { button: 0, pointerId: 1 });
+  expect(image().getAttribute('src')).toBe('blob:after');
+  now.mockRestore();
 
   // Modifiers and auto-repeat never trigger Keep; plain K keeps the inspected tile once.
   fireEvent.keyDown(viewport, { key: 'k', metaKey: true });

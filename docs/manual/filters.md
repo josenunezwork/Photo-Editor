@@ -288,7 +288,7 @@ Practical consequences:
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults (or what you last applied this session), a
-  **Reset** button, and a live preview you can hold to see the original. Applying at the defaults produces exactly the result
+  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
@@ -422,8 +422,8 @@ per-node reset — applies to them too.
 ## Seeing what a filter did
 
 - **Before/After effects.** Press `Y`, use the split-view button in the canvas controls, or choose
-  **View ▸ Before and After**. The left side is labelled **Before effects** and the right
-  **After**. Hold `\` for a full-canvas Before-effects peek, or hold `Shift+\` to peek without the
+  **View ▸ Before and After**. The left side is labelled **Before** and the right
+  **After**. Hold `\` for a full-canvas Before peek, or hold `Shift+\` to peek without the
   selected adjustment. This bypasses live effect stacks,
   adjustment layers, and layer styles only — baked photo actions are on *both* sides, because they
   are pixels now.

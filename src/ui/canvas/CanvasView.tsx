@@ -17,6 +17,7 @@ import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
+import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
 import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -11570,8 +11571,8 @@ export function CanvasView() {
         {comparisonActive
           ? compareEffectsPeek
             ? adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedStatus(adjustmentBefore.label)
-              : 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
-            : 'Before effects and After comparison active. ' + comparisonSummary.scope
+              : 'Showing Before. Release Backslash to return to After. ' + comparisonSummary.scope
+            : 'Before and After comparison active. ' + comparisonSummary.scope
           : ''}
       </div>
       {/*
@@ -11782,48 +11783,38 @@ export function CanvasView() {
         );
       }) : null}
       {compareEffectsPeek && comparisonGeometry ? (
-        <div
-          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[11px] font-medium tracking-normal text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
-          data-effect-comparison-label="before"
-          style={{
-            left: (comparisonGeometry.visibleDocumentRect.left + comparisonGeometry.visibleDocumentRect.right) * 0.5,
-            top: comparisonGeometry.visibleDocumentRect.top + 8,
-          }}
-        >
-          {adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selected(adjustmentBefore.label) : ADJUSTMENT_BEFORE_COPY.all}
-        </div>
+        <BeforePill
+          className="z-[12] max-w-[calc(100%-24px)] truncate"
+          detail={adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedDetail(adjustmentBefore.label) : undefined}
+          style={{ left: comparisonGeometry.visibleDocumentRect.left + 8, top: comparisonGeometry.visibleDocumentRect.top + 8 }}
+        />
       ) : null}
       {compareEffectsEnabled && !compareEffectsPeek && comparisonGeometry ? (
         <>
-          {comparisonGeometry.beforeRect.width >= 104 ? (
-            <div
-              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
-              data-effect-comparison-label="before"
+          {comparisonGeometry.beforeRect.width >= 72 ? (
+            <BeforePill
+              className="z-[12]"
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
                 top: comparisonGeometry.visibleDocumentRect.top + 8,
               }}
-            >
-              Before effects
-            </div>
+            />
           ) : null}
           {comparisonGeometry.afterRect.width >= 72 ? (
-            <div
-              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
-              data-effect-comparison-label="after"
+            <BeforePill
+              className="z-[12]"
+              side="after"
               style={{
                 right: canvasSize.width - comparisonGeometry.afterRect.right + 8,
                 top: comparisonGeometry.visibleDocumentRect.top + 8,
               }}
-            >
-              After
-            </div>
+            />
           ) : null}
           <div
               aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Home End Escape"
               aria-label={comparisonGeometry.divider.visible
-                ? 'Before effects and After comparison divider'
-                : 'Before effects and After comparison divider, outside the visible document'}
+                ? 'Before and After divider'
+                : 'Before and After divider, outside the visible document'}
               aria-orientation="horizontal"
               aria-valuemax={100}
               aria-valuemin={0}

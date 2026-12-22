@@ -142,6 +142,8 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 /** How long after a send the send button stays Send before it becomes the turn's Stop (a double-click is one send). */
 export const ASK_STOP_SEAT_GUARD_MS = 500;
+/** How long Before may stand with no picture to show (a view change re-reads it) before the draft is called what it is. */
+const BEFORE_LOST_MS = 1500;
 
 /** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
@@ -787,7 +789,7 @@ export function AskExperience(props: AskExperienceProps) {
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
   const showProgressive = !setReviewOpen && progressive !== null && !settled && view.sourceStatus === 'current'
     && view.publication !== 'committing' && view.publication !== 'uncertain';
-  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
+  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Before,
   // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
   const [holding, setHolding] = useState(false);
   const beforeKeyHeld = useRef(false);
@@ -858,6 +860,13 @@ export function AskExperience(props: AskExperienceProps) {
   const [settledGone, setSettledGone] = useState<string | null>(null);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
+  // A zoom or resize drops the before picture until it is read again. If none comes back the photo shows the draft, so
+  // the bar must stop saying Before.
+  useEffect(() => {
+    if (!holding || beforeAvailable) return undefined;
+    const timer = window.setTimeout(() => setHolding(false), BEFORE_LOST_MS);
+    return () => window.clearTimeout(timer);
+  }, [holding, beforeAvailable]);
   // When the keepable draft on the photo arrived, so the box's Enter-keeps guard can wait out a key already down.
   const keepableDraft = draftOnPhoto && !showProgressive && keepControl.canKeep ? draftKey : null;
   const [draftArrivedAt, setDraftArrivedAt] = useState<number | null>(null);

@@ -120,13 +120,13 @@ describe('workspaceSummaryPayload', () => {
       compareEffectsEnabled: true,
       compareEffectsPeek: true,
       compareEffectsSplit: 0.35,
-    })).text).toContain('Effects comparison: Before effects peek · split 35% retained');
+    })).text).toContain('Effects comparison: Before · split 35% retained');
 
     expect(workspaceSummaryPayload(makeInput({
       compareEffectsEnabled: false,
       compareEffectsPeek: true,
       compareEffectsSplit: 0.35,
-    })).text).toContain('Effects comparison: Before effects peek · split 35% retained');
+    })).text).toContain('Effects comparison: Before · split 35% retained');
   });
 
   it('reports the selected Essentials Focus Dock panel without exposing preserved Pro accordion state', () => {

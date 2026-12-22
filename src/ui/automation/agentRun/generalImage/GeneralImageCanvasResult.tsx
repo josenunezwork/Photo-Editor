@@ -20,6 +20,7 @@ import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partn
 import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPill';
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
 import {
   generalImageAreaClipPath,
@@ -1323,6 +1324,8 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
           height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
         }}
       >{reducedMotion ? null : <DoubtScan working={resultLineInput?.stillImproving === true} />}</div> : null}
+      {/* The frame can start outside the view when zoomed in, so the pill keeps to the part of the photo on screen. */}
+      {shown && before && !swapPending ? <BeforePill style={{ left: Math.max(0, -frame.left) + 8, top: Math.max(0, -frame.top) + 8 }} /> : null}
       {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
     </div>
     {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none" style={{
