@@ -55,6 +55,9 @@ function pointerEvent(
     pointerType?: 'mouse' | 'pen' | 'touch';
     shiftKey?: boolean;
     altKey?: boolean;
+    ctrlKey?: boolean;
+    /** In-between points the browser folded into this event. */
+    coalesced?: readonly (readonly [number, number])[];
     button?: number;
   } = {},
 ): PointerEvent<HTMLElement> {
@@ -73,9 +76,10 @@ function pointerEvent(
     isPrimary: true,
     shiftKey: options.shiftKey ?? false,
     altKey: options.altKey ?? false,
-    ctrlKey: false,
+    ctrlKey: options.ctrlKey ?? false,
     metaKey: false,
     preventDefault: vi.fn(),
+    ...(options.coalesced ? { getCoalescedEvents: () => options.coalesced!.map(([clientX, clientY]) => ({ clientX, clientY, pressure: 1 })) } : {}),
   } as unknown as PointerEvent<HTMLElement>;
 }
 
@@ -479,6 +483,8 @@ interface HarnessOptions {
   containerEl?: HTMLElement;
   showToast?: ReturnType<typeof vi.fn>;
   straight?: StraightPaintGesturePort;
+  /** Use the real Shift-click gesture instead of a port. */
+  realStraight?: boolean;
   resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
 }
 
@@ -488,6 +494,9 @@ function usePaintHarness(options: HarnessOptions) {
   const containerRef = useRef<HTMLElement | null>(options.containerEl ?? createElementTarget());
   const compositorRef = useRef<Compositor | null>(options.compositor);
   compositorRef.current = options.compositor;
+  const realStraight = useStraightPaintGesture({
+    enabled: options.realStraight === true, containerRef, spacePressedRef: state.spacePressedRef, tabOperationBusyRef: useRef(false),
+  });
   const ports: CanvasInteractionPorts = {
     state,
     containerRef,
@@ -525,7 +534,7 @@ function usePaintHarness(options: HarnessOptions) {
     setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor,
     activeRasterLayer: (source) => activeLayerOf(source),
-    straightPaintGesture: options.straight,
+    straightPaintGesture: options.realStraight ? realStraight.gesture : options.straight,
     resolveWandWorkerHost: options.resolveWandWorkerHost,
   };
   return { interaction: useCanvasInteraction(ports), state, containerRef };
@@ -1919,6 +1928,181 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     expect(env.ensureLayer(layer.id)).toEqual(warped);
     act(() => useEditorStore.getState().redo());
     expect(env.ensureLayer(layer.id)).toEqual(flipped);
+    hook.unmount();
+  });
+});
+
+describe('how a stroke feels under the hand', () => {
+  const SIZE = 200;
+  const GRAY = [180, 160, 140, 255] as const;
+
+  function setup(tool: ToolId, options: Partial<ReturnType<typeof useEditorStore.getState>['toolOptions']> = {}) {
+    const env = createMemoryPaintEnvironment(SIZE, SIZE);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: SIZE, height: SIZE });
+    const doc = createDocument({ name: 'Feel', width: SIZE, height: SIZE, layers: [layer], activeLayerId: layer.id });
+    env.fillLayer(layer.id, GRAY);
+    resetStore(doc, tool);
+    useDocumentTabsStore.setState({ activeTabId: null, busy: false, transitioning: false, automationLease: false, automationIsolation: false });
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      canvasSize: { width: SIZE, height: SIZE, dpr: 1 },
+      toolOptions: {
+        ...useEditorStore.getState().toolOptions,
+        brushSize: 16, brushHardness: 80, brushOpacity: 100, brushFlow: 100, brushSpacing: 10, brushSmoothing: 0,
+        healAutomatic: true, healHardness: 80, cloneSampleMerged: false, cloneAligned: false, symmetryMode: 'off', ...options,
+      },
+    });
+    vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+    const target = createElementTarget(SIZE, SIZE);
+    const hook = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target, realStraight: true }));
+    const at = (type: Parameters<typeof pointerEvent>[0], x: number, y: number, extra: Parameters<typeof pointerEvent>[3] = {}) =>
+      pointerEvent(type, x, y, { target, ...extra });
+    const click = (x: number, y: number, extra: Parameters<typeof pointerEvent>[3] = {}) => act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', x, y, extra));
+      hook.result.current.interaction.endPointer(at('pointerup', x, y, extra));
+    });
+    return { env, layer, hook, at, click };
+  }
+  const labels = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
+  /** A dark speck the size of a dust mark. */
+  const speck = (env: ReturnType<typeof createMemoryPaintEnvironment>, x: number, y: number) => {
+    const pixels = env.ensureLayer('photo');
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      pixels.set([20, 20, 20, 255], ((y + dy) * SIZE + x + dx) * 4);
+    }
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    useEditorStore.getState().setResourceBridge(null);
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it.each([['dodgeBurn', 'Dodge stroke'], ['sponge', 'Sponge stroke'], ['clone', 'Clone stamp'], ['heal', 'Healing brush']] as const)(
+    'Shift-click with %s connects from the last stroke, as one Undo step', async (tool, label) => {
+      const { env, hook, click, at } = setup(tool);
+      if (tool === 'clone') {
+        const pixels = env.ensureLayer('photo');
+        for (let y = 0; y < 60; y += 1) for (let x = 0; x < SIZE; x += 1) pixels.set([10, 200, 10, 255], (y * SIZE + x) * 4);
+        useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } });
+        hook.rerender();
+      }
+      // Healing clean skin changes nothing, so give its first click something to repair.
+      if (tool === 'heal') speck(env, 50, 120);
+      speck(env, 100, 120);
+      const before = env.pixelOf('layer', 'photo', 100, 120);
+      click(50, 120);
+      await vi.waitFor(() => expect(labels()).toEqual([label]));
+      expect(env.pixelOf('layer', 'photo', 100, 120)).toEqual(before);
+
+      act(() => {
+        hook.result.current.interaction.onPointerDown(at('pointerdown', 150, 120, { shiftKey: true }));
+        // The line has both its ends: a twitch before the release adds nothing.
+        hook.result.current.interaction.onPointerMove(at('pointermove', 150, 170, { shiftKey: true }));
+        hook.result.current.interaction.endPointer(at('pointerup', 150, 170, { shiftKey: true }));
+      });
+      await vi.waitFor(() => expect(labels()).toEqual([label, label]));
+      if (tool !== 'sponge') expect(env.pixelOf('layer', 'photo', 100, 120)).not.toEqual(before);
+      if (tool === 'clone') expect(env.pixelOf('layer', 'photo', 100, 120).slice(0, 3)).toEqual([10, 200, 10]);
+      expect(env.pixelOf('layer', 'photo', 150, 165)).toEqual(GRAY);
+
+      act(() => useEditorStore.getState().undo());
+      expect(labels()).toEqual([label]);
+      expect(env.pixelOf('layer', 'photo', 100, 120)).toEqual(before);
+      hook.unmount();
+    });
+
+  it('heals along every point the browser reported, not just the last one of each frame', async () => {
+    const { env, hook, at } = setup('heal');
+    speck(env, 100, 60);
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 60, 100));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 140, 100, { coalesced: [[80, 80], [100, 60], [120, 80], [140, 100]] }));
+      hook.result.current.interaction.endPointer(at('pointerup', 140, 100));
+    });
+    await vi.waitFor(() => expect(labels()).toEqual(['Healing brush']));
+    expect(env.pixelOf('layer', 'photo', 100, 60)[0]).toBeGreaterThan(170);
+    hook.unmount();
+  });
+
+  it('brings a smoothed stroke up to a pointer held still, and shows the leash only while it lags', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const { env, hook, at } = setup('brush', { brushSmoothing: 90 });
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 40, 100));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 140, 100));
+    });
+    expect(env.pixelOf('layer', 'photo', 138, 100)).toEqual(GRAY);
+    act(() => { vi.advanceTimersByTime(17 * 2); });
+    const lagging = hook.result.current.state.brushHudRef.current?.trail;
+    expect(lagging!.x).toBeGreaterThan(40);
+    expect(lagging!.x).toBeLessThan(120);
+    act(() => { vi.advanceTimersByTime(17 * 80); });
+    expect(env.pixelOf('layer', 'photo', 138, 100).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(labels()).toEqual([]);
+    act(() => {
+      hook.result.current.interaction.endPointer(at('pointerup', 140, 100));
+      vi.advanceTimersByTime(17 * 2);
+    });
+    expect(labels()).toEqual(['Brush stroke']);
+    expect(hook.result.current.state.brushHudRef.current).toBeNull();
+    hook.unmount();
+  });
+
+  it('runs nothing extra with Smoothing off', () => {
+    const { hook, at } = setup('brush');
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 40, 100));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 140, 100));
+    });
+    expect(frames).not.toHaveBeenCalled();
+    act(() => hook.result.current.interaction.endPointer(at('pointerup', 140, 100)));
+    hook.unmount();
+  });
+
+  it('resizes with Ctrl+Alt+drag, keeps the ring where the press was, paints nothing, and Esc puts the brush back', () => {
+    const { env, hook, at } = setup('brush');
+    const size = () => useEditorStore.getState().toolOptions.brushSize;
+    const keys = { ctrlKey: true, altKey: true } as const;
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 100, 100, keys));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 110, 101, keys));
+    });
+    expect(size()).toBe(36);
+    expect(hook.result.current.state.brushCursorRef.current).toEqual({ x: 100, y: 100 });
+    expect(hook.result.current.state.brushHudRef.current?.adjusting?.label).toBe('36 px');
+    const menu = { clientX: 100, clientY: 100, preventDefault: vi.fn() };
+    act(() => hook.result.current.interaction.onCanvasContextMenu(menu as never));
+    expect(menu.preventDefault).toHaveBeenCalled();
+    expect(hook.result.current.state.layerPicker).toBeNull();
+
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })); });
+    expect(size()).toBe(16);
+    act(() => hook.result.current.interaction.endPointer(at('pointerup', 110, 101, keys)));
+    expect(size()).toBe(16);
+
+    act(() => {
+      hook.result.current.interaction.onPointerDown(at('pointerdown', 100, 100, keys));
+      hook.result.current.interaction.onPointerMove(at('pointermove', 102, 120, keys));
+      hook.result.current.interaction.endPointer(at('pointerup', 102, 120, keys));
+    });
+    expect(useEditorStore.getState().toolOptions.brushHardness).toBe(70);
+    expect(size()).toBe(16);
+    expect(hook.result.current.state.brushHudRef.current).toBeNull();
+    expect(hook.result.current.state.brushCursorRef.current).toEqual({ x: 102, y: 120 });
+    expect(labels()).toEqual([]);
+    expect(env.pixelOf('layer', 'photo', 100, 100)).toEqual(GRAY);
+    hook.unmount();
+  });
+
+  it('leaves a Mac Ctrl-click to the menu instead of painting under it', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const { env, hook, click } = setup('brush');
+    click(100, 100, { ctrlKey: true });
+    expect(env.pixelOf('layer', 'photo', 100, 100)).toEqual(GRAY);
+    expect(labels()).toEqual([]);
     hook.unmount();
   });
 });

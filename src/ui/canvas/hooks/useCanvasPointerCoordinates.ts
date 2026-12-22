@@ -20,6 +20,8 @@ export interface CanvasPointerCoordinatePorts {
 /** Keeps coordinate conversion and cursor publication together. */
 export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts): Readonly<{
   getLocalPoint: (clientX: number, clientY: number) => LocalPoint;
+  /** Forgets the cached canvas origin; a press calls it so its first dab cannot land beside the pointer. */
+  remeasure: () => void;
   screenToDocument: (point: LocalPoint) => LocalPoint;
   updateCursor: (point: LocalPoint) => void;
 }> {
@@ -122,5 +124,5 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
     }
   }, [ports, screenToDocument]);
 
-  return { getLocalPoint, screenToDocument, updateCursor };
+  return { getLocalPoint, remeasure: invalidateContainerOrigin, screenToDocument, updateCursor };
 }
