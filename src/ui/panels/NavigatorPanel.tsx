@@ -3,7 +3,7 @@ import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEv
 import { Map, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import {
   navigatorCenterPan,
   navigatorFitRectViewport,
@@ -511,7 +511,7 @@ export function NavigatorPanel() {
       return;
     }
 
-    fitTarget(layerDocumentBounds(layer));
+    fitTarget(layerContentBounds(layer));
   }, [fitTarget]);
 
   return (
