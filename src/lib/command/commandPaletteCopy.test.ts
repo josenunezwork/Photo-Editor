@@ -6,10 +6,8 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 
 import {
   COMMAND_PALETTE_DISPLAY_TITLES,
-  COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
-  commandPaletteFooterHintLabel,
   commandPaletteHiddenReasonLine,
 } from './commandPaletteCopy';
 
@@ -37,22 +35,6 @@ describe('commandPaletteFavoriteCommandAriaLabel', () => {
     }))).toBe('Pinned command Delete Layer, Layer, unavailable: Select an unlocked raster layer first');
     expect(commandPaletteFavoriteCommandAriaLabel(command({ enabled: false })))
       .toBe('Pinned command Delete Layer, Layer, unavailable');
-  });
-});
-
-describe('commandPaletteFooterHintLabel', () => {
-  const footers = COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => hint.footer);
-
-  it('spells the footer chords with Mac glyphs on a Mac', () => {
-    expect(footers.map((footer) => commandPaletteFooterHintLabel(footer, 'MacIntel'))).toEqual([
-      '↑↓ move', 'Enter run', '⌥S pin', '⌘Home/End jump', 'Esc close',
-    ]);
-  });
-
-  it('spells the footer chords in words elsewhere', () => {
-    expect(footers.map((footer) => commandPaletteFooterHintLabel(footer, 'Win32'))).toEqual([
-      '↑↓ move', 'Enter run', 'Alt+S pin', 'Ctrl+Home/End jump', 'Esc close',
-    ]);
   });
 });
 

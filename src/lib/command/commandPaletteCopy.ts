@@ -1,5 +1,3 @@
-import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-
 import { countNoun } from '@/lib/shell/copyFormat';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { stripMenuCommandTitle } from '@/lib/shell/menuCommands';
@@ -76,12 +74,6 @@ export interface CommandPaletteShortcutHint {
   /** The cheat sheet's row text — a full phrase, and what its search matches. */
   action: string;
   /**
-   * The same row rendered for the footer strip: the chord plus one verb, because
-   * the strip is a single right-aligned line inside a 640 px dialog. Spelled with
-   * `Cmd` for the same reason `shortcut` is.
-   */
-  footer: string;
-  /**
    * Spelled with the literal token `Cmd`; `shortcutDisplayLabel` rewrites it to
    * `Ctrl` off macOS at render time. Never a platform glyph: a literal `⌥S` or
    * `⌘/Ctrl+Home/End` here reaches every viewer, including the Windows and Linux
@@ -101,23 +93,12 @@ export interface CommandPaletteShortcutHint {
  * bare key.
  */
 export const COMMAND_PALETTE_SHORTCUT_HINTS: readonly CommandPaletteShortcutHint[] = [
-  { action: 'Move through results', footer: '↑↓ move', shortcut: '↑ / ↓' },
-  { action: 'Run the active result', footer: 'Enter run', shortcut: 'Enter' },
-  { action: 'Pin or unpin the active result', footer: 'Alt+S pin', shortcut: 'Alt+S' },
-  { action: 'Jump to first or last result', footer: 'Cmd+Home/End jump', shortcut: 'Cmd+Home / Cmd+End' },
-  { action: 'Close Search Commands', footer: 'Esc close', shortcut: 'Esc' },
+  { action: 'Move through results', shortcut: '↑ / ↓' },
+  { action: 'Run the active result', shortcut: 'Enter' },
+  { action: 'Pin or unpin the active result', shortcut: 'Alt+S' },
+  { action: 'Jump to first or last result', shortcut: 'Cmd+Home / Cmd+End' },
+  { action: 'Close Search Commands', shortcut: 'Esc' },
 ];
-
-/**
- * A footer row (`Alt+S pin`) spelled for the viewer: the chord before the last space goes through
- * `shortcutGlyphLabel`, so a Mac shows `⌥S pin` and `⌘Home/End jump`, and Windows shows `Alt+S pin` and
- * `Ctrl+Home/End jump`. The verb after it is left as written.
- */
-export function commandPaletteFooterHintLabel(footer: string, platform = currentPlatformLabel()): string {
-  const split = footer.lastIndexOf(' ');
-  if (split <= 0) return shortcutGlyphLabel(footer, platform);
-  return shortcutGlyphLabel(footer.slice(0, split), platform) + footer.slice(split);
-}
 
 export const COMMAND_PALETTE_PAGE_COPY = {
   navigationAriaLabel: 'Command result pages',

@@ -35,7 +35,6 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     save: 'Save as Preset…',
     update: 'Update',
     updateLabel: (name: string) => `Update preset ${name}`,
-    updateUnchanged: 'No changes to save',
     // Delete destroys: the stored preset is gone from this device, so it asks first and says what it did.
     delete: 'Delete',
     deleteLabel: (name: string) => `Delete preset ${name}`,
