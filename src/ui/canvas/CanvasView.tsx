@@ -44,7 +44,6 @@ import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';

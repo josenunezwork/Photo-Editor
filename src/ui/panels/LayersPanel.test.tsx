@@ -2159,9 +2159,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Tone');
     await openContextSubmenu('Adjustment Scope');
-    const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Backdrop' });
+    const backdrop = screen.getByRole('menuitemradio', { name: 'Backdrop' });
     expect(backdrop.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemradio', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 
