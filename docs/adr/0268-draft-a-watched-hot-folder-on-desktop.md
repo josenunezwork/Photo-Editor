@@ -2,6 +2,9 @@
 
 Status: draft, 2026-12-10. Builds on ADR 0255 (one platform seam for a desktop shell).
 
+Amended 2026-12-22 (lane mb-s11-q5): what a relaunch shows, how long "Watching" can be out of date, and what a withdrawn
+run and the photo counts say. See "Amendment, 2026-12-22" below; it replaces the relaunch bullet's first sentence.
+
 ## Decision
 
 On desktop, a person can switch on a hot folder for a project from the project page (`Watch Folder…`).
@@ -34,3 +37,22 @@ output folder inside it (default `GIMPshop output`).
 
 The desktop `folders.write` does not create folders, so the person makes the output folder once; the
 panel says so. A `createParents` option on `folders.write` would remove that step.
+
+## Amendment, 2026-12-22: what the page says about a folder
+
+Decided by the lane under the owner's delegation. The record now matches the app.
+
+- **After a relaunch nothing is watched.** The project page shows `Folder Not Watched`, and the folder, look and output
+  folder are filled in. The person presses `Start Watching`; nothing starts by itself. `Resume` is only for a folder
+  paused since the app opened.
+- **"Watching" can be out of date for about 30 seconds.** The system's watcher can end without a word, for example when a
+  drive is unplugged or the folder is deleted. While a folder is watched the page asks for the watcher again every
+  30 seconds (`HOT_FOLDER_CHECK_MS`): that restarts one that ended, or pauses the folder with its reason. Until that check
+  the page can still say `Watching` for a folder that is gone.
+- **Withdrawing before a run is submitted cancels it.** Reading the photos can take minutes. A pause, or taking the tick
+  away, in that time submits nothing, leaves the photos as they were and shows no failure. A scheduled run follows the
+  same rule for its own tick, and its entry leaves the schedule as with `Cancel Run`. A run already submitted carries on.
+  A tick that cannot be read also starts nothing.
+- **The counts say what happened.** `Could not add` counts only photos that are not in the project. A photo that was added
+  but whose look failed to start is `Added, look did not start`. A photo the person removed from the project counts as
+  neither. The ledger's format does not change.
