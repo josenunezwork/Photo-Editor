@@ -134,7 +134,7 @@ so collapsing and expanding a panel is a normal keyboard toggle and the state is
 | Separator | Its accessible name | Keys |
 | --- | --- | --- |
 | Dock width | *Resize panel dock, N px wide* | ← → adjust by 16 px, Shift+← → by 48 px, Home 240 px, End 420 px |
-| Pro group split | *Resize Pro dock groups, N% stack and M% Adjust and tools* | ↑ ↓ adjust by 4%, Shift+↑ ↓ by 12%, Home and End to the limits |
+| Pro group split | *Resize panel groups: N% Layers, History and Color; M% Adjust and tools* | ↑ ↓ adjust by 4%, Shift+↑ ↓ by 12%, Home and End to the limits |
 
 Both are `role="separator"` with `aria-valuenow` / `aria-valuemin` / `aria-valuemax`, both reset to
 their default on double-click, and both carry a keymap boundary so that the arrow keys they do *not*
@@ -163,8 +163,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
   hides the row. Stored enabled state and temporary Solo visibility are described separately.
 - History search includes named snapshots. **Show State in Timeline** reveals and focuses a retained
   state without changing the document; returning to it remains a separate activation.
-- Project rename keeps submitted text while pending. An uncertain result offers **Check Stored
-  Name** before another write. Jobs likewise retains Resume feedback when the row changes section,
+- Project rename keeps submitted text while pending. An uncertain result offers **Check Project Name** before another write. Jobs likewise retains Resume feedback when the row changes section,
   while newer navigation controls whether focus follows it.
 - Layered Export shows one step per phase and keeps that step's button mounted (and disabled while
   it cannot act) through preparation and review. **Change Export
@@ -177,10 +176,10 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
 
 ### The Layers panel is a treegrid
 
-**Review Selected Layers** is a separate named member list, preserving the treegrid's keyboard
+**Review selected layers** is a separate named member list, preserving the treegrid's keyboard
 model; its control appears for a selection of more than one layer, and collapsing it when only one
-layer is selected moves focus to **Find Layers** (or **Filters**) rather than the page. In a short
-stack, **Find Layers** reveals search and filters and focuses the search field; **Close Find**
+layer is selected moves focus to **Find layers** (or **Filters**) rather than the page. In a short
+stack, **Find layers** reveals search and filters and focuses the search field; **Close Find**
 returns focus to it. The toolbar **Move Layer** icon keeps its accessible name. Exact-match collection distinguishes search matches from contextual rows. Ask's comparison
 chooser dismisses on Escape from either its trigger or its choices. Plan review controls include
 their step heading and target in their accessible description.
@@ -240,7 +239,7 @@ before another point or channel is chosen. See [Curves](adjustments.md#the-curve
 Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
 outside closes it — except where a dialog is deliberately non-dismissable, in which case both gestures
 are refused rather than silently ignored. The close **×** is a 44×44 px button whose accessible name
-names its dialog (for example *Close Pixel Provenance Inspector dialog*). When a dialog places focus
+names its dialog (for example *Close Pixel provenance dialog*). When a dialog places focus
 on its × as it opens, the × tooltip stays hidden until your first key press or pointer movement in
 the dialog, so it never covers the title; hovering the × or tabbing back to it shows the tooltip as
 usual. A dialog opens with its
@@ -273,19 +272,15 @@ Inventory updates preserve result identity; a disappearing result requires a del
 - **Saved Sources** groups three labeled filter controls. **Project Source Counts** is a disclosure;
   its metadata counts remain independent of the shown grid. Filter changes cancel a pending tile
   focus handoff and preserve hidden selections.
-- Raster export keeps the primary button mounted when complete delivery changes it to **Configure
-  New Delivery**, with **Done** alongside. Configuration moves to the visible filename field only
+- Raster export keeps the primary button mounted when complete delivery changes it to **Export
+  Again**, with **Done** alongside. Configuration moves to the visible filename field only
   while its originating control still owns focus. Detail loading never claims focus when it settles;
   historical-review close uses a guarded return to its connected opener.
-- **Review Return** keeps Close available while loading and preserves the Return control's focus
+- **Preview the return** keeps Close available while loading and preserves the Return control's focus
   seat after settlement with `aria-disabled`. Command paging does not replay History. **Show Current
   State** is a separate guarded focus action, and repeated reveal failures change the polite status
   announcement without moving focus.
-- **Find a Saved Procedure** retains the selected draft when search hides its version. Percentages
-  are decimal textboxes that preserve incomplete input, without number spinners. **Saved / Draft**,
-  per-parameter Reset and **Reset All Parameters** precede Load for Review. **Keep Editing** and
-  **Discard Changes and Switch** make draft loss explicit. Exact-artifact retirement and deletion
-  use guarded library focus recovery; they do not select replacement source automatically.
+
 - **Follow This Edit** radios stage a chronological range; **Check Selected Steps** starts checking.
   **Return to Checked Steps** and **Use Previous Note** remain separate controls. Restore cannot
   overwrite a new explanation. Composition guards protect checking, returning, restoring and
@@ -417,7 +412,7 @@ including how many selected layers changed, and whether a group above is still k
 the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
 service-worker update banner announces *A new version of GIMPshop Web is available.* politely, with a
 **Reload** button beside it. While an automation runs an isolated variant, a polite status says
-*Automation is running an isolated variant. Editing is temporarily unavailable.*
+*Working on your image. Editing is temporarily unavailable.*
 
 ### Colour and contrast readouts
 
@@ -479,8 +474,6 @@ described is the state that is verifiable in the shipped source at the time of w
 progress, but its polite live region swallows ordinary ticks and announces milestones only. The Jobs
 dialog's separate polite region announces summary counts. Large batches therefore do not enqueue one
 screen-reader announcement per completed target.
-
-
 
 **Editor chrome icon buttons are 28–36 px.** Toolbar tools and most icon buttons in the editor shell
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
@@ -569,8 +562,6 @@ width handle and the Pro split handle) are fixed.
 **Cmd/Ctrl+K does nothing.**
 Focus is in an editable control, a dialog, a menu, a listbox, or inside the Ask / Automation
 workspace. Click the canvas or use the palette launcher in the top bar.
-
-
 
 **Reduced motion is on but something still animates.**
 Check that it is not one of the JavaScript-driven marching ants described above, which are handled individually. An animated element outside those is a

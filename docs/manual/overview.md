@@ -54,7 +54,6 @@ decoder. The worker caches each on that first load, so they keep working offline
   default and absent from standalone builds. Analytics, recents, undo, recovery, and on-disk file
   handles are never uploaded in any build.
 
-
 - **Separate `agentic` artifact.** ADR 0046's opt-in build can offer direct OpenAI or Gemini browser
   sources after the operator stores their own key, selects that source, and reviews the exact sharing card. Storing a
   key alone authorizes nothing; Keep remains a separate action. Standalone
@@ -76,11 +75,9 @@ decoder. The worker caches each on that first load, so they keep working offline
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
    browser profile starts in **Essentials**. Click it to switch; nothing about your document
    changes.
-4. **Try the command center.** Press **Cmd+K** (**Ctrl+K** on Windows/Linux). In Essentials the
-   launcher is labeled **What do you want to do?** and accepts outcome phrasing — `brighten photo`,
-   `remove selected object`, `add headline`, `export for web`. In Pro it is labeled **Search
-   commands**. Either way it searches the same complete catalog of menu commands, adjustments,
-   filters, presets, and tools; the launcher's tooltip states the live command count.
+4. **Try the command center.** Press **Cmd+K** (**Ctrl+K** on Windows/Linux). The launcher at the right of the menu bar is **Search Commands**, and it accepts
+   outcome phrasing — `brighten photo`, `remove selected object`, `add headline`, `export for web`. It searches the complete catalog of menu commands, adjustments,
+   filters, presets, and tools.
 5. **Make one edit and undo it.** Any edit you make is one entry in **History** (**Cmd+Z** undoes,
    **Shift+Cmd+Z** redoes). Open the History panel and hover a row: the canvas shows that past state
    without committing anything. Move the pointer away and the live canvas returns.
@@ -129,7 +126,7 @@ closing your last document does:
 - the wordmark button at the far left of the menu bar (**GIMPshop Web, open the Project Hub**,
   which reads **GIMPshop Web, Project Hub** once you are there);
 - **Window ▸ Project Hub**, or **Cmd+Shift+P**;
-- the Home button at the left of the document tab strip (**Back to the Project Hub**);
+- the Home button at the left of the document tab strip (**Back to Projects**);
 - closing the last open tab.
 
 While the hub is open, the editor chrome steps aside and the menu bar shows **File**, **Edit** (**Preferences…**), **View** (**Appearance**), and **Help** (**Keyboard Shortcuts**, **About GIMPshop Web**); **File** starts with the hub's own **New Project…** and **Import Folder…**, then offers **New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**, **Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**. Every
@@ -148,7 +145,7 @@ Color — where only the selected panel is shown and it gets the full dock heigh
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
 
-The empty canvas in Essentials initially favours **New Canvas** and **Open File**.
+
 
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
 panels, the full diagnostic status bar, and the top-bar editor-handoff control. Use it when you want
@@ -201,7 +198,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   and **More tools** all fit without rail scrolling at 1280 × 720; in Pro, when one
   column is too tall for the window, the rail becomes two columns, and only if those still do not
   fit do scroll controls appear above and below it.
-- **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
+- **Document tab strip** — the Home button (**Back to Projects**), one tab per open
   document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.
 - **Canvas** — the document. Rulers, guides, the pixel grid, annotations, and the contextual action
@@ -350,28 +347,26 @@ clipboard for sharing yourself.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
 document and age, or gives the number of documents. The notice offers **Review…** and **Not Now** (×)
-(or **Restore** and **Review…** on a single-copy notice).
-A browser download request can leave a recovery copy available for the same document.
-**Review…** opens **Review Recovery Copies**; for a single checkpoint, **Restore** restores it directly.
-**Not Now** hides the notice for this session and keeps the checkpoints; the Hub rail's **Recovery Copies…**
-button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
+(or **Restore** and **Review…** on a single-copy notice). A browser download request can leave a recovery copy available for the same document.
+**Review…** opens **Review Recovery Copies**; for a single copy, **Restore** restores it directly.
+**Not Now** hides the notice for this session and keeps the copies; the Hub rail's **Recovery Copies…**
+button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
 come back; **How it works** adds that they are 8-bit and that Undo history and full float precision
-do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
+do not survive. **Restore** restores the checked copies, or every offered one when none is
 checked, and its label says which; **Delete…** follows the same rule and opens a review before
 a counted button such as **Delete 3 Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
 restore but cannot be deleted here.
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
-or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop
+or the Hub even with a document open. Closing leaves undecided copies stored and does not stop
 a Restore or confirmed Delete already started.
-While restoring, **Stop After Current** lets the active checkpoint finish and leaves the remaining
-choices unattempted. Per-checkpoint results distinguish those choices from unconfirmed restores.
+While restoring, **Stop After This One** lets the active copy finish and leaves the remaining choices
+unattempted. The results distinguish those choices from unconfirmed restores.
 
-**A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
-is available." with a **Reload** button. Nothing is applied until you click it.
+**A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web is available." with a **Reload** button. Nothing is applied until you click it.
 
 **Automation is holding the editor.** While an isolated automation variant runs, a status strip
-reads "Automation is running an isolated variant. Editing is temporarily unavailable." and editing
+reads "Working on your image. Editing is temporarily unavailable." and editing
 shortcuts are blocked until it finishes.
 
 **Automation could not prove it restored the session.** If safe restoration cannot be verified, a
@@ -382,8 +377,7 @@ GIMPshop Web**. There is no automatic recovery or retry, and reloading may disca
 browser-session work without recovering the automation.
 
 **You try to open a 25th document.** Opening is refused with "Up to 24 documents can stay open at
-once. Save and close a tab before opening another." Separate per-tab and whole-session retained-byte
-limits produce their own explanations naming the measured size and the limit.
+once. Save and close a tab before opening another." 
 
 **Nothing is open yet.** The status bar reads **No document** — "Open, paste, or create a document
 to start editing." Menu commands that need a document, a layer, or a selection are disabled with a
@@ -393,8 +387,7 @@ rather than silently doing nothing.
 **Very large images.** Documents are bounded by the GPU's maximum texture size. Open, new-document,
 scale, and place flows reject or warn rather than fail silently.
 
-**Browser storage is cleared.** The project library, recents, recovery checkpoints, and version
-history live in browser storage on this device. If the browser clears site data or storage is
+**Browser storage is cleared.** The project library, recents, recovery copies, and version history live in browser storage on this device. If the browser clears site data or storage is
 disabled, that content is gone; survival is explicitly not promised. Use **Save Project File**,
 **Back Up Project…**, or a `.gimpshoproj` archive for anything you need to keep.
 

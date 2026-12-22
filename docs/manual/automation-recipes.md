@@ -358,7 +358,6 @@ open. Distinct-input reuse needs the same artifact, prior verified source
 evidence and a fresh accepted result. Replaying the same source does not prove
 that a method transferred to a different input.
 
-
 The agent can turn a repeatable technique into a bounded method, test its exact
 version, and apply it again with fresh parameters and image bindings. Methods
 can contain sandboxed Python, an existing editable native composition, or a bounded
@@ -419,7 +418,6 @@ not renew its allowance. Remaining tool capacity informs the planner. A plan
 may include one checked first region or method-load action. A predeclared
 geometric fallback can follow an actual empty text segmentation without another
 model turn; failures, Stop and exhausted limits never trigger that fallback.
-
 
 ## Where automation lives
 

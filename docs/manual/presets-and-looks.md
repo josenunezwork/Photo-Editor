@@ -489,8 +489,6 @@ editor preset after a plan was approved cannot change that plan's result.
 editor state, but the closed portable-look policy — the one used by AI Treatment plans  — carries **built-in looks only**. Custom looks are not
 admissible there.
 
-
-
 **AI Treatment.** Its plan grammar admits **at most one** built-in look per plan, chosen from the
 audited portable-look policy, positioned after any safe photo actions. More than one look, a
 custom look, or a phase-order violation is rejected locally before anything runs.

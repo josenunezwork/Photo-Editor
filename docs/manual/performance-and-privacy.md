@@ -150,9 +150,8 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 ## Memory: the budgets and what they refuse
 
 The editor holds a lot of GPU memory by design — float textures, cached effect output, and undo
-snapshots. Several independent caps stop a session from running away. Every *gate* — the tab-capture
-gate and the byte-admission seam — computes its verdict from **one shared formula**
-(`estimateDocumentRetainedBytes`); neither forks a parallel arithmetic. The HUD's **Est. memory** row
+snapshots. Several independent caps stop a session from running away. The growth gate uses its own
+estimate (`estimateDocumentRetainedBytes`). The HUD's **Est. memory** row
 and the Pro status bar's `Mem` readout are a separate, lighter *display* estimate (masks counted at
 1 byte per pixel, no cached effect output), so those two figures will not match the gate's number.
 
@@ -163,7 +162,7 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
   when it gains a mask.
 - The selection mask (a float32 CPU buffer).
 - The compositor's effected-layer cache units, clamped at the 256 MiB cache budget.
-- Plus, for session-level checks, the history stack's tracked GPU snapshot bytes.
+- Plus the history stack's tracked GPU snapshot bytes.
 
 ### The caps
 
@@ -172,11 +171,13 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 | Undo-history memory | **512 MB** | Retained GPU snapshots in one document's history. |
 | Undo-history depth | **120 states** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
-| Per-document-tab session | **512 MB** | One tab's document + its history. |
-| All open tabs | **1 GB** | The whole live session across tabs. |
+
 | Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
 | Byte-admission ceiling | **1 GB** | Growth gate on geometry/creation gestures (see below). |
+
+Inactive tabs are kept in this browser's local storage rather than in memory, so there is no fixed
+memory limit per tab or across tabs.
 
 The history thumbnail cache competes only for history's *remaining* headroom: its effective
 ceiling is the lower of 32 MiB and whatever is left under the 512 MB history limit. It never
@@ -184,8 +185,8 @@ changes which commands are admitted.
 
 ### The History panel's memory meter
 
-The **History** panel shows a **Memory** stat with a bar. Its tooltip reads *"History memory uses
-{used} of {limit} ({percent})."* The bar turns amber at 70% and red at 90%. The figure includes
+The **History** panel shows how much **Memory** it uses, and from half of the limit
+also the percentage. Its tooltip reads *History memory usage: {used} of {limit} ({percent})*. The figure includes
 the history thumbnail cache. The panel's **Copy** button — and
 **Edit ▸ Share Details ▸ Copy History Summary** — exports a `Retained memory:` line with the
 same numbers.
@@ -212,9 +213,8 @@ Two deliberate properties of this gate:
 - **Shrinking is always allowed.** An after-state no larger than the before-state is admitted
   unconditionally, so a document that is already over the ceiling (imported, or created before the
   gate existed) can always be reduced, flattened, or closed.
-- **Opening your own files is not refused here.** Image open and project/PSD/ORA open are admitted
-  and caught later at the tab-switch gate instead. Undo, redo, session recovery, and close paths
-  never go through this gate.
+- **Opening your own files is not refused here.** Image and project open, undo, redo, session
+  recovery, and close paths never go through this gate.
 
 For practical scale: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
 square; a 16,384 × 16,384 single-layer document is refused.
@@ -231,11 +231,10 @@ Separately from byte budgets, every texture must fit your GPU's maximum texture 
 new-document, canvas-size, image-size, and place flows check this and refuse rather than fail
 silently:
 
-- `Canvas size exceeds this GPU's {N}px texture limit.`
-- `Image size exceeds this GPU's {N}px texture limit.`
-- `Document “{name}” is {w} × {h} px, above this GPU's {N} px texture limit.`
-- `Layer “{name}” is {w} × {h} px, above this GPU's {N} px texture limit.`
-- `Mask for “{name}” is …` / `Pixel asset for “{name}” is …`
+- *The canvas is too large for this device. Your photo is unchanged. Choose up to {N} px per side.* The
+  same message names a layer when the layer is what is too large.
+- *“{name}” is {w} × {h} px. This device supports up to {N} px per side. The original is unchanged. Try a
+  smaller copy.*
 
 ---
 
@@ -252,8 +251,8 @@ silently sweeps these stores.
 | --- | --- | --- |
 | `gimpshop-library` | Your projects: names, notes, color tags, per-document metadata, ratings and flags, ≤48 KB thumbnails, the recents side table (thumbnails plus re-grantable file handles), and `agentic`-artifact provider-key records. | **Yes** — projects are kept. The recents side table and provider keys are erased. |
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
-| `gimpshop-recovery` | Crash-recovery checkpoints for dirty tabs. | No — deleted. |
-| `gimpshop-tile-checkpoints` | The 256 px tile store backing those checkpoints. | No — deleted. |
+| `gimpshop-recovery` | Crash-recovery copies for dirty tabs. | No — deleted. |
+| `gimpshop-tile-checkpoints` | The 256 px tile store backing those copies. | No — deleted. |
 | `gimpshop-automation-jobs` | Durable automation **Jobs** receipts and plans. | No — deleted. |
 | `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
@@ -292,16 +291,14 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 
 ### The device-storage meter
 
-Open the **Project Hub**, select a project, and its detail view shows a **Device storage** bar with
-`{used} / {quota}`. It reads `navigator.storage.estimate()`, which reports the whole origin's
-IndexedDB and Cache Storage usage against the browser's quota — not just this project. The bar
-turns amber at 70% and red at 90%. Its accessible label is *"Device storage usage: {used} of
-{quota} ({percent})"*.
+Open a project and look under its photos: **Details** lists **GIMPshop storage** as `{used} of
+{quota}`. When 80% or more is used, a bar shows it outside **Details** too. It reads `navigator.storage.estimate()`, which reports the whole origin's
+IndexedDB and Cache Storage usage against the browser's quota — not just this project.
 
 If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
 
-Alongside it, each project shows device-local counts, labelled **Documents**, **Layers**,
-**Megapixels**, and **Size here**. These are computed locally and never uploaded.
+**Details** also shows device-local counts such as **Layers** and **Megapixels**, and the line above it
+gives the photo count and size. These are computed locally and never uploaded.
 
 **Browser storage is not a guarantee.** `docs/CAPABILITY_MATRIX.md` lists under "Unsupported Or Not
 Promised": guaranteed survival of browser-managed IndexedDB storage if the browser clears site data
@@ -317,39 +314,38 @@ The project page then says *Your browser may clear saved projects when space run
 
 ## Crash recovery and the protection indicator
 
-While a tab has unsaved changes, the editor writes a checkpoint to IndexedDB **2.5 seconds after
+While a tab has unsaved changes, the editor writes a recovery copy to IndexedDB **2.5 seconds after
 you stop editing**. Each dirty tab gets its own atomic record plus fingerprinted 256 px RGBA8
 tiles; a tile is rewritten only when its content fingerprint changes. Clean tabs have their record
 removed.
 
-**What a checkpoint preserves and what it does not.** The restore dialog states the boundary
-plainly:
+**What a recovery copy preserves and what it does not.** The review says:
 
-> Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve
-> undo history or full float precision.
+> Restore a recovery copy to continue a document from an earlier session. A restore brings back visible
+> pixels, masks and the active selection.
 
-On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work on …
+The pixels come back at 8 bits. Undo history and full float precision do not.
+
+On load, eligible recovery copies are announced by a one-line Hub notice ("Unsaved work on …
 from an earlier session.") with **Review…** and **Not Now** (×) (or **Restore** and **Review…** on a single-copy notice), never by a dialog over the app; **Review…** opens
-**Review Recovery Copies** (a single checkpoint's **Restore** restores directly) and **Not Now** keeps every
-checkpoint. You can open the review from **File ▸ Review Recovery Copies…** (in the editor and
+**Review Recovery Copies** (a single copy's **Restore** restores directly) and **Not Now** keeps every
+copy. You can open the review from **File ▸ Review Recovery Copies…** (in the editor and
 Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
 such as **Restore 1 Recovery Copy** or **Restore All 3**). **Delete…** reviews the checked rows, or every
 offered row when none is checked, and requires a counted confirmation such as **Delete 3 Recovery Copies**. With a single offered
-checkpoint there is nothing to check: both act on it. Only exact supported checkpoint versions can be deleted; legacy
+copy there is nothing to check: both act on it. Only exact supported versions can be deleted; legacy
 archives and older tiled records without that identity remain restorable. Restoration does not
 guarantee cleanup. Failed restore rows remain checked; unconfirmed or skipped deletion attempts
-retain their original identities for explicit retry. The review shows an inline result count. Closing
-leaves undecided checkpoints stored and does not stop an operation already admitted. Unchosen rows
+retain their original identities for explicit retry. The review shows an inline result count. Closing leaves undecided copies stored and does not stop an operation already admitted. Unchosen rows
 remain available and do not count as failed attempts. Closing releases their held review payloads
 while admitted restoration finishes.
-Successful Restore and checkpoint cleanup are separate outcomes.
+Successful Restore and cleanup of the copy are separate outcomes.
 
-Checkpoints for currently open tabs are excluded. A checkpoint held by another live window is also
+Recovery copies for currently open tabs are excluded. A copy held by another live window is also
 excluded when the browser can establish that ownership. Without that capability, such as in an
-older browser without Web Locks, a stored checkpoint may still be offered. Handled checkpoint
-suppression keeps the 24 most recent record keys in memory and survives failed inventory reads;
-eviction can make an older undeleted checkpoint eligible again. No extra pixels are retained by
+older browser without Web Locks, a stored copy may still be offered. Suppression of handled copies keeps the 24 most recent record keys in memory and survives failed inventory reads;
+eviction can make an older undeleted copy eligible again. No extra pixels are retained by
 this metadata cache. Legacy identities remain best effort.
 
 A failed inventory read is distinct from an empty list. **Try Again** and **Refresh List**
@@ -362,8 +358,7 @@ a WebGL context loss — but only while its state signature still matches the li
 
 ### The "not protected" indicator
 
-Checkpoint writes are non-blocking, so a failure used to be invisible. Now, when a checkpoint
-cannot be written, a red badge appears in the status bar next to the save state (in both Essentials
+Recovery copies are written in the background. When one cannot be written, a red badge appears in the status bar next to the save state (in both Essentials
 and Pro) and stays until protection returns:
 
 | Badge | Tooltip |
@@ -374,14 +369,14 @@ and Pro) and stays until protection returns:
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
 
 The Recovery limit tab scope is “1 tab” or “N tabs”, counting only tabs with that
-retained outcome. An older checkpoint may remain; save in each affected tab to
+retained outcome. An older recovery copy may remain; save in each affected tab to
 protect the work after it.
 
 There is no limit on how many recovery copies are kept: free storage is the only limit, and no copy
 is ever removed to make room. When storage is full, the notification also suggests deleting old
 copies in **Review Recovery Copies**.
 
-Nothing renders while checkpoints are landing normally. Each transition is announced once to
+Nothing shows while recovery copies are saved normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
 document identity.
 
@@ -450,19 +445,19 @@ shows *Finding what you clicked (first time only)*, and **Select Subject** and t
 *Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
 download has finished says it needs an internet connection the first time.
 
-### The "new version available" banner
+### The "new version available" notice
 
 The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed worker takes control
 of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
-against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
+against a new cache. Instead of swapping silently, a notification appears:
 
-> A new version of GIMPshop Web is available.  **[Reload]** **[Later]**
+> A new version of GIMPshop Web is available.  **[Reload]**
 
-**The app never reloads your tab on its own.** The reload happens only when you press the button.
-**Later** puts the notice away for the rest of this browser session without reloading — the update
-still applies the next time you reload normally, and no further notice reappears in this session.
-The banner sits above the status bar, never across it. A first-time install produces no banner —
-there is no stale bundle to reconcile.
+**The app never reloads your tab on its own.** The reload happens only when you press the button. The app saves a
+recovery copy first, and asks before reloading if it could not, or if an Ask run or a batch job is still
+running. Dismissing the notification puts it away for the rest of this browser session; the update
+still applies the next time you reload normally. A first-time install produces no notice — there is no
+stale bundle to reconcile.
 
 The running build identity (version and short SHA) is printed to the browser console once at
 startup, so a screenshot of the console pins the exact bundle in a bug report.
@@ -520,8 +515,7 @@ Plus exactly one **project-file and Library-project-content** path, **off by def
 project**. It is distinct from every provider-sharing route:
 
 **Cloud backup.** In the Project Hub's project detail view, a **Cloud backup** section offers the
-toggle **Back up this project to your account**, and once enabled, a **Back up now** button (or
-**Retry** after an error). Enabling it for one project uploads:
+toggle **Back up this project to your account**, and once enabled, a **Back Up Now** button (or **Retry Backup** after an error). Enabling it for one project uploads:
 
 - That project's metadata: name, notes, color tag, and per-document metadata including the ≤48 KB
   thumbnails and cull metadata (star rating, pick/reject flag), to an owner-scoped Postgres table.
@@ -540,10 +534,10 @@ If a panel, dialog or Ask cannot load, **Try Again** retries just that surface a
 open documents. Check the connection if the surface has not been downloaded before. An app
 update can require a reload instead of a retry.
 
-Before offering **Reload the Editor**, the app checks that every open tab has a current recovery
-checkpoint, then checks again when you click. Recovery brings back 8-bit pixels without Undo
+Before offering a reload, the app checks that every open tab has a current recovery
+copy, then checks again when you click. Recovery brings back 8-bit pixels without Undo
 history; save each project as `.gimpshop` first to preserve the full document and precision.
-If a checkpoint cannot be guaranteed, the dialog names the failed documents and offers the
+If a recovery copy cannot be guaranteed, the dialog names the failed documents and offers the
 explicit **Reload and Risk Unsaved Work** choice. Save your work or close the notice instead if
 you do not accept that risk. Retrying a surface does not require accepting that reload.
 
@@ -571,8 +565,7 @@ family and major version when available, rather than the raw user-agent string.
 
 - **One document or project.** Use the Project Hub's per-document **Remove** and per-project
   delete actions. These are the only commands that delete saved Library projects.
-- **Everything a session left behind (hosted builds).** Signing out opens **Sign out of this
-  browser?** with a shared-browser warning — *"keeping the local workspace means the next person
+- **Everything a session left behind (hosted builds).** Signing out opens **Sign Out of This Browser?** with a shared-browser warning — *"keeping the local workspace means the next person
   who signs in on this browser can see open documents and crash-recovery snapshots"* — and two
   choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
 
@@ -599,51 +592,44 @@ The gesture was refused *before* allocating anything — your document is untouc
 target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
 allowed.
 
-**"This document retains about {size}, above the 512MB per-tab safety limit."** Raised when
-switching to a tab whose document plus history exceeds the per-tab bound. Save and close another
-document, reduce its pixel data, or clear unneeded history before switching.
 
-**"Open document tabs would retain about {size}, above the 1.0GB live-session safety limit."** The
-whole live session is over budget. Save and close a document before opening another.
 
-**"Up to 24 documents can stay open at once. Save and close a tab before opening another."** The
-tab count limit, separate from the byte limits.
+**"Up to 24 documents can stay open at once. Save and close a tab before opening another."** The tab count limit.
 
 **"This edit is too large to keep earlier undo history — only this step can be undone."** One
 command consumed the history budget. Earlier undo states are gone; the current step can still be
 undone.
 
-**"Canvas size exceeds this GPU's {N}px texture limit." / "Image size exceeds this GPU's {N}px
-texture limit."** A hardware limit, not a policy one. Work at a smaller size; the number shown is
+**"The canvas is too large for this device. Your photo is unchanged. Choose up to {N} px per side."** A hardware limit, not a policy one. Work at a smaller size; the number shown is
 your GPU's actual maximum.
 
 **A red "Storage full" / "Not protected" / "Recovery limit" / "Autosave failed" badge in the status
-bar.** Checkpoint updates for affected tabs are not being written. Editing continues normally;
-an older checkpoint may remain, so recent unsaved work may not survive a crash. Save the project
+bar.** Recovery copies for affected tabs are not being written. Editing continues normally;
+an older copy may remain, so recent unsaved work may not survive a crash. Save the project
 in each affected tab. If the badge says **Storage full**, check the
 storage meter and export any projects you need to keep, then free space (deleting old copies in
 **Review Recovery Copies** helps) and edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 
-**"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context
+**"The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to
+restore the display…"** The GPU dropped the context
 (driver reset, GPU pressure, tab backgrounded aggressively). The app waits. Both of those messages
 are waits, not failures: the panel shows a spinner, keeps the neutral frame and a status region, and
 offers **Reload** only as a secondary way out. The degraded-recovery message below is the one that
 keeps the red frame and leads with **Reload**. On restore you may see
-"WebGL context restored. Validating the last exact raw GPU checkpoint…". If the exact checkpoint
-no longer matches:
+"The display is back. Checking whether the editor can resume with all your edits…". If it cannot:
 
-> WebGL context restored, but exact GPU recovery was unavailable: {reason} Reload the page to use
-> per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.
+> The photo display returned, but the editor could not resume this session. Your saved files are
+> unchanged. Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo
+> history.
 
 **A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
 distinguishes this from an application crash and offers **Reload**; the diagnostic log records
 `Module preload failed: …` so a bug report carries the real reason.
 
-**A banner saying a new version is available.** Your tab is running an older bundle against a newer
-cache. Press **Reload** at a safe moment, or **Later** to put the notice away until your next
-reload. Nothing reloads without your click.
+**A notice says a new version is available.** Your tab is running an older bundle against a newer
+cache. Press **Reload** at a safe moment, or dismiss the notice until your next reload. Nothing reloads without your click.
 
 **An offline install cannot open Local Region Treatment or Ask.** Those segments are fetched
 on first use rather than at install. Open each once while online.
@@ -664,9 +650,8 @@ the app; private-browsing profiles do not persist at all. This is listed as not 
 you need to keep.
 
 **A snapshot cannot be saved editable.** When an editable capture exceeds the budget but a rendered
-capture fits, the app asks — **Save Flattened Snapshot?** — with the body: "This will save one
-rendered layer. The original layers, masks, and effects will not remain separately editable in this
-Library snapshot." It never does this silently.
+capture fits, the app asks — **Save Flattened Version?** — with the body: "This saves the photo as one layer. Its layers, masks, and effects won’t stay separately editable in
+this version." It never does this silently.
 
 ---
 
@@ -680,10 +665,10 @@ Library snapshot." It never does this silently.
 | Copy a benchmark for a report | The copy icon beside the result |
 | See history memory use | **History** panel ▸ **Memory** meter |
 | See document memory use | Pro status bar ▸ `Mem` (wide windows only) |
-| See origin storage use | Project Hub ▸ project detail ▸ **Device storage** |
+| See origin storage use | Project detail ▸ **Details** ▸ **GIMPshop storage** |
 | Check crash-recovery health | Status bar badge beside the save state |
 | Install as an app | Your browser's own Install action (default build only) |
-| Update to a new build | The **Reload** button in the update banner (**Later** defers it for this session) |
+| Update to a new build | The **Reload** button in the update notice |
 | Export a diagnostic log | Notification bell ▸ **Export diagnostics** |
 | Opt one project into cloud backup | Project detail ▸ **Cloud backup** ▸ **Back up this project to your account** (hosted, signed in) |
 | Erase session data from this browser | Hosted sign-out ▸ **Erase local workspace and sign out** |
