@@ -1,5 +1,5 @@
 export const ADJUSTMENT_BEFORE_COPY = {
-  selectedStatus: (label: string) => 'Showing the photo without ' + label + '. Release Backslash to return.',
-  all: 'Before effects · release \\ to return',
-  selected: (label: string) => 'Without ' + label + ' · release \\ to return',
+  selectedStatus: (label: string) => 'Showing Before, without ' + label + '. Release Backslash to return to After.',
+  /** After the word Before on the photo's pill: only this adjustment is left out. */
+  selectedDetail: (label: string) => 'without ' + label,
 };

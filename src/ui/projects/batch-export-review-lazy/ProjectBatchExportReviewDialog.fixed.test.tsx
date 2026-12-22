@@ -53,7 +53,7 @@ describe('fixed photos in the kept-look export', () => {
     const empty = renderLookExport({ fixedPhotoIds: new Set() });
     expect(screen.getByRole('dialog').textContent).toBe(before);
     expect(fixedCheckbox(0)).toBeNull();
-    expect(document.body.textContent).toContain(GAP.notInExport(4));
+    expect(document.body.textContent).toContain('4 left out: 1 still needs you, 1 ready but not kept, 2 not chosen');
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(empty.onConfirm.mock.calls).toEqual(without.onConfirm.mock.calls);
     expect(empty.onConfirm.mock.calls[0]?.[0].documents).toEqual(universe.slice(0, 2));
@@ -62,7 +62,7 @@ describe('fixed photos in the kept-look export', () => {
   it('includes fixed photos by default after the kept photos', async () => {
     const { onConfirm } = renderLookExport({ fixedPhotoIds: fixed });
     expect(fixedCheckbox(2)?.checked).toBe(true);
-    expect(document.body.textContent).toContain(GAP.notInExport(2));
+    expect(document.body.textContent).toContain('2 left out: 1 still needs you, 1 ready but not kept');
     expect(document.body.textContent).not.toContain('you fixed are turned off');
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(4) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -74,7 +74,7 @@ describe('fixed photos in the kept-look export', () => {
     const { onConfirm } = renderLookExport({ fixedPhotoIds: fixed });
     const user = userEvent.setup();
     await user.click(fixedCheckbox(2)!);
-    expect(document.body.textContent).toContain(GAP.notInExport(4));
+    expect(document.body.textContent).toContain('4 left out: 1 still needs you, 1 ready but not kept, 2 not chosen');
     await user.click(screen.getByRole('button', { name: GAP.show }));
     expect(within(document.querySelector<HTMLElement>('[data-batch-export-gap-line="not-in-export"]')!).getAllByRole('group').map(group => group.textContent))
       .toEqual(['Need you · 1n1.png', 'Ready, not kept · 1r1.png', 'Not chosen · 2f1.pngf2.png']);

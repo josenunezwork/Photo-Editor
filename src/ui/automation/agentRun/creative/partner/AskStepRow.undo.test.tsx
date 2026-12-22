@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 const turn = (n: number, reply: string): AskMessage => ({ id: `ask-message-${n}`, role: 'user', text: `request ${n}`, reply, replyDrafted: true, unkept: false });
 const first = turn(1, 'Warmer, +12');
-const second = turn(2, 'More vivid, +30 %');
+const second = turn(2, 'More vivid, +30%');
 const third = turn(3, 'Sharper, 0.4');
 const receipts = new Map<string, readonly string[]>([['k1', [askTurnKey(first)]], ['k23', [askTurnKey(second), askTurnKey(third)]]]);
 const turnsOf = (command: string) => receipts.get(command);
@@ -66,7 +66,7 @@ describe('AskStepStack Undo and Redo', () => {
 describe('AskStepStack read back from storage', () => {
   it('says once that the steps are an earlier session, and marks no row with a tick', () => {
     const key = JSON.stringify(['project', 1, 'photo-earlier']);
-    writeAskPhotoConversation(key, [{ id: 'ask-message-1', role: 'user', text: 'warmer', reply: 'Warmer, +12' }, { id: 'ask-message-2', role: 'user', text: 'more vivid', reply: 'More vivid, +30 %' }]);
+    writeAskPhotoConversation(key, [{ id: 'ask-message-1', role: 'user', text: 'warmer', reply: 'Warmer, +12' }, { id: 'ask-message-2', role: 'user', text: 'more vivid', reply: 'More vivid, +30%' }]);
     try {
       const restored = new AskDocumentConversations().visit('photo-earlier', key).messages;
       render(<AskStepStack turns={restored} keeps={readAskKeepStanding([], [], () => undefined)} history={{ onUndo: vi.fn() }} />);

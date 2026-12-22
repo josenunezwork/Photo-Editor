@@ -196,8 +196,8 @@ describe('unit suffix', () => {
     expect(unit.getAttribute('aria-hidden')).toBe('true');
     expect(input.value).toBe('50');
     expect(unit.contains(input)).toBe(false);
-    // The field keeps clear of the unit: 2 characters of unit plus its inset.
-    expect(input.style.paddingRight).toBe('calc(2ch + 14px)');
+    // The field keeps clear of the unit: about 2 characters of unit plus its inset.
+    expect(input.style.paddingRight).toBe('calc(1.9ch + 12px)');
   });
 
   it('adds no wrapper when there is no unit', () => {

@@ -125,6 +125,16 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(screen.getByRole('button', { name: 'Find' }).closest('[data-selected-layer-strip="true"]')).toBe(strip);
   });
 
+  it('seats the mask controls under the list, so a new mask never moves the rows', () => {
+    const masked = { ...createRasterLayer({ height: 16, id: 'layer-masked', name: 'Cutout', width: 16 }), hasMask: true, maskEnabled: true };
+    renderPanel([masked], masked.id, [masked.id]);
+    const list = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-layer-list-scroll="true"]')!;
+    const trigger = screen.getByRole('button', { name: /Mask Properties/ });
+    expect(list.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One height with the Mask from Selection button it replaces.
+    expect(trigger.className).toContain('h-7');
+  });
+
   it('shows Mask Properties inline when the active layer has a mask without opening Find or Layer Tools', () => {
     const masked = { ...createRasterLayer({ height: 16, id: 'layer-masked', name: 'Cutout', width: 16 }), hasMask: true, maskEnabled: true };
     renderPanel([masked], masked.id, [masked.id]);

@@ -219,6 +219,11 @@ describe('Clone and guide gesture safety', () => {
     const compositor = {
       createRasterStrokeSource: vi.fn(() => snapshot),
       readLayerPixelsSrgb: vi.fn(() => { throw new Error('Whole-photo readback on press'); }),
+      // One pixel says whether This layer has anything to copy at the source.
+      readLayerRegionPixelsSrgb: vi.fn((_layer: unknown, rect: { w: number; h: number }) => {
+        if (rect.w * rect.h > 1) throw new Error('Large readback on press');
+        return { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) };
+      }),
     } as unknown as Compositor;
     const { result, unmount } = renderHook(() => useHarness({ tool: 'clone', compositor }));
     act(() => result.current.onPointerDown(pointer('pointerdown', 37, 4, 4, true)));
@@ -236,17 +241,18 @@ describe('Clone and guide gesture safety', () => {
   it('moves an existing guide on release and cancellation preserves its position', () => {
     let guideId: string | null = null;
     act(() => { guideId = useEditorStore.getState().addGuide('vertical', 20); });
+    // 44 is clear of the 64 px canvas's center and edges, which a dragged guide snaps to.
     const { result, unmount } = renderHook(() => useHarness({ tool: 'move', guides: true }));
     const historySize = useEditorStore.getState().history.undoStack.length;
     act(() => result.current.onPointerDown(pointer('pointerdown', 37, 20, 20)));
-    act(() => result.current.onPointerMove(pointer('pointermove', 37, 30, 20)));
-    act(() => result.current.endPointer(pointer('pointerup', 37, 30, 20)));
-    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(30);
+    act(() => result.current.onPointerMove(pointer('pointermove', 37, 44, 20)));
+    act(() => result.current.endPointer(pointer('pointerup', 37, 44, 20)));
+    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(44);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historySize + 1);
-    act(() => result.current.onPointerDown(pointer('pointerdown', 38, 30, 20)));
-    act(() => result.current.onPointerMove(pointer('pointermove', 38, 40, 20)));
-    act(() => result.current.endPointer(pointer('pointercancel', 38, 40, 20)));
-    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(30);
+    act(() => result.current.onPointerDown(pointer('pointerdown', 38, 44, 20)));
+    act(() => result.current.onPointerMove(pointer('pointermove', 38, 54, 20)));
+    act(() => result.current.endPointer(pointer('pointercancel', 38, 54, 20)));
+    expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(44);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historySize + 1);
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document?.guides.find((guide) => guide.id === guideId)?.position).toBe(20);

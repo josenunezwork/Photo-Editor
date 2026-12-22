@@ -16,7 +16,6 @@ import {
   rasterizePolygon,
   type PointShape,
   type Selection,
-  type SelectionCombineMode,
 } from '@/model/Selection';
 
 /** The semantic candidates the model can propose, plus the always-available ring. */
@@ -217,20 +216,4 @@ export function circleItFeatherPx(featherRadius: number | undefined): number | u
   return typeof featherRadius === 'number' && Number.isFinite(featherRadius) && featherRadius > 0
     ? featherRadius
     : undefined;
-}
-
-/**
- * What an accepted ring leaves selected under the options bar's selection mode.
- * It is the same combine the store's `applySelection` performs, so the Canvas
- * publish (which goes through the store, for one History entry) and this model
- * agree by construction.
- */
-export function circleItAcceptedSelection(
-  live: Selection | null,
-  accepted: Selection,
-  mode: SelectionCombineMode,
-  width: number,
-  height: number,
-): Selection | null {
-  return combineSelections(live, accepted, mode, width, height);
 }

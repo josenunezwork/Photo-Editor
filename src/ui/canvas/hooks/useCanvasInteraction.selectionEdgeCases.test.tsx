@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { Toolbar } from '@/ui/layout/Toolbar';
+import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { TooltipProvider } from '@/ui/primitives';
 
 import {
@@ -80,6 +82,10 @@ function CanvasHarness() {
   );
 }
 
+function HeldMode() {
+  return <output aria-label="Held mode">{useHeldCombineMode() ?? 'none'}</output>;
+}
+
 function mountEditor(tool: 'marquee' | 'lasso') {
   const doc = createBlankDocument(200, 150, 'Canvas Test');
   useEditorStore.setState({
@@ -104,6 +110,7 @@ function mountEditor(tool: 'marquee' | 'lasso') {
     <TooltipProvider>
       <Toolbar />
       <CanvasHarness />
+      <HeldMode />
     </TooltipProvider>,
   );
 
@@ -142,8 +149,8 @@ function pointerEvent(
   });
 }
 
-function clickCanvas(canvas: HTMLElement, point: LocalPoint, detail = 1) {
-  pointerEvent(canvas, 'pointerdown', point);
+function clickCanvas(canvas: HTMLElement, point: LocalPoint, detail = 1, modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {}) {
+  pointerEvent(canvas, 'pointerdown', point, modifiers);
   pointerEvent(canvas, 'pointerup', point);
   act(() => {
     fireEvent.click(canvas, { detail, clientX: point.x, clientY: point.y });
@@ -224,6 +231,98 @@ describe('Canvas selection interaction defects', () => {
       expect(useEditorStore.getState().history.undoStack.length).toBe(beforeUndoCount);
     },
   );
+});
+
+describe('Drawing with nothing selected', () => {
+  it.each(['marquee', 'lasso'] as const)('%s in Subtract starts a new selection instead of an invisible empty one', (tool) => {
+    const { canvas } = mountEditor(tool);
+    act(() => useEditorStore.getState().updateToolOptions({ selectionMode: 'subtract' }));
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+  });
+});
+
+describe('Combine mode shown in the options bar', () => {
+  const held = () => screen.getByLabelText('Held mode').textContent;
+  const key = (type: 'keyDown' | 'keyUp', modifiers: Pick<KeyboardEventInit, 'shiftKey' | 'altKey'>) => (
+    act(() => { fireEvent[type](window, { key: 'Shift', ...modifiers }); }));
+
+  it('follows Shift and Alt while there is a selection, and keeps the mode a drag began with', () => {
+    const { canvas } = mountEditor('marquee');
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('none');
+    key('keyUp', {});
+
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
+    expect(held()).toBe('none');
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('add');
+    key('keyDown', { shiftKey: true, altKey: true });
+    expect(held()).toBe('intersect');
+    key('keyUp', { altKey: true });
+    expect(held()).toBe('subtract');
+
+    pointerEvent(canvas, 'pointerdown', { x: 30, y: 30 }, { altKey: true });
+    key('keyUp', {});
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('subtract');
+    pointerEvent(canvas, 'pointerup', { x: 30, y: 30 });
+    expect(held()).toBe('none');
+    expect(useEditorStore.getState().toolOptions.selectionMode).toBe('replace');
+  });
+});
+
+describe('Space while drawing', () => {
+  it('carries a Lasso outline being drawn, then drawing goes on from there', () => {
+    const { canvas } = mountEditor('lasso');
+    const space = (type: 'keyDown' | 'keyUp') => act(() => { fireEvent[type](window, { key: ' ', code: 'Space' }); });
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 10 });
+    space('keyDown');
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 30 });
+    space('keyUp');
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 60 });
+    pointerEvent(canvas, 'pointerup', { x: 80, y: 60 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 30, w: 40, h: 30 });
+  });
+});
+
+describe('Polygon Lasso keys', () => {
+  function polygon() {
+    const { canvas } = mountEditor('lasso');
+    act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' }));
+    return canvas;
+  }
+  const enter = () => act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+
+  it('Shift snaps a corner to 45° and does not turn the trace into Add', () => {
+    const canvas = polygon();
+    act(() => useEditorStore.getState().applySelection(rasterizeRectangle({ x: 150, y: 100, w: 20, h: 20 }, { width: 200, height: 150 }), 'replace'));
+    clickCanvas(canvas, { x: 10, y: 10 });
+    clickCanvas(canvas, { x: 60, y: 14 }, 1, { shiftKey: true });
+    clickCanvas(canvas, { x: 60, y: 50 });
+    enter();
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
+  });
+});
+
+describe('Enter on an unfinished trace', () => {
+  it('keeps the corners placed so far until there are enough to close', () => {
+    const { canvas } = mountEditor('lasso');
+    act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' }));
+    clickCanvas(canvas, { x: 10, y: 10 });
+    clickCanvas(canvas, { x: 60, y: 10 });
+    act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    clickCanvas(canvas, { x: 60, y: 50 });
+    act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
+  });
 });
 
 describe('Marquee combine-mode modifier gestures', () => {

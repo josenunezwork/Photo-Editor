@@ -59,7 +59,7 @@ export async function addCurrentDocument({
     return thumb?.dataUrl ?? null;
   });
   if (!thumbnail) {
-    throw new Error('The document changed before its Library thumbnail could be captured. Review the document and try again.');
+    throw new Error('The photo changed before it could be added. Review it and try again.');
   }
   const saved = await actions.captureLibrarySnapshot(fidelity, captureRequest);
 

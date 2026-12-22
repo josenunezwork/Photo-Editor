@@ -2,7 +2,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
+import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import type { CompositeExportPorts } from './useCompositeExport';
 import { useCompositeExport } from './useCompositeExport';
 import { createBlankDocument } from '@/model/Document';
@@ -57,7 +57,9 @@ describe('composite export first use', () => {
     useEditorStore.setState({ document: null });
   });
 
-  it('refuses to copy another photo if the source changes while the clipboard code loads', async () => {
+  it.each([
+    ['selection', CLIPBOARD_SELECTION_COPY.changed], [undefined, CLIPBOARD_COPY_IMAGE_COPY.changed],
+  ] as const)('refuses to copy another photo if the source changes while the clipboard code loads (%s)', async (scope, message) => {
     const before = createBlankDocument(4, 4);
     const after = createBlankDocument(8, 8);
     useEditorStore.setState({ document: before });
@@ -66,11 +68,11 @@ describe('composite export first use', () => {
     const copyPorts = ports();
     const { result } = renderHook(() => useCompositeExport(copyPorts));
     try {
-      const pending = result.current.copyCompositeToClipboard(undefined, 'selection');
+      const pending = result.current.copyCompositeToClipboard(undefined, scope);
       useEditorStore.setState({ document: after });
       await pending;
       expect(copyCompositeToClipboard).not.toHaveBeenCalled();
-      expect(copyPorts.showToast).toHaveBeenCalledWith(CLIPBOARD_SELECTION_COPY.changed, 'info');
+      expect(copyPorts.showToast).toHaveBeenCalledWith(message, 'info');
     } finally {
       useEditorStore.setState({ document: null });
     }

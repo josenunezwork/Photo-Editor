@@ -8,6 +8,7 @@ import {
   selectPreviewAnnouncement,
   selectPreviewDescription,
   selectPreviewFooterLabel,
+  selectWidestLabel,
 } from './selectMeta';
 
 const blendOptions = [
@@ -113,5 +114,18 @@ describe('selectDisabledTriggerLabel', () => {
 
   it('omits an empty displayed value', () => {
     expect(selectDisabledTriggerLabel('Layer blend mode', '   ')).toBe('Layer blend mode');
+  });
+});
+
+describe('selectWidestLabel', () => {
+  const option = (label: string) => ({ label, value: label });
+
+  it('finds the longest label across options and groups', () => {
+    expect(selectWidestLabel([option('Normal')], [{ label: 'Darken', options: [option('Linear Burn')] }])).toBe('Linear Burn');
+    expect(selectWidestLabel()).toBe('');
+  });
+
+  it('caps the room one long name can claim', () => {
+    expect(selectWidestLabel([option('Web (JPEG, 2048 px long edge)')])).toHaveLength(16);
   });
 });

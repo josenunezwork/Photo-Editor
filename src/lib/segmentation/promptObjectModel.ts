@@ -2,7 +2,7 @@
 // preprocessing, shared by the segmentation worker and the tests so both hand the same tensor to the same file.
 //
 // SAM 2.1 Hiera-Tiny (Meta, Apache-2.0) as published in LiteRT form by litert-community. It runs on the LiteRT
-// runtime the editor already ships. The three files are not bundled: they are fetched once on the first mark, from
+// runtime the editor already ships. The three files are not bundled: they are fetched once, after the person says yes, from
 // the pinned revisions below, checked against their byte length and SHA-256, and cached on the device. Only the
 // fixed model URLs are requested; nothing about the photograph leaves the device.
 //

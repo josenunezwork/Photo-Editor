@@ -14,6 +14,8 @@ import {
   activeLayerOf,
   createId,
   findLayerById,
+  isDefaultBlendIf,
+  type BlendIf,
   type Layer,
 } from '@/model/Layer';
 import { clippingBaseForLayer, insertionIndexAboveClippingRun } from '@/model/LayerClipping';
@@ -473,6 +475,40 @@ export function updateLayerSet(
   });
 
   return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+}
+
+/** `next` (already normalized) on each named layer; a layer already holding it keeps its identity. */
+export function withLayerBlendIf(document: Document, layerIds: readonly string[], next: BlendIf): Document {
+  return updateLayerSet(document, layerIds, (layer) => {
+    // A fully open Blend If is the absence of the property, not a value: dropping the key
+    // keeps an untouched layer byte-identical to one that never carried it.
+    if (isDefaultBlendIf(next)) {
+      if (!layer.blendIf) {
+        return layer;
+      }
+
+      const { blendIf: _blendIf, ...rest } = layer;
+      return rest;
+    }
+
+    const current = layer.blendIf;
+    if (
+      current
+      && current.channel === next.channel
+      && current.thisLayer.blackFull === next.thisLayer.blackFull
+      && current.thisLayer.blackFade === next.thisLayer.blackFade
+      && current.thisLayer.whiteFade === next.thisLayer.whiteFade
+      && current.thisLayer.whiteFull === next.thisLayer.whiteFull
+      && current.underlying.blackFull === next.underlying.blackFull
+      && current.underlying.blackFade === next.underlying.blackFade
+      && current.underlying.whiteFade === next.underlying.whiteFade
+      && current.underlying.whiteFull === next.underlying.whiteFull
+    ) {
+      return layer;
+    }
+
+    return { ...layer, blendIf: next };
+  });
 }
 
 export function expandedLayerTreeIds(document: Document, rootIds: readonly string[]): Set<string> {

@@ -1159,7 +1159,7 @@ describe('subject and background limitations', () => {
     expect(status).toBeTruthy();
     expect(status!.classList.contains('sr-only')).toBe(false);
     expect(document.querySelector('[data-ask-reply="true"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Lasso' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
     expect(onOpenEngine).not.toHaveBeenCalled(); expect(onInput).not.toHaveBeenCalled(); expect(run).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
     expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith('blur the background');
@@ -1616,7 +1616,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'not that much', replyDrafted: false },
         ],
         onConnectEngine,
@@ -1636,7 +1636,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: null,
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'clean it up for my shop', replyDrafted: false },
         ],
         onOpenEngine,
@@ -1656,7 +1656,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'add a red balloon', replyDrafted: false },
         ],
         onConnectEngine,
@@ -1836,6 +1836,23 @@ describe('set starting points', () => {
     mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
     await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-start]')?.getAttribute('data-ask-set-start')).toBe('pinned'));
     expect(mounted.container.querySelector('[data-ask-set-start="true"]')).toBeNull();
+  });
+
+  it('puts the set’s starter chips just above the box, once, and none after a request', async () => {
+    const view = noSource();
+    const mounted = render(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    const chips = () => mounted.container.querySelectorAll('[data-ask-set-starters]');
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    const scroller = mounted.container.querySelector('[data-ask-conversation-scroll]')!;
+    expect(scroller.compareDocumentPosition(chips()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips()[0]!.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Typed words are a request of their own, so the chips stand down until the box is empty again.
+    mounted.rerender(<AskExperience {...props({ view, draft: { text: 'warmer', context: null } })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
   });
 
   it.each(ASK_SET_STARTERS.slice(1).map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {

@@ -1,4 +1,5 @@
 export { createCanvasSubjectSelection, createCanvasSubjectSelectionController } from './subjectSelectionCanvas';
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { SUBJECT_SELECTION_COPY as COPY } from '@/lib/selection/subjectSelectionCopy';
@@ -7,7 +8,7 @@ import type { SubjectPartsChoice } from './subjectSelectionCanvas';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
 
@@ -148,19 +149,8 @@ export function LocalSegmentationSelectionHost({
     </Dialog>
   );
 
-  if (!prepared) return (
-    <Dialog
-      description="Preparing the local selection model before reading the photo."
-      onOpenChange={(open) => { if (!open) handleClose(); }}
-      open
-      title={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'}
-    >
-      <p className="text-[12px] leading-5 text-secondary" role="status">Preparing local selection…</p>
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleClose} type="button">Cancel</button>
-      </div>
-    </Dialog>
-  );
+  if (!prepared) return <DialogWait name={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'} onClose={handleClose}
+    shape={{ widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 6 }} />;
   return (
     <LocalSegmentationSelectionDialog
       binding={prepared.binding}
@@ -214,7 +204,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
 
   return (
     <section ref={panel} aria-labelledby="subject-parts-title" data-subject-parts-review
-      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded-floating bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating"
       onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
       onPointerUp={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
@@ -227,7 +217,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
       <div className="mt-3 flex flex-wrap gap-1.5">
         {(['all', 'largest'] as const).map(part => (
           <button key={part} type="button" aria-pressed={part === choice}
-            className="focus-ring min-h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-ghost focus-ring mo-press min-h-7 rounded px-2.5 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             onClick={() => choose(part)}>
             {part === 'all' ? COPY.allParts : COPY.largestPart}
           </button>

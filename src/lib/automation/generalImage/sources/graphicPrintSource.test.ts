@@ -187,7 +187,7 @@ describe('paid graphic print behind the on-device placement', () => {
     const both = await run({ reply: (request, local) => { if (call++ === 1) throw spilled(); return recoloured(request, local); } });
     expect(both.requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
     expect(Buffer.from(both.result.data).equals(Buffer.from(both.local.data))).toBe(true);
-    expect(both.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed; its size or outline differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    expect(both.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colors differed; its size or outline differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
     // Refused twice after the call: still two calls at most, both charged.
     clearGraphicPrintMemo();
     const twice = await run({ reply: () => { throw spilled(); } });
@@ -215,7 +215,7 @@ describe('paid graphic print behind the on-device placement', () => {
     let call = 0;
     const after = await run({ reply: (request, local) => { if (call++ === 1) throw charged(); return recoloured(request, local); } });
     expect(after.requests).toHaveLength(2);
-    expect(after.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    expect(after.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colors differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
   });
 
   it('never buys a third print: two rejections keep the on-device placement and say so', async () => {
@@ -223,7 +223,7 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
     expect(Buffer.from(result.data).equals(Buffer.from(local.data))).toBe(true);
     expect(result.flatAsset ?? result.surfaceAsset).toBeDefined();
-    expect(notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    expect(notes).toEqual(['The image model’s print did not match your graphic closely enough (its colors differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
   });
 
   it('does not ask twice when the paid port refuses before any reply', async () => {

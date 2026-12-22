@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { WaitRows } from '@/ui/primitives/Waiting';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { Calendar, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { CalendarClock } from '@/ui/icons/moreIcons';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,
@@ -10,6 +12,7 @@ import {
   subscribeRunSchedule,
   type RunScheduler,
   type ScheduledRun,
+  type ScheduledRunNotStartedCause,
   type ScheduledRunStartResult,
   type ScheduledRunState,
 } from '@/lib/automation/project/schedule/runSchedule';
@@ -35,13 +38,15 @@ import {
   DialogIconTile,
   type DialogChoice,
 } from '@/ui/primitives/dialogParts';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
+import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
@@ -50,6 +55,8 @@ import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
 // section.
 
 export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
+
+const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('./away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
 
 const PRESET_BUFFER_MS = 5 * 60_000;
 const SUBMIT_REASON_CLASS =
@@ -63,7 +70,7 @@ type Submit = ReturnType<typeof useAutomationJobCoordinator>['submitProjectMetho
 /** The newest coordinator's submit, so the scheduler (made once) never calls a stale one. */
 let latestSubmit = null as Submit | null;
 /** Why a schedule entry did not start, for its row. In memory only: after a relaunch the row says what the state says. */
-const refusals = new Map<string, UnattendedRefusal>();
+const refusals = new Map<string, ScheduledRunNotStartedCause>();
 const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
 
 /**
@@ -93,11 +100,19 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
   }
 }
 
-/** The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use. */
+/**
+ * The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use.
+ * Taking the tick away before the run is submitted cancels it: reading the photos can take minutes.
+ */
 export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
   const submit = latestSubmit;
+  const due = currentProject(entry.projectId);
+  if (!due || due.deletedAt !== undefined) return 'project-deleted';
   if (!submit) return 'failed';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+  const identity = await scheduleIdentity(projectKey(due));
+  const tick = () => readUnattendedTick(projectKey(due), identity);
+  const wasOn = await tick() === 'on';
+  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
     import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
     import('@/lib/library/projectPhotoPrepStore'),
@@ -106,43 +121,78 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const project = currentProject(entry.projectId);
   const saved = await readSavedProjectMethods(entry.projectId);
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
-  if (!project || !latest || latest.stale) return 'failed';
+  if (!project || project.createdAt !== due.createdAt || project.deletedAt !== undefined) return 'project-deleted';
+  if (!saved) return 'project-unreadable';
+  if (!latest) return 'look-missing';
+  if (latest.stale) return 'look-outdated';
   const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
-  if (!newIds) return 'failed';
+  if (!newIds) return 'project-unreadable';
   const gate = await unattendedStart({
-    project: projectKey(project), startedBy: 'schedule', identity: await scheduleIdentity(projectKey(project)),
+    project: projectKey(project), startedBy: 'schedule', identity,
     targets: project.documents.map(ref => ref.id), newTargets: newIds, modelOnDevice: await lookModelReady(latest.version.definition),
   });
-  if (!gate.ok) { refusals.set(entry.id, gate.why); return 'failed'; }
+  if (!gate.ok) {
+    const { why } = gate;
+    // The gate answers an unreadable tick as one that is off, or as refused; only the tick itself tells them apart.
+    const now = why === 'not-turned-on' || why === 'refused' ? await tick() : 'on';
+    if (why === 'not-turned-on' && wasOn && now === 'off') return 'cancelled';
+    const cause = now === 'unreadable' ? 'setting-unreadable' : why === 'refused' ? 'failed' : why;
+    refusals.set(entry.id, cause);
+    return cause;
+  }
   refusals.delete(entry.id);
   const ids = gate.targets;
   // Device only: a schedule approves nothing, so a Look that would need a paid or cloud step is not started.
+  let withdrawn = false;
+  let cause: ScheduledRunNotStartedCause = 'failed';
   const outcome = await startProjectMethodRun(entry.projectId, ids.length, async (progress, signal) => {
-    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, progress, {
+    // This run's own controller, taken now: a check that ends late must never stop a later run of the project.
+    const reading = projectMethodRunStart(entry.projectId);
+    const withdraw = () => { withdrawn = true; if (reading?.state === 'reading') reading.controller.abort(); };
+    let checking = false;
+    const checkTick = async () => {
+      if (checking) return;
+      checking = true;
+      if (await tick() === 'off') withdraw();
+      checking = false;
+    };
+    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, (done) => { progress(done); void checkTick(); }, {
       browserOnly: true,
       reviewDrafts: true,
       ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
       ...(latest.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
     }, signal, readValidPhotoPreps, ensureReadPermission);
+    const now = await tick();
+    if (now === 'off') withdraw();
     signal.throwIfAborted();
+    if (now !== 'on') { cause = 'setting-unreadable'; throw new Error('The tick could not be read.'); }
+    // Moved to the trash, or removed, while its photos were read.
+    const still = currentProject(entry.projectId);
+    if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) { cause = 'project-deleted'; throw new Error('The project is gone.'); }
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };
   });
+  // Stopped by the person, here or with the run's own Stop: not a failure. The page shows nothing for a run they unticked.
+  if (outcome?.state === 'stopped') {
+    if (withdrawn) consumeProjectMethodRunStart(entry.projectId, outcome);
+    return 'cancelled';
+  }
   if (outcome?.state === 'submitted') {
     await bindUnattendedRun({
       project: projectKey(project), jobId: outcome.jobId, lookMethodId: entry.methodId, lookContentDigest: latest.version.contentDigest,
       limits: gate.limits, targetCount: ids.length,
     });
   }
-  return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
+  return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : cause;
 }
 
 /** The row's line for an entry that did not start because of the gate; null otherwise. */
 function refusalLine(entry: ScheduledRun, look: string): string | null {
   if (entry.state !== 'not-started') return null;
   const why = refusals.get(entry.id);
-  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look) : null;
+  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look)
+    : why === 'model-not-on-device' ? UNATTENDED_COPY.scheduleNeedsModel(look) : null;
 }
 
 function realScheduler(): RunScheduler | null {
@@ -157,7 +207,7 @@ function realScheduler(): RunScheduler | null {
     setTimer: (callback, ms) => setTimeout(callback, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
     start: startScheduledRun,
-    onOutcome: (entry, state) => { showNotice(entry, state); },
+    onOutcome: (entry, state, cause) => { showNotice(entry, state, cause); },
     async hold() {
       const reply = await background.hold({});
       if (!reply.ok) return null;
@@ -201,11 +251,6 @@ export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>,
   }
   const nextEvening = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 22, 0, 0, 0);
   return { at: nextEvening.getTime(), isNextDay: true };
-}
-
-/** Whether this build can schedule a run: the dialog and its ⋯ item exist only where the host runs in the background. */
-export function scheduleRunAvailable(): boolean {
-  return Boolean(getPlatformHost().background);
 }
 
 /** Renders nothing unless the desktop shell can keep the Mac awake for a run (it is not offered in a browser). */
@@ -405,6 +450,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   const upcoming = entries.filter(entry => entry.state === 'waiting' || entry.state === 'starting');
   const earlier = entries.filter(entry => !upcoming.includes(entry)).sort((a, b) => b.at - a.at);
 
+  // One question for the model however many runs stopped for it: under the newest.
+  const modelAskEntry = earlier.find(entry => entry.state === 'not-started' && refusals.get(entry.id) === 'model-not-on-device')?.id;
+
   const viewInActivity = () => {
     setOpen(false);
     // The same request as Project Activity… in ⋯; focus comes back to the project's options from there.
@@ -426,6 +474,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             </span>
           </div>
           {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
+          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk /></Suspense> : null}
         </div>
         {entry.state === 'waiting' ? (
           <button
@@ -512,7 +561,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
             {looks === null ? (
-              <p className="py-6 text-center text-[12px] text-secondary" role="status">{COPY.loadingLooks}</p>
+              <WaitRows local className="py-2" name="your saved Looks" rows={3} status={COPY.loadingLooks} />
             ) : !canSchedule ? (
               <>
                 {scheduledSection}
@@ -521,7 +570,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                   </div>
                 ) : (
-                  <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                  <DialogEmptyState spot="looks" message={COPY.noLooks} />
                 )}
                 {earlierSection}
               </>
@@ -531,7 +580,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
-                    className="h-8 w-full px-2.5 text-[13px]"
+                    className="h-8 w-full text-[13px]"
                     label={COPY.look}
                     onChange={(next) => { setMethodId(next); setMessage(null); }}
                     options={[...looks]}
@@ -553,7 +602,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <input
                       aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined}
                       aria-invalid={at === null ? true : undefined}
-                      className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
+                      className={TEXT_FIELD_CLASS.dialog + ' tabular-nums [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100'}
                       onChange={(event) => {
                         setWhen(event.currentTarget.value);
                         setMessage(null);

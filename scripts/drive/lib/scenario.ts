@@ -4,6 +4,7 @@
 // that writes its own script against `scripts/drive/lib`.
 import { DRIVER_ANCHORS } from '@/driver/driverAnchors';
 import { isRecord } from '@/lib/guards';
+import { parseAllowHost } from './guards';
 
 export const SCENARIO_SCHEMA = 'drive-scenario-v1';
 
@@ -46,8 +47,8 @@ export type DriveStepKind = DriveStep['step'];
 export interface DriveScenario {
   readonly name: string;
   readonly description: string;
-  /** `models`: first-use on-device model downloads may leave the machine; they are listed in run.json. */
-  readonly allowNetwork?: 'models';
+  /** Exact hosts outside this machine the app may reach, such as a model host; every other one is blocked. */
+  readonly allowHosts?: readonly string[];
   readonly steps: readonly DriveStep[];
 }
 
@@ -242,14 +243,21 @@ export function knownAnchors(): ReadonlySet<string> {
  */
 export function validateScenario(raw: unknown, anchors: ReadonlySet<string> = knownAnchors()): DriveScenario {
   if (!isRecord(raw)) fail('scenario', 'needs a JSON object');
+  if (raw.allowNetwork !== undefined) fail('scenario.allowNetwork', 'was replaced by "allowHosts", a list of exact host names');
   for (const key of Object.keys(raw)) {
-    if (!['$schema', 'name', 'description', 'allowNetwork', 'steps'].includes(key)) fail('scenario', `unknown key "${key}"`);
+    if (!['$schema', 'name', 'description', 'allowHosts', 'steps'].includes(key)) fail('scenario', `unknown key "${key}"`);
   }
   if (raw.$schema !== undefined && raw.$schema !== SCENARIO_SCHEMA) fail('scenario.$schema', `needs "${SCENARIO_SCHEMA}"`);
   const name = str(raw.name, 'scenario.name', 60);
   if (!SHOT_NAME.test(name)) fail('scenario.name', 'needs lower-case letters, digits and dashes');
   str(raw.description, 'scenario.description', 400);
-  if (raw.allowNetwork !== undefined && raw.allowNetwork !== 'models') fail('scenario.allowNetwork', 'can only be "models"');
+  if (raw.allowHosts !== undefined) {
+    if (!Array.isArray(raw.allowHosts) || raw.allowHosts.length > 20) fail('scenario.allowHosts', 'needs a list of at most 20 host names');
+    raw.allowHosts.forEach((host, index) => {
+      const where = `scenario.allowHosts[${index.toString()}]`;
+      if (parseAllowHost(str(host, where, 253), where) !== host) fail(where, 'needs lower-case letters');
+    });
+  }
   if (!Array.isArray(raw.steps) || raw.steps.length === 0 || raw.steps.length > MAX_STEPS) fail('scenario.steps', `needs 1 to ${MAX_STEPS.toString()} steps`);
   const steps = raw.steps.map((step, index) => validateStep(step, `steps[${index.toString()}]`, anchors));
   let recording = false;

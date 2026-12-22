@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 
 import type { Compositor } from '@/engine/Compositor';
+import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { copiedRegionOf, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { exportFileNamePreview } from '@/lib/export/summary';
@@ -457,6 +459,41 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
       ]);
     } finally {
       restoreImage();
+    }
+  });
+
+  it('pastes in place in the photo it came from and fits a paste from a larger one, each as one Undo step', async () => {
+    const doc = createBlankDocument(16, 12, 'Canvas');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 }, canvasSize: { width: 8, height: 6, dpr: 1 } });
+    useDocumentTabsStore.getState().publish([sessionTab('tab-1', useEditorStore.getState().captureDocumentSession())], 'tab-1');
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(makeLifecyclePorts(doc, makeCompositorStub().compositor, showToast)));
+    const paste = async (width: number, height: number) => {
+      const restoreImage = installPngImageProbeStub(width, height);
+      try {
+        const undoSteps = useEditorStore.getState().history.undoStack.length;
+        expect(await result.current.openImageInDocumentTab(makePngFile(width, height, `${PASTED_IMAGE_NAME}.png`), 'place', { recordRecent: false, pasted: true })).toBe(true);
+        const state = useEditorStore.getState();
+        expect(state.history.undoStack).toHaveLength(undoSteps + 1);
+        expect(state.history.undoStack.at(-1)?.label).toBe('Paste image');
+        return state.document!.layers.find((layer) => layer.id === state.document!.activeLayerId)!;
+      } finally {
+        restoreImage();
+      }
+    };
+    try {
+      rememberCopiedRegion(copiedRegionOf(doc, { x: 11, y: 7, w: 4, h: 4 }));
+      expect((await paste(4, 4)).offset).toEqual({ x: 11, y: 7 });
+      rememberCopiedRegion(null);
+      // From elsewhere: the middle of the 8 × 6 part on screen.
+      expect((await paste(4, 4)).offset).toEqual({ x: 2, y: 1 });
+      expect(showToast).not.toHaveBeenCalled();
+      const fitted = await paste(32, 24);
+      expect(fitted).toMatchObject({ size: { w: 16, h: 12 }, sourceSize: { w: 32, h: 24 }, offset: { x: 0, y: 0 } });
+      expect(showToast).toHaveBeenCalledExactlyOnceWith(CLIPBOARD_PASTE_COPY.scaled(50), 'info');
+    } finally {
+      rememberCopiedRegion(null);
     }
   });
 

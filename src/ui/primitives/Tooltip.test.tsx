@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 import { TOOLTIP_DELAY_MS, TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
 import { splitTooltipShortcut } from './tooltipShortcut';
 
@@ -105,6 +107,20 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     }
   });
 
+  it('says nothing for focus the app hands back after Escape, and still answers a walk with Tab', () => {
+    render(<TooltipProvider><Tooltip content={CONTENT}><button type="button">Opener</button></Tooltip><input aria-label="In the panel" /></TooltipProvider>);
+    const opener = screen.getByRole('button');
+    const inPanel = screen.getByRole('textbox');
+    act(() => { inPanel.focus(); });
+    fireEvent.keyDown(inPanel, { key: 'Escape' });
+    act(() => { opener.focus(); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => { opener.blur(); });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => { opener.focus(); });
+    expect(screen.getByRole('tooltip')).not.toBeNull();
+  });
+
   it('shows a keyboard-focus tooltip with no delay', () => {
     vi.useFakeTimers();
     try {
@@ -124,6 +140,11 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     cleanup();
     render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
     expect(document.querySelector('kbd')).toBeNull();
+  });
+
+  it('spells a shortcut passed as words the way the platform does', () => {
+    render(<TooltipProvider><Tooltip content="Quick Mask" open shortcut="Shift+Q"><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    expect(document.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe(shortcutGlyphLabel('Shift+Q'));
   });
 
   it('turns a key written at the end of the text into the same chip and still says the whole sentence', () => {

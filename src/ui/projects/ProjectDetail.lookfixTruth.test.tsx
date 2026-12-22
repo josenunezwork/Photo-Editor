@@ -306,6 +306,17 @@ describe('the band and Ask name one Export count', () => {
     const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
     expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 without the look.');
   });
+  it('one click says what it leaves behind before it is pressed, in the export dialog\'s words', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf(runIds);
+    project = { ...project, documents: [...project.documents, { ...photo('away'), source: { kind: 'placeholder', reason: 'remote-pending' } }] };
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    await mount(project);
+    const exportButton = await waitFor(() => { const found = bandButton(/^Export 5 Photos$/); expect(found).toBeTruthy(); return found!; });
+    expect(exportButton.getAttribute('aria-label')).toContain('1 left out: on another device · JPEG, full size, as a ZIP');
+    expect(bandEl()!.querySelector('[data-catalogue-band-export-summary]')!.textContent).toContain('1 left out: on another device');
+  });
   it('Export Changed never calls a changed photo an original', async () => {
     const runIds = ids(5, 'r');
     project = projectOf([...runIds, 'a0']);
@@ -329,6 +340,25 @@ describe('the band and Ask name one Export count', () => {
     expect(exportButton.textContent).toBe('Export 6 Changed');
     expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
     expect(exportButton.getAttribute('aria-label')).not.toContain('original');
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.scrollIntoView ??= () => undefined;
+    // The whole-project way in offers the changed photos as a choice too, without choosing them.
+    const menu = document.querySelector<HTMLButtonElement>('[data-project-options-trigger]')!;
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    fireEvent.click(await waitFor(() => {
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(entry => entry.textContent?.startsWith('Export Photos'));
+      expect(item).toBeTruthy();
+      return item!;
+    }));
+    const scope = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-batch-export-scope] [role="combobox"]');
+      expect(found).toBeTruthy();
+      return found!;
+    }, { timeout: 30_000 });
+    expect(scope.textContent).toContain('All photos (6)');
+    fireEvent.keyDown(scope, { key: 'ArrowDown' });
+    await waitFor(() => expect([...document.querySelectorAll('[role="option"]')].map(option => option.textContent))
+      .toContain('Changed or new since last export (6)'));
   });
 });
 
