@@ -44,6 +44,7 @@ export function ActivityCard({ card, onOpenReview, onStop, reviewUnavailableReas
     {card.direction ? <p className="break-words text-secondary">{card.direction}</p> : null}
     <p className="mt-2 tabular-nums">{card.progress ? `${card.status} · ${card.progress}` : card.status}</p>
     {card.detail ? <p className="break-words text-secondary">{card.detail}</p> : null}
+    {card.spend ? <p data-activity-spend="true" className="break-words tabular-nums text-secondary">{card.spend}</p> : null}
     {card.partial ? <p className="mt-2 border-l-2 border-warn pl-2">{COPY.partial}</p> : null}
     {card.origin !== 'live' ? <p className="mt-2 text-secondary">{COPY[card.origin]}</p> : null}
     {!card.snapshotsAvailable ? <p className="text-secondary">{COPY.snapshotsUnavailable}</p> : null}
@@ -53,7 +54,7 @@ export function ActivityCard({ card, onOpenReview, onStop, reviewUnavailableReas
         aria-labelledby={`${reviewActionId} ${titleId}`}
         aria-describedby={reviewUnavailableReason ? reviewReasonId : undefined}
         disabled={Boolean(reviewUnavailableReason)}
-        onClick={() => onOpenReview(card.review)}><span id={reviewActionId}>{COPY.openReview}</span></button>
+        onClick={() => onOpenReview(card.review)}><span id={reviewActionId}>{card.review.kind === 'engine' ? COPY.openRequest : COPY.openReview}</span></button>
       {card.canStop && onStop ? <button type="button" className={ASK_CONTROL_CLASS}
         aria-labelledby={`${stopActionId} ${titleId}`}
         onClick={() => onStop(card.review)}><span id={stopActionId}>{stopLabel}</span></button> : null}
