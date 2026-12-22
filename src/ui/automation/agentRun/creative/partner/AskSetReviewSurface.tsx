@@ -1859,7 +1859,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled')) toolbarFocused.current = false; });
           }}
           className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!inline && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
+          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -2092,7 +2092,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
-          <p className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+          <p data-ask-set-empty="true" className="grid h-full place-content-center p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
