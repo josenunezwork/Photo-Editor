@@ -152,13 +152,14 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
     expect(slice).not.toContain('admitDocumentByteGrowth(');
     const order = [
       'safeWidth > compositor.caps.maxTextureSize',
+      'throw new FileOpenRefusal(IO_COPY.canvasTooLarge(',
       'disposeAll()',
       'try {\n',
       'createLayerTexture(',
       'clearLayer(',
       '} catch {\n',
       'compositor.resources.dispose(layer.id)',
-      'throw new FileOpenRefusal(',
+      'throw new FileOpenRefusal(`This device could not make',
       'setLoadedDocument(',
     ].map((effect) => {
       const index = slice.indexOf(effect);

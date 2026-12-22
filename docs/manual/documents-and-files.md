@@ -95,8 +95,8 @@ titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Samp
 
 ### Refusals when creating
 
-- Out-of-range size: `Canvas size must be between 1 and <max>px per side.` where `<max>` is your
-  device's maximum texture size.
+- Too large: `A <width> × <height> px canvas is too large for this device. Each side can be up to
+  <max> px.` where `<max>` is your device's maximum texture size.
 - A document whose retained bytes would exceed the session budget is refused before any texture is
   allocated, with the byte-admission refusal message.
 

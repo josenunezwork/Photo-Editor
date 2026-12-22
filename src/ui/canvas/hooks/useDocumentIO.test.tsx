@@ -1069,7 +1069,12 @@ describe('useDocumentLifecycle close ordering', () => {
 
     // Past the hardware texture size the request is refused with no allocation at all.
     clearLayer.mockClear();
+    vi.mocked(ports.showToast).mockClear();
     await result.current.createNewDocumentInTab({ width: 20000, height: 10, dpi: 72, fill: 'white' });
+    // One notice, about the size: never a second one blaming a damaged file.
+    expect(vi.mocked(ports.showToast).mock.calls).toEqual([
+      ['A 20000 × 10 px canvas is too large for this device. Each side can be up to 16,384 px.', 'error'],
+    ]);
     expect(clearLayer).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(source);
     expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);

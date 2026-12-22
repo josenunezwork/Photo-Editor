@@ -1301,8 +1301,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         safeWidth > compositor.caps.maxTextureSize ||
         safeHeight > compositor.caps.maxTextureSize
       ) {
-        showToast(`Canvas size must be between 1 and ${compositor.caps.maxTextureSize}px per side.`, 'error');
-        return;
+        // Thrown, not toasted: a quiet return reads as a failed open, and the tab route then adds a
+        // second notice blaming an empty or damaged file.
+        throw new FileOpenRefusal(IO_COPY.canvasTooLarge(safeWidth, safeHeight, compositor.caps.maxTextureSize));
       }
 
       const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
@@ -1344,9 +1345,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken,
         reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
-      showInstalledDocumentToast('Created new document', 'success');
     },
-    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
+    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, tabTransitionRef],
   );
 
   const createSample = useCallback(async (
