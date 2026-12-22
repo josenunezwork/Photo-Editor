@@ -8,7 +8,7 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
@@ -37,7 +37,8 @@ import { AskProjectSave } from './AskProjectSave';
 import { askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
+import { useAskClearedThread } from './useAskClearedThread';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests, restoreAskPhotoMessages } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -343,8 +344,10 @@ interface AskProjectWorkspaceBinding {
    * under the project's pinned row; the project still lends it the brief, export routing, triage and its kept fixes.
    */
   readonly thread: ReturnType<typeof useAskProjectConversation> | null;
-  /** Clears the project thread and any open export plan; only set while the project thread is visible. */
-  readonly clearThread: (() => void) | null;
+  /** Names this project's thread, so an Undo of its clear is never offered over another project's. */
+  readonly threadKey: string | null;
+  /** Clears the project thread and any open export plan, and returns what undoes that; only set while the project thread is visible. */
+  readonly clearThread: (() => () => void) | null;
   readonly hasExportPlan: boolean;
   /** Writes one kept-fix line into the project thread for a Keep on one of its photos. */
   readonly recordKeptFix: (fix: Readonly<{ id: string; photoId: string; request: string }>) => void;
@@ -442,7 +445,14 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
   </div> : null;
   const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null,
-    clearThread: projectThreadVisible ? () => { projectConversation.clear(); setExportPlan(null); } : null,
+    threadKey: projectKey,
+    clearThread: projectThreadVisible ? () => {
+      // The stored lines, not the ones drawn: a kept fix is drawn with its photo's name and stored without it.
+      const lines = conversation.messages, plan = exportPlan;
+      projectConversation.clear();
+      setExportPlan(null);
+      return () => { projectConversation.update(current => [...lines, ...current]); setExportPlan(current => current ?? plan); };
+    } : null,
     hasExportPlan: exportPlan !== null, controls: projectControls,
     recordKeptFix: fix => { projectConversation.update(lines => withAskProjectKeptFix(lines, fix)); },
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
@@ -714,6 +724,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
+  const clearedThread = useAskClearedThread({ threadKey: projectWorkspace?.thread ? `project:${projectWorkspace.threadKey ?? ''}` : `photo:${currentDocumentId ?? ''}`, messages, setMessages });
   const requestProjectExport = (text: string) => {
     const message = projectWorkspace?.requestExport(text) ?? null;
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
@@ -751,7 +762,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const changed = previousStorageKey.current !== key;
     previousStorageKey.current = key;
     if (changed && key && messages.length === 0) {
-      const restored = readAskPhotoConversation(key);
+      const restored = restoreAskPhotoMessages(key);
       if (restored.length) { setDocumentMessages(restored); return; }
     }
     if (!projectThreadVisible) setPhotoStorageFailed(key ? !writeAskPhotoConversation(key, messages) : false);
@@ -2947,10 +2958,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return command.run();
   };
   // Start Fresh clears exactly what the old top-of-thread button cleared: the stored project thread and its export plan.
-  const startFreshProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
+  const clearProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
     && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan)
     ? projectWorkspace.clearThread
-    : undefined;
+    : null;
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
@@ -3018,7 +3029,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         engineDoorOpenRequest={engineDoorOpenRequest}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? text => openEngine(text) : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
-        onStartFresh={startFreshProjectThread}
+        onStartFresh={clearProjectThread ? () => clearedThread.clearAll(clearProjectThread) : undefined}
+        onClearEarlier={currentDocumentId && !projectWorkspace?.thread ? clearedThread.clearEarlier : undefined}
+        clearedThread={clearedThread.cleared ? { line: clearedThread.cleared.line, onUndo: clearedThread.cleared.undo } : null}
         // While the project's repeat offer shows, it is the one offer for the other photos; Apply stays in More Options.
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision && !repeatOfferShown ? askSetLook.open : undefined}
         exportQuiet={holdWhyLinked}

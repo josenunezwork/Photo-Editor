@@ -1434,7 +1434,7 @@ export function AskExperience(props: AskExperienceProps) {
     if (!container) return;
     // The engine line answers a request the quick edits cannot serve and sits last. Its wrapper is `display: contents`
     // (no box of its own), so what it holds is measured; leaving it out cut the answer's next step off below the fold.
-    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
+    const result = container.querySelectorAll('[data-ask-step-stack], [data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
       + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions], [data-ask-engine-entry]:not([hidden]) > *');
     const bottoms = Array.from(result, node => node.getBoundingClientRect().bottom);
     if (row && container.contains(row)) bottoms.push(row.getBoundingClientRect().bottom);
@@ -1783,7 +1783,9 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
-        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} photoName={hasOpenPhoto ? sourceLabel ?? null : null} onClearEarlier={props.onClearEarlier}
+          cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
+          stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);

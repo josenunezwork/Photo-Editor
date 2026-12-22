@@ -11,7 +11,7 @@ import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creat
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
+import { askTurnKey, type AskKeepStanding } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { Command } from '@/state/history';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -164,13 +164,15 @@ export function bindAskPhotoLook(
 }
 
 /**
- * The turns (`askTurnKey`) read back from storage. Only their words were stored and the History that held their
- * Keeps is gone, so the thread says once that they are an earlier session and never marks one Kept.
+ * A photo's stored turns, marked as read back. The mark sits on the turn itself: ids start again on every photo, so a
+ * list of ids and words would also mark another photo's new turn with the same words.
  */
-const askRestoredTurns = new Set<string>();
+export function restoreAskPhotoMessages(storageKey: string): readonly AskMessage[] {
+  return readAskPhotoConversation(storageKey).map(message => ({ ...message, restored: true as const }));
+}
 
-export function isAskRestoredTurn(message: Pick<AskMessage, 'id' | 'text'>): boolean {
-  return askRestoredTurns.has(askTurnKey(message));
+export function isAskRestoredTurn(message: Pick<AskMessage, 'restored'>): boolean {
+  return message.restored === true;
 }
 
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
@@ -198,8 +200,7 @@ export class AskDocumentConversations {
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {
       if (!conversation.messages.length) {
-        conversation.messages = readAskPhotoConversation(storageKey);
-        for (const message of conversation.messages) askRestoredTurns.add(askTurnKey(message));
+        conversation.messages = restoreAskPhotoMessages(storageKey);
       }
       this.restoredKeys.set(id, storageKey);
     }
@@ -573,6 +574,36 @@ function keptNodesOnPhoto(keep: StoredAskKeep, document: Document): readonly Rea
   if (found.length > 0 && found.length < keep.effects.length) return 'altered';
   if (found.length === 0 && keep.effects.some(effect => unmatched.some(entry => entry.node.type === effect.type))) return 'altered';
   return found;
+}
+
+/** Whether the photo carries this Keep now: every node it wrote is there unchanged, or its pixels were baked in. */
+function photoCarriesKeep(keep: StoredAskKeep, document: Document): boolean {
+  const found = keptNodesOnPhoto(keep, document);
+  return found !== 'altered' && found.length > 0
+    || keep.bakedIn?.some(scope => projectAskPhotoBakeScopes(document.id).includes(scope)) === true;
+}
+
+/**
+ * `keeps` with the restored turns whose Keep the photo still carries, so a reopened thread can say Kept for them. The
+ * stored turns name no Keep, so a turn is matched to one by its words, and only where that is certain: words asked
+ * once in the thread, in a Keep whose requests were never stepped back. Anything else stays without a state.
+ */
+export function withAskRestoredKeeps(keeps: AskKeepStanding, messages: readonly AskMessage[], stored: readonly StoredAskKeep[], document: Document | null): AskKeepStanding {
+  if (!document || !stored.length || !messages.some(isAskRestoredTurn)) return keeps;
+  const asked = new Map<string, AskMessage | null>();
+  for (const message of messages) if (message.role === 'user') {
+    const words = message.text.trim();
+    asked.set(words, asked.has(words) ? null : message);
+  }
+  const standing = new Set(keeps.standing);
+  for (const keep of stored) {
+    if (keep.wordings.some(words => ['undo', 'reset', 'first'].includes(creativeAssignmentFollowUpV1(words)?.kind ?? '')) || !photoCarriesKeep(keep, document)) continue;
+    for (const words of collapseAskPhotoRequests(keep.wordings)) {
+      const turn = asked.get(words);
+      if (turn && isAskRestoredTurn(turn)) standing.add(askTurnKey(turn));
+    }
+  }
+  return standing.size === keeps.standing.size ? keeps : { ...keeps, standing };
 }
 
 /**

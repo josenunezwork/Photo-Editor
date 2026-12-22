@@ -11,6 +11,11 @@ export const ASK_REFINE_TURN_WORDS = Object.freeze({ less: 'A bit less', more: '
 export const ASK_STEP_COPY = {
   /** Heads the stack once it holds a kept step, so the list reads as what is on the photo. */
   heading: 'On this photo',
+  /** Heads the stack while it holds no kept step. */
+  earlier: 'Earlier',
+  /** The same headings with several photos open, so it is plain whose steps these are. */
+  headingOn: (photo: string): string => `On “${photo}”`,
+  earlierOn: (photo: string): string => `Earlier on “${photo}”`,
   /** One state word a row. A row with no word (an earlier session's turn, a note from Ask) claims nothing. */
   state: {
     kept: 'Kept',
@@ -29,6 +34,8 @@ export const ASK_STEP_COPY = {
   foldMixed: (count: number): string => countNoun(count, 'earlier try', 'earlier tries'),
   /** Puts an opened row's words back in the box. */
   askAgain: 'Ask Again',
+  /** The same control as an icon at a closed row's edge; it never sends. */
+  askAgainMeaning: 'Ask Again: puts these words in the box',
   /** The same control while the box holds unsent words: it opens the review of replacing them. */
   askAgainReview: 'Ask Again: review replacing the words in the box',
   /** Copies a request's exact words to the clipboard. */
@@ -43,8 +50,17 @@ export const ASK_STEP_COPY = {
   redo: 'Redo',
   /** In an older kept row's opened state: opens the History panel. */
   showInHistory: 'Show in History',
-  /** Once above a stack read back from storage, where the History that held its Keeps is gone. */
-  earlierSession: 'Earlier session. These steps are already part of the photo.',
+  /** Heads steps read back from storage. It claims nothing about the photo: only a row's own Kept does. */
+  earlierSession: 'Earlier session',
+  earlierSessionOn: (photo: string): string => `Earlier session on “${photo}”`,
+  /** One line over all but the newest steps of a long earlier session. */
+  older: (count: number): string => countNoun(count, 'older step'),
+  /** At the right of the stack's heading: takes the settled steps out of the thread. The composer's own Clear empties the box. */
+  clear: 'Clear Steps',
+  clearName: 'Clear Steps: kept edits stay on the photo',
+  /** Where the cleared steps stood, with Undo beside it until the next request. */
+  cleared: 'Earlier steps cleared.',
+  conversationCleared: 'Conversation cleared.',
   /** Heads the parts of the request the draft on the photo has not done. */
   notDone: 'Not done yet',
 } as const;
