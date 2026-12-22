@@ -275,6 +275,9 @@ class Run {
         await this.pointer.click(point.x, point.y, { ...(step.ms !== undefined ? { ms: step.ms } : {}), ...(step.double ? { double: true } : {}) });
         return;
       }
+      case 'clickAgain':
+        await this.pointer.press();
+        return;
       case 'hover': {
         const point = await this.targetPoint(step, step.timeoutMs);
         await this.pointer.to(point.x, point.y, step.ms ?? 600);

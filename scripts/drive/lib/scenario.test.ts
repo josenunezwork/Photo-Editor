@@ -29,7 +29,7 @@ describe('scenario schema', () => {
       { step: 'goto', screen: 'editor', workspace: 'pro', ask: 'open', openPhoto: true },
       { step: 'idle', quietMs: 500, timeoutMs: 1000, models: ['objectFinder'] },
       { step: 'still', caret: true }, { step: 'still', off: true }, { step: 'clearToasts' },
-      { step: 'click', anchor: 'layers-add' }, { step: 'click', photo: [0.5, 0.5], double: true },
+      { step: 'click', anchor: 'layers-add' }, { step: 'click', photo: [0.5, 0.5], double: true }, { step: 'clickAgain' },
       { step: 'click', role: 'button', name: 'Stop' }, { step: 'hover', role: 'button', name: 'Expand History', exact: false },
       { step: 'type', text: 'Hi', perCharMs: 10 }, { step: 'key', key: 'Meta+a' }, { step: 'key', key: 'Enter' },
       { step: 'drag', photo: [[0.1, 0.1], [0.9, 0.9]] }, { step: 'wait', anchor: 'review', state: 'absent' },

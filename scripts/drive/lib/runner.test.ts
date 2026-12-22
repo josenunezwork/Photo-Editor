@@ -133,6 +133,13 @@ describe('runScenario', () => {
     expect(mouse.filter((event) => event.startsWith('move')).length).toBeGreaterThan(20);
   });
 
+  it('clicks again where the pointer already is, without moving it', async () => {
+    const events: string[] = [];
+    const pointer = new Pointer({ move: async () => { events.push('move'); }, down: async () => { events.push('down'); }, up: async () => { events.push('up'); } }, fakeClock());
+    await pointer.press();
+    expect(events).toEqual(['down', 'up']);
+  });
+
   it('stops at a failing step, takes failed.png and exits 1', async () => {
     const { record, calls } = await play([
       { step: 'click', role: 'button', name: 'Missing' },
