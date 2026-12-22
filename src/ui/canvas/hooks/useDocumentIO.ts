@@ -1,4 +1,5 @@
 import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
@@ -501,7 +502,8 @@ function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   if (!chrome) return;
   if (busy) {
     chrome.dataset.documentTabsBusy = 'true';
-    chrome.setAttribute('inert', '');
+    // The project page Ask is keeping from stays in reach (AppShell holds the menus instead).
+    if (!(hubKeepRunning() && useEditorStore.getState().hubOpen)) chrome.setAttribute('inert', '');
     return;
   }
   delete chrome.dataset.documentTabsBusy;

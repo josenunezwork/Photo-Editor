@@ -339,6 +339,8 @@ interface AgentWorkspaceLayoutState {
   editorAskBeforeHub: SavedEditorAskContext | null;
   /** Active transient Keep/Inspect leases started from Hub Ask so temporary document tabs do not retire Hub Ask. */
   hubAskTransientLeaseCount: number;
+  /** Ask Keeps running from a project page, each saving its photos behind it: the page stays in reach but writes nothing. */
+  hubKeepCount: number;
   showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
@@ -456,6 +458,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   hubAskProjectId: null,
   editorAskBeforeHub: null,
   hubAskTransientLeaseCount: 0,
+  hubKeepCount: 0,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
@@ -645,6 +648,33 @@ export function acquireHubAskTransientLease(): () => void {
       hubAskTransientLeaseCount: Math.max(0, state.hubAskTransientLeaseCount - 1),
     }));
   };
+}
+
+/** Holds the project page for one Keep, or for a whole Keep All so the page does not flicker between its photos. */
+export function beginHubKeep(): () => void {
+  let released = false;
+  useAgentWorkspaceStore.setState((state) => ({ hubKeepCount: state.hubKeepCount + 1 }));
+  return () => {
+    if (released) return;
+    released = true;
+    useAgentWorkspaceStore.setState((state) => ({ hubKeepCount: Math.max(0, state.hubKeepCount - 1) }));
+  };
+}
+
+export function hubKeepRunning(): boolean {
+  return useAgentWorkspaceStore.getState().hubKeepCount > 0;
+}
+
+/**
+ * Input the busy fences let through while a Keep runs behind the project page: presses and plain keys on the page
+ * itself, which refuses its own writes meanwhile. Drops, pastes and the app's chords still wait.
+ */
+export function hubKeepLetsThrough(event: Event): boolean {
+  if (!hubKeepRunning()) return false;
+  if (!(event.target instanceof Element) || !event.target.closest('[data-project-detail]')) return false;
+  if (event.type !== 'keydown') return event.type === 'click' || event.type === 'pointerdown' || event.type === 'contextmenu';
+  const key = event as KeyboardEvent;
+  return !key.ctrlKey && !key.metaKey && !key.altKey;
 }
 
 /** Open Ask without changing the editor's dock or starting work. */

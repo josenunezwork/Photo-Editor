@@ -169,7 +169,7 @@ import {
   PANEL_DOCK_MIN_WIDTH,
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { beginHubKeep, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   markServiceWorkerUpdateReady,
@@ -819,6 +819,26 @@ describe('AppShell narrow inspector drawer', () => {
     });
     window.dispatchEvent(tabTraversal);
     expect(tabTraversal.defaultPrevented).toBe(false);
+  });
+
+  it('leaves the project page lit and in reach while a Keep saves photos behind it, with the menus closed to use', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, zenMode: false, automationDocumentIsolationActive: true });
+    const end = beginHubKeep();
+    try {
+      render(<AppShell />);
+      const chrome = document.querySelector('.app-chrome')!;
+      const dim = () => document.querySelector('[data-agent-workspace-modal-layer="automation-isolation"]');
+      await waitFor(() => expect(document.querySelector('[data-menu-bar]')!.closest('[inert]')).not.toBeNull());
+      expect(chrome.hasAttribute('inert')).toBe(false);
+      expect(dim()).toBeNull();
+      act(end);
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
+      expect(dim()).not.toBeNull();
+    } finally {
+      end();
+      act(() => useEditorStore.setState({ hubOpen: false, automationDocumentIsolationActive: false }));
+    }
   });
 });
 

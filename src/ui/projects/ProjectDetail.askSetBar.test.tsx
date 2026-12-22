@@ -2,8 +2,10 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { publishAskSetGrid, type AskSetGridPublication } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
@@ -168,5 +170,34 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['discard']);
     await waitFor(() => expect(folded()).toBeNull());
     expect(stub()!.closest('[hidden]')).toBeNull();
+  });
+
+  it('while its photos are being kept: Stop is on the bar, nothing on the page opens or edits a photo, and tiles hold their places', async () => {
+    const open = vi.fn(async () => ({ id: 'tab' }));
+    renderDetail(threePhotos(), { canAddDocumentTab: true, showToast: vi.fn(), openLibrarySnapshotInTab: open } as unknown as CanvasActions);
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([1, 2, 3]);
+    act(() => publishAskSetGrid(publication));
+    await waitFor(() => expect(keepButton()).not.toBeNull());
+    const order = () => [...document.querySelectorAll<HTMLElement>('[data-project-photo-target]')].map(node => node.dataset.projectPhotoTarget);
+    const before = order();
+    let end = () => undefined as void;
+    act(() => {
+      end = beginHubKeep();
+      publishAskSetGrid({ ...publication, keepingAll: true, keepProgress: { done: 1, total: 3 },
+        tiles: publication.tiles.map((entry, at) => at === 1 ? { ...entry, status: 'kept', checked: false } as AskSetTileView : entry) });
+    });
+    expect(order()).toEqual(before);
+    expect(document.querySelector('[data-ask-set-grid-bar]')!.textContent).toContain('Keeping 1 of 3');
+    const photo = document.querySelector<HTMLElement>('[data-project-photo-target]')!;
+    fireEvent.doubleClick(photo);
+    fireEvent.keyDown(photo, { key: 'Enter' });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(calls).toEqual(['stop']);
+    act(() => { end(); publishAskSetGrid(publication); });
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    fireEvent.doubleClick(document.querySelector<HTMLElement>('[data-project-photo-target]')!);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   });
 });

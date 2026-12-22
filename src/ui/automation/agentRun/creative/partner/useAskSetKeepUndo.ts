@@ -1,5 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
-import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
+import { acquireHubAskTransientLease, beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -147,6 +147,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
+      const endHubKeep = wasHubOpen ? beginHubKeep() : null;
       // From a project page the photo opens behind it: showing the editor for the save took the page, and focus, away.
       const stayOnHub = wasHubOpen ? { preserveHubOnOpen: true } as const : {};
       transientLeaseDepthRef.current += 1;
@@ -563,6 +564,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           }
         }
         releaseHubLease?.();
+        endHubKeep?.();
         transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
@@ -830,6 +832,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     keepAbortRef.current = controller;
     setKeepingAll(true);
     setKeepProgress({ done: 0, total: batchSnapshots.length });
+    const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
 
     try {
       const targets = batchSnapshots.map(({ tile, internal }) => {
@@ -890,6 +893,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         );
       }
     } finally {
+      endHubKeep?.();
       if (keepAbortRef.current === controller) {
         keepAbortRef.current = null;
         setKeepingAll(false);

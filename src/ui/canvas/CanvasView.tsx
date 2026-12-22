@@ -1,4 +1,5 @@
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
+import { hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
@@ -1082,7 +1083,7 @@ function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
 
   if (busy) {
     chrome.dataset.documentTabsBusy = 'true';
-    chrome.setAttribute('inert', '');
+    if (!(hubKeepRunning() && useEditorStore.getState().hubOpen)) chrome.setAttribute('inert', '');
     return;
   }
 
@@ -2325,6 +2326,8 @@ export function CanvasView() {
         // Cancel Batch while a batch ran.
         || isLocalShortcutBoundary(event.target)
         || isLocalBlobDownloadActivation(event)
+        // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
+        || hubKeepLetsThrough(event)
       ) {
         return;
       }
