@@ -4,7 +4,7 @@ import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/autom
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';
 import { AskStopControl } from './AskStopControl';
@@ -97,12 +97,24 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     return () => { run.cancel(); };
   }, [open]);
 
+  // When work ends the row goes at once; an inert copy drops 4 px and fades where it stood (none under reduced motion).
+  // Layout cleanup runs before React removes the row, so it is still laid out here.
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = row.current;
+    return () => {
+      if (!element?.isConnected) return;
+      // Motion must never break the removal: a failure only means no fade.
+      try { leaveGhost(element); } catch { /* no fade */ }
+    };
+  }, []);
+
   const canOpen = children !== undefined && children !== null && children !== false;
   const dots = <span aria-hidden="true" className="flex items-center gap-1.5">
     {ASK_LIVE_PHASES.map((name, index) => <StepDot key={name} status={dotStatus(index)} paused={paused} />)}
   </span>;
   const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
-  return <div data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
+  return <div ref={row} data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
     {/* A pointer may open the row from the words too; the dots are the one keyboard and screen-reader control. */}
     <p data-ask-live-words="true" title={line.text} onClick={canOpen ? toggle : undefined}
       className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-primary ${canOpen ? 'cursor-pointer' : ''}`}>

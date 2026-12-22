@@ -424,11 +424,20 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
     const view = render(<GeneralImageCanvasProgress step="editing" photoStep="painting" latest={null} documentId={doc.id} />);
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-live]')).not.toBeNull();
+    const pill = workspace.querySelector<HTMLElement>('[data-general-image-photo-pill]')!;
+    expect(pill.className).toContain('animate-fade-in');
+    expect(pill.className).toContain('motion-reduce:animate-none');
     view.rerender(<GeneralImageCanvasProgress step="editing" photoStep={null} latest={null} documentId={doc.id} />);
+    // The pill stays one exit beat, with its last words, fading to nothing; then it goes.
+    const leaving = workspace.querySelector<HTMLElement>('[data-general-image-photo-pill]')!;
+    expect(leaving).toBe(pill);
+    expect(leaving.className).toContain('opacity-0');
+    expect(leaving.textContent).toContain(COPY.photoStep.painting);
+    act(() => { vi.advanceTimersByTime(120); });
     expect(workspace.querySelector('[data-general-image-photo-pill]')).toBeNull();
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-live]')).toBeNull();
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-leaving]')).not.toBeNull();
-    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS - 1); });
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS - 121); });
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-leaving]')).not.toBeNull();
     act(() => { vi.advanceTimersByTime(1); });
     expect(workspace.querySelector('[data-general-image-photo-energy] .energy-edge')).toBeNull();
@@ -988,7 +997,7 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(energy.querySelector<HTMLElement>('[data-energy-live]')!.dataset.energyShape).toBe('outline');
   });
 
-  it('lights the person’s mark from the first step, and keeps a low light and a draft pill once a draft is on the photo', () => {
+  it('lights the person’s mark from the first step, and keeps a low light and a draft pill once a draft is on the photo', async () => {
     const doc = createBlankDocument(200, 100, 'Product');
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
     const view = render(<GeneralImageCanvasProgress step="planning" photoStep="reading" timingLabel="0:02" latest={null} documentId={doc.id} sourceCapture={capture(doc.id)} />);
@@ -1007,7 +1016,8 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(pill.className).toContain('floating-material');
     // The run settles: the pill goes and the light fades out (it is no longer live, nor held behind the draft).
     view.rerender(<GeneralImageCanvasProgress step="editing" photoStep={null} suppressWaitTreatment draftNumber={1} latest={null} documentId={doc.id} sourceCapture={capture(doc.id)} />);
-    expect(workspace.querySelector('[data-general-image-photo-pill]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-pill]')!.className).toContain('opacity-0');
+    await waitFor(() => expect(workspace.querySelector('[data-general-image-photo-pill]')).toBeNull());
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-live]')).toBeNull();
     expect(workspace.querySelector('[data-general-image-photo-energy-behind]')).toBeNull();
     expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-leaving]')).not.toBeNull();

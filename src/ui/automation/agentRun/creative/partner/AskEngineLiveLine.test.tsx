@@ -133,6 +133,30 @@ describe('AskEngineTaskLiveLine', () => {
     expect(document.querySelector('[data-ask-live-stop]')).toBeNull();
   });
 
+  it('leaves a fading copy where the row stood when work ends, instead of blinking out', () => {
+    const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+    const animate = Element.prototype.animate as typeof Element.prototype.animate | undefined;
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body });
+    const frames: Keyframe[][] = [];
+    Element.prototype.animate = function (keyframes: Keyframe[]) {
+      frames.push(keyframes);
+      return { addEventListener: () => undefined, cancel: () => undefined } as unknown as Animation;
+    } as typeof Element.prototype.animate;
+    try {
+      const shown = render(<div><AskEngineTaskLiveLine view={view()} worker={null} now={() => 43_000} /></div>);
+      expect(document.querySelector('[inert]')).toBeNull();
+      shown.rerender(<div><AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} /></div>);
+      expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
+      const ghost = document.querySelector<HTMLElement>('[inert]')!;
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost.textContent).toContain(COPY.doing.reading);
+      expect(frames.at(-1)!.at(-1)!.opacity).toBe(0);
+    } finally {
+      if (offsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offsetParent);
+      if (animate) Element.prototype.animate = animate; else delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+
   it('draws nothing once the task is no longer working', () => {
     render(<AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} />);
     expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
