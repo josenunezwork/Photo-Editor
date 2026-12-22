@@ -1,8 +1,8 @@
-/** Words for handing Ask a picture: the panel and photo drop targets, the three uses and the pill's route line. */
+/** Words for adding an image to Ask: the panel and photo drop targets, the three uses and the pill's route line. */
 export const ASK_REFERENCE_DROP_COPY = Object.freeze({
-  panelDrop: 'Drop to show Ask this image',
+  panelDrop: 'Drop to add this image',
   openAsPhoto: 'Open as a photo',
-  showAsk: 'Show Ask',
+  showAsk: 'Add to Ask',
   usesLabel: 'What this image is for',
   /** Leads the row of uses under the pill; each label finishes it. */
   usesLead: 'Use it',

@@ -107,7 +107,7 @@ describe('AskReferenceDrop', () => {
     expect(photoSplit()).toBeNull();
   });
 
-  it('a drop on "Show Ask" attaches the image and keeps it from the open-a-file fallback', async () => {
+  it('a drop on "Add to Ask" attaches the image and keeps it from the open-a-file fallback', async () => {
     const staged = renderHook(() => useStagedAskReference('doc-1'));
     mountPanel();
     const dataTransfer = imageDrag();

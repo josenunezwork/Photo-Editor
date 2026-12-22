@@ -21,15 +21,14 @@ export interface AskReferenceAttachment {
 }
 
 export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
-  attach: 'Attach Reference Image',
-  attachTooltip: 'Attach a logo or reference image for this request',
+  attachTooltip: 'Add a logo or an image to work from',
   remove: (name: string) => `Remove ${name}`,
-  dropHere: 'Drop to use as reference',
+  dropHere: 'Drop to add this image',
   /** Shown under a pill whose image nothing took, so it never left the composer; the next request may still take it. */
   unused: 'Stayed on this device. Only the image engine uses images.',
   unreadable: (name: string) => `Couldn’t read ${name} as an image.`,
   /** Said instead of reading a file over ASK_REFERENCE_ATTACHMENT_MAX_BYTES; keep the number in step with that limit. */
-  tooLarge: (name: string) => `${name} is over 32 MB. Attach a smaller image.`,
+  tooLarge: (name: string) => `${name} is over 32 MB. Add a smaller image.`,
 });
 
 /**
@@ -241,7 +240,7 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
 export type AskReferenceAttachOutcome = 'staged' | 'unreadable' | 'too-large' | 'superseded';
 
 /**
- * Attaches a file handed over outside the composer (a drop on Ask's panel or on "Show Ask" over the photo). The size
+ * Attaches a file handed over outside the composer (a drop on Ask's panel or on "Add to Ask" over the photo). The size
  * is read on the device first; a stage, a removal or another open photo in the meantime wins, and the file is dropped.
  */
 export async function attachAskReferenceFile(documentId: string, file: File): Promise<AskReferenceAttachOutcome> {
