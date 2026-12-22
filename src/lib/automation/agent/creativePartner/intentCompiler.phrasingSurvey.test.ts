@@ -48,7 +48,7 @@ interface MenuItemPin {
 }
 interface MenuSurfacePin {
   surface: string;
-  menus: { label: string; items: MenuItemPin[] }[];
+  menus: { label: string; items: MenuItemPin[]; paletteOnly?: MenuItemPin[] }[];
 }
 
 function buildEditorCommands(): readonly PaletteCommand[] {
@@ -69,7 +69,8 @@ function buildEditorCommands(): readonly PaletteCommand[] {
     }
   };
   for (const menu of surfaces.find(surface => surface.surface === 'pro-with-document')!.menus) {
-    visit(menu.items, menu.label);
+    // Rows a menu leaves out for the current layer stay registered, so Ask can still answer with them.
+    visit([...menu.items, ...(menu.paletteOnly ?? [])], menu.label);
   }
   for (const [tool, title] of Object.entries(TOOL_LABELS)) {
     list.push({

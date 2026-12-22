@@ -232,10 +232,10 @@ describe('Layers row context menu words', () => {
 
     it('lists only what can start a mask when the layer has none', () => {
       expect(masksOf(pixels, true).map((item) => item.label)).toEqual([
-        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', 'Paste Mask', 'Select and Mask…',
+        'Reveal All', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…',
       ]);
       expect(masksOf(pixels).map((item) => item.action)).toEqual([
-        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine',
+        'mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', undefined, 'mask-paste', 'mask-refine',
       ]);
     });
 

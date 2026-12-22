@@ -1613,41 +1613,6 @@
                 "label": "-"
               },
               {
-                "label": "Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-to-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Add Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-add",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Subtract Mask from Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-subtract",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Intersect Mask with Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-intersect",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Copy Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-copy",
-                "sideEffect": "read"
-              },
-              {
                 "label": "Paste Mask",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
@@ -1655,93 +1620,109 @@
                 "sideEffect": "reversible-edit"
               },
               {
-                "label": "Copy Mask to Layer…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-copy-to-layer",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Feather Mask…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-feather",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Mask Density…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-density",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Select and Mask…",
+                "label": "Feather Selection…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.layer.mask-refine-selection",
                 "sideEffect": "view",
-                "opensDialog": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Disable Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Invert Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.invert-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Unlink Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-mask-link",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Show Mask Alone",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.show-mask-alone",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Show Mask Overlay",
-                "shortcut": "\\",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.show-mask-overlay",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Apply Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Delete Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "destructive"
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           }
         ],
         "label": "Layer",
         "paletteOnly": [
+          {
+            "label": "Disable Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.toggle-layer-mask"
+          },
+          {
+            "label": "Unlink Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.toggle-mask-link"
+          },
+          {
+            "label": "Invert Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.invert-mask"
+          },
+          {
+            "label": "Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-to-selection"
+          },
+          {
+            "label": "Add Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-add"
+          },
+          {
+            "label": "Subtract Mask from Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-subtract"
+          },
+          {
+            "label": "Intersect Mask with Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-intersect"
+          },
+          {
+            "label": "Copy Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-copy"
+          },
+          {
+            "label": "Copy Mask to Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-copy-to-layer"
+          },
+          {
+            "label": "Feather Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-feather"
+          },
+          {
+            "label": "Mask Density",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-density"
+          },
+          {
+            "label": "Show Mask Alone",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.show-mask-alone"
+          },
+          {
+            "label": "Show Mask Overlay",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.show-mask-overlay"
+          },
+          {
+            "label": "Apply Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.apply-layer-mask"
+          },
+          {
+            "label": "Delete Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.delete-layer-mask"
+          },
           {
             "label": "New Curves Adjustment Layer",
             "disabled": true,
@@ -4688,41 +4669,6 @@
                 "label": "-"
               },
               {
-                "label": "Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-to-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Add Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-add",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Subtract Mask from Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-subtract",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Intersect Mask with Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-selection-intersect",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Copy Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-copy",
-                "sideEffect": "read"
-              },
-              {
                 "label": "Paste Mask",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
@@ -4730,93 +4676,109 @@
                 "sideEffect": "reversible-edit"
               },
               {
-                "label": "Copy Mask to Layer…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-copy-to-layer",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Feather Mask…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-feather",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Mask Density…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-density",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Select and Mask…",
+                "label": "Feather Selection…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.layer.mask-refine-selection",
                 "sideEffect": "view",
-                "opensDialog": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Disable Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Invert Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.invert-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Unlink Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-mask-link",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Show Mask Alone",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.show-mask-alone",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Show Mask Overlay",
-                "shortcut": "\\",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.show-mask-overlay",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Apply Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Delete Layer Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "destructive"
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           }
         ],
         "label": "Layer",
         "paletteOnly": [
+          {
+            "label": "Disable Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.toggle-layer-mask"
+          },
+          {
+            "label": "Unlink Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.toggle-mask-link"
+          },
+          {
+            "label": "Invert Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.invert-mask"
+          },
+          {
+            "label": "Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-to-selection"
+          },
+          {
+            "label": "Add Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-add"
+          },
+          {
+            "label": "Subtract Mask from Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-subtract"
+          },
+          {
+            "label": "Intersect Mask with Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-selection-intersect"
+          },
+          {
+            "label": "Copy Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-copy"
+          },
+          {
+            "label": "Copy Mask to Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-copy-to-layer"
+          },
+          {
+            "label": "Feather Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-feather"
+          },
+          {
+            "label": "Mask Density",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.mask-density"
+          },
+          {
+            "label": "Show Mask Alone",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.show-mask-alone"
+          },
+          {
+            "label": "Show Mask Overlay",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.show-mask-overlay"
+          },
+          {
+            "label": "Apply Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.apply-layer-mask"
+          },
+          {
+            "label": "Delete Layer Mask",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.delete-layer-mask"
+          },
           {
             "label": "New Curves Adjustment Layer",
             "disabled": true,
@@ -7556,41 +7518,6 @@
                 "label": "-"
               },
               {
-                "label": "Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-to-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Add Mask to Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-selection-add",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Subtract Mask from Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-selection-subtract",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Intersect Mask with Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-selection-intersect",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Copy Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-copy",
-                "sideEffect": "read"
-              },
-              {
                 "label": "Paste Mask",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
@@ -7598,93 +7525,109 @@
                 "sideEffect": "reversible-edit"
               },
               {
-                "label": "Copy Mask to Layer…",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-copy-to-layer",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Feather Mask…",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-feather",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Mask Density…",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-density",
-                "sideEffect": "reversible-edit",
-                "opensDialog": true
-              },
-              {
-                "label": "Select and Mask…",
+                "label": "Feather Selection…",
                 "disabled": true,
                 "disabledReason": "Make a selection first",
                 "commandId": "editor.layer.mask-refine-selection",
                 "sideEffect": "view",
-                "opensDialog": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Disable Layer Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Invert Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.invert-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Unlink Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-mask-link",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Show Mask Alone",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.show-mask-alone",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Show Mask Overlay",
-                "shortcut": "\\",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.show-mask-overlay",
-                "sideEffect": "view"
-              },
-              {
-                "label": "Apply Layer Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Delete Layer Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "sideEffect": "destructive"
+                "opensDialog": true,
+                "menuOnly": true
               }
             ]
           }
         ],
         "label": "Layer",
         "paletteOnly": [
+          {
+            "label": "Disable Layer Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.toggle-layer-mask"
+          },
+          {
+            "label": "Unlink Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.toggle-mask-link"
+          },
+          {
+            "label": "Invert Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.invert-mask"
+          },
+          {
+            "label": "Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-to-selection"
+          },
+          {
+            "label": "Add Mask to Selection",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-selection-add"
+          },
+          {
+            "label": "Subtract Mask from Selection",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-selection-subtract"
+          },
+          {
+            "label": "Intersect Mask with Selection",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-selection-intersect"
+          },
+          {
+            "label": "Copy Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-copy"
+          },
+          {
+            "label": "Copy Mask to Layer",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-copy-to-layer"
+          },
+          {
+            "label": "Feather Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-feather"
+          },
+          {
+            "label": "Mask Density",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.mask-density"
+          },
+          {
+            "label": "Show Mask Alone",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.show-mask-alone"
+          },
+          {
+            "label": "Show Mask Overlay",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.show-mask-overlay"
+          },
+          {
+            "label": "Apply Layer Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.apply-layer-mask"
+          },
+          {
+            "label": "Delete Layer Mask",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.delete-layer-mask"
+          },
           {
             "label": "New Curves Adjustment Layer",
             "commandId": "editor.layer.new-curves-adjustment-layer"

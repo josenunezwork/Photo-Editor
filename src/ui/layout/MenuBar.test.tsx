@@ -1908,6 +1908,14 @@ describe('disabled selection and mask commands name their own blocker', () => {
     return row;
   }
 
+  /** A row Layer ▸ Masks leaves out for this layer still answers in Search Commands, with the same reason. */
+  function hiddenMaskRow(title: string) {
+    expect(capturedMenu('Layer').find((item) => item.label === 'Masks')?.children?.some((item) => item.label === title), title).toBe(false);
+    const command = registeredCommands.current.find((item) => item.title === title);
+    if (!command) throw new Error(`"${title}" is not registered`);
+    return { disabled: !command.enabled, disabledReason: command.disabledReason };
+  }
+
   it('tells Luminosity to pick a pixel layer instead of claiming no document is open', () => {
     // The Select menu's catch-all answers every reasonless row with the
     // document sentence, but Luminosity is gated on the ACTIVE LAYER's type —
@@ -1928,14 +1936,14 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document first');
   });
 
-  it('gives Mask to Selection the same sentence as the three rows beneath it', () => {
+  it('gives Mask to Selection the same sentence as Delete Layer Mask', () => {
     // 'Mask to Selection' is the one row in this submenu whose title says
     // "Mask" without "Layer Mask", so it missed the dispatcher's mask branch
     // and fell through to the Layer-menu generic.
     renderWith(createRasterLayer({ height: 12, id: 'plain', name: 'Plain', width: 16 }));
 
-    const maskToSelection = menuRow('Layer', ['Masks', 'Mask to Selection']);
-    const deleteMask = menuRow('Layer', ['Masks', 'Delete Layer Mask']);
+    const maskToSelection = hiddenMaskRow('Mask to Selection');
+    const deleteMask = hiddenMaskRow('Delete Layer Mask');
 
     expect(maskToSelection.disabled).toBe(true);
     expect(maskToSelection.disabledReason).toBe('Add a layer mask first');
@@ -1949,7 +1957,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', name: 'Masked', width: 16 });
     renderWith(masked);
 
-    const fromSelection = menuRow('Layer', ['Masks', 'Reveal Selection']);
+    const fromSelection = hiddenMaskRow('Reveal Selection');
     const expected = layerMaskCreateOptions(masked, false).find((option) => option.fill === 'selection');
 
     expect(fromSelection.disabled).toBe(true);
@@ -1968,7 +1976,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     render(<MenuBar />);
 
     for (const label of ['Feather Mask…', 'Mask Density…', 'Disable Layer Mask', 'Invert Mask', 'Unlink Mask', 'Delete Layer Mask', 'Add Mask']) {
-      const row = menuRow('Layer', ['Masks', label]);
+      const row = label === 'Add Mask' ? hiddenMaskRow(label) : menuRow('Layer', ['Masks', label]);
       expect(row.disabled, label).toBe(true);
       expect(row.disabledReason, label).toBe(reason);
     }
@@ -2308,8 +2316,8 @@ describe('every mask gesture has a command', () => {
   it('declares every new command and names the missing mask, clipboard, destination or selection', () => {
     const rows = maskRows(false);
     for (const id of newIds) {
-      const row = rows.find(row => row.commandId === 'editor.layer.' + id);
-      expect(row, id).toBeDefined(); expect(row?.disabled, id).toBe(true); expect(row?.disabledReason, id).toBeTruthy(); expect(row?.sideEffect, id).toBeTruthy();
+      const row = registeredCommands.current.find(row => row.id === 'editor.layer.' + id);
+      expect(row, id).toBeDefined(); expect(row?.enabled, id).toBe(false); expect(row?.disabledReason, id).toBeTruthy(); expect(row?.automation?.sideEffect, id).toBeTruthy();
     }
     expect(rows[0]?.label).toBe('Add Mask');
     expect(rows[0]?.disabled).toBe(false);
@@ -2325,7 +2333,29 @@ describe('every mask gesture has a command', () => {
     }
     expect(rows.find(row => row.commandId === 'editor.layer.mask-copy-to-layer')?.disabledReason).toBe(MASK_COMMAND_COPY.noDestination);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
-    expect(rows[0]?.disabled).toBe(true);
+  });
+
+  it('shows the rows that start a mask, or the rows that work on one, and registers all of them either way', () => {
+    const start = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…'];
+    const work = [
+      'Disable Layer Mask', 'Unlink Mask', 'Invert Mask', '-',
+      'Mask to Selection', 'Add Mask to Selection', 'Subtract Mask from Selection', 'Intersect Mask with Selection', '-',
+      'Copy Mask', 'Paste Mask', 'Copy Mask to Layer…', '-',
+      'Feather Mask…', 'Mask Density…', 'Feather Selection…', 'Show Mask Alone', 'Show Mask Overlay', '-',
+      'Apply Layer Mask', 'Delete Layer Mask',
+    ];
+    const titles = () => registeredCommands.current.map(command => command.title);
+    expect(maskRows(false).map(row => row.label)).toEqual(start);
+    const bare = titles();
+    cleanup();
+    expect(maskRows(true).map(row => row.label)).toEqual(work);
+    const masked = titles();
+    for (const label of [...start, ...work]) {
+      if (label === '-') continue;
+      const title = label === 'Feather Selection…' ? 'Select and Mask' : label.replace('…', '');
+      expect(bare, title).toContain(title);
+      expect(masked, title).toContain(title);
+    }
   });
 
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {

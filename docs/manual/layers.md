@@ -577,6 +577,8 @@ controls offer the same action without dragging, with keyboard-accessible destin
 
 ### Disabling, applying, deleting
 
+These rows appear once the layer has a mask; without one the menu lists the ways to add it.
+
 - **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask**, also in the row context menu.
 - **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
   the editable mask. It includes live inversion, feather, density and mask placement. It is available for raster layers only. A disabled mask’s stored coverage is

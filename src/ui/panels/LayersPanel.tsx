@@ -951,7 +951,7 @@ function contextMenuItems(
   ];
 
   // The Masks submenu follows the layer's mask state: with no mask only what can start one (plus Paste Mask and
-  // Select and Mask…) is listed, and with a mask the four create items go and the rest sit in five blocks.
+  // Feather Selection…) is listed, and with a mask the four create items go and the rest sit in five blocks.
   const maskItems: LayerContextMenuItem[] = layer.hasMask
     ? (() => {
         const blocks = [
@@ -963,7 +963,11 @@ function contextMenuItems(
         ];
         return blocks.flatMap((block, index) => (index === 0 ? block : [{ label: '-' }, ...block]));
       })()
-    : take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted', 'mask-paste', 'mask-refine');
+    : [
+        ...take('mask-white', 'mask-black', 'mask-selection', 'mask-selection-inverted'),
+        { label: '-' },
+        ...take('mask-paste', 'mask-refine'),
+      ];
 
   // A submenu earns its arrow only with two or more children: one child is inlined, so a
   // pixel layer's lone clipping toggle sits in the menu itself, not one hop away.

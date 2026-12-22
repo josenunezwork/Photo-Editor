@@ -2912,6 +2912,109 @@ export function MenuBar() {
       onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
     };
 
+    // Layer ▸ Masks follows the layer's mask as the Layers right-click does: with none, the rows that can start one;
+    // with one, the rows that work on it. The rest stay registered through the menu's palette-only list.
+    const maskCreateRows: DropdownItem[] = [
+      maskItem('Add Mask', 'white'),
+      maskItem('Hide All', 'black'),
+      maskItem('Reveal Selection', 'selection'),
+      maskItem('Hide Selection', 'selection-inverted'),
+    ];
+    const pasteMaskItem: DropdownItem = { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || maskLockedReason !== undefined || !maskClipboard,
+      disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : maskLockedReason ?? MASK_COMMAND_COPY.noClipboard,
+      onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) };
+    const featherSelectionItem: DropdownItem = { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refineCommand, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
+      disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') };
+    const maskStateRows: DropdownItem[] = [
+      {
+        commandId: 'editor.layer.toggle-layer-mask',
+        label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
+        sideEffect: 'reversible-edit',
+        disabledReason: maskEditReason,
+        disabled: maskEditDisabled,
+        onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
+      },
+      { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: maskEditReason, disabled: maskEditDisabled, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
+      { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: maskEditReason, disabled: maskEditDisabled, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
+    ];
+    const maskSelectionRows: DropdownItem[] = [
+      {
+        label: MASK_COMMAND_COPY.selection,
+        commandId: 'editor.layer.mask-to-selection',
+        sideEffect: 'reversible-edit',
+        disabled: !activeLayer?.hasMask,
+        // 'Mask to Selection' matches neither of the mask branches in
+        // paletteDisabledReason (it is the one row in this submenu whose
+        // title says "Mask" without "Layer Mask"), so it fell through to
+        // the Layer-menu generic while the three rows below it said the
+        // true thing. Same predicate, same sentence.
+        disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
+        // An all-black mask used to REPLACE the current selection with
+        // nothing — no HUD, a History entry, and not a word said. The
+        // store now refuses before committing; this reports the refusal,
+        // exactly as Alpha to Selection has always done.
+        onSelect: async () => {
+          const result = await selectFromActiveLayerMask();
+
+          if (result === 'empty') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+          } else if (result !== 'applied' && result !== 'superseded') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          }
+        },
+      },
+      ...(['add', 'subtract', 'intersect'] as const).map(mode => ({
+        commandId: 'editor.layer.mask-selection-' + mode,
+        label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
+        // Subtract and intersect act on the current selection: without one they do nothing or act as Replace.
+        disabled: !activeLayer?.hasMask || (mode !== 'add' && !hasSelection),
+        disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noSelection,
+        onSelect: async () => {
+          const result = await selectFromActiveLayerMask(mode);
+
+          if (result === 'empty') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+          } else if (result !== 'applied' && result !== 'superseded') {
+            actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+          }
+        },
+      })),
+    ];
+    const copyMaskItem: DropdownItem = { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
+      disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
+      onSelect: () => activeLayer && useEditorStore.getState().copyLayerMaskToClipboard(activeLayer.id) };
+    const copyMaskToLayerItem: DropdownItem = { commandId: 'editor.layer.mask-copy-to-layer', label: MASK_COMMAND_COPY.copyTo, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
+      disabled: !activeLayer?.hasMask || !document?.layers.some(layer => layer.id !== activeLayer.id && !layerMaskEditLockedReason(document, layer)),
+      disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
+      onSelect: (parameters?: unknown) => activeLayer && runMaskCommand('copyTo', activeLayer.id, parameters) };
+    const maskEdgeRows: DropdownItem[] = [
+      ...(['feather', 'density'] as const).map(kind => ({ commandId: 'editor.layer.mask-' + kind,
+        label: MASK_COMMAND_COPY[kind], sideEffect: 'reversible-edit' as const, opensDialog: true, managesFocusOnClose: true,
+        disabled: maskEditDisabled, disabledReason: maskEditReason,
+        onSelect: (parameters?: unknown) => activeLayer && runMaskCommand(kind, activeLayer.id, parameters) })),
+    ];
+    const maskViewRows: DropdownItem[] = [
+      { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
+      { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
+    ];
+    const maskFinishRows: DropdownItem[] = [
+      { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask || maskLockedReason !== undefined,
+        ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openApplyLayerMaskDialog },
+      { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: maskEditDisabled,
+        ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
+    ];
+    const rule: DropdownItem = { label: '-' };
+    const layerHasMask = activeLayer?.hasMask === true;
+    const maskRows: DropdownItem[] = layerHasMask
+      ? [
+          ...maskStateRows, rule, ...maskSelectionRows, rule, copyMaskItem, pasteMaskItem, copyMaskToLayerItem, rule,
+          ...maskEdgeRows, featherSelectionItem, ...maskViewRows, rule, ...maskFinishRows,
+        ]
+      : [...maskCreateRows, rule, pasteMaskItem, featherSelectionItem];
+    const hiddenMaskRows: DropdownItem[] = layerHasMask
+      ? maskCreateRows
+      : [...maskStateRows, ...maskSelectionRows, copyMaskItem, copyMaskToLayerItem, ...maskEdgeRows, ...maskViewRows, ...maskFinishRows];
+
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
@@ -3766,95 +3869,12 @@ export function MenuBar() {
             label: 'Labels',
             children: layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
           },
-          {
-            label: 'Masks',
-            children: [
-              maskItem('Add Mask', 'white'),
-              maskItem('Hide All', 'black'),
-              maskItem('Reveal Selection', 'selection'),
-              maskItem('Hide Selection', 'selection-inverted'),
-              { label: '-' },
-              {
-                label: MASK_COMMAND_COPY.selection,
-                commandId: 'editor.layer.mask-to-selection',
-                sideEffect: 'reversible-edit',
-                disabled: !activeLayer?.hasMask,
-                // 'Mask to Selection' matches neither of the mask branches in
-                // paletteDisabledReason (it is the one row in this submenu whose
-                // title says "Mask" without "Layer Mask"), so it fell through to
-                // the Layer-menu generic while the three rows below it said the
-                // true thing. Same predicate, same sentence.
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
-                // An all-black mask used to REPLACE the current selection with
-                // nothing — no HUD, a History entry, and not a word said. The
-                // store now refuses before committing; this reports the refusal,
-                // exactly as Alpha to Selection has always done.
-                onSelect: async () => {
-                  const result = await selectFromActiveLayerMask();
-
-                  if (result === 'empty') {
-                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
-                  } else if (result !== 'applied' && result !== 'superseded') {
-                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
-                  }
-                },
-              },
-              ...(['add', 'subtract', 'intersect'] as const).map(mode => ({
-                commandId: 'editor.layer.mask-selection-' + mode,
-                label: MASK_COMMAND_COPY[mode], sideEffect: 'reversible-edit' as const,
-                // Subtract and intersect act on the current selection: without one they do nothing or act as Replace.
-                disabled: !activeLayer?.hasMask || (mode !== 'add' && !hasSelection),
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noSelection,
-                onSelect: async () => {
-                  const result = await selectFromActiveLayerMask(mode);
-
-                  if (result === 'empty') {
-                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
-                  } else if (result !== 'applied' && result !== 'superseded') {
-                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
-                  }
-                },
-              })),
-              { commandId: 'editor.layer.mask-copy', label: MASK_COMMAND_COPY.copy, sideEffect: 'read', disabled: !activeLayer?.hasMask,
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask,
-                onSelect: () => activeLayer && useEditorStore.getState().copyLayerMaskToClipboard(activeLayer.id) },
-              { commandId: 'editor.layer.mask-paste', label: MASK_COMMAND_COPY.paste, sideEffect: 'reversible-edit', disabled: !activeLayer || maskLockedReason !== undefined || !maskClipboard,
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : activeLayer.locked ? MASK_COMMAND_COPY.locked : maskLockedReason ?? MASK_COMMAND_COPY.noClipboard,
-                onSelect: () => activeLayer && useEditorStore.getState().pasteLayerMask(activeLayer.id) },
-              { commandId: 'editor.layer.mask-copy-to-layer', label: MASK_COMMAND_COPY.copyTo, sideEffect: 'reversible-edit', opensDialog: true, managesFocusOnClose: true,
-                disabled: !activeLayer?.hasMask || !document?.layers.some(layer => layer.id !== activeLayer.id && !layerMaskEditLockedReason(document, layer)),
-                disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : !activeLayer.hasMask ? MASK_COMMAND_COPY.noMask : MASK_COMMAND_COPY.noDestination,
-                onSelect: (parameters?: unknown) => activeLayer && runMaskCommand('copyTo', activeLayer.id, parameters) },
-              ...(['feather', 'density'] as const).map(kind => ({ commandId: 'editor.layer.mask-' + kind,
-                label: MASK_COMMAND_COPY[kind], sideEffect: 'reversible-edit' as const, opensDialog: true, managesFocusOnClose: true,
-                disabled: maskEditDisabled, disabledReason: maskEditReason,
-                onSelect: (parameters?: unknown) => activeLayer && runMaskCommand(kind, activeLayer.id, parameters) })),
-              { commandId: 'editor.layer.mask-refine-selection', label: MASK_COMMAND_COPY.refine, sideEffect: 'view', opensDialog: true, managesFocusOnClose: true,
-                disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: () => openSelectionAdjustDialog('feather') },
-              { label: '-' },
-              {
-                commandId: 'editor.layer.toggle-layer-mask',
-                label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
-                sideEffect: 'reversible-edit',
-                disabledReason: maskEditReason,
-                disabled: maskEditDisabled,
-                onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
-              },
-              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', sideEffect: 'reversible-edit', disabledReason: maskEditReason, disabled: maskEditDisabled, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
-              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', sideEffect: 'reversible-edit', disabledReason: maskEditReason, disabled: maskEditDisabled, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
-              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
-              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', disabledReason: !hasDocument ? noDocumentReason : !activeLayer ? MASK_COMMAND_COPY.noLayer : MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
-              { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask || maskLockedReason !== undefined,
-                ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openApplyLayerMaskDialog },
-              { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: maskEditDisabled,
-                ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
-            ],
-          },
+          { label: 'Masks', children: maskRows },
         ],
         // Adjustment layers show Backdrop / Parent Group / Clipping Base in the
         // Adjustment Scope submenu, so keep the pinned clipping-mask toggle
         // registered for Command Palette and saved recipes.
-        ...(activeLayer?.type === 'adjustment' ? { paletteOnly: [toggleClippingMaskItem] } : {}),
+        paletteOnly: [...(activeLayer?.type === 'adjustment' ? [toggleClippingMaskItem] : []), ...hiddenMaskRows],
       },
       {
         label: 'Select',
