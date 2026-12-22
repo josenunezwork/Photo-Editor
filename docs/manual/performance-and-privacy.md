@@ -592,8 +592,6 @@ The gesture was refused *before* allocating anything — your document is untouc
 target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
 allowed.
 
-
-
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another."** The tab count limit.
 
 **"This edit is too large to keep earlier undo history — only this step can be undone."** One

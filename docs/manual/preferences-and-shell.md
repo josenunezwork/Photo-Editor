@@ -52,10 +52,8 @@ Picking the other workspace switches immediately and raises a success notificati
 *Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
 device and applied on the next boot.
 
-This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
-Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
-switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
-*Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* See
+This is the same switch as the top-bar workspace control and **Search Commands (Cmd+K) → Use Essentials
+Workspace** / **Use Pro Workspace**. See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
@@ -149,7 +147,7 @@ offering up to **three** suggested next commands (its accessible name is **Sugge
 From left to right:
 
 - The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
-  rationale, such as *Improve light and contrast non-destructively.*, is its tooltip and part of
+  rationale, such as *Balance light and contrast.*, is its tooltip and part of
   its accessible name.
 - Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
   whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
@@ -182,7 +180,7 @@ Seven conditions have to hold at once. Any one of them turns the bar off:
 | --- | --- |
 | Workspace | You are in **Pro** |
 | Document | No document is open |
-| Zen mode | Zen mode is on |
+| Zen Mode | Zen Mode is on |
 | Command center | The command center / palette is open |
 | Active tool | **Crop** or **Transform** is active — those tools own the canvas directly |
 | Suggestions | The current state produced none |
@@ -245,14 +243,11 @@ is what you paste into a bug report, a message to a colleague, or a chat with an
 cannot see your screen. It reads state only: it changes no pixels, adds no history entry, and does
 not mark the document dirty.
 
-### Three ways to get it
+### Two ways to get it
 
 - **Edit ▸ Share Details ▸ Copy Full Editor Report** (Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
-- The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
-  *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
-  open, *Copy editor handoff pack with current workspace state*.
 
 On success a notification says **Copied editor handoff pack.**
 
@@ -346,8 +341,8 @@ The bell sits in the bottom-right corner, above the zoom bar. **It only exists o
 something in the history** — on a fresh session with no messages yet, there is no bell.
 
 Its tooltip is *Review recent editor notifications* and its accessible name counts what is inside,
-e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when the history
-contains at least one error.
+e.g. *Recent notifications, 7 total, 2 errors*. A red badge on the bell counts
+the errors in the history.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
 tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, then *2 hours ago*.
@@ -439,9 +434,8 @@ pack. Click inside the editor and try again.*
 diagnostic log behind **Export diagnostics** is also in-memory, and also resets on reload — export
 it before reloading if you are chasing a bug.
 
-**"Export diagnostics didn't say anything."** It shows no confirmation notification. Check your
-clipboard first; if the clipboard was unavailable, look for `gimpshop-diagnostics.json` in your
-downloads.
+**"Where did Export diagnostics go?"** The panel says which under its header: *Diagnostic details copied.* means the
+clipboard; *Diagnostic details downloaded.* means `gimpshop-diagnostics.json` in your downloads.
 
 **"An error toast won't go away on its own."** Error-tone notifications never auto-dismiss — that is
 deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
@@ -452,8 +446,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
-- The **Pro top-bar handoff button** is the only part of the handoff feature that is
-  workspace-gated. The menu command and **Shift+Cmd/Ctrl+H** work in both workspaces.
+- The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
 - The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project

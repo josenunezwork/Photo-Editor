@@ -145,8 +145,6 @@ Color — where only the selected panel is shown and it gets the full dock heigh
 carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
 steps with a **More actions** button into the command center.
 
-
-
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
 panels, the full diagnostic status bar, and the top-bar editor-handoff control. Use it when you want
 Layers and History visible beside the full Adjust panel — typography, live effects, automation,
@@ -377,7 +375,7 @@ GIMPshop Web**. There is no automatic recovery or retry, and reloading may disca
 browser-session work without recovering the automation.
 
 **You try to open a 25th document.** Opening is refused with "Up to 24 documents can stay open at
-once. Save and close a tab before opening another." 
+once. Save and close a tab before opening another."
 
 **Nothing is open yet.** The status bar reads **No document** — "Open, paste, or create a document
 to start editing." Menu commands that need a document, a layer, or a selection are disabled with a

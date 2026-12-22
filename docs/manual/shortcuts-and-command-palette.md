@@ -34,8 +34,8 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 Three ways, all equivalent:
 
 - **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
-- The launcher in the top bar. On wide windows it is a search box labelled **Search commands** in Pro
-  and **What do you want to do?** in Essentials, with the shortcut printed on the right. Below the
+- The launcher in the top bar. On wide windows it is a box labelled **Search Commands**, with the
+  shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Search Commands…**
 
@@ -63,7 +63,7 @@ The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move be
 keys are not wired on this home — or start typing to switch straight to the full searchable list. The
 footer says so: *Tab through controls and actions*.
 
-Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
+The Pinned and Recent rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
 
 [![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
@@ -72,10 +72,9 @@ ranking as soon as you type.
 
 ### Pro: the palette home
 
-With no query typed, Pro shows, in order: your **Favorites** row, your **Recent** row, and a row of
-starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
-**Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
-phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
+starter searches — **Adjust**, **Select**, **Layers**, **Filters**, **Text**, **View**, **Export** — each with a live result count. Essentials' equivalent starter chips are outcome
+phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**.
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
 
@@ -232,7 +231,7 @@ active layer before aligning it*. A command with no stated reason reads **Unavai
 You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
-Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
+Unavailable pinned and recent commands also remain reachable with Tab so you can read their reason,
 shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
 without running or recording the command. While the Project Hub is open, specific prerequisites
 remain visible; a general editor-only command explains whether you need a document or need to
@@ -240,7 +239,7 @@ return to the editor. Opened on the Hub with nothing typed, Search Commands list
 there, and the line under the search field counts the rest (*450 more commands need an open
 document. Type to find one.*); any typed word finds them again.
 
-### Favorites (pinning)
+### Pinned commands
 
 Pinning is the palette's persistent shortlist.
 
@@ -250,7 +249,7 @@ Pinning is the palette's persistent shortlist.
 - **Footer control:** the button at the right of the footer toggles the active row and reads **Pin**
   or **Pinned**, followed by its key (`⌥S` on macOS, `Alt+S` elsewhere).
 
-Pinned commands appear in the **Favorites** row at the top of the Pro palette when the search box is
+Pinned commands appear in the **Pinned** row at the top of the Pro palette when the search box is
 empty, newest pin first. Up to 24 pins are stored; up to 12 are shown in the row. Pins survive across
 sessions in browser local storage (`gimpshop.favoriteCommands.v1`). If storage is unavailable, pinning
 silently does not persist — running commands is never blocked by a failed pin.
@@ -719,8 +718,8 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is greyed out.**
-Read the badge on the row. The reasons are specific sentences — *Open or create a document before …*,
-*Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
+Read the badge on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
+the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 

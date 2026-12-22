@@ -65,8 +65,7 @@ Your provider determines the final charge.
 
 Each new result appears over the photo. **Checking whether this draft can be kept…** means
 a required photo check is still running. **Keep** becomes available once the browser's
-integrity checks and any required local-worker check pass. **Checking it — you can keep it now**
-means the model is still reviewing. Keep stops that review and any further work for the result.
+integrity checks and any required local-worker check pass. The model may still be reviewing the draft then. Keep stops that review and any further work for the result.
 If model review finishes first, a **Checked:** line gives its advice, including any concern.
 Detected regions appear as labelled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
@@ -106,8 +105,7 @@ Keep.
 
 ### When a request fails
 
-The panel says what failed in one sentence (for example, “The engine or its model service did not return a usable
-answer.”) and then the next step. The engine's own message is in Details → **Activity**.
+The panel says what failed in one sentence (for example, “No usable answer came back from the engine.”) and then the next step. The engine's own message is in Details → **Activity**.
 
 - **Try Again** is the main action when trying again could help. It starts the same request with the same photo and
   the same choices, and only when you choose it; the sharing sentence and your choices are shown beside it. It is not
@@ -134,7 +132,7 @@ Before capturing the current photo, choose whether the current selection means *
 
 Alternatively, **Add Mask** supplies a source-sized mask: transparent pixels stay protected and nontransparent pixels may change. A valid mask needs both protected and editable pixels. Inspect the protected-area comparison as well as the edited area.
 
-Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect **Object regions** and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
+Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect the regions it found and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
 
 ## Recolor a neutral object with Color Balance
 
@@ -208,7 +206,7 @@ Inspect **Settings Adjustment Activity** and **Settings Adjustment History** for
 
 ## Review collection photos and edit an exception
 
-Collection photos appear in pages of up to 25 small previews. Switch **Preview display** between **Before** and **After**, then use **Inspect** on an individual photo for available full-size detail. Retained before/after previews remain available after delivery, but full-size result bytes may no longer be retained. A **Full-size image unavailable** message does not invalidate the recorded delivery status. Older entries may have only a result preview. These display previews do not approve results or confirm delivery.
+Collection photos appear in pages of up to 25 small previews. Switch **Preview display** between **Before** and **After**, then use **Inspect** on an individual photo for available full-size detail. Retained before/after previews remain available after delivery, but full-size result bytes may no longer be retained. A **Full-size result unavailable for inspection.** message does not invalidate the recorded delivery status. Older entries may have only a result preview. These display previews do not approve results or confirm delivery.
 
 When collection work is inactive, **Edit Individually** is available for photos marked **Needs repair** or **Unresolved**. It opens the exact original as a new editable document. If the original is unavailable locally, **Choose Original Photo** asks for that one matching file; you do not need to reattach the entire collection or Resume processing.
 
@@ -262,7 +260,7 @@ This checks the local replay protocol; it does not qualify your real provider, s
 
 Run `npm run engine -- --provider replay --origin http://127.0.0.1:5173` beside the agentic editor.
 Replay ignores saved engine settings, needs neither Docker nor credentials, and makes no provider requests.
-The editor labels it **Replay engine — no real generation**, including while a task is working.
+The editor labels it **Stand-in engine · replay**.
 Connect from Ask, allow previews, and submit an engine request. Replay returns a fixed warming plan and a single
 editable draft regardless of the wording. Keep it to apply the warming adjustment, then use Undo to return to the
 original. Start another request to try cancellation or reconnect to test pairing. Nothing is billed.
