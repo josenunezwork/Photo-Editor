@@ -84,7 +84,8 @@ describe('ToggleGroup segmented behaviour', () => {
     expect(pill?.className).toBe(TOGGLE_GROUP_PILL_CLASS);
     expect(TOGGLE_GROUP_PILL_CLASS).toContain('motion-reduce:transition-none');
     expect(view.container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
-    expect(radio('Fill').className).toContain('data-[state=off]:hover:bg-control-fill-hover');
+    expect(radio('Fill').className).toContain('hover:bg-control-fill-hover');
+    expect(radio('Fit').className).not.toContain('hover:bg-control-fill-hover');
     // The selected segment carries no fill of its own: the pill is the selection.
     expect(radio('Fit').className).not.toContain('data-[state=on]:bg-elevated');
     expect(radio('Fit').getAttribute('data-glide-target')).toBe('fit');
@@ -99,7 +100,7 @@ describe('ToggleGroup segmented behaviour', () => {
     render(
       <Harness
         items={[
-          { icon: <svg data-testid="i1" />, iconOnly: true, label: 'Align left', value: 'l' },
+          { icon: <svg data-testid="i1" />, iconOnly: true, label: 'Align left', value: 'fit' },
           { icon: <svg data-testid="i2" />, iconOnly: true, label: 'Align right', tooltip: 'Right edge', value: 'r' },
         ]}
       />,
@@ -108,5 +109,8 @@ describe('ToggleGroup segmented behaviour', () => {
     expect(left.textContent).toBe('');
     expect(left.querySelector('[data-testid="i1"]')).not.toBeNull();
     expect(screen.getByRole('radio', { name: 'Align right' })).toBeTruthy();
+    // A tooltip writes its own data-state on the segment, so the selected look must not hang on it.
+    expect(screen.getAllByRole('radio').map((segment) => segment.className.includes('text-secondary')))
+      .toEqual(screen.getAllByRole('radio').map((segment) => segment.getAttribute('aria-checked') !== 'true'));
   });
 });

@@ -144,7 +144,9 @@ it('puts Previous and Next over the preview as 32 px round buttons, not in the h
     expect(button.className).toContain('!w-8');
     expect(button.className).toContain('!rounded-full');
     expect(button.className).toContain(edge);
-    expect(button.className).toContain('top-1/2');
+    // Centred without a transform: a pressed or unavailable button sets its own and would jump.
+    expect(button.className).toContain('my-auto');
+    expect(button.className).not.toContain('translate');
     // 56 px side margins hold the 32 px button 12 px in, so it never covers the photo.
     expect(document.querySelector('[data-cull-preview]')!.className).toContain('px-14');
   }

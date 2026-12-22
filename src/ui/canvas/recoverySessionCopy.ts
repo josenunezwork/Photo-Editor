@@ -150,6 +150,7 @@ export const RECOVERY_REVIEW_COPY = {
     'A recovery copy can still fail to restore if its data is damaged.',
   ],
   notNow: 'Not Now',
+  done: 'Done',
   loading: RECOVERY_REVIEW_LOADING,
   restoring: RECOVERY_REVIEW_RESTORING,
   empty: RECOVERY_REVIEW_EMPTY,

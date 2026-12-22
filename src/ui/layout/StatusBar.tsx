@@ -171,7 +171,8 @@ function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?
     const fullLabel = fullLabelRef.current;
     if (!compactLabel || !host || !fullLabel) return;
     const measure = () => {
-      const width = fullLabel.scrollWidth;
+      // `scrollWidth` drops the fraction, and a box a fraction too narrow cuts the label with an ellipsis.
+      const width = Math.max(fullLabel.scrollWidth, Math.ceil(fullLabel.getBoundingClientRect().width));
       setFullWidth(width);
       setCompact(host.clientWidth > 0 && width > host.clientWidth);
     };

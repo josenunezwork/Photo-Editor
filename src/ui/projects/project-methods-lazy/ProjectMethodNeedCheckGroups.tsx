@@ -1465,7 +1465,7 @@ export function ProjectMethodNeedCheckGroups({
                 {heading}
               </div>
             ) : heading}
-            {showsOriginal || metaDetail ? <p className={`numeric text-[11px] text-secondary${tickable ? ' pl-[1.375rem]' : ''}`}
+            {showsOriginal || metaDetail ? <p className={`numeric text-[11px] text-secondary${tickable ? ' pl-[1.875rem]' : ''}`}
               data-project-method-card-meta="true" role={detail && row.peerBusy ? 'status' : undefined}>
               {showsOriginal ? <span>{COPY.original}</span> : null}
               {showsOriginal && metaDetail ? ' · ' : null}
@@ -1598,7 +1598,7 @@ export function ProjectMethodNeedCheckGroups({
         // One pinned control row: step through the photos, then jump to a group. No hairline under it; the pinned
         // header above already ends in one.
         <nav aria-label={REVIEW_COPY.stepThroughChecks}
-          className="sticky z-10 -mb-4 flex items-center gap-2 overflow-x-auto bg-panel py-2"
+          className="sticky z-10 -mb-4 flex items-center gap-2 overflow-x-auto bg-elevated py-2"
           data-project-method-check-steps="true"
           ref={stepRow}
           style={{ top: sticky?.top ?? 0 }}>
