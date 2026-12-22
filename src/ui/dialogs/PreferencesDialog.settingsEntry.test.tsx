@@ -56,9 +56,12 @@ describe('Accounts opened from Settings…', () => {
     const button = screen.getByRole('button', { name: ACCOUNTS_PREFERENCE_COPY.open });
     // A glyph beside the words, hidden from screen readers.
     expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    // A visible heading names the section, and one row says what lives behind the button, which sits at its right edge.
-    const region = screen.getByRole('region', { name: 'Accounts' });
-    expect(within(region).getByText('Accounts', { selector: 'div' }).id).toBe(region.getAttribute('aria-labelledby'));
+    // The last row of Ask's box, right after Allow paid images: the keys and the paid-image choice read together.
+    expect(screen.queryByRole('region', { name: 'Accounts' })).toBeNull();
+    const region = screen.getByRole('region', { name: 'Ask' });
+    const box = button.parentElement!.parentElement!;
+    expect(box.lastElementChild).toBe(button.parentElement);
+    expect(within(box.children[box.children.length - 2] as HTMLElement).getByRole('switch', { name: 'Allow paid images' })).toBeTruthy();
     const line = within(region).getByText('API keys, AI tool sign-ins and the AI that Ask plans with.');
     expect(line.parentElement).toBe(button.parentElement);
     expect(button.parentElement?.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'justify-between']));

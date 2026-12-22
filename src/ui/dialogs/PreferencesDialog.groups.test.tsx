@@ -72,7 +72,7 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the settings sections in two columns on desktop, Ask and Editor across both', () => {
+  it('groups the settings sections in two columns on desktop, Editor and Ask across both', () => {
     renderPreferences();
     const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
@@ -80,7 +80,7 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getByRole('region', { name: 'Ask' }).className).toContain('sm:col-span-2');
   });
 
-  it('exposes the four visible groups as named regions in reading order, Ask before Editor', () => {
+  it('exposes the four visible groups as named regions in reading order, Editor before Ask', () => {
     renderPreferences();
 
     const regions = screen.getAllByRole('region');
@@ -88,8 +88,8 @@ describe('PreferencesDialog groups', () => {
     expect(regions).toEqual([
       screen.getByRole('region', { name: 'Workspace' }),
       screen.getByRole('region', { name: 'Appearance' }),
-      screen.getByRole('region', { name: 'Ask' }),
       screen.getByRole('region', { name: 'Editor' }),
+      screen.getByRole('region', { name: 'Ask' }),
     ]);
   });
 
@@ -244,7 +244,7 @@ describe('PreferencesDialog dialogParts language', () => {
     // The three headings below say it; a subtitle repeating them was removed.
     expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
-    for (const name of ['Workspace', 'Appearance', 'Ask', 'Editor']) {
+    for (const name of ['Workspace', 'Appearance', 'Editor', 'Ask']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).toContain('text-[11px]');
       expect(heading.className).toContain('font-semibold');

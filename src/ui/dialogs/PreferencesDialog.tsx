@@ -281,6 +281,17 @@ export function PreferencesDialog({
             </div>
           </div>
         </section>
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+          </div>
+        </section>
         <section aria-labelledby="preferences-ask-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-ask-heading">{COPY.askHeading}</div>
           <div className="divide-y divide-hairline rounded-floating bg-control-fill">
@@ -296,36 +307,22 @@ export function PreferencesDialog({
               label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
               onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
             /> : null}
+            {desktopAccounts ? (
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
+                <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                  onClick={openAccountsFromPreferences}
+                  ref={accountsButtonRef}
+                  type="button"
+                >
+                  <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  {ACCOUNTS_PREFERENCE_COPY.open}
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
-          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
-          </div>
-        </section>
-        {desktopAccounts ? (
-          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
-              <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
-                onClick={openAccountsFromPreferences}
-                ref={accountsButtonRef}
-                type="button"
-              >
-                <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                {ACCOUNTS_PREFERENCE_COPY.open}
-              </button>
-            </div>
-          </section>
-        ) : null}
       </div>
     </Dialog>
     {accountsOpen ? (

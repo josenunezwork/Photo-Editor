@@ -32,7 +32,7 @@ The dialog is titled **Preferences**. Close it with **Close** in the footer, the
 
 <sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
 
-Preferences opens on Workspace, the first of its three sections (four in the desktop app, which adds Accounts).
+Preferences opens on Workspace, the first of its four sections: Workspace, Appearance, Editor and Ask.
 
 ### Workspace
 
@@ -77,15 +77,6 @@ white labels, and destructive buttons use a separate red fill, so changing the a
 an action label harder to read. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
-### Ask
-
-Sits between the top row and **Editor**:
-
-| Control | What it does | Equivalent elsewhere |
-| --- | --- | --- |
-| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
-| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* | Also adjustable in Ask |
-
 ### Editor
 
 **Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
@@ -118,13 +109,22 @@ shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Bef
 comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
 touch the document, and it does not delete presets or saved colours.
 
+### Ask
+
+The last section:
+
+| Control | What it does | Equivalent elsewhere |
+| --- | --- | --- |
+| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* | Also adjustable in Ask |
+
 ### Accounts
 
-In the desktop app, Preferences has one more section, **Accounts**: one row reading *API keys, AI tool
-sign-ins and the AI that Ask plans with.*, with an **Accounts…** button at its right edge. The button
+In the desktop app, the **Ask** section has one more row, reading *API keys, AI tool sign-ins and the AI
+that Ask plans with.*, with an **Accounts…** button at its right edge. The button
 closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this device?*
-Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
+Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
 
 ### What Preferences persists, and what it does not
 
