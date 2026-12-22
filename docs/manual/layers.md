@@ -103,7 +103,8 @@ For a non-group layer it lists opacity percentage and blend-mode label only when
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
 `styles off`. It does not name the colour label: the stripe down the row's left edge already shows
 it, and the row tooltip still spells it out. A layer with nothing unusual to report has no
-line, only its name. Hover the line for the full detail, which always includes opacity and blend mode.
+line, only its name. Hover the line for the full detail, which always includes opacity and blend mode
+and names each layer style, marking the hidden ones.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
@@ -642,8 +643,21 @@ defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate*
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
 enables or disables the whole stack at once.
 
-On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
-Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
+Click a card's name to fold it to its summary or open its controls. A layer opens on its newest
+style with the rest folded; a style you add opens and scrolls into view. Hide/Show and Delete stay on
+folded cards; the other actions sit under the open card's controls.
+
+An **Angle** row also has a dial: it points where the shadow falls, where a bevel's highlight sits, or
+towards Color 2 of a gradient. Drag it to turn, hold **Shift** for 15° steps, and press **Escape** to
+put the angle back.
+
+**Copy** in the section header copies every style on the layer. Select another layer and **Paste**
+appears there; it replaces that layer's styles as one undoable step.
+
+From the Layers panel, right-click a layer and open **Layer Styles** to **Add Soft Shadow**, **Add
+Stroke**, or **Hide Layer Styles**. Adding one opens its controls.
+
+On a coarse pointer, the style controls use 44 px targets inside the Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
 parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
@@ -662,7 +676,7 @@ Parameter ranges, exactly as shipped:
 
 ### Style presets
 
-Above the stack is a preset row with a search field ("Search style presets…"). The built-in presets
+Below the stack is a preset row with a search field ("Search style presets…"). The built-in presets
 are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, **Glow Pop**,
 **Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
 applies its whole style stack.

@@ -21,15 +21,31 @@ const summary = (items: MenuItem[] | undefined) => items?.map((item) => [item.la
 describe('Layers context menu: Layer Styles', () => {
   it('offers Copy and Clear on a styled layer, and Paste once a style is copied', () => {
     expect(summary(styleMenu(styled, false))).toEqual([
+      ['Add Soft Shadow', 'enabled'],
+      ['Add Stroke', 'enabled'],
+      ['Hide Layer Styles', 'enabled'],
       ['Copy Layer Style', 'enabled'],
       ['Paste Layer Style', 'Copy a layer style first'],
       ['Clear Layer Styles', 'enabled'],
     ]);
     expect(summary(styleMenu(plain, true))).toEqual([
+      ['Add Soft Shadow', 'enabled'],
+      ['Add Stroke', 'enabled'],
+      ['Hide Layer Styles', 'This layer has no layer styles'],
       ['Copy Layer Style', 'This layer has no layer styles'],
       ['Paste Layer Style', 'enabled'],
       ['Clear Layer Styles', 'This layer has no layer styles'],
     ]);
+  });
+
+  it('offers Show once any style on the layer is hidden', () => {
+    const [shown] = styled.styles;
+    const mixed: Layer = { ...styled, styles: [shown!, { ...createLayerStyle('stroke'), enabled: false }] };
+    expect(styleMenu(mixed, false)?.map((item) => item.label)).toContain('Show Layer Styles');
+  });
+
+  it('leaves the one-layer rows out of a multi-selection menu', () => {
+    expect(styleMenu(plain, true, 3)?.map((item) => item.action)).toEqual(['style-copy', 'style-paste', 'style-clear']);
   });
 
   it('names the selection Paste will reach', () => {
