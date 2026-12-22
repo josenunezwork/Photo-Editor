@@ -58,3 +58,24 @@ export function productPixels({ width, height, rgba }: DecodedSource, sweep: Pla
   }
   return product;
 }
+
+/** Steps of change a pixel may show before it counts as moved: a near-white backdrop is cleaned by less than this. */
+const MOVED_MIN = 4;
+
+/**
+ * Whether whitening the backdrop may have lightened the product. White lettering and openings, or a gray part and its
+ * shadow, look the same to the sweep analysis, so a change inside the silhouette counts whatever it really was. On a gray
+ * backdrop a pale part at the outline can be cleared without leaving a trace in the silhouette, so every such photo counts.
+ */
+export function mayHaveMovedProduct({ rgba }: DecodedSource, corrected: Uint8Array, sweep: PlainSweepAnalysis): boolean {
+  if (Math.min(...sweep.borderRgb) < WHITE_BACKDROP) return true;
+  const { cleanSweep, dist3 } = sweep, silhouette = sweep.closedSubject ?? sweep.analysisAlpha;
+  let moved = 0;
+  for (let i = 0; i < silhouette.length; i++) {
+    // The band beside the backdrop is blended on purpose; `dist3` is three times the distance to the backdrop.
+    if (silhouette[i]! < 128 || (!cleanSweep[i] && dist3[i]! < 11)) continue;
+    const p = i * 4;
+    if (Math.max(Math.abs(corrected[p]! - rgba[p]!), Math.abs(corrected[p + 1]! - rgba[p + 1]!), Math.abs(corrected[p + 2]! - rgba[p + 2]!)) > MOVED_MIN) moved++;
+  }
+  return moved > 16;
+}

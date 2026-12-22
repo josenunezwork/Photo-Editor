@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
-import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy, type CutoutCandidate } from './consistency';
+import { KEEP_TONE_UNSURE_REASON, consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy, type CutoutCandidate } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
 const marketplacePolicy = { width: 1000, height: 1000, margin: 0.075 };
@@ -672,6 +672,9 @@ describe('catalogue --keep-tone', () => {
     expect(kept.operations).toMatchObject({ mode: 'plain-background', exposureEv: 0 });
     const at = (x: number, y: number) => [...kept.image!.rgba.slice((Math.round(y * scale + translateY) * 200 + Math.round(x * scale + translateX)) * 4).slice(0, 3)];
     for (const [x, y] of [[80, 70], [100, 95], [120, 120], [100, 122]] as const) expect(at(x, y)).toEqual([150, 150, 152]);
+    // On a gray backdrop the switch cannot prove that no pale part went white, so a person is asked to look.
+    expect(kept.status).toBe('corrected-partly');
+    expect(kept.withheld).toContain(KEEP_TONE_UNSURE_REASON);
     // The shadow still fades into the white backdrop instead of keeping its gray outline.
     expect(at(100, 152)[0]).toBeGreaterThan(rgba[(152 * size + 100) * 4]! + 20);
   });

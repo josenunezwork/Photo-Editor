@@ -56,8 +56,9 @@ npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue
 
 A report made with `--keep-tone` keeps it for the fix. An earlier report can be fixed with `--keep-tone` too. The
 backdrop still becomes white, with a soft cast shadow. Solid product pixels are copied from the resized photo without a
-change; only a band of a few pixels at the edge is blended. One limit: on a gray backdrop, a gray part of the product
-whose edge fades into its shadow can be lightened together with that shadow. The switch cannot be combined with
+change; only a band of a few pixels at the edge is blended. Clearing a gray backdrop can also reach pale or gray parts of
+the product, such as white lettering or cream cloth. Every photo where that may have happened, and so every photo with a
+gray backdrop that is made white, is `corrected-partly` with that reason. The switch cannot be combined with
 `--tone-anchors=hardware` or `--tone-scope=whole-set`.
 
 ## One shape with the photo's own backdrop
@@ -75,7 +76,7 @@ Where the new shape needs more backdrop than the photo has, a plain backdrop is 
 
 - **pass**: the picture is ready.
 - **look**: a picture was written, with a reason to check it: it was enlarged more than 1.5 times, a strong shadow may
-  have moved the product off center, something faint at the edge may be cut, or a transparent background became white.
+  have moved the product off center or made it too small, something faint at the edge may be cut, or a transparent background became white.
 - **held**: no picture. The backdrop is a scene or not plain enough to continue, the product touches the edge of the
   photo or was not found, or the photo would be enlarged more than 3 times.
 

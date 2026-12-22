@@ -29,5 +29,7 @@ the picture after JPEG encoding, so JPEG rounding was read as a change to the pr
 ## Consequences
 
 - Photo-level `verdict` and `reason` are added fields. Existing fields and exit codes keep their meaning.
-- A gray product part that fades into its own shadow on a gray backdrop can be lightened under `--keep-tone`.
+- Clearing a gray backdrop can lighten pale or gray product parts. Under `--keep-tone` such a photo is never
+  `corrected-fully`: it carries the reason and goes to a person.
+- Masks are matched to photos over the whole folder, so names that differ only in case or punctuation cannot cross.
 - `catalogue:one-shape` holds many photos: scenes, cropped products and products at the photo's edge.

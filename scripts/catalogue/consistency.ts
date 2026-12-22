@@ -11,7 +11,7 @@ import type { Rect } from '@/lib/marketplace/types';
 import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import type { DecodedSource } from '../marketplaceBatch/decode';
-import { productPixels } from './keepTone';
+import { mayHaveMovedProduct, productPixels } from './keepTone';
 import type { PresentationSpec } from './spec';
 import { checkConsistencyFrame, MARK_FRAME_REASON, excludeMarkBoxes, paddedMarkBox, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMark } from './consistencyMarks';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
@@ -19,6 +19,8 @@ import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropT
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
 export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
+/** --keep-tone promises that no product pixel moves. Where whitening the backdrop may have reached one, a person looks. */
+export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';
 /** --keep-tone: the person asked for no change to light or color, so no tone target exists and nothing is missing. */
 export const KEEP_TONE_REASON = 'Light and color kept as asked';
 export const keepToneTarget = (target: SetTarget): SetTarget => ({
@@ -849,6 +851,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   for (const item of prepared?.evidence ?? []) if (item.reason && !withheld.includes(item.reason)) withheld.push(item.reason);
   if (spec && !full) withheld.push('Hero backdrop and shadow withheld: product cutout requires review');
   if (baseline && baseline.status !== 'aligned') withheld.push('Hero baseline ' + baseline.status);
+  if (keepTone && sweep && mayHaveMovedProduct(source, foreground, sweep)) withheld.push(KEEP_TONE_UNSURE_REASON);
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
