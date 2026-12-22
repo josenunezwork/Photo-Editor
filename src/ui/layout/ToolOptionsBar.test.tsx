@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
@@ -387,6 +388,18 @@ it('labels starting text as a default and changes it without editing the documen
   expect(after.toolOptions.textContent).toBe('Starting caption');
   expect(after.document).toBe(before.document);
   expect(after.history).toBe(before.history);
+});
+
+it('lights the combine mode a held key gives, without changing the stored one', () => {
+  renderReadyBar('marquee');
+  const lit = () => within(screen.getByLabelText('Selection mode')).getAllByRole('radio')
+    .find((item) => item.getAttribute('data-state') === 'on')?.textContent;
+  expect(lit()).toBe('New');
+  act(() => publishHeldCombineMode('subtract'));
+  expect(lit()).toBe('Subtract');
+  expect(useEditorStore.getState().toolOptions.selectionMode).toBe('replace');
+  act(() => publishHeldCombineMode(null));
+  expect(lit()).toBe('New');
 });
 
 describe('ToolOptionsBar overflow into More', () => {
