@@ -9,11 +9,11 @@ import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
-import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from '../../../../../scripts/generalImageWorker/geminiImageService';
-import { prepareGeneralImageModelContract } from '../../../../../scripts/generalImageWorker/modelContract';
-import { createOpenAIImageService } from '../../../../../scripts/generalImageWorker/openAIImageService';
-import { describeGeneralImageSendRecipients, GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
-import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { prepareGeneralImageModelContract } from './modelContract';
+import { createOpenAIImageService } from './openAIImageService';
+import { describeGeneralImageSendRecipients, GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
 const size = { width: 1400, height: 1000 };
 const part = (pick: number, id: string, label: string, left: number, right: number): LayerProgramWirePart =>

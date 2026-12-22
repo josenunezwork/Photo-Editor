@@ -24,7 +24,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceRecipientLabel: 'Image service',
   /**
    * What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label.
-   * sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
+   * scripts/generalImageWorker/sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
    */
   plannerRecipient: (paidApiLimit: string | null = null, approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
