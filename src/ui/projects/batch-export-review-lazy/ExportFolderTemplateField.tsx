@@ -79,7 +79,7 @@ export function ExportFolderTemplateField({
       {active && problem === null && previewPaths.length > 0 ? (
         <div className="grid gap-0.5 rounded-lg bg-panel-raised px-3 py-2" data-batch-export-folder-paths="true">
           <span className={metaClassName}>{COPY.firstPaths}</span>
-          <ul aria-live="polite" className="grid gap-0.5" role="list">
+          <ul className="grid gap-0.5" role="list">
             {previewPaths.slice(0, 3).map(path => (
               <li className="break-words font-medium text-primary" key={path}>{path}</li>
             ))}
