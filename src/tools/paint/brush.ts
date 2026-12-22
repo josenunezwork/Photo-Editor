@@ -1666,14 +1666,19 @@ const SMALL_DAB_POINTER_PIXEL_REACH = 0.75;
  * Where a round dab near the 1 px floor is centred. Without this a dab narrower than a
  * pixel's half-diagonal can miss the centre of the pixel under the pointer and paint
  * nothing. The Pencil (hard threshold, GIMP_ALGORITHMS.md §6.4) snaps to that pixel's
- * centre. Brush and Eraser are pulled toward it just enough that the centre sits within
+ * centre, and up to a radius of √2 (too small for a solid 3 × 3) to the pixel's nearest corner,
+ * so a 2 px Pencil is always a 2 × 2 block, never a 5-pixel plus. Brush and Eraser are pulled toward it just enough that the centre sits within
  * SMALL_DAB_POINTER_PIXEL_REACH of the dab, so a soft dab still fades with the sub-pixel
  * position; the pull fades out continuously and is gone from a radius of about 0.94 px.
  */
 function smallDabCentre(pointer: BrushSample, radiusX: number, radiusY: number, pencil: boolean): BrushSample {
   const axis = (value: number, radius: number, mirrored: boolean | undefined): number => {
     const pixelCentre = (mirrored ? Math.ceil(value) - 1 : Math.floor(value)) + 0.5;
-    if (pencil) return radius < Math.SQRT1_2 ? pixelCentre : value;
+    if (pencil) {
+      if (radius < Math.SQRT1_2) return pixelCentre;
+      if (radius >= Math.SQRT2) return value;
+      return mirrored ? Math.ceil(value - 0.5) : Math.floor(value + 0.5);
+    }
     const keep = Math.min(1, SMALL_DAB_POINTER_PIXEL_REACH * radius / Math.SQRT1_2);
     return keep >= 1 ? value : pixelCentre + (value - pixelCentre) * keep;
   };

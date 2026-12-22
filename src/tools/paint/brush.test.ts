@@ -364,6 +364,21 @@ describe('extendBrushStroke', () => {
 });
 
 describe('pencil stamp', () => {
+  it('paints a 2 px Pencil as a 2 × 2 block that holds the pointer pixel, wherever in the pixel it lands', () => {
+    for (const mirrored of [false, true]) {
+      for (const [dx, dy] of [[0.5, 0.5], [0.1, 0.1], [0.9, 0.2], [0.3, 0.8], [0, 0.5]]) {
+        const pointer = { x: 10 + dx!, y: 10 + dy!, pressure: 1, mirroredX: mirrored, mirroredY: mirrored };
+        const stroke = beginBrushStroke(21, 21, { x: 0, y: 0 }, pointer, options({ kind: 'pencil', size: 2 }), null);
+        const painted: string[] = [];
+        for (let y = 0; y < 21; y += 1) for (let x = 0; x < 21; x += 1) if (at(stroke, x, y) > 0) painted.push(`${x},${y}`);
+        expect(painted).toHaveLength(4);
+        expect(new Set(painted.map((point) => point.split(',')[0])).size).toBe(2);
+        // A mirrored dab on a pixel boundary belongs to the pixel on its other side.
+        expect(painted).toContain(`${mirrored && dx === 0 ? 9 : 10},10`);
+      }
+    }
+  });
+
   it('uses a hard circular edge and ignores the hardness control', () => {
     // radius = size * 0.5 = 4 for both hardness settings.
     const soft = beginBrushStroke(21, 21, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, options({ kind: 'pencil', hardness: 0 }), null);
