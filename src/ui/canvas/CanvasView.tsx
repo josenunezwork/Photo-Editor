@@ -11,6 +11,7 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
@@ -43,12 +44,14 @@ import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -1549,10 +1552,15 @@ export interface LayerPickerMenuProps {
   readonly openerRef: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
   readonly onSelectLayer: (layerId: string) => void;
+  /** The menu bar's registered commands; the photo's rows run these. */
+  readonly getCommands?: () => readonly EditorCommandSource[];
+  /** Runs one of the photo's rows. */
+  readonly onRunCommand?: (command: EditorCommandSource, picker: LayerPickerState) => void;
 }
 
 /**
- * The "Layers under pointer" picker.
+ * The photo's right-click menu: a few menu-bar commands, then the layers under the pointer when there is more than
+ * one to choose from. Ask's "Pick Layer…" opens the same menu with the layers alone.
  *
  * It is a real menu, so it is built from the same Radix menu primitive every
  * other menu in this app uses rather than from bare `role="menu"` markup. That
@@ -1567,14 +1575,17 @@ export interface LayerPickerMenuProps {
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
  */
-export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+export const LayerPickerMenu = memo(function LayerPickerMenu({ getCommands, layers, onClose, onRunCommand, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
   const labelId = useId();
   const open = picker !== null;
-  const entries = picker
-    ? picker.layerIds
-      .map((layerId) => findLayerById(layers, layerId))
-      .filter((layer): layer is Layer => layer !== null)
-    : [];
+  // The last menu keeps its rows and place while it fades out.
+  const [shown, setShown] = useState(picker);
+  if (picker && picker !== shown) setShown(picker);
+  const groups = shown?.point && getCommands ? canvasContextGroups(getCommands()) : [];
+  const layerEntries = (shown?.layerIds ?? [])
+    .map((layerId) => findLayerById(layers, layerId))
+    .filter((layer): layer is Layer => layer !== null);
+  const entries = groups.length > 0 && layerEntries.length < 2 ? [] : layerEntries;
 
   return (
     <DropdownMenu.Root
@@ -1594,7 +1605,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           aria-hidden="true"
           className="pointer-events-none absolute h-0 w-0"
           data-layer-picker-anchor="true"
-          style={{ left: picker?.x ?? 0, top: picker?.y ?? 0 }}
+          style={{ left: shown?.x ?? 0, top: shown?.y ?? 0 }}
           tabIndex={-1}
         />
       </DropdownMenu.Trigger>
@@ -1603,8 +1614,9 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           align="start"
           alignOffset={0}
           // Radix labels its content from the trigger; the trigger here is the
-          // invisible anchor, so the visible heading below names the menu.
-          aria-labelledby={labelId}
+          // invisible anchor, so the visible heading names a list of layers and
+          // a label names the photo's menu.
+          {...(groups.length > 0 ? { 'aria-label': CANVAS_CONTEXT_COPY.menu, 'aria-labelledby': undefined } : { 'aria-labelledby': labelId })}
           className={LAYER_PICKER_CONTENT_CLASS}
           collisionPadding={8}
           data-gimpshop-focus-layer="true"
@@ -1612,8 +1624,10 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           onCloseAutoFocus={(event) => {
             // Radix would restore focus to the anchor, which is hidden and
             // inert. Send it back to the canvas workspace the gesture came from.
+            // A row may have moved focus on already, as Ask does to its composer.
             event.preventDefault();
-            openerRef.current?.focus({ preventScroll: true });
+            const active = globalThis.document.activeElement;
+            if (!active || active === globalThis.document.body || active.closest('[data-layer-picker]')) openerRef.current?.focus({ preventScroll: true });
           }}
           onPointerDown={(event) => {
             // Keep a press inside the menu from reaching the canvas surface,
@@ -1624,9 +1638,33 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted" id={labelId}>
-            Layers under pointer
-          </DropdownMenu.Label>
+          {groups.map((group, index) => (
+            <Fragment key={group[0]?.command.id}>
+              {index > 0 ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+              {group.map(({ command, label }) => (
+                <DropdownMenu.Item
+                  className={LAYER_PICKER_ITEM_CLASS}
+                  disabled={!command.enabled}
+                  key={command.id}
+                  title={command.enabled ? undefined : command.disabledReason}
+                  onSelect={() => {
+                    if (!shown) return;
+                    openerRef.current?.focus({ preventScroll: true });
+                    onRunCommand?.(command, shown);
+                  }}
+                >
+                  <span className="min-w-0 truncate">{label}</span>
+                  {command.shortcut ? <span className="numeric shrink-0 text-[11px] text-secondary">{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                </DropdownMenu.Item>
+              ))}
+            </Fragment>
+          ))}
+          {groups.length > 0 && entries.length > 0 ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+          {entries.length > 0 ? (
+            <DropdownMenu.Label className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted" id={labelId}>
+              {CANVAS_CONTEXT_COPY.layers}
+            </DropdownMenu.Label>
+          ) : null}
           {entries.map((layer) => (
             <DropdownMenu.Item
               aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
@@ -5492,6 +5530,7 @@ export function CanvasView() {
     };
   }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
+  const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
   const layerPickerHandlers = useStableHandlers({
     onClose: () => {
@@ -5501,7 +5540,21 @@ export function CanvasView() {
       useEditorStore.getState().setActiveLayer(layerId);
       setLayerPicker(null);
     },
+    onRunCommand: (command: EditorCommandSource, picker: LayerPickerState) => {
+      setLayerPicker(null);
+      void Promise.resolve(command.run()).catch(() => undefined);
+      const area = picker.point;
+      if (command.id !== CANVAS_ASK_COMMAND_ID || !area) return;
+      stopAskAreaAnnouncementRef.current();
+      // The same right-click again, now that Ask is open to mark what was under it.
+      stopAskAreaAnnouncementRef.current = announceAreaWhenAskIsReady(() => {
+        const live = useEditorStore.getState();
+        if (live.hubOpen || live.document?.id !== area.documentId) return 'gone';
+        return announceAskArea({ ...area, layerIds: picker.layerIds, pickLayer: () => setLayerPicker({ x: picker.x, y: picker.y, layerIds: picker.layerIds }) }) ? 'taken' : 'waiting';
+      });
+    },
   });
+  useEffect(() => () => stopAskAreaAnnouncementRef.current(), []);
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -11648,8 +11701,10 @@ export function CanvasView() {
         an unmount would skip.
       */}
       <LayerPickerMenu
+        getCommands={commandRegistry.getCommands}
         layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
         onClose={layerPickerHandlers.onClose}
+        onRunCommand={layerPickerHandlers.onRunCommand}
         onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
         picker={document && !hubOpen ? layerPicker : null}

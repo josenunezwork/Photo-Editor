@@ -100,8 +100,10 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
   **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
   refuses on a locked layer or an adjustment layer.
-- **Right-click** on the canvas lists the visible raster layers under the cursor, topmost first, so
-  you can pick one directly.
+- **Right-click** on the photo offers Select Subject, Select All, Deselect, Copy, Paste and Ask About
+  This Area…. When two or more visible raster layers are under the cursor, they follow under
+  **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
+  marks the area for Ask instead.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to

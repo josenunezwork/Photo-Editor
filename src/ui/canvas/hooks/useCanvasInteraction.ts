@@ -1,3 +1,4 @@
+import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
@@ -6690,12 +6691,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
-    const pickLayer = () => setLayerPicker({ x: point.x, y: point.y, layerIds });
-    // Ask, while open, marks what is under the pointer and shows that mark's menu; it cancels the event when it does.
-    if (!window.dispatchEvent(new CustomEvent('gimpshop:ask-area-context', { cancelable: true, detail: { documentId: document.id, x: docPoint.x, y: docPoint.y, layerIds, pickLayer } }))) {
+    const picker = { x: point.x, y: point.y, layerIds };
+    const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
+    // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
+    if (announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
-    pickLayer();
+    setLayerPicker({ ...picker, point: area });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {

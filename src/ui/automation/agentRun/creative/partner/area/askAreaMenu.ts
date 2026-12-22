@@ -60,7 +60,7 @@ export function askAreaMenuRows({ coverage, layersUnderPointer = 0, admitted = C
 /**
  * The canvas announces a right-click on the photo with this cancelable window event before it opens its layer
  * picker. The canvas is in the editor's first chunk and must not import Ask, so the name is spelled there too
- * (`useCanvasInteraction.ts`); `askAreaMenu.test.ts` holds the two equal.
+ * (`canvasContextMenu.ts`); `askAreaMenu.test.ts` holds the two equal.
  */
 export const ASK_AREA_CONTEXT_EVENT = 'gimpshop:ask-area-context';
 
