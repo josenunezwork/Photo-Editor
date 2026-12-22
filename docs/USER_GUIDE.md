@@ -22,7 +22,7 @@ below to find the chapter that now owns the topic.
 | Cloud backup (hosted builds only) | [The Project Hub](manual/project-hub.md#cloud-backup-hosted-builds-only) · [Hosted access](manual/hosted-access.md) |
 | Projects (Pro) | [The Project Hub](manual/project-hub.md#the-project-panel-pro-dock) |
 | General Image Task · reusable methods · image collections (unqualified implementation) | [General image editing](manual/general-image-editing.md) |
-| Project batch automation (Pro workspace) | [Automation, recipes, and batches](manual/automation-recipes.md#project-batch-automation-queue-to-jobs) · [AI & Automation](manual/ai-and-automation.md) |
+| Project batch automation (Pro workspace) | [Automation, recipes, and batches](manual/automation-recipes.md#project-batch-automation-queue-to-activity) · [AI & Automation](manual/ai-and-automation.md) |
 | Start AI Treatment With A Batch Treatment Scope | [AI & Automation](manual/ai-and-automation.md#batch-treatment-the-guided-path) · Jobs in [Automation, recipes, and batches](manual/automation-recipes.md#activity-progress-pause-stop-and-reports) |
 | Adaptive Batch Treatment | [AI & Automation](manual/ai-and-automation.md#adaptive-batch-treatment) |
 | AI Treatment | [AI & Automation](manual/ai-and-automation.md#ai-treatment) |

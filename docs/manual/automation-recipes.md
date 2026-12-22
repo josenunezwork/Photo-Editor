@@ -3,7 +3,7 @@
 This chapter covers the repeatable, deterministic side of GIMPshop Web: **recipes** (small JSON
 documents describing a designer loop), the **Automation panel** that runs them, **task packs** and
 **creative briefs** that generate them, **parameters** and **variant queues** that vary them, **run
-reports** that record what happened, and **project batch automation** with its durable **Jobs**
+reports** that record what happened, and **project batch automation** with its durable **Activity**
 ledger, pause, cancel, and recovery.
 
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
@@ -519,7 +519,7 @@ separately from editable steps in the panel's stats line and in every report.
 Three of them — **Content-Aware Fill**, **Match Color To Below**, and **Extract Palette** — are
 rejected by *project batch* automation specifically, because a durable job has no per-target
 selection, layer topology, or workspace evidence to depend on. See
-[Project batch automation](#project-batch-automation-queue-to-jobs).
+[Project batch automation](#project-batch-automation-queue-to-activity).
 
 ### The stats line
 
@@ -554,7 +554,7 @@ a starting shape for a custom recipe. The templated versions live in the
 2. Open the **Automation** panel and choose a recipe from the **Recipe** select. Custom recipes are
    listed after the built-ins with a ` (Custom)` suffix.
 3. Expand **Review Recipe Steps** and read what it will do.
-4. If the recipe declares parameters, fill in the **Job Parameters** editor (next section).
+4. If the recipe declares parameters, fill in the **Run Parameters** editor (next section).
 5. Choose **Run**. The button reads **Running** while the run is in flight.
 
 On success you get a toast — *Ran Social Pack Starter* — and a **Run Report** card appears in the
@@ -585,9 +585,9 @@ text content, layer names, colors, export suffixes, operator notes:
 Parameter ids must start with a letter and use letters, numbers, dots, underscores, or dashes, and
 must be unique within the recipe.
 
-### The Job Parameters editor
+### The Run Parameters editor
 
-When the selected recipe declares parameters, the panel shows a **Job Parameters** card whose
+When the selected recipe declares parameters, the panel shows a **Run Parameters** card whose
 subtitle lists the ids. The textarea is seeded with a JSON object mapping every parameter id to its
 `defaultValue` (or an empty string). Values may be strings, numbers, or booleans; non-scalar values
 are refused with *Parameter "x" must be a string, number, or boolean.*
@@ -651,21 +651,21 @@ coordination is unavailable.
 
 ---
 
-## Project batch automation (queue to Jobs)
+## Project batch automation (queue to Activity)
 
-A project batch does not run in front of you — it **queues an immutable local job** that the
-durable Jobs runner executes one target at a time. There are two entry points to the same contract.
+A project batch does not run in front of you — it **queues an immutable local run** that a
+durable runner executes one target at a time. There are two entry points to the same contract.
 
 ### From the Automation panel (Pro)
 
 1. In the **Batch** card, switch the source toggle from **Picked files** to **Project documents**.
    (The toggle is Pro-only; Essentials always uses picked files.)
 2. Choose a project from the **Batch project** select. Each option shows its document count.
-3. Read the note: *Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs;
+3. Read the note: *Project runs continue locally. Follow them in Activity. Snapshot documents run as flattened PNGs;
    file-handle documents re-open losslessly.*
 4. Choose **Queue Project Batch**.
 
-The toast reads *Queued “Product Cleanup White BG” for Autumn Catalog. Open Jobs to track it.* — or
+The toast reads *Queued “Product Cleanup White BG” for Autumn Catalog. Open Activity to track it.* — or
 *Already queued …* when the request deduplicated against an identical earlier one.
 
 ### From Apply Recorded Steps on the project grid
@@ -722,11 +722,11 @@ The bottom of the dialog says *Activity is saved on this device.* **Learn more**
 > exported photo files and provider credentials stay outside this history. Keep secrets out of recipe
 > names, notes, and variables.
 
-With no jobs yet, the dialog says **No activity yet** and *Looks you run on a project appear here.* **Open Projects** takes you back to the Hub.
+With no runs yet, the dialog says **No activity yet** and *Looks you run on a project appear here.* **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 
-Jobs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
+Runs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
 a summary row counts *N running*, *N queued*, *N need you*.
 
 **History** is ordered by when each run ended. Runs of the same Look or recorded steps on the same
@@ -762,7 +762,7 @@ If a control’s result is unconfirmed, **Check Saved State** performs one expli
 shows the saved status, pending control, pin, start floor and alert acknowledgement marker/time.
 It also states whether that captured record still needs attention. Acknowledgement describes the
 returned record; it does not certify the job's results or make uncertain work safe. The read preserves earlier uncertainty:
-the read does not prove which request caused the state and does not repeat the control. Closing Jobs
+the read does not prove which request caused the state and does not repeat the control. Closing Activity
 retires this feedback while an admitted write can still finish. No automatic retry or polling runs.
 
 **Review Recovery Checkpoint** reads a captured checkpoint only when opened or explicitly refreshed.
@@ -778,7 +778,7 @@ Recorded requirements describe the saved checkpoint. The retired reviewed-run wo
 **Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
 edits and native Undo. This deletion cannot be undone. A changed record is refused and must be
 refreshed and reviewed again. The review retains the actual deleted, already absent, changed,
-corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
+corrupt or unconfirmed result while Activity refreshes; an unconfirmed result asks for inspection before
 another attempt. Deletion grants no recovery or execution authority.
 
 While a control is pending the row states it plainly: *Stopping after this photo.* or
@@ -786,7 +786,7 @@ While a control is pending the row states it plainly: *Stopping after this photo
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still
-decide when work begins. Keep a GIMPshop Web tab open for local Jobs execution: closing the tab
+decide when work begins. Keep a GIMPshop Web tab open for local runs: closing the tab
 stops it, and a background-throttled tab or a sleeping device can resume its checks later than the
 displayed floor. Scheduling never supplies consent — work that needs permission or review stays
 parked for you.
@@ -803,7 +803,7 @@ retrying it. Closing the review cannot cancel an admitted write, and job Cancel 
 A status such as **0 ready · 5 need permission** means the browser needs local read access to those
 five on-device File sources when the explicit test or batch starts. It is not provider consent and
 grants no provider access to the originals; missing or revoked sources are skipped with a reason.
-After a successful **Resume**, Jobs retains **Resume saved** even if the row has already moved.
+After a successful **Resume**, Activity retains **Resume saved** even if the row has already moved.
 It announces the returned result once and moves focus to the same job in its new section when
 your current navigation still permits that handoff. The saved request and the row’s current runner
 status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
@@ -847,7 +847,7 @@ existing controls. The record does not certify that Resume is safe or that downl
 
 ### Health badges
 
-If local Jobs health needs attention, one shared precedence decides what you see: fatal history,
+If local Activity health needs attention, one shared precedence decides what you see: fatal history,
 then an unconfirmed mutation, then runner unavailable, then runner retrying, then a stale snapshot.
 The launcher shows exactly one matching badge and accessible state; inside **Activity**, grouped fixed
 guidance appears before the privacy boundary without echoing raw infrastructure errors, and the
@@ -865,7 +865,7 @@ out goals, prompts, tool arguments, raw output, response ids, project/target/job
 pixels, and credentials, and it cannot change job authority, status, or controls.
 
 A job queued from the retired AI Treatment **Batch Treatment Scope** may also carry that scope as
-provenance. Each time you open Jobs it reads one fresh local Library snapshot solely to revalidate
+provenance. Each time you open Activity it reads one fresh local Library snapshot solely to revalidate
 the scope for display — **Batch Treatment Scope · Checking…** while pending, then a redacted summary
 (selected count, rule types, representative position) with title-rule text redacted and document
 ids, names, paths, and the criteria fingerprint hidden. A failed read, missing project, version
@@ -888,7 +888,7 @@ throughout the app become disabled with:
 
 The app fails closed here rather than substituting a weaker in-page lock.
 
-Immediate notifications between tabs are optional. When that channel is unavailable, Jobs keeps
+Immediate notifications between tabs are optional. When that channel is unavailable, Activity keeps
 its existing periodic discovery; another tab's changes may take longer to appear. A notification
 failure does not replay a job, rewrite its result or turn a successful lease renewal into lease loss.
 Database failures and actual coordination loss still use the interruption rules below.
@@ -900,7 +900,7 @@ directly — *This run stopped before completion. Its effects are not confirmed 
 restart automatically.* — or names the step it stopped during. **Nothing is replayed automatically**
 after a failure, cancellation, lease loss, or interruption: review the project and submit a new
 batch. The one exception is bookkeeping — if every target already reached its success checkpoint and
-only report recording was interrupted, Jobs rebuilds that report from the persisted ledger without
+only report recording was interrupted, Activity rebuilds that report from the persisted ledger without
 reopening a source or re-running a target.
 
 Unreadable job records are skipped rather than allowed to poison the rest of the history, and the
@@ -913,7 +913,7 @@ observed throughput and an estimated remaining time. Those estimates use attempt
 queue and pause time; they are observations, not a performance promise. Exported bytes are
 deliberately not retained, and a browser download *request* is not proof that your operating system
 saved the file. The retained-artifacts disclosure pages through all retained metadata rows in groups
-of 50; Jobs never retains the output file bytes.
+of 50; Activity never retains the output file bytes.
 
 ---
 
@@ -923,7 +923,7 @@ Task packs sit one level above recipes: each bundles a canvas preset, a generate
 variables or a variant queue, and the exact Agent Command JSON. They are in the **Developer & Agent
 Integrations** disclosure, under **Designer Loop Packs** with the subtitle *N ready agent commands*.
 
-| Pack | Task | Canvas | Jobs |
+| Pack | Task | Canvas | Runs |
 | --- | --- | --- | --- |
 | **Social Launch Variants** (`social-launch-variant-pack`) | Turn one campaign brief into square social proofs across several headline and accent variants | 1080 × 1080 | 3 |
 | **Thumbnail A/B Test** (`thumbnail-ab-test-pack`) | Produce multiple editable YouTube or course-cover thumbnails from one title concept | 1280 × 720 | 2 |
@@ -969,9 +969,9 @@ Buttons:
 | **Plan** | Validates and plans; the summary and job sheet appear below |
 | **Copy Sheet** | Copies the planned job sheet JSON |
 | **Download** | Saves a `.automation-job-sheet.json` file named from the sheet title (falling back to `automation-job-sheet.json`) |
-| **Load First Job Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |
+| **Load First Run Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |
 
-After planning, a summary line reads for example `4 jobs / 4 bundles / 1 warning`, and the planned
+After planning, a summary line reads for example `4 runs / 4 bundles / 1 warning`, and the planned
 sheet appears in a read-only textarea.
 
 Two behaviours worth knowing:
@@ -1073,7 +1073,7 @@ Two commands parse only to fail predictably. `get-openai-edit-status` and `run-o
 > handoff.
 
 `run-project-batch` pasted here is deliberately kept query-only — it never triggers a native file
-permission prompt — and reports *Queued project automation job <id>. Open Jobs to track progress and
+permission prompt — and reports *Queued project run <id>. Open Activity to track progress and
 results.*
 
 ### External · MCP arrivals (local development only)
@@ -1207,7 +1207,7 @@ CLI plan is not proof that the browser applied it.
 | **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
 | Project batches | Require the Web Locks API; unavailable rather than degraded without it |
 | Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |
-| Jobs storage | Metadata only — reviewed recipe snapshot, lifecycle, attempts, step status, permission and skip outcomes, export metadata, bounded report summary. Never source bytes, output bytes, raw provider responses, or credentials |
+| Activity storage | Metadata only — reviewed recipe snapshot, lifecycle, attempts, step status, permission and skip outcomes, export metadata, bounded report summary. Never source bytes, output bytes, raw provider responses, or credentials |
 | Exports | Browser download *requests*. Neither a receipt nor a completed request proves the file reached your filesystem |
 | Automatic replay | Deliberately unsupported for a possibly side-effecting project batch after a crash, lease loss, pause, cancellation, or interruption |
 | Background workers | Not shipped. Server-side or background project-batch workers are proposed, not promised |
@@ -1224,7 +1224,7 @@ sentence appears as a runtime error if a recipe reaches the runtime with no docu
 needs a document too, but says so in its own words: *Open or create a document before running
 automation variants.*
 
-**"Job parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
+**"Run parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
 running."**
 The editors are strict JSON. Inline errors name the problem, up to three at a time — for example
 *Parameters must be a JSON object.*, *Variant queue must be a JSON array.*, or
@@ -1289,7 +1289,7 @@ blocked. Reloading may discard unsaved browser-session work and does not recover
 
 **A recipe ran but the exported file is not where you expected**
 Exports are browser download requests. Check your browser's download destination and any "ask where
-to save" setting. Jobs reports *browser download requests initiated*, which is a truthful count of
+to save" setting. Activity reports *browser download requests initiated*, which is a truthful count of
 requests, not of saved files.
 
 ---
