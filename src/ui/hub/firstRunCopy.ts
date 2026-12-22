@@ -2,6 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
+  /** Above the door until this device has a project or a recent file: what the app is for, in one line. */
+  promise: 'Edit one photo, or give a whole set the same look.',
   dropHere: 'Drop photos here',
   choose: 'Choose Photos…',
   sampleRow: 'Try a sample',
