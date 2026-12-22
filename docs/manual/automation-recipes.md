@@ -807,7 +807,7 @@ grants no provider access to the originals; missing or revoked sources are skipp
 After a successful **Resume**, Jobs retains **Resume saved** even if the row has already moved.
 It announces the returned result once and moves focus to the same job in its new section when
 your current navigation still permits that handoff. The saved request and the row’s current runner
-status remain separate facts. Cancel remains available while Resume is pending. **Cancel** does not revoke downloads already requested or completed.
+status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
 
 ### Review each target
 
