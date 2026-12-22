@@ -295,7 +295,7 @@ async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: 
   }
 
   while (queueCount() < count) {
-    await user.click(screen.getByRole('button', { name: 'Add size' }));
+    await user.click(screen.getByRole('button', { name: 'Add Size' }));
   }
 }
 

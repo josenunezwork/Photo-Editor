@@ -107,5 +107,5 @@ export function CurvePhotoPicker({ curves, editing, layer, sample, linear, onClo
       drag.current = null;
       onClose();
     }}
-  ><p className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-xs text-primary shadow-lg">{CURVE_EDIT_COPY.pickerHelp}</p></div>, workspace);
+  ><p className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-lg">{CURVE_EDIT_COPY.pickerHelp}</p></div>, workspace);
 }

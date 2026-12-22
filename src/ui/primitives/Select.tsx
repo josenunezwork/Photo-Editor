@@ -380,7 +380,7 @@ export function Select({
                       {groupIndex > 0 ? (
                         <SelectPrimitive.Separator className="my-1 h-px bg-border" />
                       ) : null}
-                      <SelectPrimitive.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                      <SelectPrimitive.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
                         {group.label}
                       </SelectPrimitive.Label>
                       {group.options.map((option) => (

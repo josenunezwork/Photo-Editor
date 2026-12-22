@@ -1194,7 +1194,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
-                        <div className="mb-1 px-2 text-[11px] font-medium text-muted">{category.category}</div>
+                        <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted">{category.category}</div>
                         <div className="space-y-1">
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
@@ -1963,7 +1963,7 @@ function LayerPositionSection({
         )}
       </div>
       <div className="min-w-0 rounded bg-inset p-1.5">
-        <div className="mb-1 truncate text-[11px] uppercase tracking-normal text-muted">Anchor</div>
+        <div className="mb-1 truncate text-[11px] font-semibold uppercase tracking-wide text-muted">Anchor</div>
         <div className="grid grid-cols-3 gap-1">
           {LAYER_ANCHOR_OPTIONS.map((option) => {
             const label = 'Snap layer to ' + (onSelection ? 'selection ' : 'canvas ') + option.label.toLowerCase();
@@ -1999,7 +1999,7 @@ function LayerPositionSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-normal text-muted">Position snippet</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Position snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">.{cssClassName}</div>
             </div>
             <Select
@@ -2302,7 +2302,7 @@ function TextEditorSection({
     <>
       <div ref={textSectionRef} className="space-y-2 border-b border-border p-3" data-inspector-primary="text">
         <div className="flex items-center justify-between">
-          <label className="text-[11px] uppercase tracking-normal text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
           <Tooltip content="Copy this text layer's content" side="bottom">
             <button
               aria-label="Copy text layer content"
@@ -2411,7 +2411,7 @@ function TextEditorSection({
         </div>
       </div>
       <div className="border-t border-border pt-2">
-        <p className="text-[11px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
         <p className="mt-1 text-[11px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
           <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
         </p>
@@ -2422,7 +2422,7 @@ function TextEditorSection({
         <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[11px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
         <div className="grid grid-cols-2 gap-2">
           <TextMetricField
             disabled={locked}
@@ -2791,7 +2791,7 @@ function TextEditorSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-normal text-muted">Text snippet</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Text snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
             </div>
             <Select

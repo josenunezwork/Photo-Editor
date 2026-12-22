@@ -188,7 +188,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         role="alert"
       >
         <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
-          <h1 className="text-[14px] font-semibold text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
+          <h1 className="text-[15px] font-semibold leading-5 text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
           <p
             aria-atomic="true"

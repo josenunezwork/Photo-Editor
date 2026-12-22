@@ -77,7 +77,7 @@ export function WhiteBalancePhotoPicker({ layer, sample, onPick, onClose }: Whit
     >
       <p
         aria-live="polite"
-        className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-xs text-primary shadow-lg"
+        className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-lg"
         role="status"
       >
         {feedback ?? WHITE_BALANCE_PICK_COPY.help}

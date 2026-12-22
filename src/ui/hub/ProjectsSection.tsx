@@ -259,7 +259,7 @@ const DropLandingTileView = memo(function DropLandingTileView({ name, src, state
         )}
       </div>
       <div className="mt-2 flex h-7 min-w-0 flex-col px-1.5">
-        <span className="truncate text-[12px] font-medium leading-[15px] text-primary">{fileTitle(name)}</span>
+        <span className="truncate text-[12px] font-medium leading-[15px] text-primary" title={fileTitle(name)}>{fileTitle(name)}</span>
         <span className="h-3 truncate text-[11px] leading-3 text-muted">{state === 'skipped' ? START_SECTION_COPY.dropProjectTileSkipped : ''}</span>
       </div>
     </li>

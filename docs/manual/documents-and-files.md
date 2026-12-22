@@ -673,7 +673,7 @@ TIFF, since the live preview snapshot is 8-bit.
 **Quality.** A percentage, used by the lossy encoders.
 
 **Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
-name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add size**
+name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add Size**
 queues the next free size in the ladder and selects it, so a full delivery set can be built without
 leaving the dialog. Scale, Width and Height edit the selected size rather than creating one, with
 Scale on its own row and Width and Height sharing the row beneath it.

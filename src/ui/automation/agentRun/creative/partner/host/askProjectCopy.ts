@@ -11,8 +11,8 @@ export const ASK_PROJECT_COPY = {
   exported: (count: number) => `Exported ${countNoun(count, 'photo')}`,
   stopped: (exported: number, total: number) => `Stopped after exporting ${exported} of ${countNoun(total, 'photo')}.`,
   exportedWithIssues: (exported: number, toCheck: number) => `Exported ${countNoun(exported, 'photo')}; ${toCheck} ${toCheck === 1 ? 'needs' : 'need'} a look.`,
-  exportAgain: 'Export again',
-  reveal: 'Show exported files',
+  exportAgain: 'Export Again',
+  reveal: 'Show Exported Files',
   revealMeaning: 'Your browser manages these downloads. Open its Downloads list to reveal files on your device.',
   downloadAgain: 'Download again',
   exportFailed: 'The export could not finish. Review the photos and try again.',
@@ -23,7 +23,6 @@ export const ASK_PROJECT_COPY = {
   white: 'White-background protection stays on. A draft is refused when the background cannot be protected on this device.',
   briefBlocked: 'This draft conflicts with your project brief. Label and text colours must stay unchanged; colour and tone changes are refused on this device.',
   whiteBlocked: 'This draft cannot preserve the white background on this device. Your project brief keeps white-background protection on.',
-  startFresh: 'Start fresh',
   /** The More Options row that clears the project conversation (it no longer sits at the top of the thread). */
   startFreshRow: 'Start Fresh',
   startFreshRowNote: 'Clears this project’s conversation on this device. Your photos stay as they are.',

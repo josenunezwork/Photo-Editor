@@ -79,7 +79,7 @@ function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = '
           {shortcut ? (
             <span className="flex items-center gap-2">
               <span>{content}</span>
-              <kbd className="rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted" data-tooltip-shortcut="true">{shortcut}</kbd>
+              <kbd className="rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{shortcut}</kbd>
             </span>
           ) : content}
           <TooltipPrimitive.Arrow className="fill-panel-raised" />

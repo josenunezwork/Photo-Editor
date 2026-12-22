@@ -185,7 +185,8 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
           </svg>
           <span className="absolute inset-0 flex items-baseline justify-center gap-px pt-[18px] tabular-nums text-primary">
             <span className="text-[15px] font-semibold leading-none">{passed}</span>
-            <span className="text-[9px] leading-none text-secondary">/{total}</span>
+            {/* Three digits overrun the ring at 11 px; the sentence beside it always says the total. */}
+            {total < 100 ? <span className="text-[11px] leading-none text-secondary">/{total}</span> : null}
           </span>
         </div>
         <div className="min-w-0 text-[12px] leading-5">

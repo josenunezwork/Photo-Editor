@@ -24,22 +24,22 @@ export function SeriesMemoryPanel({ projectId, examples, projection, previewUrls
   }, [busy, deleted, local]);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   return <section aria-label={copy.memoryHeading} className="space-y-2 rounded border border-border bg-panel p-3">
-    <h3 ref={headingRef} tabIndex={-1} className="text-sm text-primary">{copy.memoryHeading}</h3>
-    {local.length === 0 ? <p className="text-xs text-secondary">{copy.memoryEmpty}</p> : null}
+    <h3 ref={headingRef} tabIndex={-1} className="text-[13px] font-semibold leading-5 text-primary">{copy.memoryHeading}</h3>
+    {local.length === 0 ? <p className="text-[12px] leading-4 text-secondary">{copy.memoryEmpty}</p> : null}
     {local.map((example, index) => {
       const treatment = recordedTreatment(example.treatment);
       const identity = copy.savedExample(index + 1, new Date(example.createdAt).toLocaleString(), treatment);
       return <article key={example.id} className="space-y-2 rounded border border-border p-2" aria-label={identity}>
-      {previewUrls[example.id] ? <img src={previewUrls[example.id]} alt={identity} className="max-h-32 max-w-full rounded object-contain" /> : <p className="text-xs text-secondary">{copy.unavailable}</p>}
-      <p className="text-xs text-secondary">{identity}</p>
-      <p className="text-xs text-secondary">{copy.reuseTemperature}</p>
+      {previewUrls[example.id] ? <img src={previewUrls[example.id]} alt={identity} className="max-h-32 max-w-full rounded object-contain" /> : <p className="text-[12px] leading-4 text-secondary">{copy.unavailable}</p>}
+      <p className="text-[12px] leading-4 text-secondary">{identity}</p>
+      <p className="text-[12px] leading-4 text-secondary">{copy.reuseTemperature}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" ref={node => { actionRefs.current = { ...actionRefs.current, [example.id]: node }; }} disabled={busy || !previewUrls[example.id]} onClick={() => onUse(example.id)} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-xs font-medium text-primary hover:bg-button-fill-hover">{copy.useSavedExample(identity)}</button>
-        <button type="button" disabled={busy} onClick={() => { setDeleted({ id: example.id, index }); onDelete(example.id); }} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-xs font-medium text-primary hover:bg-button-fill-hover">{copy.deleteSavedExample(identity)}</button>
+        <button type="button" ref={node => { actionRefs.current = { ...actionRefs.current, [example.id]: node }; }} disabled={busy || !previewUrls[example.id]} onClick={() => onUse(example.id)} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] leading-4 font-medium text-primary hover:bg-button-fill-hover">{copy.useSavedExample(identity)}</button>
+        <button type="button" disabled={busy} onClick={() => { setDeleted({ id: example.id, index }); onDelete(example.id); }} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] leading-4 font-medium text-primary hover:bg-button-fill-hover">{copy.deleteSavedExample(identity)}</button>
       </div>
     </article>;
     })}
-    {projection && projection.exampleIds.every((id) => local.some((example) => example.id === id) && Boolean(previewUrls[id])) ? <div className="text-xs text-secondary">
+    {projection && projection.exampleIds.every((id) => local.some((example) => example.id === id) && Boolean(previewUrls[id])) ? <div className="text-[12px] leading-4 text-secondary">
       <p>{copy.support(projection.supportingSources)}</p><p>{copy.contradiction(projection.contradictingSources)}</p>
     </div> : null}
   </section>;

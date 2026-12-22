@@ -131,8 +131,8 @@ export function panelHeaderToggleMeta(
 }
 
 export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'): string {
-  // 88 px holds the longest Navigator reading ("<0.1% visible") whole; a longer label still ellipsises.
-  const base = 'numeric ml-auto inline-block max-w-[88px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
+  // 96 px holds the longest Navigator reading ("<0.1% visible") whole; a longer label still ellipsises.
+  const base = 'numeric ml-auto inline-block max-w-[96px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[11px] font-normal';
 
   if (tone === 'active') {
     return base + ' border-accent-muted bg-accent-muted text-primary';
