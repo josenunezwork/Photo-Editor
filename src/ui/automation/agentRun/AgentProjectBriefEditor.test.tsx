@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MAX_PROJECT_BRIEF_OBJECTIVE_CHARS } from '@/lib/library/libraryDb';
 import type { LibraryProjectBriefV1, LibraryProjectDecisionV1 } from '@/lib/library/types';
 
 import {
@@ -115,6 +116,14 @@ describe('AgentProjectBriefEditor', () => {
     expect(rows[0]?.textContent).toContain('Cool grade removed');
     expect(rows[1]?.textContent).toContain('Warm grade at twelve');
     expect(screen.getByText(/nothing here re-ranks a proposal/i)).not.toBeNull();
+  });
+
+  it('counts a field only near its limit', () => {
+    renderEditor();
+    expect(document.querySelector('[data-project-brief-count]')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Instructions for Ask goal'), { target: { value: 'g'.repeat(MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) } });
+    const limit = MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString();
+    expect(document.querySelector('[data-project-brief-count]')?.textContent).toBe(`${limit} / ${limit}`);
   });
 
   it('debounces a bounded draft and sends the store no caller-authored update time', () => {

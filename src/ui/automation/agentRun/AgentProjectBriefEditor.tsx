@@ -1,4 +1,5 @@
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { Select } from '@/ui/primitives/Select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -120,6 +121,15 @@ function decisionCanEnterGoal(note: string): boolean {
     [{ id: 'decision-preview', at: 0, verdict: 'kept', note }],
   );
   return inspection.ok;
+}
+
+/** "7 / 8", shown only from four fifths of the limit on, so an empty form is not a column of zeros. */
+function LimitCount({ count, limit }: { readonly count: number; readonly limit: number }) {
+  return count < limit * 0.8 ? null : (
+    <span className="numeric text-[11px] text-muted" data-project-brief-count="true">
+      {count.toString()} / {limit.toString()}
+    </span>
+  );
 }
 
 /**
@@ -402,13 +412,11 @@ export function AgentProjectBriefEditor({
       <label className="block min-w-0 text-[11px] text-secondary">
         <span className="flex items-center justify-between gap-2">
           <span className="font-medium text-primary">{label}</span>
-          <span className="numeric text-[10px] text-muted">
-            {lines.length.toString()} / {MAX_PROJECT_BRIEF_LINES.toString()}
-          </span>
+          <LimitCount count={lines.length} limit={MAX_PROJECT_BRIEF_LINES} />
         </span>
         <textarea
           aria-label={`Instructions for Ask ${label.toLocaleLowerCase('en-US')}`}
-          className="focus-ring mt-1 min-h-[78px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
+          className="focus-ring mt-1 min-h-[78px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field={key}
           disabled={draftBusy}
           onBlur={() => void flushBrief()}
@@ -416,7 +424,7 @@ export function AgentProjectBriefEditor({
           placeholder="One item per line"
           value={draft[key]}
         />
-        <span className="mt-1 block text-[10px] leading-4 text-muted">{hint}</span>
+        <span className="mt-1 block text-[11px] leading-4 text-muted">{hint}</span>
       </label>
     );
   };
@@ -433,13 +441,11 @@ export function AgentProjectBriefEditor({
       <label className="mt-3 block text-[11px] text-secondary">
         <span className="flex items-center justify-between gap-2">
           <span className="font-medium text-primary">Goal</span>
-          <span className="numeric text-[10px] text-muted">
-            {draft.objective.trim().length.toString()} / {MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString()}
-          </span>
+          <LimitCount count={draft.objective.trim().length} limit={MAX_PROJECT_BRIEF_OBJECTIVE_CHARS} />
         </span>
         <textarea
           aria-label="Instructions for Ask goal"
-          className="focus-ring mt-1 min-h-[64px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
+          className="focus-ring mt-1 min-h-[64px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field="objective"
           disabled={draftBusy}
           onBlur={() => void flushBrief()}
@@ -492,7 +498,7 @@ export function AgentProjectBriefEditor({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-disabled={draftBusy || closePending || undefined}
-          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          className={BUTTON_SECONDARY}
           data-project-brief-clear="true"
           onClick={() => void clearBrief()}
           type="button"
@@ -505,13 +511,11 @@ export function AgentProjectBriefEditor({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h4 className="text-[11px] font-semibold text-primary">Saved Decisions</h4>
-            <p className="mt-0.5 text-[10px] leading-4 text-muted">
+            <p className="mt-0.5 text-[11px] leading-4 text-muted">
               Newest kept notes can join the goal; nothing here re-ranks a proposal.
             </p>
           </div>
-          <span className="numeric text-[10px] text-muted">
-            {decisions.length.toString()} / {MAX_LIBRARY_PROJECT_DECISIONS.toString()}
-          </span>
+          <LimitCount count={decisions.length} limit={MAX_LIBRARY_PROJECT_DECISIONS} />
         </div>
 
         {decisions.length > 0 ? (
@@ -525,7 +529,7 @@ export function AgentProjectBriefEditor({
                 data-project-brief-decision={decision.verdict}
                 key={decision.id}
               >
-                <span className="flex items-center gap-1.5 text-[10px] font-medium text-primary">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-primary">
                   <span
                     aria-hidden="true"
                     className={
@@ -563,13 +567,11 @@ export function AgentProjectBriefEditor({
           <label className="text-[11px] text-secondary">
             <span className="flex items-center justify-between gap-2">
               <span className="font-medium text-primary">Decision</span>
-              <span className="numeric text-[10px] text-muted">
-                {decisionNote.length.toString()} / {MAX_PROJECT_DECISION_NOTE_CHARS.toString()}
-              </span>
+              <LimitCount count={decisionNote.length} limit={MAX_PROJECT_DECISION_NOTE_CHARS} />
             </span>
             <input
               aria-label="Project decision note"
-              className="focus-ring mt-1 h-7 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
+              className="focus-ring mt-1 h-7 w-full rounded bg-control-fill px-2.5 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
               disabled={decisionBusy || closePending}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
               onChange={(event) => {
@@ -581,10 +583,7 @@ export function AgentProjectBriefEditor({
           </label>
           <button
             aria-disabled={!decisionNote.trim() || decisionBusy || closePending}
-            className={
-              'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center justify-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 ' +
-              (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
-            }
+            className={BUTTON_SECONDARY}
             data-project-decision-record="true"
             onClick={() => void recordDecision()}
             type="button"
@@ -598,7 +597,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={`${close.className ?? 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+            className={close.className ?? BUTTON_SECONDARY}
             onClick={() => void closeBrief()}
             type="button"
           >
