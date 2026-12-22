@@ -3,6 +3,12 @@ export const transformGeometryCopy = {
   x: 'Layer X position',
   y: 'Layer Y position',
   angle: 'Layer rotation degrees',
+  /** The options bar's quarter turns and flips; the names match the Inspector's buttons for the same actions. */
+  turnGroup: 'Rotate and flip',
+  rotateLeft: { label: 'Rotate layer left 90 degrees', tooltip: 'Rotate left 90°' },
+  rotateRight: { label: 'Rotate layer right 90 degrees', tooltip: 'Rotate right 90°' },
+  flipHorizontal: { label: 'Flip layer horizontal', tooltip: 'Flip horizontal' },
+  flipVertical: { label: 'Flip layer vertical', tooltip: 'Flip vertical' },
   widthPixels: 'Layer width in pixels',
   heightPixels: 'Layer height in pixels',
   scalePercent: 'Layer scale percent',
