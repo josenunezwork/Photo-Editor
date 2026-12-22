@@ -348,6 +348,8 @@ describe('Ask review keys', () => {
     const list = document.querySelector('[data-ask-keys="true"]')!;
     expect(within(list as HTMLElement).getByText(ASK_COPY.keys)).not.toBeNull();
     for (const hint of ASK_SHORTCUT_HINTS) expect(within(list as HTMLElement).getByText(hint.action)).not.toBeNull();
+    // The merged Keep key ("K · Enter in the empty request box") wraps in a capped column, so actions keep ~140px of the 320px popover.
+    expect(list.querySelector('dl')?.className).toContain('grid-cols-[fit-content(7.5rem)_minmax(0,1fr)]');
   });
 
   it('Cmd/Ctrl+Enter sends from the box, and the send control names its keys', async () => {

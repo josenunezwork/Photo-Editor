@@ -73,7 +73,25 @@ describe('askKeyAction', () => {
     const ask = KEYBOARD_SHORTCUT_SECTIONS.find(section => section.title === 'Ask');
     expect(ask?.rows.map(row => row.action)).toEqual(ASK_SHORTCUT_HINTS.map(hint => hint.action));
     expect(ask?.rows[0]).toEqual({ action: 'Open Ask', shortcut: SHORTCUTS.ask });
-    expect(ask?.rows[1]?.shortcut).toMatch(/^(Cmd|Ctrl)\+Enter$/u);
+    expect(ask?.rows[2]?.shortcut).toMatch(/^(Cmd|Ctrl)\+Enter$/u);
+  });
+
+  it('lists each key once, Keep and Esc merged into one row each', () => {
+    expect(ASK_SHORTCUT_HINTS.map(hint => hint.action)).toEqual([
+      'Open Ask',
+      'Go to the request box',
+      'Send the request',
+      'Keep the draft or result',
+      'Discard the draft or result; with none, leave the request box',
+      'Hold to see Before',
+      'Next or previous look, option or set photo',
+      'Show or hide outlines under the pointer',
+      'Turn Brush on or off',
+    ]);
+    expect(ASK_SHORTCUT_HINTS.find(hint => hint.action === 'Keep the draft or result')?.shortcut).toBe('K · Enter in the empty request box');
+    const shortcuts = ASK_SHORTCUT_HINTS.map(hint => hint.shortcut);
+    expect(new Set(shortcuts).size).toBe(shortcuts.length);
+    expect(shortcuts.filter(shortcut => shortcut === 'Esc')).toHaveLength(1);
   });
 });
 
@@ -173,7 +191,7 @@ describe('askComposerFocusKey', () => {
   });
 
   it('lists the composer keys with the rest of Ask', () => {
-    expect(ASK_SHORTCUT_HINTS.map(hint => hint.shortcut)).toEqual(expect.arrayContaining(['/', 'Enter', ASK_AREA_TOOL_CHORDS.point, ASK_AREA_TOOL_CHORDS.brush]));
+    expect(ASK_SHORTCUT_HINTS.map(hint => hint.shortcut)).toEqual(expect.arrayContaining(['/', 'K · Enter in the empty request box', ASK_AREA_TOOL_CHORDS.point, ASK_AREA_TOOL_CHORDS.brush]));
   });
 });
 

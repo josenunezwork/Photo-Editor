@@ -419,14 +419,12 @@ the request box from anywhere outside typing):
 | Action | Shortcut |
 | --- | --- |
 | Open Ask | Cmd/Ctrl+/ |
+| Go to the request box | / |
 | Send the request | Cmd/Ctrl+Enter |
-| Keep the draft or result | K |
-| Keep the draft from the empty request box | Enter |
-| Discard the draft or result | Esc |
+| Keep the draft or result | K · Enter in the empty request box |
+| Discard the draft or result; with none, leave the request box | Esc |
 | Hold to see Before | H |
 | Next or previous look, option or set photo | ] [ |
-| Leave the request box | Esc |
-| Go to the request box | / |
 | Show or hide outlines under the pointer | Cmd/Ctrl+Shift+O |
 | Turn Brush on or off | Cmd/Ctrl+Shift+B |
 
