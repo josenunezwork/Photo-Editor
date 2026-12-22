@@ -43,9 +43,9 @@ describe('command palette description across build flags', () => {
 });
 
 describe('command search spoken labels', () => {
-  it('says "Clear search", never "command search"', () => {
-    expect(commandSearchClearCopy('blur').ariaLabel).toBe('Clear search “blur”');
-    expect(commandSearchClearCopy('').ariaLabel).toBe('Clear search');
+  it('says "Clear Search", never "command search"', () => {
+    expect(commandSearchClearCopy('blur').ariaLabel).toBe('Clear Search “blur”');
+    expect(commandSearchClearCopy('').ariaLabel).toBe('Clear Search');
   });
 });
 

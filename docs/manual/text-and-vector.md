@@ -304,7 +304,7 @@ id, group label, source, style names, PostScript/full-name aliases, or the words
 `system`, `local`. So `local mono`, `serif`, and `italic` are all useful queries.
 
 With no matches the list shows **No matching fonts**, *Try a family, style, or group such as
-serif or local.*, and a **Clear search** button.
+serif or local.*, and a **Clear Search** button.
 
 The list is an ARIA listbox with roving focus. **Arrow Down** / **Arrow Up** move through the
 flattened option list and wrap at both ends, crossing group boundaries; **Home** and **End**
@@ -381,7 +381,7 @@ such as `size 72`, `line 1.08`, `track -1`, `tracking -1`, `type style`, and `ty
 
 With no matches:
 
-> **No matching Type Styles** — No Type Styles match “<query>”. Clear search to show every
+> **No matching Type Styles** — No Type Styles match “<query>”. Clear Search to show every
 > Type Style.
 
 ---

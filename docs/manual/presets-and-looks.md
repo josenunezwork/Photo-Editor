@@ -161,8 +161,8 @@ visible`). Matching is deliberately broad — a query matches when it is contain
 - any contained operation's type id, display label, or **category** (`grain`, `Vignette`,
   `Stylize`, `Noise`).
 
-With no matches you get the inline message `No look presets match “xyz”. Clear search to show
-every look preset.` and a **Clear search** button.
+With no matches you get the inline message `No look presets match “xyz”. Clear Search to show
+every look preset.` and a **Clear Search** button.
 
 ### After applying
 
@@ -267,7 +267,7 @@ The search box is labelled **Search layer style presets** with the placeholder
 `Search style presets…`. It matches the preset label, the style count phrasing (`2`,
 `2 effects`), the words `fx` and `preset`, and any contained style's type id or display label —
 so `bevel`, `shadow`, `outer-glow`, or `Gradient Overlay` all narrow the row. With no matches:
-`No layer effects presets match “xyz”. Clear search to show every FX preset.`
+`No layer effects presets match “xyz”. Clear Search to show every FX preset.`
 
 Applied styles behave like any hand-added style: re-orderable by drag, individually toggleable,
 resettable to defaults, and deletable. The eye button in the **Layer Styles** header bypasses or
@@ -322,7 +322,7 @@ It matches the preset id, the label, the font label *and* the raw font family st
 alignment, the weight description (`bold`, `italic`, `bold italic`, `regular`), the colour in
 either case, and several phrasings of the numbers (`72`, `72 px`, `size 72`, `line 1.08`,
 `track -1`), plus the words `type style` and `typography`. Empty result:
-`No Type Styles match “xyz”. Clear search to show every Type Style.`
+`No Type Styles match “xyz”. Clear Search to show every Type Style.`
 
 ---
 
@@ -558,10 +558,10 @@ You saved a custom look or FX preset with the same label as a built-in. Both are
 the accent border and the `×`. Rename by saving a new one and deleting the old.
 
 **The search box says nothing matches.**
-Each row has its own inline empty state and its own **Clear search** button:
-`No look presets match “xyz”. Clear search to show every look preset.` /
-`No layer effects presets match “xyz”. Clear search to show every FX preset.` /
-`No Type Styles match “xyz”. Clear search to show every Type Style.`
+Each row has its own inline empty state and its own **Clear Search** button:
+`No look presets match “xyz”. Clear Search to show every look preset.` /
+`No layer effects presets match “xyz”. Clear Search to show every FX preset.` /
+`No Type Styles match “xyz”. Clear Search to show every Type Style.`
 
 **A Type Style preset did not change the size I expected.**
 Values are clamped on apply (6–400 px, tracking -20 to 80, line height 0.5–3). A custom preset

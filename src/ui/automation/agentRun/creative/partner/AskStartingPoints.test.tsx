@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createBlankDocument } from '@/model/Document';
 import { describe, expect, it } from 'vitest';
 import { askOnDeviceGraphV1 } from './askOnDevice';
@@ -50,5 +51,14 @@ describe('starter helpers', () => {
     const looks = withAskStarterPlainUrl({ grain: null }, 'data:plain');
     expect(Object.keys(looks)).toEqual(['grain']);
     expect({ ...looks }).toEqual({ grain: null });
+  });
+});
+
+describe('Ask starting-points copy file', () => {
+  it('holds no second intro: the unused ASK_STARTING_POINTS_COPY object is gone', () => {
+    const source = readFileSync('src/ui/automation/agentRun/creative/partner/askStartingPointsCopy.ts', 'utf8');
+    expect(source).not.toContain('ASK_STARTING_POINTS_COPY');
+    expect(source).not.toContain('Describe a change');
+    expect(source).toContain('askHeldPhotoAnswer');
   });
 });

@@ -10,7 +10,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindProject: KIND_WORDS.project,
   kindDocument: KIND_WORDS.document,
   kindRecent: KIND_WORDS.recent,
-  clearLabel: 'Clear search',
+  clearLabel: 'Clear Search',
   /** The field is 200 px wide and drops its clear-button padding while empty (placeholder-shown:pr-2), so this fits; the accessible name carries what it searches. */
   placeholder: 'Search projects and photos',
   projectsGroup: KIND_WORDS.project,
@@ -20,7 +20,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   notesGroup: 'In project notes',
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
-  noMatches: (query: string) => `No matches for “${query}”. Check the spelling.`,
+  noMatches: (query: string) => `No projects or photos match “${query}”.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. The chip word "Recent" alone reads "No recent match", so that kind says "recent files". */
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
     `No ${kind === 'recent' ? 'recent files' : KIND_WORDS[kind].toLowerCase()} match “${query}”.`,

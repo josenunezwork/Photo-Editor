@@ -1498,7 +1498,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         {emptyState ? (
           <HistoryEmptyState
             onClearSearch={clearHistoryFilters}
-            onOpenPhoto={actions ? () => void actions.openFilePicker() : undefined}
             state={emptyState}
           />
         ) : (
@@ -2077,12 +2076,10 @@ function HistoryBookmarkNameDialog({
 
 function HistoryEmptyState({
   onClearSearch,
-  onOpenPhoto,
   state,
 }: {
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
-  onOpenPhoto?: () => void;
 }) {
   const Icon = state.kind === 'clear-search' ? Search : FileText;
 
@@ -2090,17 +2087,14 @@ function HistoryEmptyState({
     <div className="flex min-h-[170px] flex-col items-center justify-center px-3 py-6 text-center">
       <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.kind === 'no-document' ? FIRST_RUN_EMPTY_COPY.historyPurpose : state.body}</div>
-      {state.kind === 'no-document' && onOpenPhoto ? <button type="button"
-        className="btn btn-solid focus-ring mo-press mt-3 h-7 rounded bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover"
-        onClick={onOpenPhoto}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
+      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
       {state.kind === 'clear-search' ? (
         <button
           className="focus-ring mt-3 h-7 rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onClick={onClearSearch}
           type="button"
         >
-          Clear search
+          Clear Search
         </button>
       ) : null}
     </div>

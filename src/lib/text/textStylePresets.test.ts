@@ -120,8 +120,8 @@ describe('TEXT_STYLE_PRESETS', () => {
   it('builds an actionable Type Style empty state for active searches', () => {
     expect(textStylePresetSearchEmptyState('   ')).toBeNull();
     expect(textStylePresetSearchEmptyState('  script  ')).toEqual({
-      actionLabel: 'Clear search',
-      body: 'No Type Styles match “script”. Clear search to show every Type Style.',
+      actionLabel: 'Clear Search',
+      body: 'No Type Styles match “script”. Clear Search to show every Type Style.',
       title: 'No matching Type Styles',
     });
   });

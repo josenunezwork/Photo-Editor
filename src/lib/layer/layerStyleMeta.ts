@@ -254,8 +254,8 @@ export function layerStyleSearchEmptyState(query: string): LayerStyleSearchEmpty
   }
 
   return {
-    actionLabel: 'Clear search',
-    body: 'No layer effects match “' + trimmed + '”. Clear search to show every style effect.',
+    actionLabel: 'Clear Search',
+    body: 'No layer effects match “' + trimmed + '”. Clear Search to show every style effect.',
     title: 'No matching effects',
   };
 }
@@ -305,8 +305,8 @@ export function layerStylePresetSearchEmptyState(query: string): LayerStylePrese
   }
 
   return {
-    actionLabel: 'Clear search',
-    body: 'No layer effects presets match “' + trimmed + '”. Clear search to show every FX preset.',
+    actionLabel: 'Clear Search',
+    body: 'No layer effects presets match “' + trimmed + '”. Clear Search to show every FX preset.',
     title: 'No matching FX presets',
   };
 }

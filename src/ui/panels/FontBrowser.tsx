@@ -365,7 +365,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                     }}
                     type="button"
                   >
-                    Clear search
+                    Clear Search
                   </button>
                 )}
                 icon={Search}

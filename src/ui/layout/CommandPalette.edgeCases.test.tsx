@@ -64,9 +64,9 @@ describe('CommandPalette state left behind after Ask failure or cancel', () => {
     });
 
   it(
-    'clears the stale Ask draft failure banner when clicking the Clear search button (CommandPalette.tsx:609-614)',
+    'clears the stale Ask draft failure banner when clicking the Clear Search button (CommandPalette.tsx:609-614)',
     () => {
-      // Defect: CommandPalette.tsx:609-614 clears query/group/navigation on Clear search click
+      // Defect: CommandPalette.tsx:609-614 clears query/group/navigation on Clear Search click
       // without calling setAskDraftFailure(null), leaving the old Ask error banner visible
       // over an empty search box.
       setAskWorkspaceComposerOccupied(true);

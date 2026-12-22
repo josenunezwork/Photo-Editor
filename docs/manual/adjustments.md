@@ -128,7 +128,7 @@ The card keeps the selected effect close to its controls:
 Typing in **Search adjustments…** narrows the rows without changing the selected effect.
 Use **Up/Down** to browse results and **Enter** to select one. If the search hides the selected
 row, its editor remains available; **Reveal selected adjustment** inside **Adjustment actions** clears the
-search (and takes no space when the row is already visible). Clear search
+search (and takes no space when the row is already visible). Clear Search
 before reordering. A layer with no effects shows one empty state.
 
 An unavailable stored operation keeps its name and row. You can select, reorder, disable or delete
@@ -234,7 +234,7 @@ Press **Add** in the Adjustments & Filters header. The popover opens with focus 
 labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
 bottom, after the results. The searchable list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
-(*Clear search*).
+(*Clear Search*).
 
 Keyboard flow inside the popover:
 

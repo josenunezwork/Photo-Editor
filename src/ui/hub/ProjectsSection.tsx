@@ -1694,7 +1694,6 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
-                ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
                 icon={FolderKanban}
                 primary={hasDirectoryPicker
                   ? {
@@ -1755,7 +1754,7 @@ export function ProjectsSection() {
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
                       HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),
                     )
-                    : 'No projects match the current filters.'}</p>
+                    : PROJECTS_SECTION_COPY.filteredEmpty([], [])}</p>
                   <button
                     className={`${SECONDARY} mt-3`}
                     data-project-filter-reset="true"

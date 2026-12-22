@@ -162,7 +162,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
-  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Drop a folder or several photos here, or use Import Folder.');
+  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('A project is a set of product photos you edit together. Drop a folder here to start one.');
   // The browser-may-clear caution left this screen; the first project's footer carries it.
   expect(empty.container.textContent).not.toContain(LIBRARY_STORAGE_COPY.bestEffort);
   expect(empty.container.querySelector('[data-projects-empty] p.mt-3')).toBeNull();
@@ -170,6 +170,8 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   const trySamples = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
   expect(empty.container.querySelector('[data-projects-empty]')?.contains(trySamples)).toBe(true);
   expect(trySamples.className).not.toContain('bg-action');
+  expect(trySamples.className.split(/\s+/u)).toContain('btn-ghost');
+  expect(trySamples.querySelector('svg')).toBeNull();
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
@@ -656,10 +658,11 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     const withPicker = renderSection();
     const folderButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
-    const emptyProjectButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.createFirstEmpty });
     expect(folderButton.className).toContain('bg-action');
-    expect(emptyProjectButton.className).not.toContain('bg-action');
-    expect(emptyProjectButton.getAttribute('data-project-create-first')).toBe('true');
+    // Exactly two buttons: Import Folder… and the sample; New Project… stays in the menu and header.
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.createFirstEmpty })).toBeNull();
+    expect(document.querySelector('[data-projects-empty] [data-project-create-first]')).toBeNull();
+    expect(document.querySelectorAll('[data-projects-empty] button')).toHaveLength(2);
     withPicker.unmount();
 
     vi.unstubAllGlobals();
