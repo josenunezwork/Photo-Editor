@@ -60,25 +60,25 @@ After reviewing a **Subject** selection, **Remove Background…** is available a
 ## The selection tools
 
 All four selection tools share the **Selection mode** toggle and, except for the wand, share the
-**Fea** (feather) field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
+**Feather** field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
 wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 
 ### Marquee — rectangles and ellipses (M)
 
 1. Press **M** or choose Marquee from the toolbar.
-2. Set **Rect** or **Ellipse** in the tool options.
+2. Set **Rectangle** or **Ellipse** in the tool options.
 3. Drag on the canvas. Release to commit.
 
 Modifiers while dragging:
 
-- **Shift** constrains to a square (or circle). It overrides the **Ratio** preset.
+- **Shift** constrains to a square (or circle). It overrides the ratio preset.
 - **Alt/Option** draws from the centre instead of from the corner.
 
-**Ratio** presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
+Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Drag** style.
 
-**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **W** and
-**H** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
+**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **Width** and
+**Height** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
@@ -96,15 +96,17 @@ and History before making another selection.
 
 ### Lasso — freehand and polygon (L)
 
-The **Free / Poly** toggle chooses the mode.
+The **Freehand / Polygon / Circle** toggle chooses the mode.
 
-- **Free**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
-- **Poly**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
+- **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
+- **Polygon**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
   the canvas also closes it once at least three points exist. **Esc** abandons the in-progress
   polygon.
+- **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
+  it becomes a selection.
 
-Both modes rasterize the resulting polygon with an even-odd fill and 4× antialiasing, then apply the
-**Fea** radius. History records `Lasso select` or `Polygon lasso select`.
+Freehand and Polygon rasterize the resulting outline with an even-odd fill and 4× antialiasing, then apply the
+**Feather** radius. History records `Lasso select` or `Polygon lasso select`.
 
 ### Magnetic Lasso — edge-following boundary (Shift+W)
 
@@ -122,7 +124,7 @@ when only one anchor is left); **Esc** abandons the whole trace.
 
 Tool options:
 
-- **Edge** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
+- **Contrast** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
   path more strongly.
 - **All layers / This layer** — whether edges are found in the visible merged composite (default) or in the
   active layer alone.
@@ -170,10 +172,10 @@ already selected. The four buttons are labelled **New**, **Add**, **Subtract**, 
 
 | Mode | Internal name | Per-pixel rule | Tooltip |
 | --- | --- | --- | --- |
-| New | `replace` | new value | "Start a new selection and replace the current selection mask." |
-| Add | `add` | `clamp01(current + new)` | "Add the new shape to the current selection mask." |
-| Subtract | `subtract` | `clamp01(current − new)` | "Remove the new shape from the current selection mask." |
-| Intersect | `intersect` | `min(current, new)` | "Keep only the overlap between the new shape and current selection mask." |
+| New | `replace` | new value | "Replace the current selection" |
+| Add | `add` | `clamp01(current + new)` | "Add to the current selection, or hold Shift" |
+| Subtract | `subtract` | `clamp01(current − new)` | "Take away from the current selection, or hold Alt/Option" |
+| Intersect | `intersect` | `min(current, new)` | "Keep only the overlap, or hold Shift+Alt/Option" |
 
 Because the arithmetic runs on fractional coverage, the modes behave sensibly on soft edges: adding
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
@@ -189,7 +191,8 @@ The same four modes appear, with fuller labels, in three other places:
 - The Layer menu's to-selection commands, as separate items ("Add Text to Selection", "Subtract
   Layer Bounds from Selection", and so on).
 
-The mode is a tool option, not a modifier key: it stays where you leave it until you change it.
+The mode stays where you leave it until you change it. With a selection already on the photo, holding
+**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click.
 
 ## Feather and antialiasing
 

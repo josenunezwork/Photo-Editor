@@ -136,7 +136,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         <fieldset className="mt-3" disabled={!editable}>
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.mode}</legend>
           <div className="grid grid-cols-4 gap-2">
-            {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode} title={item.tooltip}
+            {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode}
               className={CARD_CLASS + 'relative min-h-8 w-full cursor-pointer items-start gap-2 text-[12px] text-primary [&_input:checked]:sr-only [&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:opacity-40 ' + cardTone(draft.mode === mode)}>
               <input type="radio" name={id + '-mode'} checked={draft.mode === mode} value={mode} disabled={!editable}
                 onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />
