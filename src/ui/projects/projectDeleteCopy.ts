@@ -26,6 +26,6 @@ export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly Dia
 }
 /** The end of every sentence that asks before removing photos from a project: one photo, a selection, or the rejects. */
 export function photoRemovalConsequence(photoCount: number): string {
-  const whose = photoCount === 1 ? 'Its' : 'Their';
-  return `${whose} edits and saved versions in this project are deleted too. This can’t be undone. Photo files and exports on your computer are not deleted.`;
+  const edits = photoCount === 1 ? 'Its edits' : 'Their edits';
+  return `${edits} and saved versions in this project are deleted too. This can’t be undone. Photo files and exports on your computer are not deleted.`;
 }
