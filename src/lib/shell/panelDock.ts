@@ -667,7 +667,7 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
         ariaLabel: 'No document open',
         label: '—',
         tone: 'muted',
-        tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
+        tooltip: 'Open or create a document to read waveform, RGB parade, and vectorscope',
       };
     }
 

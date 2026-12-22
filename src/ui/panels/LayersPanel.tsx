@@ -1988,7 +1988,7 @@ export function LayersPanel() {
 
   const copyLayerStackSummary = () => {
     if (!document) {
-      actions?.showToast('Open or create a document before copying layer stack summary', 'error');
+      actions?.showToast('Open or create a document before copying layer stack summary.', 'error');
       return;
     }
 

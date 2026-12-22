@@ -2971,7 +2971,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const parentDocument = useEditorStore.getState().document;
 
     if (!compositor || !parentDocument) {
-      throw new Error('Open a document before editing Smart Object contents.');
+      throw new Error('Open or create a document before editing Smart Object contents.');
     }
 
     const targetId = layerId ?? parentDocument.activeLayerId;
@@ -4565,7 +4565,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
-      throw new FileOpenRefusal('Open a document before replacing layer contents.');
+      throw new FileOpenRefusal('Open or create a document before replacing layer contents.');
     }
 
     if (!isSupportedImageFile(file) || isPhotoshopFileCandidate(file)) {
