@@ -20,6 +20,7 @@ export const ASK_SET_PROJECT_LOOK_COPY = {
   checksFailed: 'The look needs at least three passing samples before it can be saved.',
   changed: 'The set or project changed. Open Save as Look again to review it.',
   readFailed: 'Couldn’t prepare the look for review.',
+  unreadableLook: 'The look can’t be saved: this project has a saved look that couldn’t be read.',
   retryPrepare: 'Try Again',
   nameRequired: 'Name the look first.',
   failed: 'The look could not be saved. Try again.',

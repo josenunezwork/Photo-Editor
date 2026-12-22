@@ -40,6 +40,7 @@ import type { GeneralImageCollectionBudgets } from '@/lib/automation/generalImag
 import { createCollectionFilesystem } from '@/lib/automation/generalImage/collection/collectionFilesystem';
 import { createCollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { downloadBlob } from '@/lib/export/encode';
@@ -135,6 +136,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const [retry, setRetry] = useState<Readonly<{ snapshot: GeneralImageCollectionSnapshot; item: GeneralImageCollectionItemSnapshot; review: Awaited<ReturnType<typeof delivery.prepareRetry>> }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const noteUnreadable = useCallback(() => { if (mounted.current) setNotice(COPY.someUnreadable); }, []);
   const pending = useRef<AbortController | null>(null);
   const [revisionParent, setRevisionParent] = useState<GeneralImageCollectionSnapshot | null>(null);
   const subset = useRef<CollectionRepairSubset | null>(null), subsetAbort = useRef<AbortController | null>(null);
@@ -168,14 +170,14 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     let cancelled = false;
     preparedReference.current?.release(); preparedReference.current = null; setReferencePreview(null); setReferenceAvailable(false); setMethods([]); setMethodKey(''); setSampleTrial(false); setNumericRepair(false); setHistory([]);  registry.current.clear(); setCensus([]); setIntakeProgress({ checked: 0, total: 0 });
     if (!projectId) return;
-    void Promise.all([(preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)), store.list(projectId)]).then(([library, jobs]) => { if (!cancelled) { if (library.status === 'ready') setMethods(library.methods); setHistory(jobs); } }, () => { if (!cancelled) setError(COPY.error); });
+    void Promise.all([(preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)), store.list(projectId, noteUnreadable)]).then(([library, jobs]) => { if (!cancelled) { if (library.status === 'ready') setMethods(library.methods.filter(item => !lookHasUnreadableVersion(library, item.methodId))); setHistory(jobs); } }, () => { if (!cancelled) setError(COPY.error); });
     return () => { cancelled = true; };
-  }, [projectId, clearSubset]);
+  }, [projectId, clearSubset, noteUnreadable]);
 
   useEffect(() => {
     let cancelled = false;
     if (inactive || !projectId) return;
-    void (preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)).then(library => { if (!cancelled && !inactiveRef.current && library.status === 'ready') setMethods(library.methods); });
+    void (preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)).then(library => { if (!cancelled && !inactiveRef.current && library.status === 'ready') setMethods(library.methods.filter(item => !lookHasUnreadableVersion(library, item.methodId))); });
     return () => { cancelled = true; };
   }, [projectId, inactive, methodLibraryRefreshToken, status?.methodPreparedReference]);
   useEffect(() => {
@@ -290,7 +292,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     let admission: CollectionEditionSubsetLink | null = null;
     try {
       const library = await (preparedCapability.current ? listProjectMethods(project, preparedCapability.current) : listProjectMethods(project));
-      if (!current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle) || library.status !== 'ready' || !library.methods.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest)) throw new Error('stale');
+      if (!current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle) || library.status !== 'ready' || lookHasUnreadableVersion(library, method.methodId) || !library.methods.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest)) throw new Error('stale');
       const freshTicket = await store.captureProjectTicket(project, library.fence);
       if (!freshTicket || !current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle)) throw new Error('stale');
       const prepared = await prepareCollectionManifest({ census, method, status, values, goal, criteria: criteria.split('\n').map(text => text.trim()).filter(Boolean).length ? criteria.split('\n').map(text => text.trim()).filter(Boolean) : [goal.trim()], sharePreviews, shareImageService: shareImages, numericRepair, preparedReference: preparedReference.current ?? undefined, sampleTrial, sampleRegistry: registry.current, current: { signal: request.signal, isCurrent: () => current(request, project) }, onSamplePrepared: (asset: GeneralImageCollectionPreparedSelectionSheet) => { releaseSample(); sampleSheet.current = asset; }, budgets: { ...budgets, imageMicros: method.definition.artifact.kind === 'image-service' ? budgets.imageMicros : 0 } });
@@ -434,7 +436,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       await controller?.stop(); delivery.revoke(); registry.current.clear();
       if (!mounted.current) return;
       controllerRef.current = null; setController(null); setView(null); setReopened(null); setInspected(null); setRetry(null); setNotice(null); setCensus([]); setIntakeProgress({ checked: 0, total: 0 }); setReattached(false); setDestinationReady(false); setSampleTrial(false); setNumericRepair(false); setSharePreviews(false); setShareImages(false); setError(null);
-      try { setHistory(await store.list(projectId)); } catch { if (mounted.current) setError(COPY.error); }
+      try { setHistory(await store.list(projectId, noteUnreadable)); } catch { if (mounted.current) setError(COPY.error); }
     } finally { endBusy(token); }
   }
   async function deliverRetained() {
@@ -464,7 +466,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       if (!removed) throw new Error('busy');
       if (mounted.current) {
         releaseReference(); registry.current.clear();  controllerRef.current = null; setController(null); setView(null); setReopened(null); setInspected(null); setRetry(null); setConfirmDelete(false); setSampleTrial(false); setNumericRepair(false); setCensus([]); setIntakeProgress({ checked: 0, total: 0 }); setDestinationReady(false); setReattached(false);
-        setHistory(await store.list(original.fence.projectId));
+        setHistory(await store.list(original.fence.projectId, noteUnreadable));
       }
     } catch { if (mounted.current) setError(COPY.error); }
     finally { endBusy(token); }

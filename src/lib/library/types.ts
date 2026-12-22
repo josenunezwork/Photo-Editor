@@ -97,15 +97,21 @@ export interface LibraryDocumentRef {
   /**
    * Local-only product identity matched from a shop product list CSV. Optional so
    * existing records load unchanged and older builds ignore it; excluded from
-   * Cloud backup (`toSyncableProject`) and `.gimpshoproj` archives.
+   * Cloud backup (`toSyncableProject`), carried by `.gimpshoproj` backups.
    */
   product?: LibraryDocumentProductMetadata;
   /**
    * Local-only manual family assignment when a person moves a photo between
    * product families or marks it as loose in the grouped grid view. Excluded
-   * from Cloud and portable allowlists so manual grouping never uploads.
+   * from the Cloud allowlist so manual grouping never uploads; carried by
+   * `.gimpshoproj` backups, which the person makes and keeps.
    */
   productFamily?: LibraryProductFamilyOverride;
+  /**
+   * Local-only: which shot of its product this photo is, an id in the project's shot list. Read through `photoShotId`
+   * (`products-lazy/productSheet.ts`); excluded from the Cloud allowlist, carried by `.gimpshoproj` backups.
+   */
+  shot?: string;
   /**
    * Local-only lowercase hex SHA-256 of the raw ingested file bytes, used to
    * recognize re-dropped identical files without duplicating them. Optional so
@@ -391,6 +397,30 @@ export interface LibraryProject {
   sync?: LibraryProjectSyncMeta;
   /** The desktop folder grant this project was imported from. Local-only; never on the web. */
   folderSource?: LibraryProjectFolderSource;
+  /**
+   * Products and the shot list: excluded from the Cloud allowlist, carried by `.gimpshoproj` backups. Other builds may
+   * have written it, so read it only through `readProductSheet`, never directly.
+   */
+  productSheet?: LibraryProductSheet;
+}
+
+/** What a person says about the products of a project. `products` rows and `shots` are checked one by one when read. */
+export interface LibraryProductSheet {
+  readonly version: 1;
+  /** Absent while the project uses the default shot list. */
+  readonly shots?: readonly LibraryProductShot[];
+  readonly products: readonly LibraryProductDetails[];
+}
+
+export interface LibraryProductShot { readonly id: string; readonly label: string }
+
+export interface LibraryProductDetails {
+  /** The family id its photos store in `productFamily`; a listed product without photos has one no photo stores yet. */
+  readonly id: string;
+  readonly name: string;
+  readonly code?: string;
+  readonly variant?: string;
+  readonly note?: string;
 }
 
 /** A project's desktop folder grant and the folder's display name. */

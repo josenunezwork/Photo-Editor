@@ -598,7 +598,7 @@ function isDenseStringArray(value: unknown): value is readonly string[] {
   return true;
 }
 
-function projectBriefStorageError(value: unknown): string | null {
+export function projectBriefStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return 'Cannot store a malformed library project brief.';
@@ -630,7 +630,7 @@ function projectBriefStorageError(value: unknown): string | null {
   return null;
 }
 
-function projectDecisionsStorageError(value: unknown): string | null {
+export function projectDecisionsStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!Array.isArray(value)) return 'Cannot store a malformed library project decision ledger.';
   if (value.length > MAX_LIBRARY_PROJECT_DECISIONS) {

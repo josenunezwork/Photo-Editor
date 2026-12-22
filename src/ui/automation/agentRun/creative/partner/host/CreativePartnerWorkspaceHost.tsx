@@ -5,7 +5,7 @@ import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
-import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
+import { requestProjectInstructions, requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
@@ -35,6 +35,7 @@ import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/pro
 import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
+import { AskProjectInstructions } from './AskProjectInstructions';
 import { AskProjectSave } from './AskProjectSave';
 import { AskConversationNotSaved, askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
@@ -459,12 +460,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const projectControls = (kept: boolean) => project && (projectSaveLine || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
     <AskProjectPinnedRow row={pinnedRowFor(kept)} onReturnToProject={returnToProject} />
     {projectSaveLine ? <p className="text-[11px] text-secondary">{projectSaveLine}</p> : null}
-    {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="inline-flex h-6 w-fit items-center rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary">{ASK_PROJECT_COPY.following}</span>
-      {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
-      {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
-      {rules.noted.length ? <details><summary className="focus-ring -mx-1.5 cursor-pointer rounded px-1.5 py-0.5 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.noted}</summary><ul>{rules.noted.map((line, index) => <li key={index}>{line}</li>)}</ul></details> : null}
-    </div> : null}
-
+    {project.brief ? <AskProjectInstructions onEdit={() => { requestProjectInstructions(project.id); returnToProject(project.id); }} rules={rules} /> : null}
   </div> : null;
   const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null,
     threadKey: projectKey,

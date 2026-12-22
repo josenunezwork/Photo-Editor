@@ -104,15 +104,16 @@ it('says how many photos a stopped run never reached, and why a run whose projec
   expect(within(row('orphan')).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
 });
 
-it('shows finished recorded steps by their outcome alone: no full progress bar and no sentence said twice', () => {
+it('shows ended recorded steps as one compact line: no progress bar and no sentence said twice', () => {
   const steps = run('steps', 1_000, { kind: 'project-batch-v1', done: 9 });
   open([steps]);
   expect(within(row('steps')).queryByRole('progressbar')).toBeNull();
-  expect(within(row('steps')).getAllByText('Done: 9 processed')).toHaveLength(1);
+  expect(within(row('steps')).getAllByText('9 done')).toHaveLength(1);
   expect(within(row('steps')).getByText(whenText(1_000))).toBeTruthy();
   cleanup();
   open([{ ...steps, status: 'cancelled', outcome: { kind: 'cancelled', completedAt: 1_000, reason: null } } as AutomationJobRecord]);
-  expect(within(row('steps')).getByRole('progressbar')).toBeTruthy();
+  expect(within(row('steps')).getByText('Stopped · 9 done')).toBeTruthy();
+  expect(within(row('steps')).queryByRole('progressbar')).toBeNull();
 });
 
 it('names the project on recorded steps too, and keeps the solid button for runs that need you', () => {
@@ -131,7 +132,7 @@ it('puts a Look’s few actions straight in More, with how long the run took', (
   const look = { ...run('look', 100_000), attempts: [{ status: 'succeeded', number: 1, ownerId: 'tab', fencingEpoch: 1, startedAt: 10_000, endedAt: 100_000, error: null }] } as unknown as AutomationJobRecord;
   open([look]);
   const more = row('look').querySelector<HTMLElement>('[data-automation-job-more]')!;
-  expect(more.hasAttribute('data-automation-job-more-inline')).toBe(true);
+  expect(more.hasAttribute('data-details-inline')).toBe(true);
   expect(within(more).getByRole('button', { name: ACTIVITY_COPY.openProject }).closest('details')).toBe(more);
   expect(within(more).getByRole('button', { name: ACTIVITY_COPY.moreActions }).closest('details')).toBe(more);
   expect(within(more).getByText(/ · took 1 min 30 s$/u)).toBeTruthy();
