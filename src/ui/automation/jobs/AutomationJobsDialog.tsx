@@ -1407,7 +1407,10 @@ function JobRow({
             type="button"
           >
             <Square aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
+            {/* Only a running run shows "Stopping…", so only its button keeps room for it. */}
+            {job.status === 'running'
+              ? <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
+              : 'Stop'}
           </button>
         ) : null}
       </div>
@@ -3448,12 +3451,12 @@ export function AutomationJobsDialog({
             {!loading && !error && (jobCount > 0 || exportRows.length > 0) ? (
               <>
                 {activityCounts.length > 0 && !(activeCount === 1 && activityCounts.length === 1) ? (
-                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary first:mt-0" aria-label="Activity summary">
+                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary [.sr-only:first-child+&]:mt-0" aria-label="Activity summary">
                     {activityCounts.map(label => <p className="rounded-full bg-control-fill px-2.5 py-1 tabular-nums" key={label}>{label}</p>)}
                   </section>
                 ) : null}
                 <section
-                  className="mt-4 space-y-5 first:mt-0 empty:hidden"
+                  className="mt-4 space-y-5 empty:hidden [.sr-only:first-child+&]:mt-0"
                   aria-label={ACTIVITY_COPY.title}
                 >
                   {sections
@@ -3489,7 +3492,7 @@ export function AutomationJobsDialog({
                     </Fragment>)}
                 </section>
                 <section
-                  className="mt-4 space-y-5 [:empty:first-child+&]:mt-0"
+                  className="mt-4 space-y-5 [.sr-only:first-child+:empty+&]:mt-0"
                   aria-label="Automation history"
                 >
                   {sections
