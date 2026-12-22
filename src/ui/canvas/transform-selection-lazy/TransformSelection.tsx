@@ -1,0 +1,228 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+
+import {
+  resizeSelectionTransform,
+  selectionOutlinePath,
+  selectionTransformBox,
+  selectionTransformContains,
+  selectionTransformIsIdentity,
+  selectionTransformPoint,
+  transformSelectionMask,
+  turnSelectionTransform,
+  type DocumentPoint,
+  type SelectionTransformBox,
+  type SelectionTransformHandle,
+} from '@/lib/selection/transformSelection';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import type { Selection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
+import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { closeTransformSelection } from '@/ui/canvas/transformSelectionState';
+import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
+
+const HANDLES: readonly SelectionTransformHandle[] = [
+  { hx: -1, hy: -1 }, { hx: 1, hy: -1 }, { hx: 1, hy: 1 }, { hx: -1, hy: 1 },
+  { hx: 0, hy: -1 }, { hx: 1, hy: 0 }, { hx: 0, hy: 1 }, { hx: -1, hy: 0 },
+];
+const HANDLE_REACH_PX = 12;
+/** Below this many screen pixels a side has no room for its middle handle beside the corners. */
+const SIDE_HANDLE_MIN_PX = 48;
+const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent px-2.5 text-[12px] font-medium ';
+
+type Grip = { readonly kind: 'move' } | { readonly kind: 'turn' } | { readonly kind: 'handle'; readonly handle: SelectionTransformHandle };
+interface Drag { readonly grip: Grip; readonly box: SelectionTransformBox; readonly from: DocumentPoint }
+
+export interface TransformSelectionProps {
+  /** Seats the bar where the selection's own readout stood. */
+  readonly barClassName: string;
+  /** Held Space pans, so the overlay lets the press through. */
+  readonly spacePressedRef: RefObject<boolean>;
+}
+
+/** Select ▸ Transform Selection: a box around the outline that moves, scales and turns it. Pixels never change. */
+export function TransformSelection(props: TransformSelectionProps) {
+  const selection = useEditorStore((state) => state.document?.selection ?? null);
+  const [source] = useState(selection);
+  const activeTool = useEditorStore((state) => state.activeTool);
+  const [openedWith] = useState(activeTool);
+  // Undo, another command, another tab or another tool ends it: this box describes a selection that is gone.
+  const current = source?.bounds != null && selection === source && activeTool === openedWith;
+  useEffect(() => { if (!current) closeTransformSelection(); }, [current]);
+  return current ? <TransformSelectionBox {...props} source={source} /> : null;
+}
+
+function TransformSelectionBox({ barClassName, spacePressedRef, source }: TransformSelectionProps & { readonly source: Selection }) {
+  const bounds = source.bounds!;
+  const viewport = useEditorStore((state) => state.viewport);
+  const [box, setBox] = useState(() => selectionTransformBox(bounds));
+  const [hover, setHover] = useState<Grip>({ kind: 'move' });
+  const [outside, setOutside] = useState(false);
+  const drag = useRef<Drag | null>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const outline = useMemo(() => selectionOutlinePath(source), [source]);
+
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    overlay?.focus({ preventScroll: true });
+    // Hand focus to the canvas as this leaves, so the editor's keys go on working.
+    return () => {
+      const active = globalThis.document.activeElement;
+      if (!active || active === globalThis.document.body || active.closest('[data-transform-selection]')) {
+        globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  // The menu that opened this hands focus back to its own button a moment later; take it again once.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      if (!globalThis.document.activeElement?.closest('[data-transform-selection]')) overlayRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  const change = (next: SelectionTransformBox) => { setBox(next); setOutside(false); };
+  const apply = () => {
+    if (selectionTransformIsIdentity(bounds, box)) { closeTransformSelection(); return; }
+    const result = transformSelectionMask(source, box);
+    if (!result.bounds) { setOutside(true); return; }
+    useEditorStore.getState().setSelectionDirect(result, COPY.history);
+    closeTransformSelection();
+  };
+
+  const toScreen = (point: DocumentPoint) => ({ x: viewport.panX + point.x * viewport.zoom, y: viewport.panY + point.y * viewport.zoom });
+  const toDocument = (event: PointerEvent<HTMLDivElement>): DocumentPoint => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: (event.clientX - rect.left - viewport.panX) / viewport.zoom, y: (event.clientY - rect.top - viewport.panY) / viewport.zoom };
+  };
+  const handles = HANDLES.filter(({ hx, hy }) => (hx !== 0 || box.w * viewport.zoom >= SIDE_HANDLE_MIN_PX)
+    && (hy !== 0 || box.h * viewport.zoom >= SIDE_HANDLE_MIN_PX));
+  const gripAt = (point: DocumentPoint): Grip => {
+    let nearest: SelectionTransformHandle | null = null;
+    let reach = HANDLE_REACH_PX;
+    for (const handle of handles) {
+      const at = selectionTransformPoint(box, handle.hx, handle.hy);
+      const distance = Math.hypot(at.x - point.x, at.y - point.y) * viewport.zoom;
+      if (distance <= reach) { nearest = handle; reach = distance; }
+    }
+    if (nearest) return { kind: 'handle', handle: nearest };
+    return { kind: selectionTransformContains(box, point) ? 'move' : 'turn' };
+  };
+  const cursorClass = hover.kind === 'move' ? 'cursor-move' : hover.kind === 'turn' ? 'cursor-transform-rotate'
+    : `cursor-resize-${(((Math.round((Math.atan2(hover.handle.hy, hover.handle.hx) + box.angle) * 180 / Math.PI / 15) * 15) % 180) + 180) % 180}`;
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || spacePressedRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const from = toDocument(event);
+    drag.current = { grip: gripAt(from), box, from };
+    setHover(drag.current.grip);
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const point = toDocument(event);
+    const held = drag.current;
+    if (!held) {
+      // The active tool's own hover (a wand preview, a brush ring) has no business under the box. A pan still passes.
+      if (event.buttons === 0) { event.stopPropagation(); setHover(gripAt(point)); }
+      return;
+    }
+    event.stopPropagation();
+    if (held.grip.kind === 'handle') {
+      change(resizeSelectionTransform(held.box, held.grip.handle, point, { proportional: event.shiftKey, fromCenter: event.altKey }));
+    } else if (held.grip.kind === 'turn') {
+      change(turnSelectionTransform(held.box, held.from, point, event.shiftKey));
+    } else {
+      // Whole pixels, like every other selection move, so a plain move leaves the mask's own values alone.
+      let dx = Math.round(point.x - held.from.x), dy = Math.round(point.y - held.from.y);
+      if (event.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
+      change({ ...held.box, cx: held.box.cx + dx, cy: held.box.cy + dy });
+    }
+  };
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    event.stopPropagation();
+    drag.current = null;
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const command = event.metaKey || event.ctrlKey;
+    // Space pans and Cmd with + − 0 1 zooms as ever; every other key would act on the photo under an open box.
+    if (event.key === ' ' || event.key === 'Tab' || (command && /^[-+=_01]$/u.test(event.key))) return;
+    if (event.target instanceof HTMLButtonElement && event.key === 'Enter') { event.stopPropagation(); return; }
+    if (event.nativeEvent.isComposing || event.key === 'Shift' || event.key === 'Alt') return;
+    event.stopPropagation();
+    const step = event.shiftKey ? 10 : 1;
+    const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    if (dx || dy) { event.preventDefault(); if (!drag.current) change({ ...box, cx: box.cx + dx, cy: box.cy + dy }); return; }
+    if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); if (!drag.current) change(selectionTransformBox(bounds)); return; }
+    if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !drag.current) apply(); return; }
+    if (event.key !== 'Escape') { if (command) event.preventDefault(); return; }
+    event.preventDefault();
+    // Escape in a drag takes back that drag alone, as it does for every other drag on the canvas.
+    if (drag.current) { change(drag.current.box); drag.current = null; return; }
+    closeTransformSelection();
+  };
+
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([hx, hy]) => toScreen(selectionTransformPoint(box, hx!, hy!)));
+  const degrees = Math.round(box.angle * 180 / Math.PI * 10) / 10;
+  const outlineMatrix = [
+    (corners[1]!.x - corners[0]!.x), (corners[1]!.y - corners[0]!.y),
+    (corners[3]!.x - corners[0]!.x), (corners[3]!.y - corners[0]!.y), corners[0]!.x, corners[0]!.y,
+  ].join(' ');
+  const size = dimensionText(Math.round(box.w), Math.round(box.h));
+
+  return (
+    <>
+      <div
+        aria-label={COPY.instructions}
+        className="absolute inset-0 z-[9] touch-none overflow-hidden outline-none"
+        data-transform-selection="box"
+        onKeyDown={onKeyDown}
+        onDoubleClick={(event) => { event.stopPropagation(); if (hover.kind === 'move') apply(); }}
+        onLostPointerCapture={() => { drag.current = null; }}
+        onPointerCancel={endDrag}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        ref={overlayRef}
+        role="group"
+        style={{ cursor: canvasCursor(cursorClass, { tool: null }) ?? (hover.kind === 'move' ? 'move' : 'default') }}
+        tabIndex={0}
+      >
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" fill="none">
+          <path d={outline} stroke="var(--canvas-ink-casing)" strokeWidth={3} transform={`matrix(${outlineMatrix})`} vectorEffect="non-scaling-stroke" />
+          <path d={outline} stroke="var(--canvas-ink)" strokeWidth={1.25} transform={`matrix(${outlineMatrix})`} vectorEffect="non-scaling-stroke" />
+          <polygon points={corners.map(({ x, y }) => `${x},${y}`).join(' ')} stroke="var(--canvas-ink-casing)" strokeWidth={3} />
+          <polygon points={corners.map(({ x, y }) => `${x},${y}`).join(' ')} stroke="var(--canvas-ink)" strokeDasharray="4 3" strokeWidth={1} />
+          {handles.map(({ hx, hy }) => {
+            const at = toScreen(selectionTransformPoint(box, hx, hy));
+            return (
+              <rect fill={HANDLE_FILL} height={8} key={`${hx},${hy}`} stroke="var(--canvas-ink)" strokeWidth={1.25}
+                transform={`rotate(${degrees} ${at.x} ${at.y})`} width={8} x={at.x - 4} y={at.y - 4} />
+            );
+          })}
+        </svg>
+      </div>
+      <div className={barClassName} data-transform-selection="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="flex min-h-7 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
+          <span className="shrink-0 text-muted">{COPY.title}</span>
+          <span className="numeric min-w-0 break-words text-secondary" data-transform-selection-readout="">
+            {degrees === 0 ? size : `${size} · ${degrees}°`}
+          </span>
+          <span className={outside ? 'text-warn' : 'sr-only'} role="status">{outside ? COPY.outside : ''}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'} onClick={closeTransformSelection} type="button">
+            {COPY.cancel}
+          </button>
+          <button className={BUTTON_CLASS + 'btn-solid bg-action text-on-action hover:bg-action-hover'} onClick={apply} type="button">
+            {COPY.apply}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}

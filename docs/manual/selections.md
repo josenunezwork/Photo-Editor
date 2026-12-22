@@ -36,7 +36,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
+| **Select** menu | All, None, Reselect, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Transform Selection, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
@@ -219,23 +219,40 @@ as `feather N px`, and what a stored selection carries when you save it.
 
 ## The Select menu
 
-### All, None, Invert
+### All, None, Reselect, Invert
 
 | Command | Shortcut | Effect |
 | --- | --- | --- |
 | **Select ▸ All** | **Cmd/Ctrl+A** | Sets every pixel to fully selected. History: `Select all` |
 | **Select ▸ None** | **Cmd/Ctrl+D** | Clears the selection entirely (back to unrestricted). History: `Select none` |
+| **Select ▸ Reselect** | **Shift+Cmd/Ctrl+D** | Brings back the last selection you let go of, exactly as it was. History: `Reselect` |
 | **Select ▸ Invert** | **Shift+Cmd/Ctrl+I** | Replaces each value with `1 − value`. History: `Invert selection` |
 
-All three are disabled without an open document, and **Invert** is off while nothing is selected. The
+All four are disabled without an open document, and **Invert** is off while nothing is selected. **Reselect** is
+on while nothing is selected and the last selection you dropped in this document still fits it; one is kept,
+until you close or reload the app. The
 shortcuts are ignored while a text field has focus.
 
 Inverting a full **Select All** produces an *empty* selection. A plain click with Marquee or Lasso lets it go. See [What can go wrong](#what-can-go-wrong).
 
+### Transform Selection
+
+Puts a box around the outline so you can place it by hand. Only the selection changes, never the photo.
+
+- Drag inside the box to move it, a handle to scale it, and outside the box to turn it.
+- While scaling, **Shift** keeps the proportions and **Alt/Option** scales from the center. While turning, **Shift**
+  holds to steps of 15°. While moving, **Shift** keeps to one axis.
+- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** puts it back where it started.
+- **Enter**, a double-click inside or **Apply** commits one History step, `Transform selection`. **Esc** or
+  **Cancel** leaves the selection as it was, and so does changing tools.
+
+Soft edges stay soft. Whatever lands outside the photo is cut off when you apply, and a box that is wholly off
+the photo cannot be applied.
+
 ### Feather…, Grow…, Shrink…, Border…
 
 These four open **Refine Selection**, a small nonmodal panel beside the canvas. Choose an adjustment
-and a **Radius** (0–1024). The panel remembers each adjustment's radius during this visit. Editing
+and a **Radius** (0–1024; the slider covers the first 100 px, and larger values are typed). The panel remembers each adjustment's radius during this visit. Editing
 the radius does not change the selection. **View** shows the expected result on the canvas as **Marching Ants**,
 **Overlay**, **On Black**, **On White** or **Black and White**. **Expected size and position** gives
 its bounds. For example, Grow 8 px on a 240 × 180 px selection at
@@ -351,9 +368,10 @@ While Quick Mask is on:
 - Marching ants for the committed selection are not drawn — the tint replaces them. Wand and Color
   Range *previews* still draw their outlines.
 - **Brush**, **Pencil**, and **Eraser** paint the selection mask instead of any layer:
-  - White paints selection in, black paints it out, mid-grays paint partial coverage. The value used
-    is the sRGB luma of the current foreground color.
-  - The eraser always removes coverage, whatever the foreground color is.
+  - White paints selection in and black paints it out. The swatches are pure white and black while Quick Mask is
+    on, starting with white, and your painting colors come back when you leave. **Select** and **Remove** in the
+    options bar, or **X**, switch between them. Lower **Opacity** or **Flow** paints partial coverage.
+  - The eraser always removes coverage, whichever color is in front.
   - Brush size, hardness, opacity, flow, spacing, smoothing, and custom brush tips all apply.
   - The stroke is not clipped by the selection it is editing, and it works even when the active
     layer is locked, is a group, or does not exist.
@@ -575,6 +593,9 @@ Coverage: 38214 px weighted (0.3%)
 its pixel count. On success the toast reads "Copied selection status"; with no selection, "Make a
 selection before copying selection status".
 
+The outline runs where coverage crosses one half. A selection that never reaches it, such as one light Quick Mask
+stroke, is active with no outline, and the HUD says "less than half selected, so no outline".
+
 The **marching ants** outline is extracted once per mask, viewport, and canvas-size change, then
 animated. Above a fixed complexity budget the app switches to a faithful, visible-resolution raster
 boundary (capped at 4,000,000 screen pixels) rather than drawing an unbounded path or misrepresenting
@@ -667,6 +688,7 @@ canvas. **Esc** also cancels a drag in progress.
 | Magic Wand | **W** |
 | Select all | **Cmd/Ctrl+A** |
 | Deselect | **Cmd/Ctrl+D** |
+| Bring back the last selection | **Shift+Cmd/Ctrl+D** |
 | Invert selection | **Shift+Cmd/Ctrl+I** |
 | Toggle Quick Mask | **Shift+Q** |
 | Mask or pixel alpha to selection (without switching layer) | **Cmd/Ctrl-click** the mask or pixel thumbnail |
@@ -681,7 +703,7 @@ canvas. **Esc** also cancels a drag in progress.
 | Search Commands | **Cmd/Ctrl+K** |
 
 **Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,
-Select none, Invert selection, Quick mask, and the mask thumbnail gestures; **Tools** holds
+Select none, Reselect, Invert selection, Quick mask, and the mask thumbnail gestures; **Tools** holds
 the four tool keys; **Edit** holds Cut pixels; **Canvas and Pointer** holds Enter and Esc; and
 **Search Commands** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
 keys live in this table.
