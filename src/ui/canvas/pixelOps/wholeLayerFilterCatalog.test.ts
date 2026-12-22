@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+import { historyIconForCommand } from '@/state/history';
 
 /**
  * The whole-layer filter catalogue split in two when GR1 Lane H moved the kernels into the Worker
@@ -30,6 +31,15 @@ describe('the whole-layer filter tables agree', () => {
       expect(entry.label, `${method} label`).toBeTruthy();
       expect(entry.successMsg, `${method} successMsg`).toBeTruthy();
       expect(entry.noLayerMsg, `${method} noLayerMsg`).toBeTruthy();
+    }
+  });
+
+  it('says the plain words the menu row shows, never the algorithm name behind them', () => {
+    // A person who picks Remove Specks… must not read "Median filter" in History or in the toast.
+    const algorithm = /adaptive|CLAHE|quanti[sz]|superpixel|XDoG|non-local|retinex|MSRCR|anisotropic|voronoi|kuwahara|variation|median/iu;
+    for (const [method, entry] of Object.entries(WHOLE_LAYER_FILTER_CATALOG)) {
+      expect([entry.label, entry.successMsg, entry.noLayerMsg].join(' '), method).not.toMatch(algorithm);
+      expect(historyIconForCommand({ label: entry.label, do: () => {}, undo: () => {} }), `${method} icon`).toBe('adjustment');
     }
   });
 

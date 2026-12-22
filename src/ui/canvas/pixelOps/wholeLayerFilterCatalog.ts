@@ -13,7 +13,7 @@
  * on one side and not the other fails there rather than at runtime with an undefined label.
  */
 export interface WholeLayerFilterCatalogEntry {
-  /** History-row label, before `photoActionHistoryLabel` appends any non-default parameters. */
+  /** History-row label in the words the menu row shows (`plainMenuLabels.ts`), before `photoActionHistoryLabel` appends any non-default parameters. */
   readonly label: string;
   readonly successMsg: string;
   readonly noLayerMsg: string;
@@ -21,8 +21,8 @@ export interface WholeLayerFilterCatalogEntry {
 
 export const WHOLE_LAYER_FILTER_CATALOG = {
   adaptiveEqualize: {
-    label: 'Adaptive equalize',
-    successMsg: 'Adaptive contrast applied',
+    label: 'Local contrast',
+    successMsg: 'Local contrast applied',
     noLayerMsg: 'Select an unlocked raster layer to equalize.',
   },
   dehazeImage: {
@@ -41,9 +41,9 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select an unlocked raster layer to sort.',
   },
   quantizeColors: {
-    label: 'Quantize colors',
-    successMsg: 'Color quantization applied.',
-    noLayerMsg: 'Select an unlocked raster layer to quantize.',
+    label: 'Reduce colors',
+    successMsg: 'Colors reduced',
+    noLayerMsg: 'Select an unlocked raster layer to reduce its colors.',
   },
   ditherImage: {
     label: 'Floyd–Steinberg dither',
@@ -51,8 +51,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select an unlocked raster layer to dither.',
   },
   superpixelMosaic: {
-    label: 'Superpixel mosaic',
-    successMsg: 'Superpixel mosaic applied',
+    label: 'Cell mosaic',
+    successMsg: 'Cell mosaic applied',
     noLayerMsg: 'Select an unlocked raster layer to abstract.',
   },
   lowPolyImage: {
@@ -62,32 +62,32 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
   },
   inkSketch: {
     label: 'Ink sketch',
-    successMsg: 'Ink sketch (XDoG) applied',
+    successMsg: 'Ink sketch applied',
     noLayerMsg: 'Select an unlocked raster layer to ink.',
   },
   denoiseImage: {
-    label: 'Non-local means denoise',
+    label: 'Denoise',
     successMsg: 'Denoise applied',
     noLayerMsg: 'Select an unlocked raster layer to denoise.',
   },
   retinexImage: {
-    label: 'Retinex',
-    successMsg: 'Retinex (MSRCR) applied',
-    noLayerMsg: 'Select an unlocked raster layer for Retinex.',
+    label: 'Even out lighting',
+    successMsg: 'Lighting evened out',
+    noLayerMsg: 'Select an unlocked raster layer to even out its lighting.',
   },
   anisotropicSmooth: {
-    label: 'Anisotropic diffusion',
-    successMsg: 'Edge-preserving smoothing applied',
+    label: 'Edge-preserving smooth',
+    successMsg: 'Edge-preserving smooth applied',
     noLayerMsg: 'Select an unlocked raster layer to smooth.',
   },
   stippleImage: {
     label: 'Stipple',
-    successMsg: 'Stipple (weighted Voronoi) applied',
+    successMsg: 'Stipple applied',
     noLayerMsg: 'Select an unlocked raster layer to stipple.',
   },
   oilPaintImage: {
-    label: 'Anisotropic Kuwahara',
-    successMsg: 'Painterly (anisotropic Kuwahara) applied',
+    label: 'Painterly',
+    successMsg: 'Painterly applied',
     noLayerMsg: 'Select an unlocked raster layer to paint.',
   },
   halftoneImage: {
@@ -113,8 +113,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select an unlocked raster layer for the normal map.',
   },
   tvDenoise: {
-    label: 'Total variation denoise',
-    successMsg: 'Total-variation denoise applied',
+    label: 'Flatten noise',
+    successMsg: 'Noise flattened',
     noLayerMsg: 'Select an unlocked raster layer to denoise.',
   },
   crosshatchImage: {
@@ -123,8 +123,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select an unlocked raster layer to sketch.',
   },
   medianDenoise: {
-    label: 'Median filter',
-    successMsg: 'Median filter applied',
+    label: 'Remove specks',
+    successMsg: 'Specks removed',
     noLayerMsg: 'Select an unlocked raster layer to filter.',
   },
   pixelArtImage: {
