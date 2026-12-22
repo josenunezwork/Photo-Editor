@@ -17,6 +17,19 @@ import { applySelectionEdit } from './selectionEdit';
 
 const initial = useEditorStore.getState();
 
+const grayTiles = new Map<string, Uint8Array>();
+/** Opaque RGBA bytes of one grey, shared: the 24 MP tests compare hundreds of megabytes of them. Do not write to it. */
+function grayTile(length: number, value: number): Uint8Array {
+  const key = `${length}:${value}`;
+  let tile = grayTiles.get(key);
+  if (!tile) {
+    tile = new Uint8Array(length).fill(value);
+    for (let alpha = 3; alpha < length; alpha += 4) tile[alpha] = 255;
+    grayTiles.set(key, tile);
+  }
+  return tile;
+}
+
 function setup() {
   const document = createBlankDocument(6000, 4000);
   const layer = activeLayerOf(document)!;
@@ -172,7 +185,7 @@ describe('selection edit history', () => {
       glY: 4000 - rect.y - rect.height,
       storage: 'rgba8' as const,
       role: 'resource-mask' as const,
-      data: new Uint8Array(rect.width * rect.height * 4).map((_byte, index) => (index % 4 === 3 ? 255 : value)),
+      data: grayTile(rect.width * rect.height * 4, value).slice(),
     });
     capture.mockImplementation((_id, _kind, _before, _after, rects) => {
       inFlight += 1;
@@ -225,7 +238,7 @@ describe('selection edit history', () => {
     expect([undoId, undoKind]).toEqual([layer.id, 'mask']);
     expect(undoDesired).toHaveLength(384);
     const gray = (entries: ReadonlyArray<{ data: Uint8Array }>, value: number) =>
-      entries.every((entry) => entry.data.every((byte, index) => byte === (index % 4 === 3 ? 255 : value)));
+      entries.every((entry) => Buffer.compare(entry.data, grayTile(entry.data.length, value)) === 0);
     expect(gray(undoDesired, 0)).toBe(true);
     expect(gray(undoCurrent!, 255)).toBe(true);
     expect(gray(redoDesired!, 255)).toBe(true);
@@ -276,8 +289,8 @@ describe('selection edit history', () => {
     redo();
     const [[, , undoDesired], [, , redoDesired]] = checkedRestore.mock.calls as Array<[string, string, Array<{ data: Uint8Array }>]>;
     expect(undoDesired).toHaveLength(384);
-    expect(undoDesired.every((entry) => entry.data.every((byte, index) => byte === (index % 4 === 3 ? 255 : 0)))).toBe(true);
-    expect(redoDesired!.every((entry) => entry.data.every((byte) => byte === 255))).toBe(true);
+    expect(undoDesired.every((entry) => Buffer.compare(entry.data, grayTile(entry.data.length, 0)) === 0)).toBe(true);
+    expect(redoDesired!.every((entry) => Buffer.compare(entry.data, grayTile(entry.data.length, 255)) === 0)).toBe(true);
   });
 
   it('stops submitting mask tile reads and cancels every open read when the document changes', () => {
