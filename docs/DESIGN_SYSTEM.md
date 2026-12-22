@@ -376,6 +376,21 @@ the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tel
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
 Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberately different radius is wanted.
 
+## Icons
+
+One hand: outline icons on a square grid with round caps and joins, in `currentColor` only.
+
+- **Weight** is measured in screen pixels, not grid units: 1.25 px at 12 px and below, 1.5 px from 14 to 20 px, 1.75 px
+  from 24 px. `.lucide` in `src/index.css` applies it, so a `strokeWidth` prop on an icon has no effect. The Ask glyphs
+  use the same weights (`ASK_GLYPH_STROKE_PX`).
+- **Size**: 14 px in rows, buttons and panels; 16 px in the tool rail and icon tiles; 12 px only beside 11 px text.
+- **Source**: `lucide-react`, except where its drawing closes up at 14 px or looks like a neighbour. Those are drawn in
+  `src/ui/icons/` with `createIcon`, on a 16-unit grid with line centers from 2.25 to 13.75, and keep the library's name.
+- **Silhouette first**: a tool is known by its outline. Solid ink marks the part that acts (a brush tip, a dropper bulb).
+- **One drawing per meaning.** Pairs differ by one stroke: `Eye`/`EyeOff`, `Lock`/`LockOpen`, `Link2`/`Unlink2`,
+  `RotateCcw`/`RotateCw`, `Maximize2`/`Minimize2`, `ChevronDown`/`ChevronUp`.
+- **Start-up**: only `startupIcons.ts` may be named by a start-up file; everything else there is loaded with its surface.
+
 ## Buttons
 
 One system, in `src/ui/primitives/buttonStyles.ts` (recipes) and `.btn` in `src/index.css` (states). The outlined box
