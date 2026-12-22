@@ -1017,6 +1017,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
+const NO_LAYER_SELECTED_REASON = 'Select a layer first';
 
 /** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
 const ROW_NAME_START_PX = 80;
@@ -1464,6 +1465,7 @@ export function LayersPanel() {
     && activeLayer
     && (activeLayer.clipToBelow || canLayerClipToBelow(document.layers, activeLayer.id)),
   );
+  const noSelectionReason = selectedLayerIds.length === 0 ? NO_LAYER_SELECTED_REASON : undefined;
   const clippingControlTooltip = !activeLayer
     ? 'Select a layer before changing clipping'
     : activeLayer.clipToBelow
@@ -2867,7 +2869,7 @@ export function LayersPanel() {
               label={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}
               launcherRef={photographicMergeWorkflow.launcherRef}
               onOpen={photographicMergeWorkflow.open}
-              tooltip={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}
             />
             {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
               <LayerWorkflowFallback
@@ -2894,7 +2896,7 @@ export function LayersPanel() {
               label={LAYER_NAMING_WORKFLOW_COPY.launcher}
               launcherRef={namingWorkflow.launcherRef}
               onOpen={namingWorkflow.open}
-              tooltip={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}
             />
             {namingWorkflow.presentation && !NamingWorkspace ? (
               <LayerWorkflowFallback
@@ -2919,7 +2921,7 @@ export function LayersPanel() {
               label={LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}
               launcherRef={alignmentWorkflow.launcherRef}
               onOpen={alignmentWorkflow.open}
-              tooltip={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
             />
             {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
               <LayerWorkflowFallback
@@ -2944,7 +2946,7 @@ export function LayersPanel() {
               label={LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}
               launcherRef={styleSelectionWorkflow.launcherRef}
               onOpen={styleSelectionWorkflow.open}
-              tooltip={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
             />
             {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
               <LayerWorkflowFallback
@@ -2970,7 +2972,7 @@ export function LayersPanel() {
               label={LAYER_CLIPPING_WORKFLOW_COPY.launcher}
               launcherRef={clippingWorkflow.launcherRef}
               onOpen={clippingWorkflow.open}
-              tooltip={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}
+              tooltip={document ? (activeLayer ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : NO_LAYER_SELECTED_REASON) : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}
             />
             {clippingWorkflow.presentation && !ClippingWorkspace ? (
               <LayerWorkflowFallback
