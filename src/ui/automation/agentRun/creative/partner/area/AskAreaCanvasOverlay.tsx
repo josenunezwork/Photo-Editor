@@ -650,7 +650,8 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.finding, area.hasArea, liveMode]);
 
-  // Entering Point or Brush starts the object finder on its way (chunk and model, once per session; askAreaSegmentation.ts)
+  // Entering Point or Brush starts the object finder on its way (once per session, and with no download unless the person
+  // has said yes to it; askAreaSegmentation.ts)
   // and, once it is on this device, encodes the photo ahead of the first mark. Hover in live mode never prefetches it.
   const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
     && typeof navigator !== 'undefined' && 'gpu' in navigator
@@ -786,7 +787,13 @@ export function AskAreaCanvasOverlay({
       setResolvingMark(null);
       if (object) setResolvedObject({ mark: brushMark, object });
     });
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      // A stroke that is gone (cleared, or its photo closed) must not leave the download question behind it. A stroke
+      // that is only covered keeps it: a request may be waiting on the same answer.
+      const doc = useEditorStore.getState().document;
+      if (!doc || resolveActiveAskArea(doc).featheredMask !== brushMark) cancelAskAreaBrushObjectResolution();
+    };
   }, [brushMark, previewsObject]);
   const findingObject = brushMark !== null && previewsObject && resolvingMark === brushMark;
   const objectMask = brushMark && previewsObject && resolvedObject?.mark === brushMark ? resolvedObject.object : null;

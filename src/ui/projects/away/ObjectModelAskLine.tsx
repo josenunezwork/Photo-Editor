@@ -12,6 +12,8 @@ export interface ObjectModelAskProps {
   readonly waiting?: number;
   /** The page's own `useObjectModelAsk()`, when it already holds one; otherwise the line reads its own. */
   readonly ask?: ObjectModelAskModel;
+  /** The question for another on-device model; its own `ask` carries that model's size. Defaults to the look model's. */
+  readonly question?: (megabytes: number) => string;
   /** Set where the person was stopped by the question: offers Not Now beside Download, which leaves everything as it was. */
   readonly onNotNow?: () => void;
   /** The model is here, so what the question held back can go on. Never starts it for the person. */
@@ -19,11 +21,12 @@ export interface ObjectModelAskProps {
 }
 
 /** The sentence and its one button, or null when there is nothing to say. Pure, so it is tested without a cache. */
-export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'offline' | 'megabytes' | 'progress'>, waiting?: number):
+export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'offline' | 'megabytes' | 'progress'>, waiting?: number,
+  question: (megabytes: number) => string = COPY.ask):
   { readonly text: string; readonly action: string | null } | null {
   switch (ask.state) {
     case 'ask':
-      return { text: waiting && waiting > 0 ? COPY.waiting(waiting, ask.megabytes) : COPY.ask(ask.megabytes), action: COPY.download };
+      return { text: waiting && waiting > 0 ? COPY.waiting(waiting, ask.megabytes) : question(ask.megabytes), action: COPY.download };
     case 'downloading':
       // Today's download line, as the suggested look shows it; before the first byte it reads 0%.
       return { text: CATALOGUE_LOOK_PROPOSAL_COPY.downloadingModel(ask.progress ?? { loaded: 0, total: SALIENT_OBJECT_MODEL_BYTES }), action: null };
@@ -46,8 +49,8 @@ function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
   return <ObjectModelAskLine {...props} model={useObjectModelAsk()} />;
 }
 
-function ObjectModelAskLine({ model, waiting, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
-  const view = objectModelAskView(model, waiting);
+function ObjectModelAskLine({ model, waiting, question, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
+  const view = objectModelAskView(model, waiting, question);
   const ready = model.state === 'on-device' || model.state === 'allowed';
   const latestReady = useRef(onReady);
   latestReady.current = onReady;

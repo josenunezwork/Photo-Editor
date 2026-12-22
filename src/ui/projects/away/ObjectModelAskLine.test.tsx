@@ -41,6 +41,11 @@ it('asks once with the size and one Download button, and the click downloads onc
   expect(ask.download).toHaveBeenCalledTimes(1);
 });
 
+it('asks for another model in that model’s own words and size', () => {
+  render(<ObjectModelAsk ask={model({ megabytes: 97 })} question={megabytes => `Ask needs ${megabytes} MB.`} />);
+  expect(screen.getByRole('status').textContent).toBe('Ask needs 97 MB.');
+});
+
 it('says how many new photos wait when they came by themselves', () => {
   render(<ObjectModelAsk ask={model({})} waiting={3} />);
   expect(screen.getByRole('status').textContent).toBe('3 new photos are waiting. The look needs a one-time 176 MB download first.');
