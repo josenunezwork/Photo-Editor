@@ -147,7 +147,7 @@ export function SaveProjectAsDialog({
   };
 
   const outcomeNeedsAttention = outcome !== null
-    && (outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review');
+    && (outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review' || Boolean(outcome.reason));
   const tone: DialogTone = outcomeNeedsAttention || Boolean(copyReason)
     ? 'warn'
     : outcome !== null
