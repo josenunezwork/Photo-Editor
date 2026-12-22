@@ -47,7 +47,7 @@ describe('photo right-click menu on a grid tile', () => {
     expect(host.rateFromMenu).toHaveBeenLastCalledWith(photo, 4);
     await open(); await user.click(await item(COPY.renameOne));
     expect(host.renameFromMenu).toHaveBeenCalledWith(photo);
-    await open(); await user.click(await item(COPY.menu.removeOne));
+    await open(); await user.click(await item(COPY.menu.remove));
     expect(host.removeFromMenu).toHaveBeenCalledWith(photo, target);
   });
 
@@ -56,7 +56,8 @@ describe('photo right-click menu on a grid tile', () => {
     const { host, tile } = renderTile({ targets: 3 });
     await user.pointer({ target: tile, keys: '[MouseRight]' });
     expect(await item(COPY.rename)).toBeTruthy();
-    expect(await item(COPY.menu.removeMany)).toBeTruthy();
+    expect(await item(COPY.renameMenu)).toBeTruthy();
+    expect(await item(COPY.menu.remove)).toBeTruthy();
     expect(host.menuTargets).toHaveBeenCalledWith(photo);
   });
 

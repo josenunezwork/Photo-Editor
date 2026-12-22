@@ -18,8 +18,9 @@ function Mark({ on }: { on: boolean }) {
   </span>;
 }
 
-function Label({ marked, children }: { marked?: boolean; children: ReactNode }) {
-  return <span className="flex min-w-0 items-center gap-2"><Mark on={marked === true} />{children}{marked === true ? <span className="sr-only">, {COPY.menu.current}</span> : null}</span>;
+/** `slot` false draws no mark column, for the menu that holds Rename alone. */
+function Label({ marked, slot = true, children }: { marked?: boolean; slot?: boolean; children: ReactNode }) {
+  return <span className="flex min-w-0 items-center gap-2">{slot ? <Mark on={marked === true} /> : null}{children}{marked === true ? <span className="sr-only">, {COPY.menu.current}</span> : null}</span>;
 }
 
 /**
@@ -43,26 +44,28 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   onRemove?: () => void;
   onOpenChange?: (open: boolean) => void;
 }) {
+  // Every row starts at one edge: rows without a mark keep its column while the menu has rows that can carry one.
+  const slot = Boolean(onFlag || onRate);
   return <ContextMenu.Root onOpenChange={onOpenChange}>
     <ContextMenu.Trigger asChild disabled={disabled}>{children}</ContextMenu.Trigger>
     <ContextMenu.Portal>
       <ContextMenu.Content className={CONTENT} data-project-photo-menu="">
         {onOpen ? <>
-          <ContextMenu.Item disabled={disabled || !canOpen} onSelect={() => onOpen()} className={ITEM}>{COPY.menu.open}<Hint keys="Enter" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled || !canOpen} onSelect={() => onOpen()} className={ITEM}><Label slot={slot}>{COPY.menu.open}</Label><Hint keys="Enter" /></ContextMenu.Item>
           <ContextMenu.Separator className={SEPARATOR} />
         </> : null}
         {onFlag ? <>
           <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}><Label marked={flag === 'pick'}>{COPY.menu.pick}</Label><Hint keys="P" /></ContextMenu.Item>
           <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}><Label marked={flag === 'reject'}>{COPY.menu.reject}</Label><Hint keys="X" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}><Label>{COPY.menu.clearFlag}</Label><Hint keys="U" /></ContextMenu.Item>
         </> : null}
         {onRate ? <ContextMenu.Sub>
           <ContextMenu.SubTrigger disabled={disabled} className={ITEM}>
-            <span>{COPY.menu.rating}{typeof rating === 'number' && rating > 0 ? COPY.menu.ratingNow(rating) : ''}</span><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <Label slot={slot}>{COPY.menu.rating}{typeof rating === 'number' && rating > 0 ? COPY.menu.ratingNow(rating) : ''}</Label><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
             <ContextMenu.SubContent className={CONTENT} sideOffset={2} alignOffset={-4}>
-              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label></ContextMenu.Item>
+              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label><Hint keys="0" /></ContextMenu.Item>
               {[1, 2, 3, 4, 5].map(value => <ContextMenu.Item key={value} disabled={disabled} onSelect={() => onRate(value)} className={ITEM}>
                 <Label marked={rating === value}>{COPY.menu.stars(value)}</Label><Hint keys={value.toString()} />
               </ContextMenu.Item>)}
@@ -71,11 +74,12 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
         </ContextMenu.Sub> : null}
         {onFlag || onRate ? <ContextMenu.Separator className={SEPARATOR} /> : null}
         <ContextMenu.Item disabled={disabled} onSelect={() => onRename()} className={ITEM}>
-          {many ? COPY.rename : COPY.renameOne}<Hint keys="F2" />
+          <Label slot={slot}>{many ? COPY.renameMenu : COPY.renameMenuOne}</Label><Hint keys="F2" />
         </ContextMenu.Item>
-        {onRemove ? <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={ITEM}>
-          {many ? COPY.menu.removeMany : COPY.menu.removeOne}
-        </ContextMenu.Item> : null}
+        {onRemove ? <>
+          <ContextMenu.Separator className={SEPARATOR} />
+          <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={ITEM + ' text-ai-error-raised'}><Label slot={slot}>{COPY.menu.remove}</Label></ContextMenu.Item>
+        </> : null}
       </ContextMenu.Content>
     </ContextMenu.Portal>
   </ContextMenu.Root>;
