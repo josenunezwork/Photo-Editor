@@ -1838,6 +1838,34 @@ describe('preset and specialist controls', () => {
     expect(undoDepth()).toBe(before + 2);
   });
 
+  it('shows the selected text layer\'s colour and style, and applies each as one History entry', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Committed text colour test'));
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Hello' }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, foregroundColor: '#aa0000', hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const undoLabels = () => useEditorStore.getState().history.undoStack.map((entry) => entry.label);
+    const before = undoLabels().length;
+
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const hex = screen.getByRole('textbox', { name: 'Hex' }) as HTMLInputElement;
+    expect(hex.value.toLowerCase()).toContain('336633');
+    fireEvent.change(hex, { target: { value: '#111111' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(layerText()?.color).toBe('#336633');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(layerText()?.color).toBe('#111111'));
+    expect(useEditorStore.getState().foregroundColor).toBe('#111111');
+    expect(undoLabels().slice(before)).toEqual(['Edit text']);
+
+    await user.click(screen.getByRole('combobox', { name: 'Type style preset' }));
+    await user.click(await screen.findByRole('option', { name: 'Caption' }));
+    expect(undoLabels().slice(before)).toEqual(['Edit text', 'Apply Caption text style']);
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('Caption');
+  });
+
   it('only sets the tool default when no text layer is selected', async () => {
     const user = userEvent.setup();
     renderReadyBar('text');

@@ -154,6 +154,9 @@ export function ToolOptionsBar() {
   const options = useEditorStore((state) => state.toolOptions);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const setTextContent = useEditorStore((state) => state.setTextContent);
+  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
+  // A pick for the selected text layer shows in the swatch and reaches the layer once, when the picker closes.
+  const [layerColorDraft, setLayerColorDraft] = useState<{ color: string; layerId: string } | null>(null);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
@@ -318,6 +321,7 @@ export function ToolOptionsBar() {
       letterSpacing: preset.patch.letterSpacing,
       lineHeight: preset.patch.lineHeight,
     });
+    if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => applyTextStylePreset(preset.id));
     updateToolOptions(textStylePatchToToolOptions(preset.patch));
     setForegroundColor(preset.patch.color);
     actions?.focusInlineText?.();
@@ -332,6 +336,9 @@ export function ToolOptionsBar() {
     if (!selectedTextLayer) return;
     inlineTextDraftAdmission(actions).runEdit(() => setTextContent(selectedTextLayer.id, patch));
   };
+  const displayedTextColor = inlineTextStyle?.color
+    ?? (selectedTextLayer && layerColorDraft?.layerId === selectedTextLayer.id ? layerColorDraft.color : selectedText?.color)
+    ?? foregroundColor;
   const displayedTextOptions = inlineTextStyle
     ? {
         ...options,
@@ -356,7 +363,7 @@ export function ToolOptionsBar() {
         }
       : options;
   const activeTextToolStyleId = textToolStylePresets.find((preset) => (
-    textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, inlineTextStyle?.color ?? foregroundColor)
+    textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
   ))?.id ?? 'manual';
 
   // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
@@ -991,7 +998,7 @@ export function ToolOptionsBar() {
       {activeTool === 'text' ? textToolControls({
           align: displayedTextOptions.textAlign,
           bold: displayedTextOptions.textBold,
-          color: inlineTextStyle?.color ?? foregroundColor,
+          color: displayedTextColor,
           content: options.textContent,
           fontFamily: displayedTextOptions.textFontFamily,
           fontSize: displayedTextOptions.textFontSize,
@@ -1014,8 +1021,19 @@ export function ToolOptionsBar() {
             actions?.focusInlineText?.();
           },
           onColorChange: (color) => {
+            if (selectedTextLayer) {
+              setLayerColorDraft({ color, layerId: selectedTextLayer.id });
+              return;
+            }
             actions?.updateInlineTextStyle?.({ color });
             setForegroundColor(color);
+          },
+          onColorClose: () => {
+            if (selectedTextLayer && layerColorDraft?.layerId === selectedTextLayer.id && layerColorDraft.color !== selectedText?.color) {
+              setForegroundColor(layerColorDraft.color);
+              applyToSelectedTextLayer({ color: layerColorDraft.color });
+            }
+            setLayerColorDraft(null);
           },
           onContentChange: (textContent) => updateToolOptions({ textContent }),
           onFontFamilyChange: (textFontFamily) => {
@@ -1678,6 +1696,7 @@ function textToolControls({
   onApplyStylePreset,
   onBoldChange,
   onColorChange,
+  onColorClose,
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
@@ -1704,6 +1723,7 @@ function textToolControls({
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
   onColorChange: (color: string) => void;
+  onColorClose: () => void;
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
@@ -1759,6 +1779,7 @@ function textToolControls({
           hideLabel
           label="Text color"
           onChange={onColorChange}
+          onOpenChange={(open) => { if (!open) onColorClose(); }}
           value={color}
         />,
       )}
