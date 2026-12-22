@@ -97,6 +97,7 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   expect(kit).toMatchObject({ name: 'Storefront A', swatches: ['#ffffff', '#f4f3ef'], lookName: 'Pure White' });
   expect(kit!.lookText).not.toContain('Catalogue One');
   expect(screen.getByText(COPY.lookLabel('Pure White'))).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Brand colors #ffffff, #f4f3ef' })).toBeTruthy();
 });
 
 it('deletes only after confirmation', async () => {

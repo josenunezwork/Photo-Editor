@@ -11,6 +11,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   unreadable: 'The editor couldn’t read your saved brand kits, so it won’t change them.',
   skipped: (count: number) => `${countNoun(count, 'kit')} from a newer version ${count === 1 ? 'is' : 'are'} kept but not shown.`,
   lookLabel: (name: string) => `Look: ${name}`,
+  kitColors: (swatches: readonly string[]) => `Brand colors ${swatches.join(', ')}`,
   newKit: 'New Brand Kit…',
   openFile: 'Open Brand Kit File…',
   edit: 'Edit',

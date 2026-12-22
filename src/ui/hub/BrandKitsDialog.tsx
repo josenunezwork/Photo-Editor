@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Palette, Trash2 } from 'lucide-react';
+import { Download, Palette, Trash2 } from 'lucide-react';
 import {
   brandKitFileName,
   deleteBrandKit,
@@ -16,18 +16,18 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ConfirmDialog, Dialog, Select } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
-const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3';
+const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
@@ -92,9 +92,20 @@ function readFileText(file: Blob): Promise<string> {
 
 function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
   if (!swatches.length) return null;
-  return <span className="flex items-center gap-1" data-brand-kit-swatches="true">
+  return <span className="flex items-center gap-1">
     {swatches.map(swatch => <span aria-label={swatch} className="h-4 w-4 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
       role="img" style={{ backgroundColor: swatch }} />)}
+  </span>;
+}
+
+/** The kit's colors as bands on one tile, so a row is recognised before its name is read. */
+function KitTile({ swatches }: { readonly swatches: readonly string[] }) {
+  if (!swatches.length) return <span aria-hidden="true" className="flex h-9 w-14 items-center justify-center rounded bg-inset text-muted ring-1 ring-inset ring-hairline">
+    <Palette className="h-4 w-4" />
+  </span>;
+  return <span aria-label={COPY.kitColors(swatches)} className="relative flex h-9 w-14 overflow-hidden rounded after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-hairline"
+    data-brand-kit-swatches="true" role="img">
+    {swatches.map(swatch => <span className="h-full flex-1" key={swatch} style={{ backgroundColor: swatch }} />)}
   </span>;
 }
 
@@ -374,18 +385,18 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         {formView ?? <div className="grid gap-3" ref={list}>
           {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
-            {kits.map(kit => <li className={`${SECTION} grid-cols-[1fr_auto] items-center`} data-brand-kit-id={kit.id} key={kit.id}>
-              <div className="grid min-w-0 gap-1">
-                <span className="truncate text-[13px] font-medium text-primary">{kit.name}</span>
-                <span className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
-                  <SwatchRow swatches={kit.swatches} />
-                  <span className="truncate">{COPY.lookLabel(kit.lookName)}</span>
-                </span>
+            {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
+              <KitTile swatches={kit.swatches} />
+              <div className="grid min-w-0 gap-0.5">
+                <span className="truncate text-[13px] font-medium text-primary" title={kit.name}>{kit.name}</span>
+                <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span>
               </div>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button aria-label={`${COPY.edit} ${kit.name}`} className={SECONDARY} data-brand-kit-edit="true" {...refused} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
-                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={GHOST} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
-                <button aria-label={`${COPY.delete} ${kit.name}`} className={GHOST} {...refused} onClick={() => { if (writable) setDeleting(kit); }} type="button">{COPY.delete}</button>
+              <div className="flex items-center gap-1">
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={SECONDARY} data-brand-kit-edit="true" onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                <Tooltip content={COPY.saveToFile} side="top"><button aria-label={`${COPY.saveToFile} ${kit.name}`} className={ICON_GHOST} onClick={() => saveToFile(kit)} type="button">
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip>
+                <Tooltip content={COPY.delete} side="top"><button aria-label={`${COPY.delete} ${kit.name}`} className={ICON_GHOST} onClick={() => setDeleting(kit)} type="button">
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip>
               </div>
             </li>)}
           </ul> : null}
