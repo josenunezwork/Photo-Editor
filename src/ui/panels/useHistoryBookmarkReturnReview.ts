@@ -21,7 +21,12 @@ interface Source {
 type DispatchObserver = (next: BookmarkReturnLiveState, previous: BookmarkReturnLiveState, live: BookmarkReturnLiveState) => void;
 export interface BookmarkReturnReviewProps {
   workflow: BookmarkReturnWorkflow;
-  jump: (bookmark: HistoryBookmark) => HistoryBookmarkReturnResult;
+  /**
+   * 'loading' means steps are still being read from disk: History has not moved, and `whenLoaded`
+   * gets the outcome once. It returns whether the review was still open to show that outcome.
+   */
+  jump: (bookmark: HistoryBookmark, whenLoaded: (result: HistoryBookmarkReturnResult) => boolean) =>
+    HistoryBookmarkReturnResult | { readonly status: 'loading' };
   timelineRef: RefObject<HTMLDivElement | null>;
   clearPreview: () => void;
   clearFilters: () => void;

@@ -12,6 +12,8 @@ import { projectBookmarkReturnInterval, sameReturnTimeline, type BookmarkReturnI
 interface Display {
   interval: BookmarkReturnInterval | null;
   result: HistoryBookmarkReturnResult | null;
+  /** The return was asked for and its steps are still loading from disk. */
+  pending?: boolean;
   revealFailed: boolean;
   revealRepeatAnnouncement: boolean;
 }
@@ -96,7 +98,7 @@ export function useBookmarkReturnReview(props: BookmarkReturnReviewProps) {
   });
 
   const refresh = () => {
-    if (!token) return;
+    if (!token || controllerRef.current.display.pending) return;
     stopReveal();
     const source = workflow.refresh(token);
     controllerRef.current.consumed = false;
@@ -137,19 +139,26 @@ export function useBookmarkReturnReview(props: BookmarkReturnReviewProps) {
     if (!source) return;
     controllerRef.current.consumed = true;
     stopReveal();
-    let result: HistoryBookmarkReturnResult;
-    try { result = jump(source.bookmark); }
-    catch { result = { status: 'unconfirmed', notice: BOOKMARK_RETURN_REVIEW_COPY.unconfirmed }; }
-    finally { workflow.finish(token); }
-    const after = workflow.read(token, false);
-    if (!after) return;
-    const final = resolveHistoryBookmark(source.bookmark, after.state.history);
-    if (divergent || !sameReturnTimeline(before.state.history, after.state.history)
-      || (result.status === 'confirmed' && (documentPublished || !final || final.entryIndex !== reviewed.to
-        || currentHistoryIndex(after.state.history) !== reviewed.to))) {
-      result = { status: 'unconfirmed', notice: BOOKMARK_RETURN_REVIEW_COPY.unconfirmed };
-    }
-    publish({ interval: { ...reviewed, rows: [] }, result, revealFailed: false, revealRepeatAnnouncement: false });
+    const unconfirmed: HistoryBookmarkReturnResult = { status: 'unconfirmed', notice: BOOKMARK_RETURN_REVIEW_COPY.unconfirmed };
+    // Returns false when this visit closed before its answer came; the token keeps a late answer off a newer visit.
+    const settle = (result: HistoryBookmarkReturnResult): boolean => {
+      workflow.finish(token);
+      const after = workflow.read(token, false);
+      if (!after) return false;
+      stopReveal();
+      const final = resolveHistoryBookmark(source.bookmark, after.state.history);
+      const doubtful = divergent || !sameReturnTimeline(before.state.history, after.state.history)
+        || (result.status === 'confirmed' && (documentPublished || !final || final.entryIndex !== reviewed.to
+          || currentHistoryIndex(after.state.history) !== reviewed.to));
+      publish({ interval: { ...reviewed, rows: [] }, result: doubtful ? unconfirmed : result, revealFailed: false, revealRepeatAnnouncement: false });
+      return true;
+    };
+    let outcome: ReturnType<typeof jump>;
+    try { outcome = jump(source.bookmark, settle); }
+    catch { outcome = unconfirmed; }
+    // The visit stays consumed and observed until the load ends, so nothing can start a second return.
+    if (outcome.status === 'loading') publish({ ...controllerRef.current.display, pending: true });
+    else settle(outcome);
   };
   const showCurrent = (origin: HTMLButtonElement) => {
     if (!token || !returnReviewVisible(origin)) return;
