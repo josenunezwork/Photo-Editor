@@ -162,7 +162,8 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
         <Images aria-hidden="true" className="h-6 w-6 text-muted" />
         <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
             <button className={prominent ? BUTTON_PRIMARY_LARGE : BUTTON_SECONDARY_LARGE} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
               {FIRST_RUN_COPY.choose}
@@ -174,7 +175,6 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             </button>
           ) : null}
         </div>
-        <p className="mt-3 text-[12px] leading-5 text-muted">{FIRST_RUN_COPY.dropDetail}</p>
       </div>
 
       <section aria-label={FIRST_RUN_COPY.sampleRow} className="mx-auto mt-6 max-w-[480px]" data-start-sample-row="true">

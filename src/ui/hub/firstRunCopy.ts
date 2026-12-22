@@ -1,6 +1,6 @@
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
-  dropHere: 'Drop product photos here',
+  dropHere: 'Drop photos here',
   choose: 'Choose Photos…',
   sampleRow: 'Try a sample',
   samplePhoto: 'Sample photo',
@@ -16,5 +16,5 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
   dropTitle: 'Drop photos to start a project',
-  dropDetail: 'A folder or several photos become one project. A single photo opens in the editor.',
+  dropDetail: 'Several photos or a folder become one project. One photo opens in the editor.',
 });
