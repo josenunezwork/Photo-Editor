@@ -100,14 +100,14 @@ describe('persisted ruler and pixel-grid preferences', () => {
 });
 
 describe('persisted foreground and background preferences', () => {
-  it('restores both explicit choices in a new store without restoring recent colors', async () => {
+  it('restores both explicit choices in a new store, and the recent colors', async () => {
     const { useEditorStore } = await freshEditorStore();
     useEditorStore.getState().setForegroundColor('#FF2B55', true, 'preference');
     useEditorStore.getState().setBackgroundColor('#155EEF', true, 'preference');
     expect(useEditorStore.getState().recentColors).toEqual(['#155eef', '#ff2b55']);
 
     const reloaded = (await freshEditorStore()).useEditorStore.getState();
-    expect(reloaded).toMatchObject({ foregroundColor: '#ff2b55', backgroundColor: '#155eef', recentColors: [] });
+    expect(reloaded).toMatchObject({ foregroundColor: '#ff2b55', backgroundColor: '#155eef', recentColors: ['#155eef', '#ff2b55'] });
   });
 
   it('keeps working colors session-only and writes only the preference the person changed', async () => {
