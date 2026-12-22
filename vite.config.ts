@@ -619,6 +619,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/surgicalRepair.ts',
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
+    // Ask's sets rebind a Keep through the two receipts here; on the generalImage/ prefix it would tie them to agent-image-task.
+    'src/lib/automation/generalImage/keepAgain.ts',
     // The on-device upscaler tiles through these with Ask closed; beside Ask or the image task its first use would download both.
     'src/lib/automation/generalImage/upscale.ts',
     'src/lib/automation/generalImage/upscaleRaster.ts',
@@ -848,6 +850,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedModelCompile.ts',
     'src/lib/automation/provider/recordedBrowserProviderTurn.ts',
     'src/lib/automation/provider/desktopCliProviderTurn.ts',
+    'src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts',
   ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },

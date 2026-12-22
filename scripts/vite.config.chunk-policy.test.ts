@@ -317,8 +317,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(88);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(88);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(89);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(89);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
@@ -1258,6 +1258,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/imageVariantBounds.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/keepAgain.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramAdjustments.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramContract.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1701,6 +1702,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageKeepAgainCanvas.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageKeepable.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLiveLine.ts': ['agent-image-task', 'agent-run'],
@@ -1739,6 +1741,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],

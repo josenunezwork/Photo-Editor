@@ -119,6 +119,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/shared/automationMutationExecutor.ts',
   'src/ui/automation/shared/automationProjectCommands.ts',
   'src/ui/automation/shared/librarySummaries.ts',
+  'src/ui/automation/shared/recordedStepLabel.ts',
   'src/ui/projects/projectAskPhotoHistory.ts',
   'src/ui/projects/projectDocumentLinkage.ts',
 ] as const);

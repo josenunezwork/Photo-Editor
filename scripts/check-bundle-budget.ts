@@ -1105,7 +1105,7 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
   {
     chunkPathPrefix: 'assets/AutomationRoot-',
     reason:
-      'AppShell renders <AutomationRoot /> on every visit as soon as the first screen is painted (useAfterFirstScreen), so each cold start fetches it and its static closure — the automation bridge and job coordinator must exist without any user interaction.',
+      'AppShell.tsx:142 defines it with retryableSurface(); AppShell.tsx:1279 renders <AutomationRoot /> on every visit as soon as the first screen is painted (useAfterFirstScreen), so each cold start fetches it and its static closure — the automation bridge and job coordinator must exist without any user interaction.',
   },
 ];
 
