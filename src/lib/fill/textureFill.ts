@@ -12,8 +12,9 @@
  * Copies come from places lit differently, so the seam against the surround and the seams between copied pieces are
  * evened out by one smooth correction (the healing brush's membrane) that leaves the copied detail alone.
  */
-import { mulberry32 } from '@/lib/patchMatch';
 import { solveByteHealMembrane } from '@/tools/paint/healMembraneMultigrid';
+
+import { MARK_CLEAN, MARK_TARGET, type LevelArrays, type TextureFillNative } from './textureFillWasm';
 
 export interface TextureFillImage {
   readonly width: number;
@@ -28,6 +29,17 @@ export const FILL_HOLE = 1;
 /** Neither filled nor looked at: transparent or otherwise meaningless colour. */
 export const FILL_IGNORED = 2;
 
+/** `mulberry32` with its state in reach, so the native loops can carry on the same sequence. */
+class Dice {
+  constructor(public state: number) {}
+  next(): number {
+    this.state = (this.state + 0x6d2b79f5) | 0;
+    let t = Math.imul(this.state ^ (this.state >>> 15), 1 | this.state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+}
+
 export type FillProgress = (fraction: number) => void;
 
 const HALF = 3;
@@ -40,6 +52,17 @@ const COARSEST_MIN_EDGE = 20;
 const MAX_LEVELS = 9;
 /** A level with more patches than this gets the fewest search rounds: the coarser levels already settled it. */
 const LARGE_LEVEL = 150_000;
+/**
+ * Comparisons the coarsest level may spend trying sources from all over the surround for every target. Any compact hole
+ * fits, however large; a thin one would need hundreds of times as many, and gets the sparser budget, with a floor.
+ */
+const PEEL_THOROUGH = 40_000_000;
+const PEEL_SPARSE = 8_000_000;
+const PEEL_FEWEST = 24;
+/** Rounds of the coarsest level when its targets are too many for that: one look far away, then only nearby. */
+const SPARSE_RADII: readonly number[] = [256, 32, 8];
+/** Above this many pixels the lighting is read from a copy half the size: it is smooth, and the reading is slow. */
+const LARGE_LIGHT = 400_000;
 /** Weight of texture energy against colour, and the energy above which an edge is simply "strong". */
 const ENERGY_GAIN = 5;
 const ENERGY_LIMIT = 12;
@@ -181,8 +204,8 @@ function cleanCentres(state: Uint8Array, width: number, height: number): Uint8Ar
   return clean;
 }
 
-/** Hole pixels and every pixel whose patch reaches one. */
-function patchTargets(state: Uint8Array, width: number, height: number): Int32Array {
+/** Marks hole pixels and every pixel whose patch reaches one. */
+function nearHole(state: Uint8Array, width: number, height: number): Uint8Array {
   const near = new Uint8Array(width * height);
   const wide = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -192,17 +215,23 @@ function patchTargets(state: Uint8Array, width: number, height: number): Int32Ar
       if (x >= HALF && last >= x - 2 * HALF) wide[y * width + x - HALF] = 1;
     }
   }
-  let count = 0;
   const last = new Int32Array(width).fill(-PATCH);
   for (let y = 0; y < height + HALF; y += 1) for (let x = 0; x < width; x += 1) {
     if (y < height && wide[y * width + x]) last[x] = y;
     if (y >= HALF && last[x]! >= y - 2 * HALF) {
       const p = (y - HALF) * width + x;
-      if (state[p] !== FILL_IGNORED) { near[p] = 1; count += 1; }
+      if (state[p] !== FILL_IGNORED) near[p] = 1;
     }
   }
+  return near;
+}
+
+/** The marked pixels in raster order. */
+function listed(marks: Uint8Array): Int32Array {
+  let count = 0;
+  for (const mark of marks) count += mark;
   const list = new Int32Array(count);
-  for (let p = 0, n = 0; p < near.length; p += 1) if (near[p]) list[n++] = p;
+  for (let p = 0, n = 0; p < marks.length; p += 1) if (marks[p]) list[n++] = p;
   return list;
 }
 
@@ -226,15 +255,31 @@ function surroundSources(level: Level, clean: Uint8Array, depth: Uint16Array): U
   }
   const alike = new Uint8Array(width * height);
   const limit = SURROUND_REACH * SURROUND_REACH;
-  for (let p = 0; p < alike.length; p += 1) {
-    if (state[p] !== FILL_KNOWN) continue;
-    const k = p * CHANNELS;
-    for (const q of ring) {
-      let d = 0;
-      for (let c = 0; c < CHANNELS; c += 1) { const e = px[k + c]! - px[q + c]!; d += e * e; }
-      if (d <= limit) { alike[p] = 1; break; }
-    }
+  // Ring colours by RGB cell as wide as the reach, so only the cells around a colour can hold one alike.
+  const across = Math.ceil(256 / SURROUND_REACH) + 2;
+  const cellOf = (k: number): number => (((px[k]! / SURROUND_REACH) | 0) + 1) * across * across
+    + (((px[k + 1]! / SURROUND_REACH) | 0) + 1) * across + ((px[k + 2]! / SURROUND_REACH) | 0) + 1;
+  const cells: number[][] = Array.from({ length: across ** 3 }, () => []);
+  for (const q of ring) cells[cellOf(q)]!.push(q);
+  const around: number[] = [0];
+  for (let r = -1; r <= 1; r += 1) for (let g = -1; g <= 1; g += 1) for (let c = -1; c <= 1; c += 1) {
+    const step = r * across * across + g * across + c;
+    if (step !== 0) around.push(step);
   }
+  const resembles = (k: number): boolean => {
+    const own = cellOf(k);
+    const r = px[k]!, g = px[k + 1]!, b = px[k + 2]!, e = px[k + 3]!, f = px[k + 4]!;
+    for (const step of around) {
+      const cell = cells[own + step]!;
+      for (let n = 0; n < cell.length; n += 1) {
+        const q = cell[n]!;
+        const dr = r - px[q]!, dg = g - px[q + 1]!, db = b - px[q + 2]!, de = e - px[q + 3]!, df = f - px[q + 4]!;
+        if (dr * dr + dg * dg + db * db + de * de + df * df <= limit) return true;
+      }
+    }
+    return false;
+  };
+  for (let p = 0; p < alike.length; p += 1) if (state[p] === FILL_KNOWN && resembles(p * CHANNELS)) alike[p] = 1;
   const allowed = new Uint8Array(width * height);
   let count = 0;
   for (let y = HALF; y < height - HALF; y += 1) for (let x = HALF; x < width - HALF; x += 1) {
@@ -254,32 +299,27 @@ function surroundSources(level: Level, clean: Uint8Array, depth: Uint16Array): U
  * copying then see only the texture, so a fill follows a gradient instead of importing another spot's brightness.
  * Across an edge a smooth surface is meaningless and would leave a halo, hence the null.
  */
-function surroundLight(level: Level, depth: Uint16Array): { light: Float32Array; uneven: Uint8Array } | null {
+function surroundLight(level: Level, depth: Uint16Array, native: TextureFillNative | null): { light: Float32Array; uneven: Uint8Array } | null {
   const { width, height, state, px } = level;
-  const light = new Float64Array(width * height * 3);
-  const free = new Uint8Array(width * height);
   const reach = 5;
-  const off: number[] = [];
-  const uneven = new Uint8Array(width * height);
-  const mean = [0, 0, 0];
-  let known = 0;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const p = y * width + x;
-    if (state[p] !== FILL_KNOWN) { free[p] = 1; continue; }
+  const falloff = new Float64Array((2 * reach + 1) ** 2);
+  for (let j = -reach, n = 0; j <= reach; j += 1) for (let i = -reach; i <= reach; i += 1, n += 1) falloff[n] = Math.exp(-(i * i + j * j) / 8);
+  const v0 = new Float64Array(3), vx = new Float64Array(3), vy = new Float64Array(3), value = new Float64Array(3);
+  /** Puts the smooth surface at a pixel in `value` and returns how far the pixel's own brightness is from it. */
+  const fit = (x: number, y: number): number => {
     // A plane fitted to the neighbourhood, read at its centre: a plain mean leans away from the hole on a gradient.
-    let near = false, w0 = 0, wx = 0, wy = 0, xx = 0, xy = 0, yy = 0;
-    const v0 = [0, 0, 0], vx = [0, 0, 0], vy = [0, 0, 0];
-    for (let j = -reach; j <= reach; j += 1) for (let i = -reach; i <= reach; i += 1) {
+    let w0 = 0, wx = 0, wy = 0, xx = 0, xy = 0, yy = 0;
+    v0.fill(0); vx.fill(0); vy.fill(0);
+    for (let j = -reach, n = 0; j <= reach; j += 1) for (let i = -reach; i <= reach; i += 1, n += 1) {
       const u = x + i, v = y + j;
       if (u < 0 || v < 0 || u >= width || v >= height) continue;
       const q = v * width + u;
-      if (depth[q]! > 0 && i * i + j * j <= 4) near = true;
       if (state[q] !== FILL_KNOWN) continue;
-      const w = Math.exp(-(i * i + j * j) / 8);
+      const w = falloff[n]!;
       w0 += w; wx += w * i; wy += w * j; xx += w * i * i; xy += w * i * j; yy += w * j * j;
       for (let c = 0; c < 3; c += 1) {
-        const value = w * px[q * CHANNELS + c]!;
-        v0[c] = v0[c]! + value; vx[c] = vx[c]! + value * i; vy[c] = vy[c]! + value * j;
+        const part = w * px[q * CHANNELS + c]!;
+        v0[c] = v0[c]! + part; vx[c] = vx[c]! + part * i; vy[c] = vy[c]! + part * j;
       }
     }
     xx += 0.5; yy += 0.5;
@@ -287,20 +327,40 @@ function surroundLight(level: Level, depth: Uint16Array): { light: Float32Array;
     const scale = w0 * a + wx * b + wy * d;
     let luma = 0;
     for (let c = 0; c < 3; c += 1) {
-      const value = (v0[c]! * a + vx[c]! * b + vy[c]! * d) / scale;
-      light[p * 3 + c] = value;
-      mean[c] = mean[c]! + value;
-      luma += (c === 1 ? 2 : 1) * (px[p * CHANNELS + c]! - value) / 4;
+      value[c] = (v0[c]! * a + vx[c]! * b + vy[c]! * d) / scale;
+      luma += (c === 1 ? 2 : 1) * (px[(y * width + x) * CHANNELS + c]! - value[c]!) / 4;
     }
-    known += 1;
-    if (near) off.push(Math.abs(luma));
-    // A fold or an edge the smooth surface runs through: its leftover would be copied in as a bright or dark streak.
-    if (Math.abs(luma) > EVEN_SURROUND) uneven[p] = 1;
+    return Math.abs(luma);
+  };
+  // The outline alone decides whether there is lighting to take out, so it is read before the rest of the surround.
+  const off: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (state[y * width + x] !== FILL_KNOWN) continue;
+    let near = false;
+    for (let j = -2; j <= 2 && !near; j += 1) for (let i = -2; i <= 2; i += 1) {
+      const u = x + i, v = y + j;
+      if (i * i + j * j <= 4 && u >= 0 && v >= 0 && u < width && v < height && depth[v * width + u]! > 0) { near = true; break; }
+    }
+    if (near) off.push(fit(x, y));
   }
   off.sort((a, b) => a - b);
   if (off.length === 0 || off[Math.floor(off.length * 0.97)]! > EVEN_SURROUND) return null;
+  const light = new Float64Array(width * height * 3);
+  const free = new Uint8Array(width * height);
+  const uneven = new Uint8Array(width * height);
+  const mean = [0, 0, 0];
+  let known = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = y * width + x;
+    if (state[p] !== FILL_KNOWN) { free[p] = 1; continue; }
+    const luma = fit(x, y);
+    for (let c = 0; c < 3; c += 1) { light[p * 3 + c] = value[c]!; mean[c] = mean[c]! + value[c]!; }
+    known += 1;
+    // A fold or an edge the smooth surface runs through: its leftover would be copied in as a bright or dark streak.
+    if (luma > EVEN_SURROUND) uneven[p] = 1;
+  }
   for (let p = 0; p < free.length; p += 1) if (free[p]) for (let c = 0; c < 3; c += 1) light[p * 3 + c] = mean[c]! / known;
-  solveByteHealMembrane(light, free, width, height);
+  if (!native?.solveMembrane(light, free, width, height)) solveByteHealMembrane(light, free, width, height);
   // Two plain materials facing each other across the hole also pass the test above, but lighting that ramps far more
   // steeply inside the hole than beside it is an edge the hole is hiding.
   const inner: number[] = [], outer: number[] = [];
@@ -339,6 +399,17 @@ function widenLight(light: Float32Array, width: number, height: number, toWidth:
   return out;
 }
 
+/** `surroundLight` read from a copy of `level` half its size. */
+function wideLight(level: Level, native: TextureFillNative | null): { light: Float32Array; uneven: Uint8Array } | null {
+  const { width, height } = level;
+  const half = halve(level);
+  const lit = surroundLight(half, holeDepth(half.state, half.width, half.height), native);
+  if (!lit) return null;
+  const uneven = new Uint8Array(width * height);
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) uneven[p] = lit.uneven[(y >> 1) * half.width + (x >> 1)]!;
+  return { light: widenLight(lit.light, half.width, half.height, width, height), uneven };
+}
+
 function removeLight(level: Level, light: Float32Array): void {
   const { px } = level;
   for (let p = 0; p * 3 < light.length; p += 1) for (let c = 0; c < 3; c += 1) px[p * CHANNELS + c] = px[p * CHANNELS + c]! - light[p * 3 + c]!;
@@ -359,24 +430,27 @@ class LevelSearch {
   private readonly usesWidth: number;
   private readonly plain: boolean;
   private repeatPrice = 0;
+  /** The patch being compared: its centre, each pixel's weight (0 outside the picture or not yet filled) and their sum. */
+  private place = 0;
+  private readonly around = new Float32Array(PATCH * PATCH);
+  private total = 0;
+  private inside = false;
 
   constructor(
     private readonly level: Level,
     readonly allowed: Uint8Array,
     depth: Uint16Array,
-    private readonly rand: () => number,
+    private readonly rand: Dice,
     private readonly light: Float32Array | null,
+    private readonly native: TextureFillNative | null,
   ) {
     const { width, height, state } = level;
-    this.targets = patchTargets(state, width, height);
+    this.isTarget = nearHole(state, width, height);
+    this.targets = listed(this.isTarget);
     this.source = new Int32Array(width * height);
     this.cost = new Float32Array(width * height);
     this.shift = new Float32Array(width * height * 3);
-    this.isTarget = new Uint8Array(width * height);
-    for (const p of this.targets) this.isTarget[p] = 1;
-    const list: number[] = [];
-    for (let p = 0; p < allowed.length; p += 1) if (allowed[p]) list.push(p);
-    this.sources = Int32Array.from(list);
+    this.sources = listed(allowed);
     // Known pixels are evidence; invented ones count for less the further in they are.
     this.weight = new Float32Array(width * height);
     let ignored = false;
@@ -389,35 +463,56 @@ class LevelSearch {
     this.uses = new Uint16Array(this.usesWidth * ((height >> 2) + 1));
   }
 
-  /** Mean weighted squared difference after the best small colour shift; Infinity once it cannot beat `cutoff`. */
-  private distance(p: number, s: number, cutoff: number, filled: Uint8Array | null): number {
-    const { width, height, px } = this.level;
-    const { weight, light } = this;
+  /**
+   * Makes `p` the patch that `distance` compares. Its whole weight is what every candidate's difference is finally
+   * divided by, so knowing it first lets a poor candidate be dropped after a row or two, above all deep in the hole.
+   */
+  private look(p: number, filled: Uint8Array | null): void {
+    const { width, height } = this.level;
+    const { weight } = this;
     const x = p % width;
     const y = (p / width) | 0;
-    const inside = this.plain && filled === null && x >= HALF && y >= HALF && x < width - HALF && y < height - HALF;
-    let total = 0, r1 = 0, g1 = 0, b1 = 0, sum = 0;
-    for (let j = -HALF; j <= HALF; j += 1) {
-      if (!inside && (y + j < 0 || y + j >= height)) continue;
-      const row = p + j * width;
-      let a = (row - HALF) * CHANNELS;
-      let b = (s + j * width - HALF) * CHANNELS;
-      for (let i = -HALF; i <= HALF; i += 1, a += CHANNELS, b += CHANNELS) {
-        if (!inside && (x + i < 0 || x + i >= width || (filled !== null && !filled[row + i]))) continue;
-        const w = weight[row + i]!;
+    this.place = p;
+    this.inside = this.plain && filled === null && x >= HALF && y >= HALF && x < width - HALF && y < height - HALF;
+    let total = 0;
+    for (let j = 0, k = 0; j < PATCH; j += 1) for (let i = 0, t = p + (j - HALF) * width - HALF; i < PATCH; i += 1, k += 1, t += 1) {
+      if (!this.inside) {
+        const u = x + i - HALF, v = y + j - HALF;
+        if (u < 0 || v < 0 || u >= width || v >= height || (filled !== null && !filled[t])) { this.around[k] = 0; continue; }
+      }
+      const w = weight[t]!;
+      this.around[k] = w;
+      total += w;
+    }
+    this.total = total;
+  }
+
+  /** Mean weighted squared difference from the patch looked at, after the best small colour shift; Infinity once it cannot beat `cutoff`. */
+  private distance(s: number, cutoff: number): number {
+    const { width, px } = this.level;
+    const { light, around, total, place: p } = this;
+    if (total <= 0) return Number.POSITIVE_INFINITY;
+    // The spread about the mean only grows with more pixels, so it is a safe lower bound on the final sum. The hair
+    // above one keeps rounding from dropping a candidate that would have tied.
+    const most = cutoff * total * (1 + 1e-9);
+    let known = 0, r1 = 0, g1 = 0, b1 = 0, sum = 0;
+    for (let j = 0, k = 0; j < PATCH; j += 1) {
+      let a = (p + (j - HALF) * width - HALF) * CHANNELS;
+      let b = (s + (j - HALF) * width - HALF) * CHANNELS;
+      for (let i = 0; i < PATCH; i += 1, k += 1, a += CHANNELS, b += CHANNELS) {
+        const w = around[k]!;
+        if (w === 0) continue;
         const r = px[a]! - px[b]!;
         const g = px[a + 1]! - px[b + 1]!;
         const c = px[a + 2]! - px[b + 2]!;
         const e = px[a + 3]! - px[b + 3]!;
         const f = px[a + 4]! - px[b + 4]!;
-        total += w;
+        known += w;
         r1 += w * r; g1 += w * g; b1 += w * c;
         sum += w * (r * r + g * g + c * c + e * e + f * f);
       }
-      // The spread about the mean only grows with more pixels, so it is a safe lower bound on the final sum.
-      if (total > 0 && sum - (r1 * r1 + g1 * g1 + b1 * b1) / total > cutoff * PATCH * PATCH) return Number.POSITIVE_INFINITY;
+      if (sum > most && sum - (r1 * r1 + g1 * g1 + b1 * b1) / known > most) return Number.POSITIVE_INFINITY;
     }
-    if (total <= 0) return Number.POSITIVE_INFINITY;
     if (light) {
       let d = 0;
       for (let c = 0; c < 3; c += 1) { const e = light[p * 3 + c]! - light[s * 3 + c]!; d += e * e; }
@@ -460,26 +555,66 @@ class LevelSearch {
     this.uses[now] = this.uses[now]! + 1;
   }
 
-  /** Works inward from the edge, giving each ring the source that best continues what is already there. */
-  peel(depth: Uint16Array): void {
+  private arrays(): LevelArrays {
+    const { width, height, state, px } = this.level;
+    const { weight, light, allowed, targets, source, cost, shift, uses, usesWidth } = this;
+    return { width, height, state, px, weight, light, allowed, targets, source, cost, shift, uses, usesWidth };
+  }
+
+  /**
+   * Works inward from the edge, giving each ring the source that best continues what is already there.
+   * Returns false when there were too many targets to try sources from the whole surround for each.
+   */
+  peel(depth: Uint16Array): boolean {
+    const full = Math.min(4000, this.sources.length);
+    // A thin selection never becomes coarse: its first level holds most of a photo and tens of thousands of targets.
+    const thorough = full * this.targets.length <= PEEL_THOROUGH;
+    const samples = thorough ? full : Math.max(PEEL_FEWEST, Math.floor(PEEL_SPARSE / this.targets.length));
+    const stride = Math.max(1, Math.floor(this.sources.length / samples));
+    const peeled = this.native?.peel(this.arrays(), { depth, sources: this.sources, stride, thorough }, this.rand) ?? false;
+    if (!peeled) this.peelHere(depth, stride, thorough);
+    for (const p of this.targets) { const c = this.cell(this.source[p]!); this.uses[c] = this.uses[c]! + 1; }
+    return thorough;
+  }
+
+  private peelHere(depth: Uint16Array, stride: number, thorough: boolean): void {
     const { width, height, state } = this.level;
     const filled = new Uint8Array(width * height);
+    const given = new Uint8Array(thorough ? 0 : width * height);
     let deepest = 0;
     for (let p = 0; p < filled.length; p += 1) {
       filled[p] = state[p] === FILL_KNOWN ? 1 : 0;
       if (depth[p]! > deepest) deepest = depth[p]!;
     }
-    const stride = Math.max(1, Math.floor(this.sources.length / 4000));
     for (let ring = 0; ring <= deepest; ring += 1) {
       const done: number[] = [];
       for (const p of this.targets) {
         if (depth[p] !== ring) continue;
+        this.look(p, filled);
         let best = Number.POSITIVE_INFINITY;
-        let from = this.sources[(this.rand() * this.sources.length) | 0]!;
-        for (let k = (this.rand() * stride) | 0; k < this.sources.length; k += stride) {
+        let from = this.sources[(this.rand.next() * this.sources.length) | 0]!;
+        for (let k = (this.rand.next() * stride) | 0; k < this.sources.length; k += stride) {
           const s = this.sources[k]!;
-          const d = this.distance(p, s, best, filled);
+          const d = this.distance(s, best);
           if (d < best) { best = d; from = s; this.keepShift(p); }
+        }
+        if (!thorough) {
+          const consider = (s: number): void => {
+            if (s === from || s < 0 || s >= this.allowed.length || !this.allowed[s]) return;
+            const d = this.distance(s, best);
+            if (d < best) { best = d; from = s; this.keepShift(p); }
+          };
+          // What the sparser sample misses is nearly always beside a neighbour's source or close to the hole.
+          for (let j = -1; j <= 1; j += 1) for (let i = -1; i <= 1; i += 1) {
+            const q = p + j * width + i;
+            if (q >= 0 && q < given.length && given[q]) consider(this.source[q]! + p - q);
+          }
+          for (const around of [p, -1]) for (let reach = around === p ? 64 : 16; reach >= 1; reach >>= 1) {
+            const centre = around === p ? p : from;
+            consider(clamp(((centre / width) | 0) + Math.round((this.rand.next() * 2 - 1) * reach), HALF, height - 1 - HALF) * width
+              + clamp((centre % width) + Math.round((this.rand.next() * 2 - 1) * reach), HALF, width - 1 - HALF));
+          }
+          given[p] = 1;
         }
         this.source[p] = from;
         if (ring > 0) {
@@ -489,7 +624,6 @@ class LevelSearch {
       }
       for (const p of done) filled[p] = 1;
     }
-    for (const p of this.targets) { const c = this.cell(this.source[p]!); this.uses[c] = this.uses[c]! + 1; }
   }
 
   /** Starts from the coarser level's offsets, doubled, and copies source pixels through them. */
@@ -507,11 +641,11 @@ class LevelSearch {
       let s = sy * width + sx;
       for (let reach = 2; !this.allowed[s] && reach <= 4096; reach *= 2) {
         for (let attempt = 0; attempt < 6 && !this.allowed[s]; attempt += 1) {
-          s = clamp(sy + Math.round((this.rand() * 2 - 1) * reach), HALF, height - 1 - HALF) * width
-            + clamp(sx + Math.round((this.rand() * 2 - 1) * reach), HALF, width - 1 - HALF);
+          s = clamp(sy + Math.round((this.rand.next() * 2 - 1) * reach), HALF, height - 1 - HALF) * width
+            + clamp(sx + Math.round((this.rand.next() * 2 - 1) * reach), HALF, width - 1 - HALF);
         }
       }
-      if (!this.allowed[s]) s = this.sources[(this.rand() * this.sources.length) | 0]!;
+      if (!this.allowed[s]) s = this.sources[(this.rand.next() * this.sources.length) | 0]!;
       this.source[p] = s;
       const c = this.cell(s);
       this.uses[c] = this.uses[c]! + 1;
@@ -520,17 +654,28 @@ class LevelSearch {
     }
   }
 
+  /** Searches within each radius in turn, repainting the hole after every one. `onRound` hears each round begin. */
+  refine(radii: readonly number[], onRound: (round: number) => void = () => undefined): void {
+    if (radii.length === 0 || this.native?.refine(this.arrays(), radii, this.rand, onRound)) return;
+    radii.forEach((radius, round) => {
+      onRound(round);
+      this.search(radius);
+      this.vote(round === radii.length - 1 ? 0.8 : 0.25);
+    });
+  }
+
   /** One pass down and one pass up: take a neighbour's offset, or a random one nearby, when it fits better. */
-  search(radius: number): void {
+  private search(radius: number): void {
     const { width, height } = this.level;
     const { targets, source, cost, allowed, isTarget } = this;
     let sum = 0;
-    for (const p of targets) { cost[p] = this.distance(p, source[p]!, Number.POSITIVE_INFINITY, null); this.keepShift(p); sum += cost[p]!; }
+    for (const p of targets) { this.look(p, null); cost[p] = this.distance(source[p]!, Number.POSITIVE_INFINITY); this.keepShift(p); sum += cost[p]!; }
     this.repeatPrice = 0.5 * (sum / Math.max(1, targets.length)) + 1;
     for (let pass = 0; pass < 2; pass += 1) {
       const step = pass === 0 ? 1 : -1;
       for (let n = pass === 0 ? 0 : targets.length - 1; n >= 0 && n < targets.length; n += step) {
         const p = targets[n]!;
+        this.look(p, null);
         let best = source[p]!;
         let bestCost = cost[p]! + this.repeats(best);
         for (let side = 0; side < 2; side += 1) {
@@ -540,16 +685,16 @@ class LevelSearch {
           const s = source[q]! + off;
           if (s === best || s < 0 || s >= source.length || !allowed[s]) continue;
           const extra = this.repeats(s);
-          const d = this.distance(p, s, bestCost - extra, null);
+          const d = this.distance(s, bestCost - extra);
           if (d + extra < bestCost) { best = s; bestCost = d + extra; cost[p] = d; this.keepShift(p); }
         }
         for (let reach = radius; reach >= 1; reach >>= 1) {
-          const sx = clamp((best % width) + Math.round((this.rand() * 2 - 1) * reach), HALF, width - 1 - HALF);
-          const sy = clamp(((best / width) | 0) + Math.round((this.rand() * 2 - 1) * reach), HALF, height - 1 - HALF);
+          const sx = clamp((best % width) + Math.round((this.rand.next() * 2 - 1) * reach), HALF, width - 1 - HALF);
+          const sy = clamp(((best / width) | 0) + Math.round((this.rand.next() * 2 - 1) * reach), HALF, height - 1 - HALF);
           const s = sy * width + sx;
           if (s === best || !allowed[s]) continue;
           const extra = this.repeats(s);
-          const d = this.distance(p, s, bestCost - extra, null);
+          const d = this.distance(s, bestCost - extra);
           if (d + extra < bestCost) { best = s; bestCost = d + extra; cost[p] = d; this.keepShift(p); }
         }
         if (best !== source[p]) this.assign(p, best);
@@ -558,7 +703,7 @@ class LevelSearch {
   }
 
   /** Repaints the hole: each pixel is a vote of the patches over it, led by the patch centred on it. */
-  vote(sharpness: number): void {
+  private vote(sharpness: number): void {
     const { width, height, px, state } = this.level;
     const { targets, source, cost, shift } = this;
     let sum = 0;
@@ -600,34 +745,50 @@ class LevelSearch {
   }
 }
 
+/** Writes to `out` what pixel `p` shows through its offset: the source's colour with the shift and lighting that suit the place. */
+function copyThrough(image: TextureFillImage, out: Uint8ClampedArray, offset: Int32Array, coarse: Match, p: number): void {
+  const { width } = image;
+  const { light, shift } = coarse;
+  const coarseOf = (q: number): number =>
+    Math.min(((q / width) | 0) >> 1, coarse.height - 1) * coarse.width + Math.min((q % width) >> 1, coarse.width - 1);
+  const s = p + offset[p]!;
+  const here = coarseOf(p) * 3, there = coarseOf(s) * 3;
+  for (let c = 0; c < 3; c += 1) {
+    out[p * 4 + c] = image.data[s * 4 + c]! + shift[here + c]! + (light ? light[here + c]! - light[there + c]! : 0);
+  }
+}
+
 /**
  * Full size. Inherited offsets already agree over large pieces, so only pixels near a join or the hole's edge are
  * reconsidered; `keepTogether` is what a pixel pays for each neighbour it would split from, which keeps pieces whole.
  */
 function finishOffsets(
-  image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, coarse: Match, clean: Uint8Array, rand: () => number,
-): Int32Array {
+  image: TextureFillImage, state: Uint8Array, coarse: Match, clean: Uint8Array, rand: Dice, native: TextureFillNative | null,
+): { offset: Int32Array; out: Uint8ClampedArray | null } {
   const { width, height, data } = image;
+  const { light } = coarse;
+  const isTarget = nearHole(state, width, height);
+  if (native) {
+    const roles = isTarget.slice();
+    for (let p = 0; p < roles.length; p += 1) roles[p] = state[p]! + (roles[p] ? MARK_TARGET : 0) + (clean[p] ? MARK_CLEAN : 0);
+    const found = native.finish({
+      width, height, data, state: roles, coarseWidth: coarse.width, coarseHeight: coarse.height,
+      coarseAllowed: coarse.allowed, coarseSource: coarse.source, shift: coarse.shift, light,
+    }, rand);
+    // Its painted hole stays behind: `evenSeams` writes every hole pixel anew from the offsets.
+    if (found) return { offset: found, out: null };
+  }
   const offset = new Int32Array(width * height);
-  const targets = patchTargets(state, width, height);
+  const out = new Uint8ClampedArray(data);
+  const targets = listed(isTarget);
   const allowedAt = (s: number): boolean => clean[s] === 1
     && coarse.allowed[coarseOf(s)] === 1;
-  const isTarget = new Uint8Array(width * height);
   const coarseOf = (p: number): number =>
     Math.min(((p / width) | 0) >> 1, coarse.height - 1) * coarse.width + Math.min((p % width) >> 1, coarse.width - 1);
-  const { light } = coarse;
-  const relight = (p: number, s: number, c: number): number =>
-    light ? light[coarseOf(p) * 3 + c]! - light[coarseOf(s) * 3 + c]! : 0;
-  const copy = (p: number): void => {
-    if (state[p] !== FILL_HOLE) return;
-    const s = (p + offset[p]!) * 4;
-    const k = coarseOf(p) * 3;
-    for (let c = 0; c < 3; c += 1) out[p * 4 + c] = data[s + c]! + coarse.shift[k + c]! + relight(p, p + offset[p]!, c);
-  };
+  const copy = (p: number): void => { if (state[p] === FILL_HOLE) copyThrough(image, out, offset, coarse, p); };
   let lastGood = -1;
   for (let p = 0; p < clean.length && lastGood < 0; p += 1) if (clean[p]) lastGood = p;
   for (const p of targets) {
-    isTarget[p] = 1;
     const x = p % width;
     const y = (p / width) | 0;
     const q = coarseOf(p);
@@ -636,78 +797,136 @@ function finishOffsets(
     const sy = clamp(y + 2 * (((from / coarse.width) | 0) - ((q / coarse.width) | 0)), HALF, height - 1 - HALF);
     let s = sy * width + sx;
     for (let reach = 2; !allowedAt(s) && reach <= 64; reach *= 2) for (let attempt = 0; attempt < 6 && !allowedAt(s); attempt += 1) {
-      s = clamp(sy + Math.round((rand() * 2 - 1) * reach), HALF, height - 1 - HALF) * width
-        + clamp(sx + Math.round((rand() * 2 - 1) * reach), HALF, width - 1 - HALF);
+      s = clamp(sy + Math.round((rand.next() * 2 - 1) * reach), HALF, height - 1 - HALF) * width
+        + clamp(sx + Math.round((rand.next() * 2 - 1) * reach), HALF, width - 1 - HALF);
     }
     if (!clean[s]) s = lastGood;
     lastGood = s;
     offset[p] = s - p;
     copy(p);
   }
-  const distance = (p: number, s: number, cutoff: number): number => {
+  const ignored = state.includes(FILL_IGNORED);
+  // The patch at the pixel being decided, read once for all of its candidates.
+  const seen = new Int32Array(PATCH * PATCH * 3);
+  const present = new Uint8Array(PATCH * PATCH);
+  let whole = true;
+  let inPatch = 0;
+  const look = (p: number): void => {
     const x = p % width;
     const y = (p / width) | 0;
-    const lr = relight(p, s, 0), lg = relight(p, s, 1), lb = relight(p, s, 2);
-    let n = 0, r1 = 0, g1 = 0, b1 = 0, sum = 0;
-    for (let j = -HALF; j <= HALF; j += 1) {
-      if (y + j < 0 || y + j >= height) continue;
-      for (let i = -HALF; i <= HALF; i += 1) {
-        const t = p + j * width + i;
-        if (x + i < 0 || x + i >= width || state[t] === FILL_IGNORED) continue;
-        const a = t * 4;
-        const b = (s + j * width + i) * 4;
-        const r = out[a]! - data[b]! - lr;
-        const g = out[a + 1]! - data[b + 1]! - lg;
-        const c = out[a + 2]! - data[b + 2]! - lb;
-        n += 1; r1 += r; g1 += g; b1 += c; sum += r * r + g * g + c * c;
+    whole = !ignored && x >= HALF && y >= HALF && x < width - HALF && y < height - HALF;
+    inPatch = whole ? PATCH * PATCH : 0;
+    for (let j = 0, n = 0; j < PATCH; j += 1) for (let i = 0, t = p + (j - HALF) * width - HALF; i < PATCH; i += 1, n += 1, t += 1) {
+      const u = x + i - HALF, v = y + j - HALF;
+      if (!whole) {
+        present[n] = u >= 0 && v >= 0 && u < width && v < height && state[t] !== FILL_IGNORED ? 1 : 0;
+        if (!present[n]) continue;
+        inPatch += 1;
       }
-      if (n > 0 && sum - (r1 * r1 + g1 * g1 + b1 * b1) / n > cutoff * PATCH * PATCH) return Number.POSITIVE_INFINITY;
+      seen[n * 3] = out[t * 4]!; seen[n * 3 + 1] = out[t * 4 + 1]!; seen[n * 3 + 2] = out[t * 4 + 2]!;
     }
+  };
+  const settle = (n: number, r1: number, g1: number, b1: number, sum: number): number => {
     const keep = 1 / (n * (1 + SHIFT_PRICE));
     const r = clamp(r1 * keep, -SHIFT_LIMIT, SHIFT_LIMIT);
     const g = clamp(g1 * keep, -SHIFT_LIMIT, SHIFT_LIMIT);
     const b = clamp(b1 * keep, -SHIFT_LIMIT, SHIFT_LIMIT);
     return (sum - 2 * (r * r1 + g * g1 + b * b1)) / n + (1 + SHIFT_PRICE) * (r * r + g * g + b * b);
   };
-  const around = [-1, 1, -width, width];
-  const splits = (p: number, off: number): number => {
-    let n = 0;
-    for (const a of around) { const q = p + a; if (q >= 0 && q < offset.length && isTarget[q] && offset[q] !== off) n += 1; }
-    return n;
+  /**
+   * Mean squared difference between the patch last looked at and the one at `s`; Infinity once it cannot beat `cutoff`.
+   * Summed in whole numbers. The lighting between the two places is one constant shift, which moves no pixel's distance
+   * from the mean, so it only has to be allowed for in the final sums.
+   */
+  const distance = (p: number, s: number, cutoff: number): number => {
+    let n = 0, r1 = 0, g1 = 0, b1 = 0, sum = 0;
+    const most = cutoff * inPatch * (1 + 1e-9);
+    for (let j = 0, k = 0, a = 0, b = (s - HALF * width - HALF) * 4; j < PATCH; j += 1, b += (width - PATCH) * 4) {
+      for (let i = 0; i < PATCH; i += 1, k += 1, a += 3, b += 4) {
+        if (!whole && !present[k]) continue;
+        const r = (seen[a]! - data[b]!) | 0;
+        const g = (seen[a + 1]! - data[b + 1]!) | 0;
+        const c = (seen[a + 2]! - data[b + 2]!) | 0;
+        n = (n + 1) | 0; r1 = (r1 + r) | 0; g1 = (g1 + g) | 0; b1 = (b1 + c) | 0;
+        sum = (sum + Math.imul(r, r) + Math.imul(g, g) + Math.imul(c, c)) | 0;
+      }
+      if (sum > most && sum - (r1 * r1 + g1 * g1 + b1 * b1) / n > most) return Number.POSITIVE_INFINITY;
+    }
+    if (!light) return settle(n, r1, g1, b1, sum);
+    const here = coarseOf(p) * 3, there = coarseOf(s) * 3;
+    const lr = light[here]! - light[there]!, lg = light[here + 1]! - light[there + 1]!, lb = light[here + 2]! - light[there + 2]!;
+    return settle(n, r1 - n * lr, g1 - n * lg, b1 - n * lb, sum - 2 * (lr * r1 + lg * g1 + lb * b1) + n * (lr * lr + lg * lg + lb * lb));
   };
-  let seams = Int32Array.from(targets);
+  const around = [-1, 1, -width, width];
+  const beside = new Int32Array(4);
+  /** An offset no pixel can have, for neighbours that are not targets. */
+  const NONE = 0x7fffffff;
+  const splits = (off: number): number =>
+    (beside[0] !== NONE && beside[0] !== off ? 1 : 0) + (beside[1] !== NONE && beside[1] !== off ? 1 : 0)
+    + (beside[2] !== NONE && beside[2] !== off ? 1 : 0) + (beside[3] !== NONE && beside[3] !== off ? 1 : 0);
+  // When each small block of pixels last changed. A pixel that kept its offset, with nothing in its patch changed
+  // since, would be compared with the same candidates and keep it again.
+  const blocks = (width >> 3) + 1;
+  const changedAt = new Int32Array(blocks * ((height >> 3) + 1));
+  const touched = (p: number, since: number): boolean => {
+    const x = p % width, y = (p / width) | 0;
+    const left = Math.max(0, x - HALF) >> 3, right = Math.min(width - 1, x + HALF) >> 3;
+    const low = Math.min(height - 1, y + HALF) >> 3;
+    for (let v = Math.max(0, y - HALF) >> 3; v <= low; v += 1) for (let u = left; u <= right; u += 1) if (changedAt[v * blocks + u]! >= since) return true;
+    return false;
+  };
+  let tick = 0;
+  let seams = targets;
+  let visited: Int32Array | null = null;
   for (let pass = 0; pass < 6; pass += 1) {
-    const kept: number[] = [];
+    const kept = new Int32Array(seams.length);
+    const keptAt = new Int32Array(seams.length);
+    let count = 0;
     const reversed = pass % 2 === 1;
     for (let k = 0; k < seams.length; k += 1) {
-      const p = seams[reversed ? seams.length - 1 - k : k]!;
+      const at = reversed ? seams.length - 1 - k : k;
+      const p = seams[at]!;
       const own = offset[p]!;
-      const apart = splits(p, own);
+      for (let side = 0; side < 4; side += 1) {
+        const q = p + around[side]!;
+        beside[side] = q >= 0 && q < offset.length && isTarget[q] ? offset[q]! : NONE;
+      }
+      const apart = splits(own);
       if (apart === 0) continue;
-      kept.push(p);
+      tick += 1;
+      kept[count] = p; keptAt[count] = tick;
+      count += 1;
+      if (visited && !touched(p, visited[at]!)) continue;
+      look(p);
       const plain = distance(p, p + own, Number.POSITIVE_INFINITY);
       const keepTogether = 0.15 * plain + 2;
       let best = own;
       let bestCost = plain + apart * keepTogether;
-      const consider = (off: number): void => {
+      /** `among`: how many of `beside` were tried before. Neighbours often agree, and an offset that lost would lose again. */
+      const consider = (off: number, among: number): void => {
         const s = p + off;
+        for (let n = 0; n < among; n += 1) if (beside[n] === off) return;
         if (off === best || s < 0 || s >= clean.length || !clean[s] || !allowedAt(s)) return;
-        const extra = splits(p, off) * keepTogether;
+        const extra = splits(off) * keepTogether;
         if (extra >= bestCost) return;
         const d = distance(p, s, bestCost - extra) + extra;
         if (d < bestCost) { best = off; bestCost = d; }
       };
-      for (const a of around) { const q = p + a; if (q >= 0 && q < offset.length && isTarget[q]) consider(offset[q]!); }
-      if (pass < 2) for (const a of around) consider(own + a);
-      if (best !== own) { offset[p] = best; copy(p); }
+      for (let side = 0; side < 4; side += 1) if (beside[side] !== NONE) consider(beside[side]!, side);
+      if (pass < 2) for (const a of around) consider(own + a, 4);
+      if (best !== own) {
+        offset[p] = best; copy(p);
+        changedAt[(((p / width) | 0) >> 3) * blocks + ((p % width) >> 3)] = tick;
+      }
     }
-    if (reversed) kept.reverse();
     // Plain noise never settles into pieces, and there one join is as good as another.
-    const settled = pass > 0 && kept.length > 0.9 * seams.length;
-    seams = Int32Array.from(kept);
+    const settled = pass > 0 && count > 0.9 * seams.length;
+    seams = kept.subarray(0, count);
+    visited = keptAt.subarray(0, count);
+    if (reversed) { seams.reverse(); visited.reverse(); }
     if (settled) break;
   }
-  return offset;
+  return { offset, out };
 }
 
 /** Local median, then mean of what lies near it, over the hole's outline: one missed edge must not tint its surround. */
@@ -752,7 +971,8 @@ function steadyOutline(points: Int32Array, values: Float32Array, width: number, 
 }
 
 /** Adds the smooth correction that closes the step at the hole's edge and at the joins between copied pieces. */
-function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match): void {
+function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match,
+  native: TextureFillNative | null): void {
   const { width, height, data } = image;
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (state[y * width + x] === FILL_HOLE) {
@@ -783,6 +1003,11 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
     const p = y * width + x;
     const cell = (((y - y0) / shrink) | 0) * w + (((x - x0) / shrink) | 0);
     if (state[p] !== FILL_HOLE) { free[cell] = 0; continue; }
+    const own = offset[p]!;
+    // Inside one copied piece, away from the outline, there is no step to close.
+    if (x > 0 && y > 0 && x < width - 1 && y < height - 1
+      && offset[p + 1] === own && offset[p + width] === own && state[p + 1] === FILL_HOLE && state[p + width] === FILL_HOLE
+      && state[p - 1] === FILL_HOLE && state[p - width] === FILL_HOLE) continue;
     for (let side = 0; side < 4; side += 1) {
       if (side === 0 ? x === 0 : side === 1 ? x === width - 1 : side === 2 ? y === 0 : y === height - 1) continue;
       const step = side === 0 ? -1 : side === 1 ? 1 : side === 2 ? -width : width;
@@ -809,7 +1034,11 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
   }
   const outline: number[] = [];
   for (let k = 0; k < edgeCount.length; k += 1) if (edgeCount[k]! > 0) outline.push(k);
-  if (outline.length === 0) return;
+  if (outline.length === 0) {
+    // Nothing known touches the hole, so there is no step to close.
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) copyThrough(image, out, offset, coarse, p);
+    return;
+  }
   const points = Int32Array.from(outline);
   const values = new Float32Array(points.length * 3);
   for (let n = 0; n < points.length; n += 1) for (let c = 0; c < 3; c += 1) values[n * 3 + c] = edge[points[n]! * 3 + c]! / edgeCount[points[n]!]!;
@@ -841,21 +1070,34 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
       for (let c = 0; c < 3; c += 1) membrane[k * 3 + c] = n > 0 ? sum[c]! / n : mean[c]!;
     } else for (let c = 0; c < 3; c += 1) membrane[k * 3 + c] = mean[c]!;
   }
-  solveByteHealMembrane(membrane, free, w, h, undefined, push);
-  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
-    const p = y * width + x;
-    if (state[p] !== FILL_HOLE) continue;
-    const gx = clamp((x - x0 + 0.5) / shrink - 0.5, 0, w - 1);
+  if (!native?.solveMembrane(membrane, free, w, h, push)) solveByteHealMembrane(membrane, free, w, h, undefined, push);
+  for (let y = y0; y <= y1; y += 1) {
     const gy = clamp((y - y0 + 0.5) / shrink - 0.5, 0, h - 1);
-    const ix = gx | 0, iy = gy | 0;
-    const jx = Math.min(ix + 1, w - 1), jy = Math.min(iy + 1, h - 1);
-    const fx = gx - ix, fy = gy - iy;
-    for (let c = 0; c < 3; c += 1) {
-      const top = membrane[(iy * w + ix) * 3 + c]! * (1 - fx) + membrane[(iy * w + jx) * 3 + c]! * fx;
-      const low = membrane[(jy * w + ix) * 3 + c]! * (1 - fx) + membrane[(jy * w + jx) * 3 + c]! * fx;
-      out[p * 4 + c] = Math.round(shown(p, p + offset[p]!, c) + top * (1 - fy) + low * fy);
+    const iy = gy | 0, jy = Math.min(iy + 1, h - 1), fy = gy - iy;
+    const lightRow = Math.min(y >> 1, coarse.height - 1) * coarse.width;
+    for (let x = x0; x <= x1; x += 1) {
+      const p = y * width + x;
+      if (state[p] !== FILL_HOLE) continue;
+      const gx = clamp((x - x0 + 0.5) / shrink - 0.5, 0, w - 1);
+      const ix = gx | 0, jx = Math.min(ix + 1, w - 1), fx = gx - ix;
+      const s = p + offset[p]!;
+      const here = light ? (lightRow + Math.min(x >> 1, coarse.width - 1)) * 3 : 0;
+      const there = light ? coarseOf(s) * 3 : 0;
+      for (let c = 0; c < 3; c += 1) {
+        const top = membrane[(iy * w + ix) * 3 + c]! * (1 - fx) + membrane[(iy * w + jx) * 3 + c]! * fx;
+        const low = membrane[(jy * w + ix) * 3 + c]! * (1 - fx) + membrane[(jy * w + jx) * 3 + c]! * fx;
+        const copied = data[s * 4 + c]! + (light ? light[here + c]! - light[there + c]! : 0);
+        out[p * 4 + c] = Math.round(copied + top * (1 - fy) + low * fy);
+      }
     }
   }
+}
+
+export interface TextureFillOptions {
+  readonly seed?: number;
+  readonly onProgress?: FillProgress;
+  /** The native loops, when the host has them. They change how long the fill takes, never its bytes. */
+  readonly native?: TextureFillNative | null;
 }
 
 /**
@@ -863,11 +1105,12 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
  * no clean patch exists to copy from. Same input and seed, same bytes.
  */
 export function fillTexture(
-  image: TextureFillImage, state: Uint8Array, options: { seed?: number; onProgress?: FillProgress } = {},
+  image: TextureFillImage, state: Uint8Array, options: TextureFillOptions = {},
 ): Uint8ClampedArray | null {
   const { width, height } = image;
   const progress = options.onProgress ?? (() => undefined);
-  const rand = mulberry32(options.seed ?? 1);
+  const rand = new Dice(options.seed ?? 1);
+  const native = options.native ?? null;
   const clean = cleanCentres(state, width, height);
   if (!clean.includes(1)) return null;
 
@@ -893,7 +1136,7 @@ export function fillTexture(
   // Judged on the photo's own colours: with the lighting gone, two materials can look alike.
   const alike = surroundSources(coarsest, cleanCentres(coarsest.state, coarsest.width, coarsest.height), coarsestDepth);
   // Taken out of every level before any matching, so sources and targets are compared on the same footing.
-  const lit = surroundLight(coarsest, coarsestDepth);
+  const lit = coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, coarsestDepth, native);
   if (lit) {
     const even = alike.slice();
     let left = 0;
@@ -933,15 +1176,15 @@ export function fillTexture(
       if (count === 0) allowed = centres;
     }
     if (!allowed.includes(1)) { if (match) break; return null; }
-    const search = new LevelSearch(level, allowed, depth, rand, lights[n]!);
+    const search = new LevelSearch(level, allowed, depth, rand, lights[n]!, native);
     const large = search.targets.length > LARGE_LEVEL;
     const rounds = !match ? 8 : large ? (n === 0 ? 0 : 1) : n >= 2 ? 4 : n === 1 ? 2 : 1;
     const radius = !match ? Math.max(level.width, level.height) : n >= 2 ? 16 : n === 1 ? 4 : 1;
-    if (match) search.inherit(match); else search.peel(depth);
-    for (let round = 0; round < rounds; round += 1) {
-      search.search(radius);
-      search.vote(round === rounds - 1 ? 0.8 : 0.25);
-    }
+    let thorough = true;
+    if (match) search.inherit(match); else thorough = search.peel(depth);
+    if (thorough) search.refine(Array.from({ length: rounds }, () => radius));
+    // Nearly all of a thin selection's time goes here, so its rounds are told apart.
+    else search.refine(SPARSE_RADII, (round) => progress(0.08 + (0.62 * 0.5 ** n * (round + 1)) / (SPARSE_RADII.length + 1)));
     match = search.result();
     lights[n] = null;
     levels.length = n;
@@ -949,10 +1192,10 @@ export function fillTexture(
   }
   if (!match) return null;
 
-  const out = new Uint8ClampedArray(image.data);
-  const offset = finishOffsets(image, out, state, match, clean, rand);
+  const finished = finishOffsets(image, state, match, clean, rand, native);
   progress(0.88);
-  evenSeams(image, out, state, offset, match);
+  const out = finished.out ?? new Uint8ClampedArray(image.data);
+  evenSeams(image, out, state, finished.offset, match, native);
   progress(1);
   return out;
 }

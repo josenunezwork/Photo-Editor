@@ -43,6 +43,7 @@ With Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / S
 Hold **Shift** and point to preview a connection, then **Shift-click** to paint
 the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
 spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
+Lines in the same see-through paint join like one stroke, with no darker spot where they meet.
 The line preview is only a guide; the native stroke produces the pixels and its Undo step.
 
 Panning and zooming preserve an eligible endpoint. Space-pan hides the guide. Changing the editing
@@ -58,7 +59,8 @@ for the current improvement round.
 
 ### Keeping a stroke level or upright
 
-Hold **Shift** while dragging with Brush, Pencil, Eraser, Dodge / Burn or Sponge to keep the stroke
+Hold **Shift** while dragging with Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge,
+Blur / Sharpen or Smudge, or while painting in Quick Mask, to keep the stroke
 horizontal or vertical, whichever way it first travels. Let go of Shift to paint freely again. If the last
 stroke left an endpoint, pressing with Shift already held draws a connecting line instead, so press first
 and then hold Shift.

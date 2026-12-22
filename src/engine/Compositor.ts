@@ -109,7 +109,9 @@ import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
   askStarterThumbnailScale,
+  draftDetailRoute,
   draftLayerCoversDocument,
+  hasDraftDetail,
   isWindowCroppedLayer,
   resolveAskDraftPreviewWindow,
   scaleAdjustmentEffectsForPreview,
@@ -119,6 +121,7 @@ import {
   windowAskDraftDocument,
   type AskDraftPreviewWindow,
   type AskDraftSelectionCache,
+  type DraftDetailRoute,
 } from './askDraftPreview';
 import {
   BACKDROP_PREVIEW_LAYER_ID,
@@ -266,6 +269,16 @@ export class Compositor {
   private askDraftSourceDocument: Document | null = null;
   private askDraftDocument: Document | null = null;
   private askDraftScale = 1;
+  /** The document of the draft on screen when it was drawn whole at photo size, by this renderer and not the child. */
+  private photoSizeDraft: Document | null = null;
+  /** Whether photo-size drafts of one document and zoom keep up with a drag. */
+  private detailDraftWatch: {
+    view: string; fence: WebGLSync | null; fencedAt: number; warming: number; slow: number;
+  } | null = null;
+  /** Below 30 frames a second, twice running, a drag is felt to lag; screen-sized drafts take over. */
+  private static readonly DETAIL_DRAFT_MAX_FRAME_MS = 33;
+  /** So slow that one drawing is enough to know. */
+  private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
   private askDraftRenderer: Compositor | null = null;
@@ -1178,11 +1191,77 @@ export class Compositor {
     return shouldPreviewAtViewport(document, viewport, canvasSize, this.caps.maxTextureSize, previousWindow);
   }
 
-  /** Render an isolated, screen-sized draft without changing document-owned resources. */
+  /**
+   * Render a draft without changing the document's pixels: an isolated, screen-sized copy, or for sharpening effects
+   * the photo's own size, so it looks as the kept picture will ({@link draftDetailRoute}).
+   */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
-    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
-    child.render(preview, adjustedViewport, canvasSize);
-    this.finishAskDraft(document, preview, scale, window);
+    const route = this.affordableDetailRoute(document, viewport, canvasSize);
+    if (route === 'photo') {
+      this.render(document, viewport, canvasSize);
+      this.photoSizeDraft = document;
+    } else {
+      const { child, preview, adjustedViewport, scale, window } = route === 'window'
+        ? this.prepareAskDraft(document, viewport, canvasSize, true)
+        : this.prepareAskDraft(document, viewport, canvasSize);
+      child.render(preview, adjustedViewport, canvasSize);
+      this.finishAskDraft(document, preview, scale, window);
+    }
+    if (route !== 'screen') this.watchDetailDraft();
+  }
+
+  /** {@link draftDetailRoute}, or the screen-sized draft once this device has fallen behind on this photo and zoom. */
+  private affordableDetailRoute(document: Document, viewport: Viewport, canvasSize: CanvasSize): DraftDetailRoute {
+    if (!hasDraftDetail(document)) return 'screen';
+    const route = draftDetailRoute(document, viewport, canvasSize, this.caps.maxTextureSize);
+    if (route === 'screen') return route;
+    const view = `${document.id}@${viewport.zoom}`;
+    if (this.detailDraftWatch?.view !== view) {
+      this.dropDetailDraftFence();
+      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0 };
+      return route;
+    }
+    this.awaitDetailDraft(this.detailDraftWatch);
+    return this.detailDraftWatch.slow >= 2 ? 'screen' : route;
+  }
+
+  /**
+   * Lets the photo-size draft before this one finish. Left alone the browser queues about six, and the picture then
+   * trails the pointer by 60 to 130 ms; waiting costs the page only what one drawing takes beyond a display frame.
+   * With nothing else queued the wait is also that drawing's true cost, which decides whether this device keeps up.
+   */
+  private awaitDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
+    if (!watch.fence) return;
+    const gl = this.gl;
+    const finished = gl.getSyncParameter(watch.fence, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (!finished) {
+      // Reading a pixel is the one call that waits for the GPU in every browser; `finish` may return at once.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    }
+    const cost = finished ? 0 : performance.now() - watch.fencedAt;
+    // The first drafts of a view also make its textures and programs, so they are not judged.
+    if (watch.warming > 0) {
+      watch.warming -= 1;
+    } else {
+      if (cost > Compositor.DETAIL_DRAFT_HOPELESS_MS) watch.slow = 2;
+      else watch.slow = cost > Compositor.DETAIL_DRAFT_MAX_FRAME_MS ? watch.slow + 1 : 0;
+    }
+    this.dropDetailDraftFence();
+  }
+
+  private watchDetailDraft(): void {
+    const watch = this.detailDraftWatch;
+    if (!watch || watch.fence || typeof this.gl.fenceSync !== 'function') return;
+    watch.fence = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    watch.fencedAt = performance.now();
+  }
+
+  private dropDetailDraftFence(): void {
+    const watch = this.detailDraftWatch;
+    if (!watch?.fence) return;
+    this.gl.deleteSync(watch.fence);
+    watch.fence = null;
   }
 
   /**
@@ -1192,14 +1271,25 @@ export class Compositor {
    */
   renderDraftComparison(document: Document, viewport: Viewport, canvasSize: CanvasSize, split: number): void {
     const start = performance.now();
-    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
+    const route = this.affordableDetailRoute(document, viewport, canvasSize);
+    if (route === 'photo') {
+      this.renderComparison(document, viewport, canvasSize, split);
+      this.photoSizeDraft = document;
+      this.watchDetailDraft();
+      return;
+    }
+    const { child, preview, adjustedViewport, scale, window } = route === 'window'
+      ? this.prepareAskDraft(document, viewport, canvasSize, true)
+      : this.prepareAskDraft(document, viewport, canvasSize);
     const windowSplit = effectComparisonWindowSplit(split, window);
     child.renderComparison(preview, adjustedViewport, canvasSize, windowSplit);
     this.finishAskDraft(document, preview, scale, window);
+    if (route !== 'screen') this.watchDetailDraft();
     pushPerfSample(this.perf, performance.now() - start);
   }
 
-  private prepareAskDraft(document: Document, viewport: Viewport, canvasSize: CanvasSize): {
+  /** `photoSize` draws the visible part at the photo's own scale instead of the screen's ({@link draftDetailRoute}). */
+  private prepareAskDraft(document: Document, viewport: Viewport, canvasSize: CanvasSize, photoSize = false): {
     adjustedViewport: Viewport;
     child: Compositor;
     preview: Document;
@@ -1212,7 +1302,7 @@ export class Compositor {
     if (this.askDraftDocument && this.askDraftSourceDocument?.id !== document.id) {
       this.releaseAskDraftResources();
     }
-    const scale = askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
+    const scale = photoSize ? 1 : askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
     const window = resolveAskDraftPreviewWindow(document, scale, viewport, canvasSize, this.askDraftWindow);
     const preview = this.askDraftModelCache?.source === document && this.askDraftModelCache.window === window
       ? this.askDraftModelCache.preview
@@ -1383,6 +1473,7 @@ export class Compositor {
 
   private finishAskDraft(document: Document, preview: Document, scale: number, window: AskDraftPreviewWindow): void {
     const documentChanged = this.askDraftSourceDocument !== document;
+    this.photoSizeDraft = null;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
@@ -1627,6 +1718,7 @@ export class Compositor {
         }
       : { ...viewport, zoom: previewZoom };
     child.render(preview, adjustedViewport, canvasSize);
+    this.photoSizeDraft = null;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
@@ -1674,6 +1766,7 @@ export class Compositor {
    * when retained draft VRAM exceeds the 128 MiB cap.
    */
   private deactivateOrReleaseAskDraft(document: Document): void {
+    this.photoSizeDraft = null;
     if (this.backdropPreviewActive) {
       this.clearBackdropPreviewResources();
     }
@@ -1728,6 +1821,8 @@ export class Compositor {
   }
 
   private releaseAskDraftResources(): void {
+    this.photoSizeDraft = null;
+    this.dropDetailDraftFence();
     this.clearBackdropPreviewResources();
     const child = this.askDraftRenderer;
     if (child) {
@@ -1936,6 +2031,11 @@ export class Compositor {
   }
 
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
+    if (this.photoSizeDraft) {
+      return rect
+        ? this.captureCompositeRectSample(this.photoSizeDraft, rect, 65_536)
+        : this.captureCompositeSample(this.photoSizeDraft, maxEdge);
+    }
     const document = this.askDraftDocument, child = this.askDraftRenderer, window = this.askDraftWindow;
     if (!document || !child || this.askDraftActive === false) throw new Error('No draft is displayed.');
     if (!rect) {

@@ -15,7 +15,7 @@ import {
   createRasterLayer,
   type Layer,
 } from '@/model/Layer';
-import { createSelectionFromMask, rasterizeRectangle } from '@/model/Selection';
+import { createSelectionFromMask, rasterizeRectangle, selectionValueAt } from '@/model/Selection';
 import type { ToolId } from '@/model/toolRegistry';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
@@ -2488,5 +2488,162 @@ describe('Bucket Fill on a layer mask', () => {
     act(() => useEditorStore.getState().undo());
     expect(env.pixelOf('mask', layer.id, 22, 26)[0]).toBe(0);
     unmount();
+  });
+});
+
+describe('Shift on every stroke tool, and see-through joints', () => {
+  const PHOTO = 'photo';
+  function setup(tool: ToolId, toolOptions: Record<string, unknown> = {}, prepare?: (env: ReturnType<typeof createMemoryPaintEnvironment>) => void) {
+    const env = createMemoryPaintEnvironment(96, 96);
+    const layer = createRasterLayer({ id: PHOTO, name: 'Photo', width: 96, height: 96 });
+    prepare?.(env);
+    const doc = createDocument({ name: 'Shift tools', width: 96, height: 96, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, tool);
+    useDocumentTabsStore.setState({ activeTabId: null, busy: false, transitioning: false });
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      canvasSize: { width: 96, height: 96, dpr: 1 },
+      cloneSource: { documentId: doc.id, point: { x: 10, y: 70 } },
+      toolOptions: { ...useEditorStore.getState().toolOptions, ...toolOptions },
+    });
+    const target = createElementTarget(96, 96);
+    const focus = vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+    const { result, unmount } = renderHook(() => {
+      const straight = useStraightPaintGesture({
+        enabled: true, containerRef: useRef(target), spacePressedRef: useRef(false), tabOperationBusyRef: useRef(false),
+      });
+      return usePaintHarness({ compositor: env.compositor, containerEl: target, straight: straight.gesture });
+    });
+    const send = (type: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number, shiftKey: boolean) => act(() => {
+      const event = pointerEvent(type, x, y, { target, shiftKey });
+      if (type === 'pointerdown') result.current.interaction.onPointerDown(event);
+      else if (type === 'pointermove') result.current.interaction.onPointerMove(event);
+      else result.current.interaction.endPointer(event);
+    });
+    return {
+      drag: (points: readonly (readonly [number, number])[], shift = false) => {
+        points.forEach(([x, y], index) => send(index === 0 ? 'pointerdown' : 'pointermove', x, y, shift));
+        send('pointerup', ...points[points.length - 1]!, shift);
+      },
+      send,
+      coverageCalls: () => vi.mocked(env.bridge.applyCoverageRegion).mock.calls,
+      pixels: () => env.ensureLayer(PHOTO).slice(),
+      done: () => { focus.mockRestore(); unmount(); },
+    };
+  }
+  /** Noise, so every retouching tool changes whatever it touches. */
+  const noisy = (env: ReturnType<typeof createMemoryPaintEnvironment>) => {
+    const pixels = env.ensureLayer(PHOTO);
+    for (let i = 0; i < pixels.length; i += 1) pixels[i] = i % 4 === 3 ? 255 : (i * 7919 + (i >> 3) * 104729) % 256;
+  };
+  const changedRows = (before: Uint8Array, after: Uint8Array) => {
+    const rows = new Set<number>();
+    for (let i = 0; i < before.length; i += 1) if (before[i] !== after[i]) rows.add(Math.floor(i / 4 / 96));
+    return [...rows].sort((a, b) => a - b);
+  };
+  const path = [[30, 30], [45, 33], [60, 40], [75, 48]] as const;
+
+  it.each(['brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'clone', 'heal'] as const)('keeps a Shift-drag level with %s', async (tool) => {
+    // Healing applies its dabs one task at a time after the release.
+    const settled = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, tool === 'heal' ? 200 : 0); }); }); };
+    const free = setup(tool, { brushSize: 8 }, noisy);
+    let before = free.pixels();
+    free.drag(path);
+    await settled();
+    expect(Math.max(...changedRows(before, free.pixels()))).toBeGreaterThan(44);
+    free.done();
+
+    const held = setup(tool, { brushSize: 8 }, noisy);
+    before = held.pixels();
+    held.drag(path, true);
+    await settled();
+    const rows = changedRows(before, held.pixels());
+    expect(rows.length).toBeGreaterThan(4);
+    expect(rows[0]).toBeGreaterThanOrEqual(24);
+    expect(rows[rows.length - 1]).toBeLessThanOrEqual(36);
+    held.done();
+  });
+
+  it('keeps a Shift-drag upright in Quick Mask, from where Shift went down, and frees it on release', () => {
+    const canvas = setup('brush');
+    act(() => useEditorStore.setState({ quickMaskActive: true, foregroundColor: '#ffffff' }));
+    canvas.send('pointerdown', 20, 10, false);
+    canvas.send('pointermove', 20, 20, false);
+    canvas.send('pointermove', 30, 50, true);
+    canvas.send('pointermove', 60, 80, false);
+    canvas.send('pointerup', 60, 80, false);
+    const selection = useEditorStore.getState().document!.selection!;
+    const at = (x: number, y: number) => selectionValueAt(selection, x + 0.5, y + 0.5);
+    expect(at(20, 45)).toBeGreaterThan(0.9);
+    expect(at(29, 45)).toBe(0);
+    expect(at(59, 79)).toBeGreaterThan(0.9);
+    canvas.done();
+  });
+
+  it.each(['blurSharpen', 'smudge', 'clone', 'heal'] as const)('still draws a sloping Shift-click line with %s', async (tool) => {
+    const canvas = setup(tool, { brushSize: 8 }, noisy);
+    const settled = async () => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 200); }); }); };
+    // A Smudge press alone moves no paint, so the first stroke travels a little.
+    canvas.drag([[24, 30], [30, 30]]);
+    await settled();
+    const before = canvas.pixels();
+    canvas.drag([[75, 48]], true);
+    await settled();
+    expect(Math.max(...changedRows(before, canvas.pixels()))).toBeGreaterThan(44);
+    canvas.done();
+  });
+
+  const maxDifference = (a: Uint8Array, b: Uint8Array) => a.reduce((most, value, index) => Math.max(most, Math.abs(value - b[index]!)), 0);
+  const corners = [[20, 20], [70, 24], [64, 70], [24, 40]] as const;
+  it.each([
+    ['half opacity', 'brush', { brushOpacity: 50, brushHardness: 60 }],
+    ['half flow', 'brush', { brushFlow: 40, brushHardness: 60 }],
+    ['half both', 'brush', { brushOpacity: 60, brushFlow: 50, brushHardness: 100 }],
+    ['mirrored', 'brush', { brushOpacity: 50, brushHardness: 60, symmetryMode: 'horizontal' }],
+    ['pencil', 'pencil', { brushOpacity: 50, brushHardness: 100 }],
+    ['eraser', 'eraser', { brushOpacity: 50, brushHardness: 60 }],
+  ] as const)('joins Shift-click lines like one stroke: %s', (_label, tool, options) => {
+    const grey = (env: ReturnType<typeof createMemoryPaintEnvironment>) => env.fillLayer(PHOTO, [200, 210, 220, 255]);
+    const whole = { ...setup(tool, { brushSize: 14, brushSpacing: 2, ...options }, grey), start: new Uint8Array() };
+    whole.start = whole.pixels();
+    whole.drag(corners);
+    const expected = whole.pixels();
+    whole.done();
+
+    const joined = setup(tool, { brushSize: 14, brushSpacing: 2, ...options }, grey);
+    joined.drag([corners[0]]);
+    for (const corner of corners.slice(1)) joined.drag([corner], true);
+    const actual = joined.pixels();
+    // A Shift-click always puts a dab on the clicked point, which a drag only does when the spacing
+    // lands there, so a hard rim can differ by a pixel; inside it nothing may be painted twice.
+    const base = whole.start;
+    const strength = (pixels: Uint8Array) => maxDifference(pixels, base);
+    expect(strength(actual)).toBeLessThanOrEqual(strength(expected) + 3);
+    if (tool !== 'pencil' && options.brushHardness !== 100) expect(maxDifference(actual, expected)).toBeLessThanOrEqual(10);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(4);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().redo());
+    expect(joined.pixels()).toEqual(actual);
+    joined.done();
+  });
+
+  it('does not dodge the end of the last stroke again under a Shift-click line', () => {
+    const canvas = setup('dodgeBurn', { brushSize: 14 }, noisy);
+    canvas.drag([[20, 20], [40, 20]]);
+    canvas.drag([[70, 20]], true);
+    const [, , , , , rect, coverage] = canvas.coverageCalls().at(-1)!;
+    const at = (x: number, y: number) => coverage[((y - rect.y) * rect.w + x - rect.x) * 4];
+    expect(at(41, 20)).toBe(0);
+    expect(at(60, 20)).toBe(255);
+    canvas.done();
+  });
+
+  it('paints a Shift-click line in full after the colour changes', () => {
+    const canvas = setup('brush', { brushOpacity: 50 }, (env) => env.fillLayer(PHOTO, [0, 0, 0, 255]));
+    canvas.drag([[20, 20]]);
+    act(() => useEditorStore.setState({ foregroundColor: '#00ff00' }));
+    canvas.drag([[60, 20]], true);
+    expect(canvas.pixels()[(20 * 96 + 21) * 4 + 1]).toBeGreaterThan(120);
+    canvas.done();
   });
 });

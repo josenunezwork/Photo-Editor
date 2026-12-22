@@ -29,6 +29,8 @@ export interface DocumentTabsState {
   setAutomationIsolation: (isolation: unknown) => void;
   /** Records delivery for this exact document; only a completed file write clears dirty. */
   markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination, complete?: boolean) => boolean;
+  /** The tab's file now holds another document, so its own work is saved nowhere. */
+  markTabUnsaved: (tabId: string) => void;
 }
 
 /**
@@ -106,5 +108,18 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
       savedDocumentByTabId,
     });
     return true;
+  },
+  markTabUnsaved: (tabId) => {
+    const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
+    savedDocumentByTabId.delete(tabId);
+    set({
+      tabs: get().tabs.map((tab) => tab.id === tabId ? {
+        ...tab,
+        dirty: true,
+        saveDestination: undefined,
+        session: tab.session && { ...tab.session, dirty: true, savedProjectDestination: null },
+      } : tab),
+      savedDocumentByTabId,
+    });
   },
 }));
