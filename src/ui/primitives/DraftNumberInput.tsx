@@ -28,6 +28,12 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
   /** The things this field sets differ: it shows "—" until a number is typed, and any number typed is a change. */
   mixed?: boolean;
   onCommit: (value: number) => void;
+  /**
+   * Told on every edit what the text stands for so far, inside the bounds, so a dialog can show the result as it is
+   * typed; null when it is blank or unreadable, and when Escape drops it. Not called on a commit: `onCommit` follows.
+   * Keep `value` at the committed figure meanwhile, or "*2" would double what it had just doubled.
+   */
+  onDraftValue?: (value: number | null) => void;
   onEnterCommit?: (value: number) => void;
   /** Reads a `math` field's text in place of plain arithmetic, for a field that also takes units ("50%", "8 in"). */
   readEntry?: (text: string, current: number) => number | null;
@@ -74,7 +80,7 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommit, onEnterCommit, readEntry = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommit, onDraftValue, onEnterCommit, readEntry = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   // What a typed number is compared with; NaN equals nothing, so over mixed values even the shown first one commits.
   const current = mixed ? Number.NaN : value;
@@ -124,12 +130,25 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
     return result === null || !Number.isFinite(result) || result === current ? null : result;
   };
 
+  /** Holds the text and tells the caller what it reads as so far. */
+  const editDraft = (text: string) => {
+    setDraft(text);
+    if (!onDraftValue) return;
+    const read = math ? readEntry(text, value) : text.trim() === '' ? null : Number(text);
+    onDraftValue(read === null || !Number.isFinite(read) ? null : clampToFieldBounds(read, rest.min, rest.max));
+  };
+  const dropDraft = () => {
+    setDraft(null);
+    if (draft !== null) onDraftValue?.(null);
+  };
+
   const commitDraft = () => {
     const next = resolveDraft(draft);
-    setDraft(null);
     if (next === null) {
+      dropDraft();
       return;
     }
+    setDraft(null);
     setClamp(null);
 
     const clamped = clampToFieldBounds(next, rest.min, rest.max);
@@ -138,6 +157,8 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
     // rather than spending a history entry on nothing.
     if (clamped !== current) {
       onCommit(clamped);
+    } else {
+      onDraftValue?.(null);
     }
     // After the commit, so a caller that clears its reason on every commit
     // still ends up showing this one.
@@ -151,7 +172,7 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
     rest.onBlur?.(event);
     if (cancelledRef.current) {
       cancelledRef.current = false;
-      setDraft(null);
+      dropDraft();
       return;
     }
 
@@ -172,7 +193,7 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
     event.preventDefault();
     // At a bound with nothing typed there is no edit to hold.
     if (draft === null && next === current) return;
-    setDraft(String(next));
+    editDraft(String(next));
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -214,7 +235,7 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
       if (draft !== null) {
         event.preventDefault();
         event.stopPropagation();
-        setDraft(null);
+        dropDraft();
       }
     } else {
       event.preventDefault();
@@ -232,7 +253,7 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
       scrub
       {...rest}
       // The reset replaces a half-typed figure, which would otherwise commit over it on blur.
-      labelReset={labelReset && { ...labelReset, onReset: () => { setDraft(null); labelReset.onReset(); } }}
+      labelReset={labelReset && { ...labelReset, onReset: () => { dropDraft(); labelReset.onReset(); } }}
       // Absent rather than undefined: an explicit undefined would erase the open tooltip's own description.
       {...(described ? { 'aria-describedby': described } : null)}
       expression={math}
@@ -240,7 +261,7 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
       data-draft-active={draft === null ? undefined : 'true'}
       data-unsettled-number={draft === null ? undefined : 'true'}
       onBlur={handleBlur}
-      onChange={(event) => setDraft(event.currentTarget.value)}
+      onChange={(event) => editDraft(event.currentTarget.value)}
       onFocus={(event) => {
         rest.onFocus?.(event);
         // Typing replaces the figure. The pointer-up that finishes the click would drop the selection again.

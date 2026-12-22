@@ -183,7 +183,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       ref={stripRef}
       role="group"
     >
-      <div className={'flex min-w-0 flex-[1_1_460px] items-center gap-2' + (idle ? IDLE_CLASS : '')} {...(idle ? INERT : null)}>
+      <div className={'flex min-w-0 flex-[0_1_auto] items-center gap-2' + (idle ? IDLE_CLASS : '')} {...(idle ? INERT : null)}>
         <div
           className="min-w-0 flex-1 overflow-x-auto"
           data-crop-geometry-scroll="true"

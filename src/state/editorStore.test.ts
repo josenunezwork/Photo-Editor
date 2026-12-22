@@ -2065,6 +2065,21 @@ describe('editorStore guides', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('adds a grid of guides as one step, leaving out the ones already there', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addGuide('vertical', 50);
+    const lines = [{ orientation: 'vertical', position: 50 }, { orientation: 'horizontal', position: 25 }, { orientation: 'horizontal', position: 40 }] as const;
+    const steps = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().addGuides(lines)).toBe(2);
+    expect(documentGuides()).toHaveLength(3);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    expect(useEditorStore.getState().addGuides(lines)).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    useEditorStore.getState().undo();
+    expect(documentGuides()).toHaveLength(1);
+  });
+
   it('moves guides with clamping and skips missing or unchanged moves', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     const guideId = useEditorStore.getState().addGuide('horizontal', 20);

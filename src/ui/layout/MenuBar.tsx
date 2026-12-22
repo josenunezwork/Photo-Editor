@@ -27,13 +27,13 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
-import { imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
@@ -904,6 +904,7 @@ export function MenuBar() {
   const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
   const toggleGuideSnapping = useEditorStore((state) => state.toggleGuideSnapping);
   const addGuide = useEditorStore((state) => state.addGuide);
+  const addGuides = useEditorStore((state) => state.addGuides);
   const clearGuides = useEditorStore((state) => state.clearGuides);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
@@ -1029,10 +1030,6 @@ export function MenuBar() {
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
-  const [scaleWidth, setScaleWidth] = useState(1600);
-  const [scaleHeight, setScaleHeight] = useState(1000);
-  const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
-  const [scaleAspectRatio, setScaleAspectRatio] = useState(1.6);
   const [casDialogOpen, setCasDialogOpen] = useState(false);
   /**
    * The open parameterised photo action, or null (IMP32). One piece of state for all 21: the
@@ -1066,10 +1063,6 @@ export function MenuBar() {
       if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
     });
   }, [actions, photoAction, photoActionValues]);
-  const [casWidth, setCasWidth] = useState(1600);
-  const [casHeight, setCasHeight] = useState(1000);
-  const [casAspectLocked, setCasAspectLocked] = useState(false);
-  const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -1394,54 +1387,6 @@ export function MenuBar() {
     && showPanels
     && !automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const scaleSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: scaleAspectLocked,
-        height: scaleHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: scaleWidth,
-      })
-    : undefined;
-  const casSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: casAspectLocked,
-        height: casHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: casWidth,
-      })
-    : undefined;
-
-  // Seed each visit before paint to keep the previous draft out of the reopened dialog.
-  // `withTransientRevision` replaces the document on slider ticks, so key the seeds on
-  // identity and dimensions to preserve the draft across those revisions.
-  const documentId = document?.id ?? null;
-  const documentWidth = document?.width ?? null;
-  const documentHeight = document?.height ?? null;
-
-  const seedScaleSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setScaleWidth(documentWidth);
-    setScaleHeight(documentHeight);
-    setScaleAspectLocked(true);
-    setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (scaleDialogOpen) seedScaleSize();
-  }, [scaleDialogOpen, documentId, seedScaleSize]);
-
-  const seedCasSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setCasWidth(documentWidth);
-    setCasHeight(documentHeight);
-    setCasAspectLocked(false);
-    setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (casDialogOpen) seedCasSize();
-  }, [casDialogOpen, documentId, seedCasSize]);
-
   const openNewDialog = useCallback(() => {
     // Said before the form, not after it is filled in.
     if (actions?.canAddDocumentTab === false) {
@@ -1762,58 +1707,6 @@ export function MenuBar() {
       setSaveAsDialogOpen(false);
     }
   }, [saveAsDialogOpen, saveAsVisitIsCurrent]);
-
-  const setScaleAspectLock = useCallback((locked: boolean) => {
-    if (locked && scaleHeight > 0) {
-      setScaleAspectRatio(scaleWidth / scaleHeight);
-    }
-
-    setScaleAspectLocked(locked);
-  }, [scaleHeight, scaleWidth]);
-
-  const setLinkedScaleWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setScaleWidth(nextWidth);
-
-    if (scaleAspectLocked) {
-      setScaleHeight(Math.max(1, Math.round(nextWidth / scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setLinkedScaleHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setScaleHeight(nextHeight);
-
-    if (scaleAspectLocked) {
-      setScaleWidth(Math.max(1, Math.round(nextHeight * scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setCasAspectLock = useCallback((locked: boolean) => {
-    if (locked && casHeight > 0) {
-      setCasAspectRatio(casWidth / casHeight);
-    }
-
-    setCasAspectLocked(locked);
-  }, [casHeight, casWidth]);
-
-  const setLinkedCasWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setCasWidth(nextWidth);
-
-    if (casAspectLocked) {
-      setCasHeight(Math.max(1, Math.round(nextWidth / casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
-
-  const setLinkedCasHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setCasHeight(nextHeight);
-
-    if (casAspectLocked) {
-      setCasWidth(Math.max(1, Math.round(nextHeight * casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
 
   const openColorRangeDialog = useCallback(() => {
     requestColorRangeDialogOpen();
@@ -4791,16 +4684,6 @@ export function MenuBar() {
     setExportFileName((current) => exportFileNameDraft(current, format));
   };
 
-  const submitScaleImage = () => {
-    actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
-    setScaleDialogOpen(false);
-  };
-
-  const submitContentAwareScale = () => {
-    actions?.contentAwareScale({ width: casWidth, height: casHeight });
-    setCasDialogOpen(false);
-  };
-
   const submitNewGuide = (position: number): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
@@ -4820,6 +4703,15 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
+    showAddedGuides();
+  };
+
+  const submitGuideLayout = (lines: readonly GuideLine[]): string | undefined => {
+    if (addGuides(lines) === 0) return NEW_GUIDE_ERROR_COPY.layoutExists;
+    showAddedGuides();
+  };
+
+  const showAddedGuides = () => {
     setNewGuideDialogOpen(false);
     // An added guide is always seen, even if guides were hidden, so it is its own confirmation.
     if (!useEditorStore.getState().showGuides) toggleGuides();
@@ -5069,38 +4961,8 @@ export function MenuBar() {
           />
           <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
-          <SizeOnlyDialog
-            actionLabel="Resize"
-            aspectLocked={scaleAspectLocked}
-            height={scaleHeight}
-            onAspectLockedChange={setScaleAspectLock}
-            onHeightChange={setLinkedScaleHeight}
-            onOpenChange={setScaleDialogOpen}
-            onReset={seedScaleSize}
-            onSubmit={submitScaleImage}
-            onWidthChange={setLinkedScaleWidth}
-            open={scaleDialogOpen}
-            sizeHint={scaleSizeHint}
-            summaryLabel="New size"
-            title="Image Size"
-            width={scaleWidth}
-          />
-          <SizeOnlyDialog
-            actionLabel="Scale"
-            aspectLocked={casAspectLocked}
-            height={casHeight}
-            onAspectLockedChange={setCasAspectLock}
-            onHeightChange={setLinkedCasHeight}
-            onOpenChange={setCasDialogOpen}
-            onReset={seedCasSize}
-            onSubmit={submitContentAwareScale}
-            onWidthChange={setLinkedCasWidth}
-            open={casDialogOpen}
-            sizeHint={casSizeHint}
-            summaryLabel="New size"
-            title="Content-Aware Scale"
-            width={casWidth}
-          />
+          <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
+          <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
           <PhotoActionDialog
             label={photoAction?.label ?? ''}
             method={photoAction?.method ?? ''}
@@ -5122,10 +4984,8 @@ export function MenuBar() {
             documentHeight={document?.height ?? null}
             documentWidth={document?.width ?? null}
             onOpenChange={setNewGuideDialogOpen}
-            onOrientationChange={(orientation) => {
-              setNewGuideOrientation(orientation);
-              setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
-            }}
+            onOrientationChange={setNewGuideOrientation}
+            onSubmitLayout={submitGuideLayout}
             onPositionChange={setNewGuidePosition}
             onSubmit={submitNewGuide}
             open={newGuideDialogOpen}

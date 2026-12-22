@@ -21,7 +21,7 @@ describe('dimensionText', () => {
     expect(dimensionText(-4, 8, '')).toBe('-4 × 8');
   });
 
-  it('takes two already-formatted sides, for the percent pair imageScaleSummary renders', () => {
+  it('takes two already-formatted sides, for the percent pair scaleText renders', () => {
     expect(dimensionText('50%', '50%', '')).toBe('50% × 50%');
   });
 

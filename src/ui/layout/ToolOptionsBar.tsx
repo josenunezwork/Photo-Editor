@@ -13,7 +13,7 @@ import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { CropSessionOptions } from './CropSessionOptions';
+import { CropOverlaySelect, CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS, MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
@@ -1241,6 +1241,8 @@ export function ToolOptionsBar() {
               </button>
             </Tooltip>
           </div>
+          <Separator orientation="vertical" />
+          <CropOverlaySelect />
         </>
       ) : null}
 

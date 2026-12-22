@@ -349,6 +349,12 @@ below, and the bar used to echo it in fragments cut mid-word.
 
 The strip's bottom line names the ratio the box is locked to.
 
+**Overlay** chooses the lines drawn over the box: **Thirds**, **Grid**, **Diagonal**, **Golden ratio** or **None**. While the
+photo turns, a finer grid is always drawn to level it against.
+
+Picking another tool puts the open box away, so that tool never works under it; **Hand** and **Zoom** leave it up. Come
+back to Crop and the box is there as you left it, unless the photo has changed.
+
 **Straighten** in the crop strip turns the crop up to 45° either way. Dragging just outside a corner of the box, or
 anywhere off the photo, turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
 strong verticals on this device, **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
@@ -459,9 +465,9 @@ read on this device.
 
 Canvas Size changes the document's frame without resampling anything.
 
-Every numeric field in this chapter's dialogs applies its value when you press **Enter** or leave the
-field, not while you are still typing, and the committed value is clamped into the field's own
-minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
+Every numeric field in this chapter's dialogs takes its value when you press **Enter** or leave the
+field, and the committed value is clamped into the field's own
+minimum and maximum. The other figures and the result already follow while you type. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
 - **Canvas size** sets the new **Width** and **Height**, from 1 px to 16,384 px, or this device's own limit when
@@ -476,7 +482,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   figure with its own unit (`50%`, `1200px`, `8 in`).
 - **Shape** extends the shorter side to **Square**, **4:5** or **16:9**. It never crops, and it can follow a
   margin: add 200 px, then choose Square.
-- **New space** appears when the canvas grows: **Transparent**, **White**, **Background** (the Background
+- **New space** can be chosen once the canvas grows: **Transparent**, **White**, **Background** (the Background
   color), or **Edge color**, the most typical color along the edges that grow, read on this device. A
   color goes on its own locked layer, **Canvas Fill**, under the photo, so see-through areas of the
   photo show it too. Hide or delete that layer to take the color away later.
@@ -513,9 +519,9 @@ To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **E
 
 - **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
 - **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
-  ratio captured when the dialog opened.
+  photo's own ratio; turning it back on keeps the shape the fields show then.
 - **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
-  print size, shown only once the target size differs from the document's. The resolution itself does
+  print size, and follows the figure as you type it. The resolution itself does
   not change. A line below says what happens to detail when shrinking or enlarging; there is one
   method for each, so there is nothing to choose.
 
@@ -539,7 +545,7 @@ its shape and flat regions absorb the change. Either axis can grow or shrink.
 - **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
 - **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- **New size**, as in Image Size, likewise shown only when the size changes. With more than one layer
+- **New size**, as in Image Size. With more than one layer
   it is followed by *Combines all layers into one.*
 
 Three things about this command are important and easy to be surprised by:
