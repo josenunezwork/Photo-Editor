@@ -20,11 +20,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - When **Ask** opens the image engine because it cannot make a change on this device, it always stops at the Send card and says why.
 - The line under the box names the image service that paid images go to, with the most it may spend.
 - **Send** waits for an object you just marked. Pressing it again sends without the mark.
+- Keeping one photo of a set leaves you in the review, and a Send card you closed comes back with your edited words and references.
 - On a set, **Try One First** names the photo it will draft, photo numbers match the drafts, and **Esc** asks before dropping drafts you have not kept.
 
 #### Projects
 - **Undo** and **Redo** work on the project page for ratings, flags, names, product details and groups.
 - Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
+- A saved look can be deleted from **Saved Looks ▸ More ▸ Delete…**, after a question that says how many photos were made with it.
+- Selecting or filtering photos no longer moves the grid, and **Activity** sits in the project list's side rail.
 - **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
 - The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
 
@@ -32,6 +35,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Canvas Size** has margins, shapes, fills and units. **Trim** and **Revert to Saved** are new.
 - Style only the letters you select, with **Cmd/Ctrl+B** and **Cmd/Ctrl+I**. The color picker keeps recent colors, and **Esc** puts the old color back.
 - Moving, aligning and transforming go by the visible artwork. Filter dialogs show an area at 100%.
+- Flipping a painted layer keeps the paint where it is, and restyling part of a text line no longer moves the line.
+- **Effect Presets** in the editor are now called **Looks**.
 
 #### Look and feel
 - US spelling, icons, cursors and button styles match across the app. Fewer notices interrupt, and recent ones stay in a list.
