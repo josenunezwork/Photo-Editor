@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
-  description: 'Preview this edit on each photo. Keep changes only the ticked photos, one Undo each. Everything stays on this device.',
+  description: 'Preview this edit on each photo. Keep changes only the selected photos, one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
   match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
   add: 'Add photos…', stop: 'Stop', close: 'Done',

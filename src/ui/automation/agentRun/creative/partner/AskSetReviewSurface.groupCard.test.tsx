@@ -288,7 +288,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
 
-  expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 2 not sent');
+  expect(fullStatus(container)).toBe('2 drafts · 0 selected to keep · 1 stopped · 2 not sent');
   expect(shortStatus(container)).toBe('2 ready · 3 need you');
   expect(container.querySelector('[data-ask-set-note="3"]')?.textContent).toBe(COPY.noteStoppedWithEngine);
   expect(container.querySelector('[data-ask-set-note="4"]')?.textContent).toBe(COPY.noteGroupNotSent);
@@ -300,7 +300,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 1 stopped · 1 not sent · 1 skipped');
+  expect(fullStatus(container)).toBe('2 drafts · 0 selected to keep · 1 stopped · 1 not sent · 1 skipped');
   expect(shortStatus(container)).toBe('2 ready · 2 need you');
   expect(container.querySelector('[data-ask-set-note="5"]')?.textContent).toBe(COPY.noteSkippedManual);
 
@@ -309,7 +309,7 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     groupCard={<div data-testid="group-card" />} stoppedWithEngineTileIds={stoppedIds} notSentTileIds={notSentIds}
     onToggleChecked={none} onKeepTile={none} onKeepAll={none} onToggleSkipTile={none} onUndoTile={none}
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
-  expect(fullStatus(container)).toBe('2 drafts · 0 ticked to keep · 3 still with the image engine');
+  expect(fullStatus(container)).toBe('2 drafts · 0 selected to keep · 3 still with the image engine');
   expect(shortStatus(container)).toBe('2 ready');
 });
 

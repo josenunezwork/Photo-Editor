@@ -10,10 +10,10 @@ import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
  */
 
 function keepAllOutcome(count: number): string {
-  return count ? `${countNoun(count, 'photo')} ticked to keep.` : 'None are ticked to keep.';
+  return count ? `${countNoun(count, 'photo')} selected to keep.` : 'None are selected to keep.';
 }
 
-const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} ticked to keep`];
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} selected to keep`];
 
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
@@ -82,7 +82,7 @@ export const ASK_SET_REVIEW_COPY = {
     done: (count: number) => `${count} done`,
   },
   /** Keep takes the ticked drafts, so the label says so, as the grid's bar does. */
-  keepAll: (count: number) => count > 0 ? `Keep ${count} Ticked` : 'Keep',
+  keepAll: (count: number) => count > 0 ? `Keep ${count} Selected` : 'Keep',
   /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
   done: 'Done',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
@@ -279,7 +279,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedTiles: (ordinals: readonly number[]) =>
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
-    `Ticked ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
+    `Selected ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Press Review and Send… to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
