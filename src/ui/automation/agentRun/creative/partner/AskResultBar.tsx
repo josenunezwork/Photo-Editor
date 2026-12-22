@@ -121,6 +121,8 @@ export interface AskResultBarDiscard {
 export interface AskResultBarKeep {
   readonly onKeep: () => void;
   readonly canKeep: boolean;
+  /** Why Keep waits or is refused, in the owner's words; its tooltip while Keep is off. */
+  readonly reason?: string | null;
   /** A Keep is settling: the bar holds the rows it has. */
   readonly pending?: boolean;
   readonly checking?: boolean;
@@ -455,7 +457,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       {/* Last, spaced from Discard so a misplaced click cannot take its neighbour, and the only filled control. Its
           label never changes, so its place never moves; the words beside the name say when it is checking or keeping.
           With nothing to keep it is not shown but keeps its seat, so the bar does not reflow as an amount passes zero. */}
-      <AskTip content={before.showing ? COPY.keepWhileBefore : askKeyTitle(partCount > 1 ? PARTS_COPY.keepCountTip(partCount) : ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
+      <AskTip content={before.showing ? COPY.keepWhileBefore : !keep.canKeep && keep.reason ? keep.reason : askKeyTitle(partCount > 1 ? PARTS_COPY.keepCountTip(partCount) : ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
         className={`${ASK_RESULT_BAR_KEEP_CLASS} ml-1.5`} data-ask-result-part="keep" data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
         data-ask-keep-ready-beat={keep.beat !== undefined && keep.beat > 0 ? keep.beat : undefined}
         aria-disabled={keepOff || undefined} aria-describedby={said ? statusId : undefined}

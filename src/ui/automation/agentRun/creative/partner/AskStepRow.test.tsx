@@ -33,6 +33,16 @@ describe('AskStepRow', () => {
     expect(shown.container.innerHTML).not.toContain('line-clamp');
   });
 
+  it('shows it opens: a chevron on hover and focus, turned down and always there while open', () => {
+    const step = askTurnSummary({ id: 't', role: 'user', text: 'blur it' }, NONE);
+    const shown = render(<ol><AskStepRow step={step} open={false} onToggle={vi.fn()} /></ol>);
+    const chevron = () => document.querySelector('[data-ask-step-toggle] svg')!.getAttribute('class')!;
+    expect(chevron()).toContain('opacity-0 group-hover/step:opacity-100 group-focus-visible/step:opacity-100');
+    shown.rerender(<ol><AskStepRow step={step} open onToggle={vi.fn()} /></ol>);
+    expect(chevron()).toContain('rotate-90');
+    expect(chevron()).not.toContain('opacity-0');
+  });
+
   it('is a real button, so Enter opens it from the keyboard', () => {
     const step = askTurnSummary({ id: 't', role: 'user', text: 'blur it' }, NONE);
     render(<ol><AskStepRow step={step} open={false} onToggle={vi.fn()} /></ol>);

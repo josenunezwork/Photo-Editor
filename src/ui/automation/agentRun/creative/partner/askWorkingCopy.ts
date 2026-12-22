@@ -6,3 +6,6 @@ export function askWorkingElapsed(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
+
+/** The sentences of an on-device request's four steps, in order, word for word as `askStageCopy` says them (a test pins the two together). */
+export const ASK_WORKING_STEPS: readonly string[] = Object.freeze(['Reading your request', 'Planning the edit', 'Drafting the change', 'Checking the draft']);

@@ -24,6 +24,12 @@ const TEXT_TONE: Readonly<Record<AskStepTone, string>> = {
 
 const TOGGLE_CLASS = 'focus-ring grid h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
 
+/** Closed it points right; open it points down. The step row and the fold line share it. */
+function StepChevron({ open, className = '' }: Readonly<{ open: boolean; className?: string }>) {
+  return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round"
+    aria-hidden="true" focusable="false" className={`transition duration-150 ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''} ${className}`}><path d="M6.25 4.25L10 8L6.25 11.75" /></svg>;
+}
+
 export interface AskStepRowProps {
   readonly step: AskStepSummary;
   readonly open: boolean;
@@ -53,9 +59,13 @@ export function AskStepRow({ step, open, onToggle, action = null, again = null, 
       {/* The mark sits outside the row's button: a kept step's mark is itself the way to its History entry. */}
       <span className="-mt-0.5 flex shrink-0"><AskTurnMark fate={step.glyph} /></span>
       <button type="button" data-ask-step-toggle="true" aria-expanded={open} aria-controls={open ? panelId : undefined} title={step.primary}
-        onClick={onToggle} className={TOGGLE_CLASS}>
+        onClick={onToggle} className={`group/step ${TOGGLE_CLASS}`}>
         <span data-ask-step-primary="true" className={`min-w-0 truncate text-[13px] leading-6 ${TEXT_TONE[step.tone]}`}>{step.primary}</span>
-        {step.meta ? <span data-ask-step-state="true" className="shrink-0 text-[11px] leading-6 text-muted">{step.meta}</span> : null}
+        {/* The chevron keeps its seat and shows on hover, on focus and while open, so a still list stays plain text. */}
+        <span className="flex shrink-0 items-center gap-1 text-muted">
+          {step.meta ? <span data-ask-step-state="true" className="shrink-0 text-[11px] leading-6 text-muted">{step.meta}</span> : null}
+          <StepChevron open={open} className={`shrink-0 ${open ? '' : 'opacity-0 group-hover/step:opacity-100 group-focus-visible/step:opacity-100'}`} />
+        </span>
       </button>
       {action}
     </div>
@@ -79,8 +89,7 @@ function AskStepFold({ id, label, open, onToggle, children }: Readonly<{ id: str
   return <li data-ask-row-id={id} data-ask-step-fold="true" className="min-w-0">
     <div className="flex h-6 min-w-0 items-center gap-1">
       <span className="grid h-4 w-4 shrink-0 place-items-center text-muted">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round"
-          aria-hidden="true" focusable="false" className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}><path d="M6.25 4.25L10 8L6.25 11.75" /></svg>
+        <StepChevron open={open} />
       </span>
       <button type="button" data-ask-step-toggle="true" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={onToggle} className={TOGGLE_CLASS}>
         <span className="min-w-0 truncate text-[13px] leading-6 text-muted">{label}</span>

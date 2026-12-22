@@ -6,6 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { ASK_COPY } from './askCopy';
 import { askLookLabel } from './askDraftBarCopy';
 import { AskResultAmountContext } from './AskResultBar';
+import { AskTip } from './AskTip';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
 export const ASK_STRENGTH_MIN = 0;
@@ -196,6 +197,17 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
     dragging.current = false; setHeld(false);
     drag(event.clientX, true);
   };
+  // A cancelled drag carries no usable place, so it ends on the last value the person saw.
+  const pointerCancel = () => {
+    if (!dragging.current) return;
+    dragging.current = false; setHeld(false);
+    set(lastDrag.current, true);
+  };
+  const doubleClick = () => {
+    if (!enabled) return;
+    if (shown.current !== ASK_STRENGTH_DETENT) settle();
+    set(ASK_STRENGTH_DETENT, true);
+  };
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const next = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? value + ASK_STRENGTH_KEY_STEP
       : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - ASK_STRENGTH_KEY_STEP
@@ -208,11 +220,11 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
     set(next, true);
   };
   const scale = still ? 1 : askStrengthThumbScale(value);
-  return <div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
+  return <AskTip content={ASK_COPY.strengthTip}><div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
     aria-valuemin={ASK_STRENGTH_MIN} aria-valuemax={ASK_STRENGTH_MAX} aria-valuenow={value} aria-valuetext={valueText}
     aria-disabled={enabled ? undefined : true} data-ask-dose="true" data-held={held || undefined} data-disabled={enabled ? undefined : ''}
     className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
-    onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
+    onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerCancel} onDoubleClick={doubleClick}>
     {/* The label and the track share one box, so the label's `left` is the thumb's own. The line sits low in it
         (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}
     <div className="pointer-events-none relative h-full w-full">
@@ -239,7 +251,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
       </svg>
     </svg>
     </div>
-  </div>;
+  </div></AskTip>;
 }
 
 /**

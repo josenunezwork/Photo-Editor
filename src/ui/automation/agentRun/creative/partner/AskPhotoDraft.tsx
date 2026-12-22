@@ -20,6 +20,7 @@ import { ASK_VERSION_ORIGINAL_ID } from './askVersionsSelection';
 import type { AskKeepControl } from './useAskKeep';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS, usePresence } from '@/ui/primitives/motion';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
@@ -196,7 +197,9 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
           </div>
           <button type="button" aria-label={ASK_COPY.seamLoupeClose}
             className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-            onClick={() => { setOpen(false); toggleRef.current?.focus(); }}>×</button>
+            onClick={() => { setOpen(false); toggleRef.current?.focus(); }}>
+            <svg aria-hidden="true" focusable="false" width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d={ASK_BARE_CROSS_PATH} /></svg>
+          </button>
         </div>
         <img src={showBefore ? result.beforeUrl : result.afterUrl} alt={showBefore ? ASK_COPY.seamLoupeBefore : ASK_COPY.seamLoupeAfter}
           width={result.width} height={result.height} style={{ width: result.width / dpr, height: result.height / dpr, maxWidth: 'none', imageRendering: 'pixelated' }} />
@@ -467,7 +470,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
         // While a Keep settles there is nothing to inspect at 1:1.
         inspect: spotlight && !keep.pending ? <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} /> : null }}
       discard={{ disabled: discardDisabled, onDiscard: () => { markAskDraftBarDiscarded(section); onDiscard(); } }}
-      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
+      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, reason: keep.reason, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
         onInteractionChange: onKeepInteractionChange }}
       above={aboveContent} checkLine={lineEnd ? { text: '', end: lineEnd } : null} />
   </AskResultAmountContext.Provider>, host);

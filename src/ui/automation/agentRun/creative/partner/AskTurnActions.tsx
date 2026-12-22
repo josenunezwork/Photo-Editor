@@ -4,7 +4,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_STEP_COPY } from './askStepCopy';
 
-/** How long a turn's Copy button shows "Copied" before returning to "Copy". */
+/** How long a turn's Copy button shows "Copied" (or that it could not) before returning to "Copy". */
 export const ASK_TURN_COPY_CONFIRM_MS = 1_500;
 
 /** True when the browser exposes the async Clipboard API for copying a request's words. */
@@ -60,11 +60,12 @@ export interface AskTurnCopyProps {
 }
 
 /**
- * Copies a request's exact words to the clipboard and briefly confirms with "Copied".
+ * Copies a request's exact words to the clipboard and briefly confirms with "Copied", or says it could not.
  * Omitted when the browser's Clipboard API is unavailable.
  */
 export function AskTurnCopy({ text }: AskTurnCopyProps) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  const copied = result === 'copied';
   const timer = useRef<number | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -76,30 +77,30 @@ export function AskTurnCopy({ text }: AskTurnCopyProps) {
   }, []);
   if (!canCopyAskTurn()) return null;
   const Icon = copied ? Check : Copy;
+  const say = (next: 'copied' | 'failed') => {
+    if (!mounted.current) return;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    setResult(next);
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      if (mounted.current) setResult(null);
+    }, ASK_TURN_COPY_CONFIRM_MS);
+  };
   const onCopy = () => {
     const writeText = navigator.clipboard?.writeText;
-    if (typeof writeText !== 'function') return;
+    if (typeof writeText !== 'function') { say('failed'); return; }
     let pending: unknown;
     try {
       pending = writeText.call(navigator.clipboard, text);
     } catch {
+      say('failed');
       return;
     }
-    void Promise.resolve(pending).then(() => {
-      if (!mounted.current) return;
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      setCopied(true);
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        if (mounted.current) setCopied(false);
-      }, ASK_TURN_COPY_CONFIRM_MS);
-    }, () => {
-      // Clipboard write refused: leave the button as Copy without an unhandled rejection.
-    });
+    void Promise.resolve(pending).then(() => { say('copied'); }, () => { say('failed'); });
   };
   return <button type="button" data-ask-turn-copy="true" data-ask-turn-copied={copied ? 'true' : undefined}
     onClick={onCopy} className={`${ASK_QUIET_ACTION_CLASS} gap-1`}>
     <Icon data-ask-turn-action="copy" aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0" />
-    {copied ? ASK_STEP_COPY.copied : ASK_STEP_COPY.copy}
+    {copied ? ASK_STEP_COPY.copied : result === 'failed' ? ASK_STEP_COPY.copyFailed : ASK_STEP_COPY.copy}
   </button>;
 }

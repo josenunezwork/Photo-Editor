@@ -148,6 +148,22 @@ describe('AskKeptPill', () => {
     expect(document.querySelector('[data-ask-kept-pill-seat]')).toBeNull();
     expect(pill()).not.toBeNull();
   });
+
+  it('inline, as the bar mounts it, the bar still closes into the pill, with or without a measured box', () => {
+    const real = HTMLElement.prototype.animate;
+    const animate = vi.fn((_frames: Keyframe[]) => ({ cancel: vi.fn(), addEventListener: vi.fn() }));
+    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function rect(this: HTMLElement) { return { width: this.hasAttribute('data-ask-kept-pill') ? 120 : 600, height: 36 } as DOMRect; });
+    const widths = () => animate.mock.calls.map(([frames]) => frames.map(frame => frame.width)).filter(pair => pair[0] !== undefined);
+    try {
+      render(<AskKeptPill kind="kept" placement="inline" from={{ width: 480, height: 36 }} />);
+      expect(widths()).toEqual([['480px', '120px']]);
+      cleanup(); animate.mockClear();
+      render(<AskKeptPill kind="discarded" placement="inline" />);
+      expect(widths()).toEqual([['600px', '120px']]);
+    } finally { box.mockRestore(); HTMLElement.prototype.animate = real; }
+  });
 });
 
 it('names the pill\'s second press Redo, as the Edit menu and History do, and says Undo takes a Keep back', async () => {
