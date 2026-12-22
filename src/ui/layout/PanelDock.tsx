@@ -1196,6 +1196,8 @@ function EssentialsFocusDock({
               data-essential-panel-content={panel}
               forceMount
               key={panel}
+              // Tab goes from the strip to the panel's first control; Radix would stop on the empty frame between.
+              tabIndex={-1}
               value={panel}
             >
               <ScrollArea.Root className="h-full" type="auto">

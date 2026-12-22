@@ -35,7 +35,7 @@ Most File-menu items are available in both the **Essentials** and **Pro** worksp
 Export Layered File** sits in the File menu in Pro and stays searchable in **Search Commands**
 (`Cmd/Ctrl+K`) in Essentials.
 Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
-**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
+**Project** panel and the docked **Automation** panel (recipes, runs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
 library-relevant items (**New…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
@@ -829,7 +829,7 @@ stay local.
 
 ## Automation and exports
 
-Ask does not save or export the current photo. Choose an export command yourself. Project batch Jobs can request browser downloads of new PNG copies; a job receipt does not prove the browser saved a file.
+Ask does not save or export the current photo. Choose an export command yourself. Project batch runs can request browser downloads of new PNG copies; a run receipt does not prove the browser saved a file.
 
 ## What is never written into exported pixels
 

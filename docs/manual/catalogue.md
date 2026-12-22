@@ -7,7 +7,7 @@ scrapes links, downloads a model, changes an editor document, or publishes to a 
 
 The default release route starts with Prepare, runs Method with `logos: remove` on the
 originals Prepare held, and reports verified native logo fallbacks and remaining holds. Use
-`catalogue:fix` for a separately requested correction job.
+`catalogue:fix` for a separately requested correction run.
 [ADR 0187](../adr/0187-catalogue-prepare-then-method.md) records the release route and
 [ADR 0191](../adr/0191-catalogue-method-removes-corner-logos.md) records the Method logo policy.
 

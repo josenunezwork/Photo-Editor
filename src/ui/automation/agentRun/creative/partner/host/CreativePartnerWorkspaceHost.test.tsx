@@ -316,10 +316,12 @@ describe('Follow This Edit host rebinding', () => {
     const submit = sendAs('steer') as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     act(() => { demonstration.open(); });
-    // The header's view switcher is also a radio group; the range choice is the first radio outside the view switcher.
-    fireEvent.click(screen.getAllByRole('radio').filter(radio => !radio.closest('nav'))[0]);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DEMONSTRATION_RANGE_COPY.check })); });
-    fireEvent.click(screen.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.propose }));
+    // The steps panel's code loads after Ask has drawn, so wait for the panel itself. Radios elsewhere (the header's
+    // view switcher) are not its range choices.
+    const steps = within(await screen.findByRole('region', { name: FOLLOW_THIS_EDIT_COPY.historyTitle }, { timeout: 10_000 }));
+    fireEvent.click(steps.getAllByRole('radio')[0]);
+    fireEvent.click(await steps.findByRole('button', { name: DEMONSTRATION_RANGE_COPY.check }));
+    fireEvent.click(await steps.findByRole('button', { name: FOLLOW_THIS_EDIT_COPY.propose }));
     await waitFor(() => { expect(screen.getByText(FOLLOW_THIS_EDIT_COPY.proposed)).toBeTruthy(); });
     expect(composer.value).toBe(pendingWords);
     expect(live.dispatch).not.toHaveBeenCalled();
@@ -1679,12 +1681,15 @@ describe('Ask production workspace host', () => {
       const composerA = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composerA, { target: { value: 'Make it warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      const keep = await waitFor(() => {
+      // Pressed in the same turn it is found: the draft's row can redraw its Keep between a wait and a later click, and a
+      // click on the replaced button keeps nothing.
+      await waitFor(() => {
         const button = screen.getByRole<HTMLButtonElement>('button', { name: ASK_COPY.keep });
         expect(button.disabled).toBe(false);
-        return button;
+        fireEvent.click(button);
       });
-      await act(async () => { fireEvent.click(keep); });
+      await waitFor(() => expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth + 1));
+      await act(async () => {});
       const savedA = useEditorStore.getState().captureDocumentSession();
       sessionB = { ...sessionB, history: { ...sessionB.history, undoStack: [], redoStack: [], estimatedMemoryBytes: 0 } };
       act(() => useEditorStore.getState().restoreDocumentSession(sessionB));

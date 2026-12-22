@@ -76,7 +76,7 @@ describe('Keys the screens act on are listed', () => {
   });
 
   it('lists the layer rename key and the canvas keys that take a point or a guide away', () => {
-    expect(lists('editor', 'Layer')).toContain('F2');
+    expect(lists('editor', 'Layer')).toContain('F2 / Enter');
     expect(lists('editor', 'Canvas and Pointer')).toEqual(expect.arrayContaining(['Delete / Backspace', 'Shift+click']));
   });
 

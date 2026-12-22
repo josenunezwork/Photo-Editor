@@ -70,6 +70,7 @@ import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
+  drawSelectionCarryReadout,
 } from './overlay/selectionDragOverlay';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
@@ -3623,6 +3624,11 @@ export function CanvasView() {
             )
             : null;
         },
+        whenPhotoDrawn: async (signal) => {
+          // The canvas may draw this edit later in the calling frame, so the fence is set once that frame has run.
+          await new Promise<void>((resolve) => { window.setTimeout(resolve, 0); });
+          await compositor.whenGpuIdle(signal);
+        },
         getPerfStats: () => compositor.getPerfStats(),
         runBenchmark: (iterations) => {
           const currentDocument = useEditorStore.getState().document;
@@ -3858,6 +3864,7 @@ export function CanvasView() {
       interactiveEffectTracker.lastSourceRevisions.clear();
       interactiveEffectTracker.unsettled = false;
       interactiveEffectTracker.settleDue = false;
+      interactiveEffectTracker.lastSplitView = null;
     };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
@@ -4020,6 +4027,7 @@ export function CanvasView() {
                   renderDocument,
                   canPreviewCompare && isCompositeChannelView(latest.channelView),
                   (layerId) => compositor.getSourceRevision(layerId),
+                  latest.viewport,
                 );
                 if (mode === 'draft-preview') {
                   compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
@@ -5098,6 +5106,10 @@ export function CanvasView() {
           context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
           context.restore();
+          const carriedBounds = document?.selection?.bounds;
+          if (carriedBounds && brushCursorRef.current) {
+            drawSelectionCarryReadout(context, { x: carriedBounds.x + carried.x, y: carriedBounds.y + carried.y }, brushCursorRef.current, canvasSize);
+          }
         } else {
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
         }

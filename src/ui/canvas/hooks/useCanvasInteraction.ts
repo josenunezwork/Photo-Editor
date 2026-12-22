@@ -16,16 +16,21 @@ import {
   type PointerEvent,
 } from 'react';
 import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
+import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 import type { SelectionCombineMode } from '@/model/Selection';
 import {
   beginLassoSelectionGesture,
   beginMarqueeSelectionGesture,
+  combineModeWithSelection,
   effectiveLassoCombineMode,
   isSelectionTool,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
+  resolvePolygonAngleLock,
+  snapPointToAngle,
   selectionCursorClass,
+  selectionGestureCombineMode,
   stepMarqueeDrag,
   type LassoGestureState,
   type MarqueeGestureState,
@@ -52,6 +57,7 @@ import {
   guidePositionInBounds,
   snapRectToGuides,
 } from '@/lib/shell/guides';
+import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
@@ -264,7 +270,6 @@ import {
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
-  polygonLassoPoint,
   snapAngleEndpoint,
   moveTargetLayer,
   moveHistoryLabel,
@@ -300,6 +305,7 @@ import type {
   InlineTextPress,
   LiquifySession,
   MagneticLassoInteraction,
+  PanState,
   PenDraftAnchor,
   PenInteraction,
   RasterFrameFlush,
@@ -2470,6 +2476,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const wheelRunRef = useRef<WheelRun | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
   const wheelFrameRef = useRef(0);
+  const dragViewRef = useRef<OncePerFrame | null>(null);
   /**
    * One run of Direct Selection arrow-key nudges. `key` matches the coalesce
    * key of the History entry the run keeps replacing; `undoDocument` is the
@@ -2499,8 +2506,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     mode: LassoTraceMode;
     vertices: readonly PointShape[] | null;
   } | null>(null);
-  /** The unsnapped pointer behind a Polygon Lasso's live line, so Shift can straighten or free it in place. */
+  /** Where the pointer really is while Shift holds the Polygon Lasso preview on a 45° line. */
   const polygonPointerRef = useRef<LocalPoint | null>(null);
+  /** The pointer's last place in a held Lasso drag, so Space can carry the outline by the difference. */
+  const lassoPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
@@ -2526,11 +2535,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [activeTool]);
 
+  /** The next Polygon Lasso corner: Shift snaps it to 45°, except on the first corner's close target. */
+  const polygonCorner = useCallback((points: readonly PointShape[], pointer: LocalPoint, shiftKey: boolean): LocalPoint => {
+    const last = points[points.length - 1];
+    const snaps = resolvePolygonAngleLock(lassoGestureRef.current, shiftKey);
+    if (!last || !snaps || (points.length >= 3 && lassoStartVertexClose(points[0], pointer, viewport.zoom))) return pointer;
+    return snapPointToAngle(last, pointer);
+  }, [viewport.zoom]);
+
   useEffect(() => {
     const refreshMarqueeForModifiers = (shiftKey: boolean, altKey: boolean) => {
       const live = interactionRef.current;
       if (live?.type === 'lasso' && live.mode === 'polygon' && polygonPointerRef.current) {
-        live.preview = polygonLassoPoint(live.points, polygonPointerRef.current, shiftKey, viewport.zoom);
+        live.preview = polygonCorner(live.points, polygonPointerRef.current, shiftKey);
         if (brushCursorRef.current) brushCursorRef.current = { ...brushCursorRef.current };
         return;
       }
@@ -2581,7 +2598,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio, viewport.zoom]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, polygonCorner, toolOptions.marqueeAspectRatio]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -2594,6 +2611,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSpacePanning,
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag))
+      || (interactionRef.current?.type === 'lasso' && interactionRef.current.mode !== 'polygon')
       || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
@@ -5576,6 +5594,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoGestureRef.current = null;
     lassoTracePressRef.current = null;
     lassoTraceClickRef.current = null;
+    polygonPointerRef.current = null;
     interactionRef.current = null;
     setInteraction(null);
   }, [interactionRef, setInteraction]);
@@ -5590,7 +5609,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
-    const combineMode = lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
+    const combineMode = combineModeWithSelection(
+      lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode,
+      Boolean(currentDocument?.selection?.bounds),
+    );
     finishLassoTrace();
     if (!currentDocument || points.length < 3) return;
 
@@ -5605,7 +5627,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         combineMode,
         'Polygon lasso select',
       );
-    } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+    } else if (combineMode === 'replace' && currentDocument.selection) {
       useEditorStore.getState().selectNone();
     }
   }, [applySelection, finishLassoTrace, toolOptions.featherRadius, toolOptions.selectionMode]);
@@ -5628,10 +5650,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           height: currentDocument.height,
           antialias: true,
         });
-        const combineMode = effectiveLassoCombineMode(
-          lassoGestureRef.current,
-          modifierKeysRef.current,
-          toolOptions.selectionMode,
+        const combineMode = combineModeWithSelection(
+          lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode,
+          Boolean(currentDocument.selection?.bounds),
         );
         if (selection.bounds) {
           applySelection(
@@ -5639,7 +5660,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Magnetic lasso select',
           );
-        } else if (combineMode === 'replace' && currentDocument.selection?.bounds) {
+        } else if (combineMode === 'replace' && currentDocument.selection) {
           useEditorStore.getState().selectNone();
         }
       }
@@ -5678,6 +5699,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!vertices) {
       lassoGestureRef.current = beginLassoSelectionGesture(
         null, press.modifiers.shiftKey, press.modifiers.altKey, toolOptions.selectionMode,
+        Boolean(live.document?.selection?.bounds),
       );
     }
     const point = press.point;
@@ -5688,10 +5710,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
         return;
       }
-      const vertex = polygonLassoPoint(polygonDraft?.points ?? [], point, press.modifiers.shiftKey, viewport.zoom);
-      const points = [...(polygonDraft?.points ?? []), vertex];
-      polygonPointerRef.current = null;
-      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: vertex });
+      const corner = polygonCorner(polygonDraft?.points ?? [], point, press.modifiers.shiftKey);
+      const points = [...(polygonDraft?.points ?? []), corner];
+      polygonPointerRef.current = point;
+      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: corner });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
       return;
     }
@@ -6861,6 +6883,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoTracePressRef.current = null;
     // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
     wheelQueueRef.current = [];
+    dragViewRef.current?.drop();
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
@@ -7323,10 +7346,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'wand') {
-      const wandMode = resolveModifierCombineMode(
+      const wandMode = combineModeWithSelection(resolveModifierCombineMode(
         { shiftKey: event.shiftKey, altKey: event.altKey },
         toolOptions.selectionMode,
-      );
+      ), Boolean(document.selection?.bounds));
       runWandSelect(docPoint, wandMode);
       event.preventDefault();
       return;
@@ -7648,18 +7671,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           pointerId: event.pointerId,
         };
       } else if (circleItRingRef.current?.armed) {
+        lassoPointerRef.current = docPoint;
         // A new press abandons whatever ring was staged before it. Starting a
         // ring is never an acceptance of the previous one — the phone's
         // "second touch cancels" rule (cr7 § 4) and the desktop's are one rule.
         circleItRingRef.current.onRingCleared();
         setInteraction({ type: 'lasso', mode: 'ring-assist', points: [docPoint] });
       } else {
+        lassoPointerRef.current = docPoint;
         setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
         lassoGestureRef.current = beginLassoSelectionGesture(
           event.pointerId,
           event.shiftKey,
           event.altKey,
           toolOptions.selectionMode,
+          Boolean(document.selection?.bounds),
         );
       }
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -7808,6 +7834,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     zoom: viewport.zoom,
   }, brushHudRef);
 
+  const panTo = (pan: PanState, point: LocalPoint) => {
+    if (panRef.current !== pan || tabOperationBusyRef.current) return;
+    const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
+    if (live !== pan.written) {
+      // A wheel zoom or a resized canvas moved the view mid-drag: carry on from there, not from the press.
+      pan.panX = live.panX;
+      pan.panY = live.panY;
+      pan.startX = pan.lastX;
+      pan.startY = pan.lastY;
+    }
+    const wanted = { panX: pan.panX + point.x - pan.startX, panY: pan.panY + point.y - pan.startY };
+    setViewport(liveDocument ? panWithinReach(live, wanted, liveDocument, canvasSize) : wanted);
+    pan.lastX = point.x;
+    pan.lastY = point.y;
+    pan.written = useEditorStore.getState().viewport;
+  };
+  /** One view change per frame: each one re-renders the canvas, and two fingers send two events per frame. */
+  const dragView = (apply: () => void) => (dragViewRef.current ??= createOncePerFrame()).run(apply);
+
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -7831,12 +7876,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const pinch = pinchRef.current;
 
       if (pinch && touchGesturePointerIdsRef.current.has(event.pointerId)) {
-        const first = touchPointersRef.current.get(pinch.pointerIds[0]);
-        const second = touchPointersRef.current.get(pinch.pointerIds[1]);
-
-        if (first && second) {
-          setViewport(viewportForPinch(pinch, first, second));
-        }
+        dragView(() => {
+          if (pinchRef.current !== pinch || tabOperationBusyRef.current) return;
+          const first = touchPointersRef.current.get(pinch.pointerIds[0]);
+          const second = touchPointersRef.current.get(pinch.pointerIds[1]);
+          if (first && second) setViewport(viewportForPinch(pinch, first, second));
+        });
 
         event.preventDefault();
         return;
@@ -7883,19 +7928,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
-      const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
-      if (live !== pan.written) {
-        // A wheel zoom or a resized canvas moved the view mid-drag: carry on from there, not from the press.
-        pan.panX = live.panX;
-        pan.panY = live.panY;
-        pan.startX = pan.lastX;
-        pan.startY = pan.lastY;
-      }
-      const wanted = { panX: pan.panX + point.x - pan.startX, panY: pan.panY + point.y - pan.startY };
-      setViewport(liveDocument ? panWithinReach(live, wanted, liveDocument, canvasSize) : wanted);
-      pan.lastX = point.x;
-      pan.lastY = point.y;
-      pan.written = useEditorStore.getState().viewport;
+      dragView(() => panTo(pan, point));
       event.preventDefault();
       return;
     }
@@ -8284,7 +8317,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (liveInteraction?.type === 'lasso') {
       if (liveInteraction.mode === 'polygon') {
         polygonPointerRef.current = docPoint;
-        liveInteraction.preview = polygonLassoPoint(liveInteraction.points, docPoint, event.shiftKey, viewport.zoom);
+        liveInteraction.preview = polygonCorner(liveInteraction.points, docPoint, event.shiftKey);
+        event.preventDefault();
+        return;
+      }
+
+      const from = lassoPointerRef.current ?? docPoint;
+      lassoPointerRef.current = docPoint;
+      if (spacePressedRef.current) {
+        const { points } = liveInteraction;
+        for (let index = 0; index < points.length; index += 1) {
+          points[index] = { x: points[index]!.x + docPoint.x - from.x, y: points[index]!.y + docPoint.y - from.y };
+        }
         event.preventDefault();
         return;
       }
@@ -8387,6 +8431,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    // The view ends where the last move put it, before the pan or pinch below lets go.
+    dragViewRef.current?.flush();
     if (brushAdjust.end(event)) {
       syncModifierKeys(event.shiftKey, event.altKey);
       updateCursor(getLocalPoint(event.clientX, event.clientY));
@@ -8763,10 +8809,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Marquee select',
           );
-        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+        } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
-      } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+      } else if (!cancelled && combineMode === 'replace' && document.selection) {
         // A plain click that drew nothing lets go of the selection.
         useEditorStore.getState().selectNone();
       }
@@ -8790,15 +8836,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current?.onRingCancelled?.();
       }
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
-      const combineMode = effectiveLassoCombineMode(
+      const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
         lassoGestureRef.current,
         { shiftKey: event.shiftKey, altKey: event.altKey },
         toolOptions.selectionMode,
-      );
+      ), Boolean(document.selection?.bounds));
       lassoGestureRef.current = null;
       if (lassoPressIsClick(interaction.points, viewport.zoom)) {
         // A plain click lets go of the selection; a combining click changes nothing.
-        if (!cancelled && combineMode === 'replace' && document.selection?.bounds) useEditorStore.getState().selectNone();
+        if (!cancelled && combineMode === 'replace' && document.selection) useEditorStore.getState().selectNone();
       } else if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         if (selection.bounds) {
@@ -8807,7 +8853,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             combineMode,
             'Lasso select',
           );
-        } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+        } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
       }
@@ -9003,7 +9049,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (event.key === 'Enter') {
-          commitMagneticLasso(liveInteraction);
+          // One anchor encloses nothing: keep it rather than throw the trace away.
+          if (liveInteraction.anchors.length >= 2) commitMagneticLasso(liveInteraction);
           event.preventDefault();
           return;
         }
@@ -9053,7 +9100,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           finishLassoTrace();
         } else {
           const pointer = polygonPointerRef.current;
-          const preview = pointer ? polygonLassoPoint(points, pointer, event.shiftKey, viewport.zoom) : liveInteraction.preview;
+          const preview = pointer ? polygonCorner(points, pointer, event.shiftKey) : liveInteraction.preview;
           const next = { ...liveInteraction, points, preview };
           interactionRef.current = next;
           setInteraction(next);
@@ -9258,7 +9305,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Enter' && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
-        commitPolygonLasso(liveInteraction.points);
+        // Too few corners to enclose an area: keep them rather than throw the trace away.
+        if (liveInteraction.points.length >= 3) commitPolygonLasso(liveInteraction.points);
         event.preventDefault();
         return;
       }
@@ -9460,7 +9508,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, viewport.zoom, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, polygonCorner, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {
@@ -9486,6 +9534,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     });
   };
   useEffect(() => () => {
+    dragViewRef.current?.drop();
     window.cancelAnimationFrame(wheelFrameRef.current);
     wheelFrameRef.current = 0;
     wheelQueueRef.current = [];
@@ -9502,6 +9551,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { width: workspace.clientWidth, height: workspace.clientHeight });
     if (!step) return;
     zoomRegionGesture?.cancel();
+    dragViewRef.current?.flush();
     if (wheelFrameRef.current) {
       wheelQueueRef.current = queueWheelStep(wheelQueueRef.current, step);
       return;
@@ -9530,7 +9580,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
     ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
-  const activeSelectionCursorClass = selectionCursorClass({
+  const selectionGestureView = {
     activeTool,
     defaultMode: toolOptions.selectionMode,
     hasActiveSelection: Boolean(document?.selection?.bounds),
@@ -9542,7 +9592,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ringArmed: Boolean(circleItRingRef.current?.armed),
     marqueeGesture: marqueeGestureRef.current,
     lassoGesture: lassoGestureRef.current,
-  });
+  };
+  const activeSelectionCursorClass = selectionCursorClass(selectionGestureView);
+  // Only with a selection to combine with; a capital typed in a field is not a held modifier.
+  const gestureCombineMode = isSelectionTool(activeTool) && !quickMaskActive && selectionGestureView.hasActiveSelection
+    && !selectionGestureView.ringArmed && !globalThis.document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+    ? selectionGestureCombineMode(selectionGestureView)
+    : null;
+  // Null while the stored mode already says it, so picking a mode in the bar never waits for this effect.
+  const heldCombineMode = gestureCombineMode === toolOptions.selectionMode ? null : gestureCombineMode;
+  useEffect(() => publishHeldCombineMode(heldCombineMode), [heldCombineMode]);
+  useEffect(() => () => publishHeldCombineMode(null), []);
   // Inside the selection a plain press with its own tool carries the outline.
   const selectionMoveShowsCursor = selectionMoveHover && !interaction && Boolean(document?.selection?.bounds)
     && (activeTool === 'marquee' || activeTool === 'lasso') && toolOptions.selectionMode === 'replace'
@@ -9553,7 +9613,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ? guideAxis === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
       ? 'cursor-grabbing'
-      : interaction?.type === 'marquee' && activeSelectionCursorClass
+      : (interaction?.type === 'marquee' || (interaction?.type === 'lasso' && interaction.mode !== 'polygon')) && activeSelectionCursorClass
         ? activeSelectionCursorClass
         : (activeTool === 'hand' || spacePanning) && interaction?.type !== 'shape' && interaction?.type !== 'text-placement'
           ? 'cursor-grab'

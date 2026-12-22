@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, createRef } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -88,11 +88,27 @@ beforeEach(async () => {
   await database.list();
 });
 
+/**
+ * Runs `open` and waits for what the panel reads once it opens: the saved looks, behind an import, and the folder's
+ * tick, from the record. Counting ticks instead loses to a loaded machine. `looks: 'pending'` is for a read that
+ * never answers.
+ */
+async function untilRead(open: () => void, looks: 'read' | 'pending' = 'read') {
+  const reads = fake.read.mock.calls.length;
+  await act(async () => { open(); });
+  await waitFor(() => expect(fake.read.mock.calls.length).toBeGreaterThan(reads), { timeout: 10_000 });
+  if (looks === 'read') await act(async () => {
+    await Promise.allSettled(fake.read.mock.results.slice(reads).map(result => result.value as Promise<unknown>));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  await waitFor(() => expect(document.querySelector('[role="dialog"] input[aria-busy="true"]')).toBeNull(), { timeout: 10_000 });
+}
+const press = (name: string) => () => { fireEvent.click(screen.getByRole('button', { name })); };
+
 async function openPanel() {
   localStorage.clear();
   render(<HotFolderPanel project={project} />);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
-  await act(async () => { await Promise.resolve(); });
+  await untilRead(press(COPY.launch));
 }
 
 const describedText = (element: HTMLElement): string =>
@@ -112,11 +128,10 @@ function runAs(status: unknown, config: Record<string, string> = runningConfig) 
 }
 const counts = { queued: 0, done: 0, failed: 0 };
 
-async function openRunningPanel(label: string) {
+async function openRunningPanel(label: string, looks: 'read' | 'pending' = 'read') {
   localStorage.clear();
   render(<HotFolderPanel project={project} />);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
-  await act(async () => { await Promise.resolve(); });
+  await untilRead(press(label), looks);
 }
 
 describe('HotFolderPanel', () => {
@@ -141,8 +156,7 @@ describe('HotFolderPanel', () => {
     await openPanel();
     expect(screen.getByText(COPY.looksUnavailable)).toBeTruthy();
     await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
-    await act(async () => { await Promise.resolve(); });
+    await untilRead(press(COPY.launch));
     expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
     expect(screen.getByText('Clean White')).toBeTruthy();
   });
@@ -179,7 +193,7 @@ describe('HotFolderPanel', () => {
   it('never shows the Look id while saved Looks are loading', async () => {
     runAs({ kind: 'watching', ...counts }, { ...runningConfig, methodId: 'method-id-7f3a' });
     fake.read.mockImplementationOnce(() => new Promise(() => undefined));
-    await openRunningPanel(COPY.launchWatching);
+    await openRunningPanel(COPY.launchWatching, 'pending');
     const popover = screen.getByRole('dialog');
     expect(popover.textContent).not.toContain('method-id-7f3a');
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
@@ -209,7 +223,6 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'watching', ...counts });
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     await openRunningPanel(COPY.launchWatching);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
     expect(text).toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect(text).not.toContain(COPY.watchingNoLook('Old'));
@@ -238,8 +251,7 @@ describe('HotFolderPanel', () => {
     localStorage.clear();
     saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
     render(<HotFolderPanel project={project} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
-    await act(async () => { await Promise.resolve(); });
+    await untilRead(press(COPY.launch));
     expect(screen.getByRole('button', { name: COPY.start })).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
@@ -264,7 +276,6 @@ describe('HotFolderPanel', () => {
   it('says photos wait for the person when the folder is not ticked', async () => {
     runAs({ kind: 'watching', ...counts, waiting: 3 });
     await openRunningPanel(COPY.launchWatching);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
     expect(text).toContain('3 new photos are in the project. The look hasn’t started on them by itself.');
     expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
@@ -298,8 +309,7 @@ describe('HotFolderPanel', () => {
     fake.read.mockRejectedValueOnce(new Error('read failed'));
     await openPanel();
     expect(screen.getByRole('alert').textContent).toContain(COPY.looksUnavailable);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try Again' })); });
-    await act(async () => { await Promise.resolve(); });
+    await untilRead(press('Try Again'));
     expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
     expect(screen.getByText('Clean White')).toBeTruthy();
   });
@@ -351,8 +361,7 @@ describe('HotFolderPanel', () => {
     localStorage.clear();
     fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g10', name: 'Incoming Shoot' } });
     render(<StrictMode><HotFolderPanel project={project} /></StrictMode>);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
-    await act(async () => { await Promise.resolve(); });
+    await untilRead(press(COPY.launch));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
     expect(screen.getByText('Incoming Shoot')).toBeTruthy();
   });
@@ -364,7 +373,6 @@ describe('HotFolderPanel tick', () => {
   it('writes nothing until the person ticks, then one row by the person', async () => {
     runAs({ kind: 'watching', ...counts });
     await openRunningPanel(COPY.launchWatching);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(await events('autonomy-set')).toHaveLength(0);
     await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') })); });
     await vi.waitFor(async () => expect(await events('autonomy-set')).toHaveLength(1));

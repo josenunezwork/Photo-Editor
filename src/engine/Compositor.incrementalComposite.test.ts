@@ -604,6 +604,15 @@ describe('renderComparison immutable-input identity', () => {
     return { compositor, compositeVariant, snapshot };
   }
 
+  it('composites both sides at full size for each new view, which is why a split pans on previews', () => {
+    const document = paintDocument();
+    const { compositor, compositeVariant } = makeComparisonHarness();
+    for (let panX = 0; panX < 20; panX += 1) {
+      compositor.renderComparison(document, { panX, panY: 0, zoom: 1 }, { dpr: 1, height: 80, width: 100 }, 0.5);
+    }
+    expect(compositeVariant).toHaveBeenCalledTimes(40);
+  });
+
   it('recaptures Before for same-revision layer or selection previews', () => {
     const document = paintDocument();
     const { compositor, compositeVariant } = makeComparisonHarness();

@@ -209,6 +209,7 @@ import {
   historyTimelineRowTooltip,
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
+import { useRovingRows, type RovingStopProps } from './useRovingRows';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
@@ -234,6 +235,7 @@ import {
 
 // ── 1. Panel contracts and annotations ───────────────────────────────────────
 
+const BOOKMARK_ROW_STOPS = ['jump', 'menu'] as const;
 /** Shared by the enabled and the refused menu item so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
 
@@ -1700,6 +1702,8 @@ function HistoryBookmarks({
   onReveal: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
   onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
 }) {
+  const newestFirst = [...bookmarks].reverse();
+  const roving = useRovingRows(newestFirst.map((bookmark) => bookmark.id), BOOKMARK_ROW_STOPS, { part: 'jump' });
   const createLabel = createDisabled
     ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
     : HISTORY_SNAPSHOT_CREATE_LABEL;
@@ -1771,8 +1775,8 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       )) : (
-        <ul aria-label="Named history bookmarks" className="divide-y divide-hairline border-t border-hairline pb-1">
-          {[...bookmarks].reverse().map((bookmark) => (
+        <ul aria-description="Arrow keys move between bookmarks" aria-label="Named history bookmarks" onKeyDownCapture={roving.onKeyDownCapture} className="divide-y divide-hairline border-t border-hairline pb-1">
+          {newestFirst.map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}
               current={bookmark.entryIndex === currentIndex}
@@ -1782,6 +1786,7 @@ function HistoryBookmarks({
               onRename={onRename}
               onReveal={onReveal}
               onReview={onReview}
+              stops={{ jump: roving.stop(bookmark.id, 'jump'), menu: roving.stop(bookmark.id, 'menu') }}
             />
           ))}
         </ul>
@@ -1798,6 +1803,7 @@ export function HistoryBookmarkRow({
   onRename,
   onReveal,
   onReview,
+  stops,
 }: {
   bookmark: ResolvedHistoryBookmark;
   current: boolean;
@@ -1806,6 +1812,8 @@ export function HistoryBookmarkRow({
   onRename: (bookmark: HistoryBookmark) => void;
   onReveal: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
   onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
+  /** Which of the list's buttons holds its one Tab stop; without it both buttons are Tab stops. */
+  stops?: { jump: RovingStopProps; menu: RovingStopProps };
 }) {
   const stateLabel = historyBookmarkStateLabel(bookmark.entryIndex, bookmark.targetLabel);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1830,6 +1838,7 @@ export function HistoryBookmarkRow({
           data-history-snapshot-id={bookmark.id}
           onClick={() => onJump(bookmark)}
           type="button"
+          {...stops?.jump}
         >
           <Bookmark aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0', current ? 'fill-accent text-accent' : 'text-muted')} />
           <span className="min-w-0 flex-1">
@@ -1849,6 +1858,7 @@ export function HistoryBookmarkRow({
               onKeyDown={imeSafeActivation}
               ref={menuTriggerRef}
               type="button"
+              {...stops?.menu}
             >
               <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </button>

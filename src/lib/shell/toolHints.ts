@@ -1,6 +1,8 @@
-import type { LassoMode, ToolId } from '@/model/EditorValueTypes';
+import type { LassoMode, MarqueeStyle, ToolId } from '@/model/EditorValueTypes';
+import type { SelectionCombineMode } from '@/model/Selection';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
+import { isSelectionTool, type SelectionToolId } from '@/lib/selection/selectionInteraction';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
 import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
@@ -48,6 +50,10 @@ export interface ToolHintContext {
    * generic selection hint.
    */
   lassoMode?: LassoMode;
+  /** Marquee's style (Fixed size places instead of drawing); optional like `lassoMode`. */
+  marqueeStyle?: MarqueeStyle;
+  /** The options bar's stored combine mode; only New lets a drag inside move the outline. */
+  selectionMode?: SelectionCombineMode;
   /**
    * Ask's Point or Brush marking mode, as the Ask area state names it. While it
    * is armed the canvas sends every click or drag to Ask whatever the active
@@ -222,6 +228,51 @@ function selectionClearHint(context: ToolHintContext): string {
 }
 
 /**
+ * Idle selection hints. With nothing selected they name the keys that shape the outline; with a selection,
+ * Shift and Alt combine instead, so the hint names that and the way to deselect.
+ */
+function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt: string): string {
+  const combine = 'Shift adds, ' + alt + ' subtracts.' + selectionClearHint(context);
+  const startWith = 'start with Shift to add, ' + alt + ' to subtract.' + selectionClearHint(context);
+
+  if (tool === 'wand') {
+    return context.hasSelection ? 'Click to select similar pixels; ' + combine : WAND_TOOL_HINT;
+  }
+
+  if (tool === 'magneticLasso') {
+    return context.hasSelection
+      ? 'Click along an edge, Enter closes; ' + startWith
+      : 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.';
+  }
+
+  if (tool === 'lasso' && context.lassoMode === 'polygon') {
+    return context.hasSelection
+      ? 'Click points, Enter closes; ' + startWith
+      : 'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.';
+  }
+
+  if (tool === 'lasso' && context.lassoMode === 'ring-assist') {
+    return 'Circle an object to find its edge; Esc cancels.' + selectionClearHint(context);
+  }
+
+  if (tool === 'marquee' && context.marqueeStyle === 'fixed-size') {
+    return context.hasSelection
+      ? 'Click to place the set size; ' + combine
+      : 'Click to place a selection of the set size, or drag to position it; Esc cancels.';
+  }
+
+  if (context.hasSelection) {
+    // Only New carries the outline; the other modes draw from any press.
+    const carries = (context.selectionMode ?? 'replace') === 'replace';
+    return (carries ? 'Drag to select, or drag inside to move; ' : 'Drag to select; ') + combine;
+  }
+
+  return tool === 'marquee'
+    ? 'Drag to select, Esc cancels; Shift keeps sides equal, ' + alt + ' centers, Space moves it.'
+    : 'Drag around an area, Esc cancels; Space moves the outline.';
+}
+
+/**
  * The status-bar and tool-tooltip hint for the active tool. Idle hints lead with
  * the primary action and stay short enough for the one-line status hint (the
  * test holds every tool to 100 characters); refusals say why a press would fail.
@@ -328,23 +379,8 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     return transformToolHint(context.transformMode, platform);
   }
 
-  if (activeTool === 'magneticLasso') {
-    // Esc is the only way out of a half-drawn boundary, and the pen's hint one
-    // branch below has always said so. The clause lands inside the sentence, not
-    // after `selectionClearHint`, which is a separate statement about selections.
-    return 'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.' + selectionClearHint(context);
-  }
-
-  if (activeTool === 'wand') {
-    return WAND_TOOL_HINT + selectionClearHint(context);
-  }
-
-  if (activeTool === 'lasso' && context.lassoMode === 'polygon') {
-    return 'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.' + selectionClearHint(context);
-  }
-
-  if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to select; Esc cancels.' + selectionClearHint(context);
+  if (isSelectionTool(activeTool)) {
+    return selectionToolHint(activeTool, context, alt);
   }
 
   if (activeTool === 'crop') {

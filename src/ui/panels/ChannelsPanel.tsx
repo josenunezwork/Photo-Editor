@@ -10,6 +10,9 @@ import { Tooltip } from '@/ui/primitives';
 
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { DockPanelEmpty } from './DockPanelEmpty';
+import { useRovingRows, type RovingStopProps } from './useRovingRows';
+
+const CHANNEL_ROW_STOPS = ['eye', 'row'] as const;
 
 /**
  * Photoshop's Channels panel, reduced to the two things this renderer can honestly do: look at a
@@ -29,16 +32,24 @@ function ChannelsPanelBody() {
   const showAllChannelsVisible = useEditorStore((state) => state.showAllChannelsVisible);
   const hasDocument = useEditorStore((state) => state.document !== null);
 
+  const rows = channelRows(channelView, channelTarget);
+  const roving = useRovingRows(rows.map((row) => row.id), CHANNEL_ROW_STOPS, { id: rows.find((row) => row.targeted)?.id, part: 'row' });
+
   if (!hasDocument) {
     return <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.channelsPhotoBody} icon={Blend} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />;
   }
 
-  const rows = channelRows(channelView, channelTarget);
   const restricted = !(channelTarget.red && channelTarget.green && channelTarget.blue);
 
   return (
     <div className="flex flex-col gap-2 p-2">
-      <ul className="flex flex-col gap-0.5" role="list">
+      <ul
+        aria-description="Arrow keys move between channels"
+        aria-label="Channels"
+        className="flex flex-col gap-0.5"
+        onKeyDownCapture={roving.onKeyDownCapture}
+        role="list"
+      >
         {rows.map((row) => (
           <ChannelRowItem
             key={row.id}
@@ -75,7 +86,9 @@ function ChannelsPanelBody() {
 
               setChannelVisible(row.id, !row.visible);
             }}
+            eyeStop={roving.stop(row.id, 'eye')}
             row={row}
+            rowStop={roving.stop(row.id, 'row')}
           />
         ))}
       </ul>
@@ -117,13 +130,17 @@ export const ChannelsPanel = memo(ChannelsPanelBody);
 
 // The row list only renders with a document open, so no row here is ever disabled.
 function ChannelRowItem({
+  eyeStop,
   onSelect,
   onToggleVisible,
   row,
+  rowStop,
 }: {
+  eyeStop: RovingStopProps;
   onSelect: () => void;
   onToggleVisible: (solo: boolean) => void;
   row: ChannelRow;
+  rowStop: RovingStopProps;
 }) {
   const VisibilityIcon = row.visible ? Eye : EyeOff;
 
@@ -148,6 +165,7 @@ function ChannelRowItem({
           data-channel-eye={row.id}
           onClick={(event) => onToggleVisible(event.shiftKey)}
           type="button"
+          {...eyeStop}
         >
           <VisibilityIcon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -161,6 +179,7 @@ function ChannelRowItem({
         )}
         onClick={onSelect}
         type="button"
+        {...rowStop}
       >
         <span
           aria-hidden="true"

@@ -34,10 +34,6 @@ export function cullCurrentPhotoStatus(
   return `${cullPhotoIdentity(title, identity)} Photo ${position.toString()} of ${countNoun(total, 'photo')}.`;
 }
 
-export function cullCompleteStatus(title: string): string {
-  return `Culling complete. “${title}” is the final photo.`;
-}
-
 export type CullTally = {
   readonly picks: number;
   readonly rejects: number;
@@ -66,6 +62,11 @@ export function cullCompleteHeading(total: number, tally: CullTally): string {
   return total === 1 ? '1 photo sorted' : `All ${countNoun(total, 'photo')} sorted`;
 }
 
+/** Reads the end band out: its heading, then its counts. */
+export function cullCompleteStatus(total: number, tally: CullTally): string {
+  return `${cullCompleteHeading(total, tally)}. ${cullTallySummary(tally)}.`;
+}
+
 /** `'3 picks · 1 reject · 2 unflagged'`, leaving out parts that are zero. */
 export function cullTallySummary(tally: CullTally): string {
   const parts: string[] = [];
@@ -78,6 +79,8 @@ export function cullTallySummary(tally: CullTally): string {
 export const CULL_DONE_LABEL = 'Done';
 /** Shown at the end of Cull: the filmstrip and ← are the way back, so the band carries no button for it. */
 export const CULL_COMPLETE_BACK_HINT = '← goes back to the last photo';
+/** Stays in Cull, at the first photo passed by without a flag. */
+export const CULL_GO_TO_UNFLAGGED_LABEL = 'Go to Unflagged';
 /** Both leave Cull; the tally sentence beside them carries the counts. */
 export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects in Grid';
 export const CULL_SHOW_PICKS_LABEL = 'Show Picks in Grid';
@@ -101,7 +104,7 @@ export function cullUndoStatus(
 /** Shift+→ found nothing to go to. */
 export const CULL_NONE_UNFLAGGED_STATUS = 'Every photo is flagged.';
 
-/** Shown under the photo when Cull reopens where it was left, until the first key or move. */
+/** Shown under the photo when Cull reopens where it was left. */
 export function cullResumedNote(position: number): string {
   return `Picked up at photo ${position.toString()} · Home goes to the first`;
 }
@@ -118,6 +121,7 @@ export const CULL_COMPARE_HINT = 'Compare two photos (C)';
 export const CULL_COMPARE_REFERENCE = 'Pinned';
 export const CULL_COMPARE_CHALLENGER = 'Comparing';
 export const CULL_COMPARE_PIN = 'Pin This One';
+export const CULL_COMPARE_PIN_HINT = 'Swap the two photos (S)';
 export const CULL_COMPARE_PREVIOUS = 'Previous photo on the right';
 export const CULL_COMPARE_NEXT = 'Next photo on the right';
 export const CULL_RATE_GROUP = 'Rate this photo';
@@ -141,4 +145,23 @@ export function cullCounterLabel(position: number, count: number, projectCount: 
   const marked = tally ? cullTallySummary({ ...tally, unflagged: 0 }) : '';
   if (marked) parts.push(marked);
   return parts.join(' · ');
+}
+
+export type CullShow = 'all' | 'unflagged' | 'pick' | 'reject' | 'unrated';
+
+export const CULL_SHOW_LABEL = 'Photos to go through';
+export const CULL_SHOW_HINT = 'Choose which photos to go through (F)';
+/** The same words as the grid's own flag and rating filters. */
+export const CULL_SHOW_OPTIONS: ReadonlyArray<{ readonly value: CullShow; readonly label: string }> = [
+  { value: 'all', label: 'All Photos' },
+  { value: 'unflagged', label: 'Unflagged' },
+  { value: 'pick', label: 'Picks' },
+  { value: 'reject', label: 'Rejects' },
+  { value: 'unrated', label: 'Unrated' },
+];
+
+export function cullShows(show: CullShow, { flag, rating }: CullIdentity): boolean {
+  if (show === 'all') return true;
+  if (show === 'unrated') return rating === null;
+  return show === 'unflagged' ? flag === null : flag === show;
 }

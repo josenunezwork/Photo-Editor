@@ -422,6 +422,9 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Zoom to 100% | Z |
 | Keep 100% between photos | L |
 | Compare two photos | C |
+| Choose the other photo in Compare | ↑ / ↓ |
+| Swap the two photos in Compare | S |
+| Choose which photos to go through | F |
 | Show these keys | ? |
 | Close Cull | Esc |
 
@@ -498,6 +501,10 @@ without an image is left alone.
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Quick mask | Shift+Q |
 | Switch an active Marquee between rectangle and ellipse | M |
+| Add to, subtract from or intersect a selection | Shift+drag / Alt+drag / Shift+Alt+drag |
+| Draw a marquee with equal sides, or from its center | Shift+drag / Alt+drag |
+| Move a marquee or lasso outline while drawing it | Space+drag |
+| Snap a Polygon Lasso edge to 45° | Shift+click |
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
@@ -527,7 +534,16 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Select layer above | Alt+] |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
-| Rename focused layer | F2 |
+| Move through the layer list without selecting | Cmd/Ctrl+Arrows |
+| Add or remove the focused layer from the selection | Space |
+| Open a group, or go to the focused layer’s controls | → |
+| Close a group, or go to its parent group | ← |
+| Go back from a layer’s controls to its row | Esc |
+| Go from Search layers to the first match | ↓ |
+| Make the first match in Search layers active | Enter |
+| Move through channels or history bookmarks | ↑ / ↓ |
+| Open the focused layer’s menu | Shift+F10 |
+| Rename focused layer | F2 / Enter |
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 

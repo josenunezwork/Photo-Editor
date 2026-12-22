@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Activity } from 'lucide-react';
 
-import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@/lib/shell/scopes';
 import { ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 
+import { afterPhotoDrawn } from './afterPhotoDrawn';
 import { DockPanelEmpty } from './DockPanelEmpty';
 
 // Native scope resolutions. The composite is sampled at SAMPLE_MAX_EDGE and the
@@ -53,7 +54,7 @@ let lastScopeMode: ScopeMode = 'waveform';
 export function ScopesPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
-  const revision = useEditorStore((state) => state.document?.revision ?? null);
+  const revision = useEditorStore((state) => (state.document ? heldRenderRevision(state.document.revision) : null));
   // A replacement can keep the id and revision (a reopened document), so the epoch is part of the owner.
   const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
   const hasDocument = documentId !== null;
@@ -108,8 +109,8 @@ export function ScopesPanel() {
       return current.document?.id === documentId && current.documentReplacementEpoch === documentEpoch
         && current.resourceBridge === bridge;
     };
-    // Coalesce bursts of revision bumps into one readback per frame.
-    const frame = window.requestAnimationFrame(() => {
+    // Coalesce bursts of revision bumps into one readback, taken once the photo itself is drawn.
+    const cancelRead = afterPhotoDrawn(bridge, () => {
       if (cancelled || !ownerIsCurrent()) {
         return;
       }
@@ -140,7 +141,7 @@ export function ScopesPanel() {
 
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(frame);
+      cancelRead();
     };
   }, [bridge, documentEpoch, documentId, revision, mode]);
 

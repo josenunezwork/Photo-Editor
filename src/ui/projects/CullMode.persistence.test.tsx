@@ -508,7 +508,7 @@ describe('CullMode persistence', () => {
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 unflagged');
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
-    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.textContent).toBe('End of 1 photo. 1 unflagged.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('1');
 
     fireEvent.keyDown(root, { key: '4' });
@@ -518,7 +518,7 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
     await act(async () => second.resolve(changed()));
-    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.textContent).toBe('End of 1 photo. 1 unflagged.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('2');
   });
 

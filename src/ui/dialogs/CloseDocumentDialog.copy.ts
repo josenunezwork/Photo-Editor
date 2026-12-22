@@ -6,9 +6,6 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
   closeWithoutSaving: 'Close Without Saving',
   saveAndClose: 'Save and Close',
   cancel: 'Cancel',
-  leaveTitle: 'Leave the Editor?',
-  leaveWithoutSaving: 'Leave Without Saving',
-  leaveDescription: (title: string) => `“${title}” has unsaved changes. If you leave, the tab stays open.`,
   description: (title: string): string =>
     `“${title}” has unsaved changes. They will be lost if you close without saving.`,
   noFile: 'Save a copy to keep your work before closing.',

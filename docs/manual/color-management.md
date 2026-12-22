@@ -502,6 +502,10 @@ work in a single channel without any of them lying to you. And a stroke on a
 **layer mask** or in **Quick Mask** is never restricted: those already have a
 single channel, so there is nothing to restrict.
 
+From the keyboard the five rows are one Tab stop: **↑** and **↓** change channel, **←** goes to the eye, **→**
+goes back to the row, and **Home** and **End** go to the first and last channel. **Enter** or **Space** presses
+the one in focus.
+
 With no photo open the panel reads *Red, green, blue and transparency appear
 here, to view or paint one at a time.* — in place of five controls that cannot
 be used, and nothing inside it takes a Tab stop.

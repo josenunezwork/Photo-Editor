@@ -7740,7 +7740,8 @@
           {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Make a selection first"
           },
           {
             "label": "Luminosity",

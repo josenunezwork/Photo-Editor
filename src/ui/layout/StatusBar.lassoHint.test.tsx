@@ -22,6 +22,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
 }));
 
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
@@ -30,8 +31,10 @@ import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 
-const POLYGON_HINT = 'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.';
-const GENERIC_SELECTION_HINT = 'Drag to select; Esc cancels.';
+const POLYGON_HINT = 'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.';
+const FREEHAND_HINT = 'Drag around an area, Esc cancels; Space moves the outline.';
+const CIRCLE_HINT = 'Circle an object to find its edge; Esc cancels.';
+const MARQUEE_HINT = 'Drag to select, Esc cancels; Shift keeps sides equal, ' + altKeyLabel() + ' centers, Space moves it.';
 
 function resetStore() {
   canvasActionsMock.current = null;
@@ -79,7 +82,7 @@ describe('StatusBar lasso mode hints', () => {
     expectToolHint(POLYGON_HINT);
   });
 
-  it('updates between polygon, freehand, and ring-assist modes and keeps marquee on the drag hint', () => {
+  it('updates between polygon, freehand, and ring-assist modes and gives marquee its own hint', () => {
     const document = createBlankDocument(40, 40, 'Lasso modes', 72);
     useEditorStore.setState({ activeTool: 'lasso', document, experienceMode: 'pro' });
     useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' });
@@ -90,18 +93,18 @@ describe('StatusBar lasso mode hints', () => {
     act(() => {
       useEditorStore.getState().updateToolOptions({ lassoMode: 'freehand' });
     });
-    expectToolHint(GENERIC_SELECTION_HINT);
+    expectToolHint(FREEHAND_HINT);
 
     act(() => {
       useEditorStore.getState().updateToolOptions({ lassoMode: 'ring-assist' });
     });
-    expectToolHint(GENERIC_SELECTION_HINT);
+    expectToolHint(CIRCLE_HINT);
 
     act(() => {
       useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' });
       useEditorStore.setState({ activeTool: 'marquee' });
     });
-    expectToolHint(GENERIC_SELECTION_HINT);
+    expectToolHint(MARQUEE_HINT);
   });
 
   it('appends the clear-selection hint to polygon lasso when a selection exists', () => {
@@ -118,6 +121,6 @@ describe('StatusBar lasso mode hints', () => {
 
     render(<StatusBar />);
 
-    expectToolHint(POLYGON_HINT + ' ' + SHORTCUTS.selectNone + ' deselects.');
+    expectToolHint('Click points, Enter closes; start with Shift to add, ' + altKeyLabel() + ' to subtract. ' + SHORTCUTS.selectNone + ' deselects.');
   });
 });

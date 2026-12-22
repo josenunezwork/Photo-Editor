@@ -5684,7 +5684,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     invertSelection: () => {
       const document = get().document;
 
-      if (!document) {
+      // Inverting no selection would install an all-zero mask, which clips every later edit to nothing.
+      if (!document?.selection) {
         return;
       }
 

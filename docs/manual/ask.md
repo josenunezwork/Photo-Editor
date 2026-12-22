@@ -342,7 +342,7 @@ requires another review; it does not silently substitute new instructions.
 ## Activity
 
 **More Options → Activity** shows assignment and Series outcomes, including unfinished work.
-Opening an outcome inspects it; it does not repeat an edit or restart a job.
+Opening an outcome inspects it; it does not repeat an edit or restart a run.
 
 ## Stopping and continuing
 

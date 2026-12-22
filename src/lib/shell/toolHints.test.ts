@@ -78,41 +78,49 @@ describe('toolHintText', () => {
     expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
   });
 
-  // Marquee and freehand lasso drags cancel on Esc; wand is a single click, not a cancellable drag.
-  it('states Esc cancellation on marquee and freehand lasso, but leaves wand free of an Esc claim', () => {
-    expect(toolHintText('marquee', rasterContext)).toBe(
-      'Drag to select; Esc cancels.',
+  it('names the keys that shape an outline while nothing is selected, and Esc for every drag', () => {
+    expect(toolHintText('marquee', rasterContext, 'MacIntel')).toBe(
+      'Drag to select, Esc cancels; Shift keeps sides equal, Option centers, Space moves it.',
     );
-    expect(toolHintText('marquee', rasterContext)).toContain('Esc cancels');
+    expect(toolHintText('marquee', rasterContext, 'Win32')).toContain('Alt centers');
+    expect(toolHintText('marquee', { ...rasterContext, marqueeStyle: 'fixed-size' })).toBe(
+      'Click to place a selection of the set size, or drag to position it; Esc cancels.',
+    );
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'freehand' })).toBe(
-      'Drag to select; Esc cancels.',
+      'Drag around an area, Esc cancels; Space moves the outline.',
     );
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'ring-assist' })).toBe(
-      'Drag to select; Esc cancels.',
+      'Circle an object to find its edge; Esc cancels.',
     );
-    expect(toolHintText('lasso', rasterContext)).toBe(
-      'Drag to select; Esc cancels.',
-    );
+    // A wand press is one click, not a drag Esc could cancel.
     expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
   });
 
-  it('describes click, close, undo, and cancel keys for polygon lasso', () => {
-    const hint = toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' });
-    expect(hint).toBe(
-      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.',
+  it('names the combine keys and the way to deselect once there is a selection, for every selection tool', () => {
+    const selected: ToolHintContext = { ...rasterContext, hasSelection: true };
+    const ending = 'Shift adds, Option subtracts. ' + SHORTCUTS.selectNone + ' deselects.';
+    expect(toolHintText('marquee', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
+    expect(toolHintText('lasso', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
+    expect(toolHintText('marquee', { ...selected, selectionMode: 'subtract' }, 'MacIntel')).toBe('Drag to select; ' + ending);
+    expect(toolHintText('marquee', { ...selected, marqueeStyle: 'fixed-size' }, 'MacIntel')).toBe('Click to place the set size; ' + ending);
+    expect(toolHintText('wand', selected, 'MacIntel')).toBe('Click to select similar pixels; ' + ending);
+    expect(toolHintText('lasso', { ...selected, lassoMode: 'polygon' }, 'MacIntel')).toBe(
+      'Click points, Enter closes; start with Shift to add, Option to subtract. ' + SHORTCUTS.selectNone + ' deselects.',
     );
-    expect(hint).toContain('Enter closes');
-    expect(hint).toContain('Backspace');
-    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon', hasSelection: true })).toBe(
-      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels. ' + SHORTCUTS.selectNone + ' deselects.',
+    expect(toolHintText('magneticLasso', selected, 'MacIntel')).toBe(
+      'Click along an edge, Enter closes; start with Shift to add, Option to subtract. ' + SHORTCUTS.selectNone + ' deselects.',
+    );
+  });
+
+  it('describes click, close, undo, and cancel keys for polygon lasso', () => {
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' })).toBe(
+      'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.',
     );
   });
 
   it('describes Wand hover and click in both the tooltip and status hint', () => {
     expect(toolTooltipMeta('wand', rasterContext).hint).toBe(WAND_TOOL_HINT);
     expect(WAND_TOOL_HINT).toMatch(/^Click to select similar pixels; hover to preview/);
-    expect(toolHintStatusMeta('wand', { ...rasterContext, hasSelection: true }).label)
-      .toBe(WAND_TOOL_HINT + ' ' + SHORTCUTS.selectNone + ' deselects.');
   });
 
   it('explains clone source setup before painting', () => {
@@ -170,12 +178,6 @@ describe('toolHintText', () => {
     expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
   });
 
-  it('adds a clear-selection hint when a selection exists', () => {
-    expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to select; Esc cancels. Cmd+D deselects.',
-    );
-  });
-
   // `ToolHintLayer.type` is a LayerType, and a text or shape layer is
   // `type: 'raster'` with a sidecar — so the hint promised the anchor gesture on
   // every layer in the document, while pointer-down, the arrow nudge and the
@@ -220,6 +222,8 @@ describe('idle hints fit the status line', () => {
     ['mask off', { ...rasterContext, editingMask: true, maskState: 'off' }],
     ['vector', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } }],
     ['distort', { ...rasterContext, transformMode: 'distort' }],
+    ['fixed-size marquee', { ...rasterContext, marqueeStyle: 'fixed-size' }],
+    ['fixed-size marquee with selection', { ...rasterContext, marqueeStyle: 'fixed-size', hasSelection: true }],
     ['polygon lasso', { ...rasterContext, lassoMode: 'polygon' }],
     ['polygon lasso with selection', { ...rasterContext, lassoMode: 'polygon', hasSelection: true }],
   ];
@@ -367,10 +371,12 @@ describe('toolTooltipMeta', () => {
 
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
+    const hint = toolHintText('marquee', { ...rasterContext, hasSelection: true });
+    expect(hint).toContain('Shift adds');
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to select; Esc cancels. Cmd+D deselects.',
-      label: 'Drag to select; Esc cancels. Cmd+D deselects.',
-      tooltip: 'Drag to select; Esc cancels. Cmd+D deselects.',
+      ariaLabel: 'Tool hint: ' + hint,
+      label: hint,
+      tooltip: hint,
     });
   });
 });
