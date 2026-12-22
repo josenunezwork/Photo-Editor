@@ -755,7 +755,7 @@ it('opens the requested photo versions after a project Ask navigation, including
   expect(document.querySelector('[data-doc-versions-popover="ref-1"]')).not.toBeNull();
 });
 
-it('suppresses the duplicate Added toast when the import banner accepts the result', async () => {
+it('says an import once: a result with skipped files by its summary on the page, a clean one by toast', async () => {
   const shown = project('project-1', []);
   useLibraryStore.setState({ projects: [shown] });
   const showToast = vi.fn();
@@ -768,8 +768,8 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
     route: 'detail-drop' as const,
     consumed: false,
   }));
-  ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
-  getHandle.mockResolvedValueOnce(null);
+  ingest.mockResolvedValueOnce({ added: 1, skipped: [{ name: 'b.png', reason: 'bad' }], total: 2, stopped: false });
+  getHandle.mockResolvedValue(null);
   render(
     <CanvasActionsProvider>
       <InstallActions actions={{ showToast } as unknown as CanvasActions} />
@@ -789,6 +789,13 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
   dropOnDetail('project-1');
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   expect(showToast).not.toHaveBeenCalled();
+
+  // A clean receipt waits inside the band's closed Details, so without the toast nothing on the page would say it.
+  ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+  await waitFor(() => expect(document.querySelector('[data-ingest-stop]')).toBeNull());
+  dropOnDetail('project-1');
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(showToast).toHaveBeenCalledTimes(1);
 });
 
 it('shows per-photo look state pills, compact dimensions, full filename text, auto-square, and the direct By Product toggle', async () => {

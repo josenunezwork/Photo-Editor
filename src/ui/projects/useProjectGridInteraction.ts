@@ -414,6 +414,14 @@ export function useProjectGridInteraction(ports: GridPorts) {
       revealPhotoInPane(photo.id, true, 'nearest');
     }
   };
+  const landRef = useRef<(id: string) => void>(() => undefined);
+  landRef.current = id => {
+    pendingRestore.current = null;
+    setScrollPending(false);
+    setFocusedPhoto(id, indexById.get(id) ?? allIndexById.get(id) ?? 0);
+    revealPhotoInPane(id, true, 'start');
+  };
+  const landOnPhoto = useCallback((id: string) => landRef.current(id), []);
   const quickLookIndex = quickLookId ? allIndexById.get(quickLookId) ?? -1 : -1;
   const quickLook = quickLookIndex >= 0 ? allShown[quickLookIndex] ?? null : null;
   const beginRename = (photo: LibraryDocumentRef, targets: readonly LibraryDocumentRef[]) => {
@@ -602,6 +610,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
     tabStopId,
     /** Scrolls a shown photo into view even when its row is not mounted yet. */
     revealPhoto,
+    /** Scrolls a shown photo to the top of the view and focuses it, without selecting it. A saved scroll still waiting to be restored gives way. */
+    landOnPhoto,
     isRevealing: (id: string) => pendingReveal.current?.id === id,
     beginRename,
     quickLook,

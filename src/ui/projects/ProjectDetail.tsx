@@ -12,7 +12,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStageHidesCleanImport, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -199,6 +199,7 @@ import {
   folderScanWasTruncated,
   projectIngestAdding,
   projectIngestScanning,
+  projectIngestStoppedOnLeave,
 } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { useProjectArchiveWorkflow } from './useProjectArchiveWorkflow';
@@ -279,10 +280,11 @@ import {
 } from './detailModel';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
+import { useProjectNewPhotos, type ProjectShowPhotosRequest } from './useProjectNewPhotos';
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
-import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
@@ -446,8 +448,11 @@ interface ProjectDetailProps {
   cardIngest?: ProjectDetailCardIngest;
   importResults?: ProjectImportResultPublisher;
   importNotice?: ReactNode;
-  /** What `importNotice` is showing, so the status band can name it; the notice itself lives in the band's Details. */
+  /** What `importNotice` is showing. One that needs a look stands on the page above the band; a plain receipt lives in the band's Details. */
   importStatus?: ProjectDetailImportStatus | null;
+  /** Photos the person asked to be taken to, from an import summary; taken once. */
+  showPhotos?: ProjectShowPhotosRequest | null;
+  onShowPhotosTaken?: () => void;
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
@@ -486,6 +491,12 @@ interface DetailIngestOwner {
   projectId: string;
   resultTicket: ProjectImportResultTicket | null;
   scanLimitReached: boolean;
+  /** Set once files are known, so a picker closed with nothing chosen is never reported as a stopped import. */
+  hasFiles: boolean;
+  /** Set when the person left the page mid-import; the import's own end then says how far it got. */
+  left: boolean;
+  /** What the folder scan left out, kept for the one summary at the end. */
+  folderNotes: string[];
 }
 
 /** A tooltip opened by focus the screen set itself (not a hover, not keyboard focus) is not wanted. */
@@ -582,7 +593,7 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   </section>;
 }
 
-export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, showPhotos, onShowPhotosTaken, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -872,6 +883,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The owner reserves picker/scan/drop preparation before its first await.
   // Only that owner may start or clear the later file-boundary ingest.
   const ingestOwnerRef = useRef<DetailIngestOwner | null>(null);
+  const reportImportLeftRef = useRef<(owner: DetailIngestOwner, added: number) => void>(() => undefined);
+  // The page may already be unmounting: the toast is raised after that commit, and never for a project that was deleted.
+  reportImportLeftRef.current = (owner, added) => {
+    if (!owner.left) return;
+    owner.left = false;
+    queueMicrotask(() => {
+      const left = useLibraryStore.getState().projects.find(entry => entry.id === owner.projectId && entry.deletedAt === undefined);
+      if (left) projectImportFeedback(() => actions?.showToast(projectIngestStoppedOnLeave(left.name, added), 'info'));
+    });
+  };
   const [localIngestPhase, setIngestPhase] = useState<'preparing' | 'adding' | 'stopping' | null>(null);
   const [localIngestProgress, setIngestProgress] = useState<CardIngestProgress | null>(null);
   const borrowedIngest = ingestOwnerRef.current?.projectId === project.id
@@ -1450,7 +1471,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       filePickerIntentRef.current = null;
       const owner = ingestOwnerRef.current;
       if (owner?.projectId === project.id) {
+        owner.left = owner.hasFiles && !owner.controller.signal.aborted;
         owner.controller.abort();
+        if (owner.phase === 'preparing') reportImportLeftRef.current(owner, 0);
         ingestOwnerRef.current = null;
       }
     };
@@ -2259,12 +2282,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       projectId: project.id,
       resultTicket: importResults?.capture(project.id, route) ?? null,
       scanLimitReached: false,
+      hasFiles: route === 'detail-drop',
+      left: false,
+      folderNotes: [],
     };
     ingestOwnerRef.current = owner;
     setIngestPhase('preparing');
     setIngestProgress(null);
     return owner;
   }, [cardIngest, importResults, project.id]);
+
+  // One summary at the end: what the scan left out travels with the result, and becomes toasts only when no result can show.
+  const publishImport = useCallback((owner: DetailIngestOwner, settlement: ProjectImportSettlement): boolean => {
+    const published = importResults?.publish(owner.resultTicket, { ...settlement, folderNotes: owner.folderNotes }) ?? false;
+    if (!published) for (const note of owner.folderNotes) projectImportFeedback(() => actions?.showToast(note, 'info'));
+    return published;
+  }, [actions, importResults]);
 
   const stopIngest = () => {
     if (shownProjectIdRef.current !== project.id) return;
@@ -2276,8 +2309,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!owner || owner.controller.signal.aborted) return;
     owner.controller.abort();
     if (owner.phase === 'preparing') {
-      const published = isCurrentIngest(owner) && (importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null,
-        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: owner.scanLimitReached }) ?? false);
+      const published = isCurrentIngest(owner) && publishImport(owner, { kind: 'incomplete', resolvedTotal: null,
+        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: owner.scanLimitReached });
       releaseIngest(owner);
       if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info'));
     } else {
@@ -2287,12 +2320,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Every entry point hands its reserved owner here after resolving sources.
   // The heavy ingest module remains lazy and Stop retains file-boundary writes.
-  const postImportStageInputsRef = useRef<{ inputs: CatalogueStageInputs; proposalPutAway: boolean } | null>(null);
+  const newPhotosRef = useRef<Pick<ReturnType<typeof useProjectNewPhotos>, 'ready' | 'show'>>({ ready: () => false, show: () => undefined });
   const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[], preSkipped: readonly PreSkippedImportFile[] = []) => {
     if (!isCurrentIngest(owner) || owner.controller.signal.aborted || (sources.length === 0 && preSkipped.length === 0)) {
       releaseIngest(owner);
       return;
     }
+    owner.hasFiles = true;
     try {
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
@@ -2325,41 +2359,38 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       // A photo already in the project, or one read before a stop or full storage, may have had its stored record set upright, which no store write mirrors.
       if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(owner.projectId);
       if (isCurrentIngest(owner)) {
-        const published = importResults?.publish(owner.resultTicket, {
+        const published = publishImport(owner, {
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: owner.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
-        }) ?? false;
-        const cleanImport = !summary.stopped
-          && !owner.scanLimitReached
-          && summary.skipped.length === 0
-          && (summary.alreadyInProject ?? 0) === 0
-          && summary.added > 0;
-        if (!published) {
-          projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
-        } else if (cleanImport && postImportStageInputsRef.current) {
-          const { inputs, proposalPutAway } = postImportStageInputsRef.current;
-          const nextPhotoCount = Math.max(inputs.photoCount, summary.added);
-          const willShowProposal = inputs.proposal === 'showing'
-            || (inputs.photoCount === 0 && nextPhotoCount >= 3 && !inputs.waiting && inputs.withLook === 0 && !proposalPutAway);
-          const postStage = catalogueStage({
-            ...inputs,
-            photoCount: nextPhotoCount,
-            canChooseLook: inputs.canChooseLook || nextPhotoCount >= 3,
-            proposal: willShowProposal ? 'showing' : inputs.proposal,
-            importing: null,
-            importResult: { needsLook: false },
-          });
-          if (catalogueStageHidesCleanImport(postStage)) {
-            projectImportFeedback(() => actions?.showToast(`Added ${countNoun(summary.added, 'photo')}.`, 'success'));
-          }
+        });
+        const ids = written.map(entry => entry.id);
+        const lands = ids.length > 0 && newPhotosRef.current.ready();
+        if (lands) newPhotosRef.current.show(ids, false);
+        const cleanImport = summary.added > 0 && !summary.stopped && summary.skipped.length === 0
+          && (summary.alreadyInProject ?? 0) === 0 && owner.folderNotes.length === 0;
+        // A result with something to look at stays on the page; a clean one is a toast, which also holds the way to the
+        // photos when the page did not move to them itself.
+        const showNew = ids.length > 0 && !lands ? { label: PROJECT_IMPORT_RESULT_COPY.showNewPhotos, run: () => {
+          if (shownProjectIdRef.current === owner.projectId) newPhotosRef.current.show(ids, true);
+          else useLibraryStore.getState().selectHubProject(owner.projectId);
+        } } : undefined;
+        if (!published || cleanImport) {
+          const args = [ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'] as const;
+          projectImportFeedback(() => (showNew ? actions?.showToast(...args, showNew) : actions?.showToast(...args)));
         }
+      } else if (summary.stopped) {
+        reportImportLeftRef.current(owner, summary.added);
+      } else if (owner.left) {
+        owner.left = false;
+        const left = useLibraryStore.getState().projects.find(entry => entry.id === owner.projectId && entry.deletedAt === undefined);
+        if (left) projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary, left.name), 'info'));
       }
     } catch {
       if (isCurrentIngest(owner)) {
-        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
-          stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: sources.length,
+          stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached });
         if (!published) {
           projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
@@ -2367,7 +2398,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, addDocumentToProject, addDocumentsToProject, importResults, isCurrentIngest, releaseIngest]);
+  }, [actions, addDocumentToProject, addDocumentsToProject, isCurrentIngest, publishImport, releaseIngest]);
 
   // "Add files…": the File System Access multi-file picker (capturing a handle per
   // file so Chromium stores cheap handle refs) with the hidden <input multiple>
@@ -2384,8 +2415,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }
       } catch {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-          const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+          const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
           if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
       } finally {
@@ -2400,7 +2431,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       };
       fileInputRef.current.click();
     }
-  }, [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, runIngest]);
+  }, [actions, beginIngest, cardIngest, isCurrentIngest, project.id, publishImport, releaseIngest, runIngest]);
 
   // "Add folder…": desktop folder grants when the host provides `folders`, or Chromium's
   // directory picker otherwise (the button is hidden where neither is available).
@@ -2469,14 +2500,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         sources = entries.map((entry) => ({ file: entry.file, handle: entry.handle }));
       }
       if (skippedDirectoriesAtMaxDepth > 0) {
-        projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+        owner.folderNotes.push(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH));
       }
       if (unreadableDirectories > 0) {
-        projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+        owner.folderNotes.push(folderScanUnreadableSubfoldersNotice(unreadableDirectories));
       }
       if (limitReached) {
         owner.scanLimitReached = true;
-        projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+        owner.folderNotes.push(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES));
       }
       const unreadablePreSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
         ? await (async () => {
@@ -2487,22 +2518,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const preSkipped: PreSkippedImportFile[] = [...unreadablePreSkipped, ...skippedImages];
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       if (sources.length === 0 && preSkipped.length === 0) {
-        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: owner.scanLimitReached }) ?? false;
+        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: owner.scanLimitReached });
         if (!published && !limitReached) projectImportFeedback(() => actions?.showToast('No supported photos were found in that folder.', 'info'));
         return;
       }
       await runIngest(owner, sources, preSkipped);
     } catch {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+        const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
         if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.preparationFailed, 'error'));
       }
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, beginIngest, importResults, isCurrentIngest, releaseIngest, reportFolderScanProgress, runIngest]);
+  }, [actions, beginIngest, isCurrentIngest, publishImport, releaseIngest, reportFolderScanProgress, runIngest]);
 
   // "Import from Photos…" (desktop app only): the system Photos picker, then the same snapshot ingest
   // Add Photos… runs for picked files. The import is reserved before the picker opens, so a drop meanwhile
@@ -2565,10 +2596,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             return;
           }
           if (skippedDirectoriesAtMaxDepth > 0) {
-            projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+            owner.folderNotes.push(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH));
           }
           if (unreadableDirectories > 0) {
-            projectImportFeedback(() => actions?.showToast(folderScanUnreadableSubfoldersNotice(unreadableDirectories), 'info'));
+            owner.folderNotes.push(folderScanUnreadableSubfoldersNotice(unreadableDirectories));
           }
           const unreadablePreSkipped: PreSkippedImportFile[] = unreadableFiles.length > 0
             ? await (async () => {
@@ -2584,8 +2615,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (sources.length === 0 && preSkipped.length === 0) {
             try {
               if (hasFilePayload) {
-                const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
-                  reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: truncated }) ?? false;
+                const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+                  reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: truncated });
                 if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info'));
               }
             } finally {
@@ -2595,20 +2626,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
           if (truncated) {
             owner.scanLimitReached = true;
-            projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+            owner.folderNotes.push(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES));
           }
           void runIngest(owner, sources, preSkipped);
         },
       ).catch(() => {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-          const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+          const published = publishImport(owner, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
           if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
         }
         releaseIngest(owner);
       });
     },
-    [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, reportFolderScanProgress, runIngest],
+    [actions, beginIngest, cardIngest, isCurrentIngest, project.id, publishImport, releaseIngest, reportFolderScanProgress, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -2654,6 +2685,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const ingestBusy = ingestPhase !== null;
+  const newPhotos = useProjectNewPhotos({
+    projectId: project.id, documents: project.documents, shown: gridDocuments, grouped: grid.scope.groupByProduct,
+    filterActive, clearFilter: photoQuery.clear, landOnPhoto: grid.landOnPhoto, importing: ingestBusy,
+    request: showPhotos, onRequestTaken: onShowPhotosTaken,
+  });
+  newPhotosRef.current = newPhotos;
   useEffect(() => (ingestBusy ? registerUnloadGuard(() => true) : undefined), [ingestBusy]);
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
@@ -2852,6 +2889,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const statusCounts = useMemo(() => catalogueStatusCounts({
     photoIds: project.documents.map(ref => ref.id), resolvedStates: photoResolvedStates, fixKinds: photoFixKinds, leftAloneIds,
   }), [project.documents, photoResolvedStates, photoFixKinds, leftAloneIds]);
+  const importSummaryOnPage = Boolean(importNotice && importStatus?.needsLook);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2867,7 +2905,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       stopping: ingestPhase === 'stopping',
       stopTitle: ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP,
     } : importStatus?.landing ? { label: importStatus.landing, stopping: false } : null,
-    importResult: importStatus ? { needsLook: importStatus.needsLook } : null,
+    importResult: importStatus && !importSummaryOnPage ? { needsLook: false } : null,
     exportRun: projectBandExportRun(exportView, selection.result, exportResultInBand, exportCanRetryRemaining),
     waiting,
     secondaryWaiting: waiting ? secondaryWaiting : null,
@@ -2899,7 +2937,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
-  postImportStageInputsRef.current = { inputs: liveStageInputs, proposalPutAway: lookProposalPutAway };
   // After a Keep the band and Ask hold its last line until the photo states and the waiting items agree (no flash of a
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
@@ -3318,7 +3355,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
     return (
       <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
-        selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
+        selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id || newPhotos.ringed.has(ref.id)} tabStop={pinned || grid.tabStopId === ref.id}
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
@@ -3965,6 +4002,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       </div>
 
+      {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
+      {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
@@ -3995,7 +4034,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           })() : null,
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
-          import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
+          import: importNotice && !importSummaryOnPage ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
           // A section with nothing to show stays null, so Details never opens an empty panel.
           'export-run': projectBatchExportStatusShown(batchExport.view, exportDetailsElsewhere) || (exportResultInBand && selectionResults) ? <>
             <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={() => { batchExport.dismiss(); focusCatalogueBand(); }}
