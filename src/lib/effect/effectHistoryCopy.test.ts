@@ -9,12 +9,13 @@ describe('effect parameter history labels', () => {
   it('names the selected effect and its actual parameter rather than another effect or parameter', () => {
     expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX'])).toBe('Gaussian Blur: Horizontal radius');
     expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevY'])).toBe('Gaussian Blur: Vertical radius');
-    expect(effectParameterHistoryLabel(createAdjustmentNode('vibrance'), ['vibrance'])).toBe('Vibrance: Vibrance');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('vibrance'), ['vibrance'])).toBe('Change Vibrance');
   });
 
-  it('says the name once for a graph named after its adjustment', () => {
+  it('says the name once for a setting named after its adjustment', () => {
     expect(effectParameterHistoryLabel(createAdjustmentNode('curves'), ['curves'])).toBe('Change Curves');
     expect(effectParameterHistoryLabel(createAdjustmentNode('levels'), ['levels'])).toBe('Change Levels');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('exposure'), ['exposure'])).toBe('Change Exposure');
   });
 
   it('retains every changed parameter and tolerates absent or unregistered parameter names', () => {

@@ -620,6 +620,9 @@ layout only (width, margin, a minimum height for a text area), never a fill, an 
 - **Slider.** A 4 px track, an ink fill, a 16 px thumb inside a 24 px target. Hover takes the thumb to 18 px with a thin
   halo, a press widens the halo. A ± control fills from its zero, whose tick stays on the track. The value sits on the
   label row; a bubble repeats it over the thumb only during a drag. Double-click the thumb or the name to reset.
+- **Effect amounts** all use `ScalarSliderControl`: a stored share (0..1, −1..1) reads and types as a percentage. A
+  channel amount fills in its channel's color, a radius or size may carry a 14 px picture after its name, and a tone
+  count shows its tones. Only an angle, a point, a pair, a threshold, a seed or a matrix gets its own control.
 - **Row.** Name left, figure right on one baseline, track below. The figure ends where the track ends (`flush`).
 - **Marks.** Checked, mixed (a dash) and chosen are `--on-accent` on `--accent`. A check on a photo (`on-photo-check`) is a
   white box in a dark casing over a dark veil, so it shows on any backdrop in both appearances.

@@ -7,7 +7,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { Tooltip } from '@/ui/primitives';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
 
 export interface WhiteBalanceValue { temperature: number; tint: number }
 
@@ -21,6 +21,8 @@ export interface WhiteBalancePhotoPickerControl {
 }
 
 export interface WhiteBalancePadProps {
+  /** The axes are shares: the fields read and type as percentages, the pad still writes the stored values. */
+  percent?: boolean;
   temperature: number;
   tint: number;
   temperatureRange: WhiteBalanceAxisRange;
@@ -91,7 +93,11 @@ interface DragState {
  * Shift while dragging locks to the dominant axis; Alt drags at a tenth of the speed. The puck carries two
  * focusable sliders, one per axis, so keyboards and screen readers get each value on its own.
  */
-export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange, onChange, createGesture, photoPicker }: WhiteBalancePadProps) {
+export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange, onChange, createGesture, percent = false, photoPicker }: WhiteBalancePadProps) {
+  const figureScale = percent ? 100 : 1;
+  const unit = percent ? '%' : undefined;
+  const shown = (value: number) => Number((value * figureScale).toFixed(6)) || 0;
+  const stored = (value: number) => Number((value / figureScale).toFixed(6)) || 0;
   const reduced = usePrefersReducedMotion();
   const latest = useRef<WhiteBalanceValue>({ temperature, tint });
   latest.current = { temperature, tint };
@@ -225,6 +231,8 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
     : () => null, [createGesture]);
   const temperatureGesture = useMemo(() => axisGesture('temperature'), [axisGesture]);
   const tintGesture = useMemo(() => axisGesture('tint'), [axisGesture]);
+  const temperatureShown = mapEffectGesture(temperatureGesture, stored);
+  const tintShown = mapEffectGesture(tintGesture, stored);
 
   const fx = (temperature - temperatureRange.min) / (temperatureRange.max - temperatureRange.min);
   const fy = (tintRange.max - tint) / (tintRange.max - tintRange.min);
@@ -232,8 +240,8 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
   const y = clamp(Number.isFinite(fy) ? fy : 0.5, 0, 1);
   const motion = reduced || dragging ? '' : ' transition-transform duration-150 ease-pro';
   const haloMotion = reduced ? '' : ' transition-[transform,opacity] duration-[var(--motion-base)] ease-pro';
-  const temperatureText = formatNumber(temperature, temperatureRange.step);
-  const tintText = formatNumber(tint, tintRange.step);
+  const temperatureText = withUnit(formatNumber(shown(temperature), shown(temperatureRange.step)), unit);
+  const tintText = withUnit(formatNumber(shown(tint), shown(tintRange.step)), unit);
 
   const slider = (axis: Axis) => {
     const range = axis === 'temperature' ? temperatureRange : tintRange;
@@ -306,16 +314,16 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
     </div>
     <div className="grid grid-cols-2 gap-3 text-[11px] text-muted">
       <div className="flex items-center justify-between gap-2">
-        <EffectParameterLabel createGesture={temperatureGesture} defaultValue={temperatureRange.defaultValue} label="Temp"
-          scrub={{ min: temperatureRange.min, max: temperatureRange.max, step: temperatureRange.step }} value={temperature} />
-        <EffectNumberInput createGesture={temperatureGesture} inline label="Temp value" max={temperatureRange.max} min={temperatureRange.min}
-          onSet={setFromField('temperature')} step={temperatureRange.step} value={temperature} />
+        <EffectParameterLabel createGesture={temperatureShown} defaultValue={shown(temperatureRange.defaultValue)} label="Temp"
+          scrub={{ min: shown(temperatureRange.min), max: shown(temperatureRange.max), step: shown(temperatureRange.step) }} value={shown(temperature)} />
+        <EffectNumberInput createGesture={temperatureShown} flush inline label="Temp value" max={shown(temperatureRange.max)} min={shown(temperatureRange.min)}
+          onSet={next => setFromField('temperature')(stored(next))} step={shown(temperatureRange.step)} unit={unit} value={shown(temperature)} />
       </div>
       <div className="flex items-center justify-between gap-2">
-        <EffectParameterLabel createGesture={tintGesture} defaultValue={tintRange.defaultValue} label="Tint"
-          scrub={{ min: tintRange.min, max: tintRange.max, step: tintRange.step }} value={tint} />
-        <EffectNumberInput createGesture={tintGesture} inline label="Tint value" max={tintRange.max} min={tintRange.min}
-          onSet={setFromField('tint')} step={tintRange.step} value={tint} />
+        <EffectParameterLabel createGesture={tintShown} defaultValue={shown(tintRange.defaultValue)} label="Tint"
+          scrub={{ min: shown(tintRange.min), max: shown(tintRange.max), step: shown(tintRange.step) }} value={shown(tint)} />
+        <EffectNumberInput createGesture={tintShown} flush inline label="Tint value" max={shown(tintRange.max)} min={shown(tintRange.min)}
+          onSet={next => setFromField('tint')(stored(next))} step={shown(tintRange.step)} unit={unit} value={shown(tint)} />
       </div>
     </div>
     {photoPicker ? (() => {

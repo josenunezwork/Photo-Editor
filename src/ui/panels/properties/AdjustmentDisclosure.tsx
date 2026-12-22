@@ -6,7 +6,6 @@ import { FoldMotion } from '@/ui/primitives/layoutMotion';
 export const ADJUSTMENT_DISCLOSURE_COPY = {
   settings: 'More settings',
   clamps: 'Clipping',
-  range: 'Shared settings',
 } as const;
 
 /** Preferences are chrome only; unavailable storage must never block an adjustment. */
