@@ -107,6 +107,18 @@ copy. An uncertain request says the download may have started; incomplete editor
 its reason visible and asks you to review the editor. Starting another copy requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
 
+### How do I go back to the last saved version?
+
+Choose **File ▸ Revert to Saved**, or type `revert` in **Search Commands**. A photo opened from a project goes back to the
+version its project holds. Any other document goes back to the file you opened, or to that file as you last
+saved it with **Save Project**. Copies sent to browser downloads do not count.
+
+Reverting is one History step, so nothing is lost: **Undo** (`Cmd/Ctrl+Z`) brings back your edits and every earlier
+step. As with any new edit, steps you had already undone can no longer be redone.
+
+The command is dimmed when *There is no saved copy to go back to* (a new canvas, a sample or a recovered copy), when
+*Nothing has changed since the last save*, and when *This photo changed in the project since you opened it*.
+
 Without a writable opened-project handle, saving the same document twice produces two download
 requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
 As…** for a named download copy. That action deliberately detaches any existing in-place handle

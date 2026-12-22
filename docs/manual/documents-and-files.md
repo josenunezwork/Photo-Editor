@@ -836,6 +836,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
+- `revert`, `restore original` → Revert to Saved
 - `sample` → Try Sample and the three guided tours
 
 ## What can go wrong
