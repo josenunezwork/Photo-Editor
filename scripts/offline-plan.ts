@@ -170,6 +170,8 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
+  // Not in the background with the rest of its root: 275 kB that only people who shoot RAW ever need.
+  'heic-lazy/raw_decoder.wasm': onlineOnce('opening camera RAW photos'),
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),

@@ -1,4 +1,4 @@
-# ADR 0323 — A deleted look goes to Recently deleted
+# ADR 0324 — A deleted look goes to Recently deleted
 
 Status: accepted (lane mb-s17-c, 2026-12-22). Decided by the lane under the owner's delegation of product choices.
 Narrows "delete by hand" in

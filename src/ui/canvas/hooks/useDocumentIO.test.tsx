@@ -26,7 +26,6 @@ import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
-import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
@@ -1520,19 +1519,19 @@ describe('useDocumentLifecycle close ordering', () => {
     rememberRecentFile.mockRestore();
   });
 
-  it('refuses a DNG named .tif before a decoder can open its thumbnail as the photo', async () => {
+  it('refuses a RAW the decoder does not read before a decoder can open its thumbnail as the photo', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const showToast = vi.fn();
     const ports = lifecyclePorts(source, showToast);
     ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn() } as never;
     vi.mocked(decodeToDocument).mockClear();
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    const { bytes } = writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize: 4 });
-    const dng = new File([bytes as Uint8Array<ArrayBuffer>], 'scan.tif', { type: 'image/tiff' });
+    const bytes = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const raw = new File([bytes], 'shot.cr2', { type: 'image/tiff' });
     // jsdom's Blob has no arrayBuffer().
-    dng.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
+    raw.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
 
-    await expect(result.current.openImage(dng, 'open', { confirmDiscard: false })).rejects.toThrow('“scan.tif” is a camera RAW file');
+    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW file');
     expect(decodeToDocument).not.toHaveBeenCalled();
   });
 
@@ -2942,7 +2941,7 @@ describe('hub drop of several photos', () => {
     useEditorStore.getState().setHubOpen(true);
     const { result, openImage, showToast } = renderDropHook();
     const files = photos(2);
-    const raw = new File(['raw'], 'shot.nef', { type: 'image/x-nikon-nef' });
+    const raw = new File(['raw'], 'shot.cr2', { type: 'image/x-canon-cr2' });
 
     await result.current.handleCanvasDrop([files[0]!, raw, files[1]!], [Promise.resolve(null), Promise.resolve(null), Promise.resolve(null)]);
 
@@ -2950,7 +2949,7 @@ describe('hub drop of several photos', () => {
     expect(showToast).not.toHaveBeenCalled();
     const request = takeDropProjectRequest();
     expect(request?.files).toEqual(files);
-    expect(request?.preSkipped).toEqual([{ name: 'shot.nef', reason: INGEST_SKIP_REASONS.rawConvert }]);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert }]);
   });
 
   it('decides from the hub as it was at the drop, not after the handles resolve', async () => {

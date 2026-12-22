@@ -72,6 +72,16 @@ describe('the reason an imported file was skipped', () => {
   });
 });
 
+describe('a camera RAW that did not import', () => {
+  it('tells an unsupported kind, an oversized one, a decoder not downloaded yet and a damaged file apart', () => {
+    const raw = (code: string, name = 'RawImageDecodeError') => classifyError(Object.assign(new Error('x'), { name, code }));
+    expect(raw('unsupported')).toBe(INGEST_SKIP_REASONS.rawConvert);
+    expect(raw('too-large')).toBe(INGEST_SKIP_REASONS.exceedsUnpackedLimit);
+    expect(raw('unavailable', 'RawDecoderUnavailableError')).toBe(INGEST_SKIP_REASONS.rawOffline);
+    expect(raw('damaged')).toBe(INGEST_SKIP_REASONS.damagedOrUnreadable);
+  });
+});
+
 describe('skippedFolderImageReason', () => {
   it('reports camera RAW files with the RAW conversion reason', () => {
     for (const name of ['shot.cr2', 'IMG_001.NEF', 'frame.arw', 'scan.dng']) {

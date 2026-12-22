@@ -150,7 +150,7 @@ describe('decodeRawImageLinear16F (linear RGBA16F output mode)', () => {
     const { bytes } = writeSyntheticDng({ patches, columns: 4, patchSize: 12 });
 
     for (const demosaic of ['bilinear', 'rcd'] as const) {
-      const srgb8 = await decodeRawImage(bytes, { maxPixels: MAX_PIXELS, wasm, demosaic });
+      const srgb8 = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX_PIXELS, wasm, demosaic });
       const lin16f = await decodeRawImageLinear16F(bytes, { maxPixels: MAX_PIXELS, wasm, demosaic });
       expect(lin16f.format).toBe('rgba16f-linear');
       expect(lin16f.width).toBe(srgb8.width);
@@ -201,7 +201,7 @@ describe('decodeRawImageLinear16F (linear RGBA16F output mode)', () => {
     for (const demosaic of ['bilinear', 'rcd'] as const) {
       for (let orientation = 1; orientation <= 8; orientation += 1) {
         const { bytes } = writeSyntheticDng({ patches, columns: 3, patchSize: 10, orientation });
-        const srgb8 = await decodeRawImage(bytes, { maxPixels: MAX_PIXELS, wasm, demosaic });
+        const srgb8 = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX_PIXELS, wasm, demosaic });
         const lin16f = await decodeRawImageLinear16F(bytes, { maxPixels: MAX_PIXELS, wasm, demosaic });
         expect(lin16f.width).toBe(srgb8.width);
         expect(lin16f.height).toBe(srgb8.height);
@@ -249,7 +249,7 @@ describe('decodeRawImageLinear16F (linear RGBA16F output mode)', () => {
       height,
       sampleAt: (x) => 0.05 + (x / (width - 1)) * 0.5,
     });
-    const srgb8 = await decodeRawImage(bytes, { maxPixels: MAX_PIXELS, wasm });
+    const srgb8 = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX_PIXELS, wasm });
     const lin16f = await decodeRawImageLinear16F(bytes, { maxPixels: MAX_PIXELS, wasm });
 
     const row = 4;
