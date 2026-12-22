@@ -22,6 +22,7 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SquareArrowOutUpRight,
   Trash2,
   X,
@@ -2238,7 +2239,8 @@ function HistoryRowBase({
   thumbnailStatus,
   timeLabel = null,
 }: HistoryRowProps) {
-  const Icon = iconComponentForHistoryIcon(historyIconForCommand(command));
+  const ask = isAskStepLabel(label);
+  const Icon = ask ? Sparkles : iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
@@ -2324,7 +2326,11 @@ function HistoryRowBase({
             elevated/active surfaces). */}
         <span className={clsx('numeric w-4 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
-        <Icon aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')} />
+        <Icon
+          aria-hidden="true"
+          className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')}
+          data-history-ask-step={ask ? '' : undefined}
+        />
         <span className={clsx('min-w-0 flex-1 truncate text-[12px]', current && 'font-medium')}>{label}</span>
         {annotation ? (
           <span
@@ -2407,6 +2413,11 @@ function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
       <span className="sr-only">Redo</span>
     </span>
   );
+}
+
+/** Every Keep from Ask is named "Ask: …" (askDraftBarCopy, generalImageCanvasHost); its guessed kind would hide who made it. */
+function isAskStepLabel(label: string): boolean {
+  return /^ask: /i.test(label);
 }
 
 function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {

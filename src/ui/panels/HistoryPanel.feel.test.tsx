@@ -55,6 +55,17 @@ describe('History row feel', () => {
     expect(past!.className).not.toContain('opacity-55');
   });
 
+  it('marks a step kept from Ask with the Ask sparkle and leaves other steps their kind icon', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Ask step'));
+    for (const name of ['Paint 0', 'Ask: brighter, warmer']) {
+      useEditorStore.getState().commitCompletedResourceCommand(name, () => undefined, () => undefined);
+    }
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const marks = container.querySelectorAll('[data-history-ask-step]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('[data-history-index]')?.getAttribute('aria-label')).toBe('Current step: Ask: brighter, warmer');
+  });
+
   it('stamps a command once and reads the same time back', () => {
     const command = { label: 'x', do: () => undefined, undo: () => undefined };
     vi.useFakeTimers();
