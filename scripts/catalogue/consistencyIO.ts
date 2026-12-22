@@ -170,9 +170,13 @@ async function sources(
   }
   return files;
 }
+/** Raise when `cutout`, `measure` or `correct` gives different pixels or numbers for the same photo, or a rerun keeps files made by the old rules. */
+export const CONSISTENCY_PHOTO_RULES = 'backdrop-patches-1';
+
 async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({
     ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
+    photoRules: CONSISTENCY_PHOTO_RULES,
     // Pre-ceiling candidates need a new size grade when Fix resumes.
     ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
   });
