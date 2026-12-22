@@ -106,6 +106,7 @@ const cases: Case[] = [
     equal: true,
     strictEqual: true,
   },
+  { name: 'equal Float32Array', a: ramp(new Float32Array(16)), b: ramp(new Float32Array(16)), equal: true, strictEqual: true },
   { name: 'Float32Array -0 vs 0', a: negativeZero, b: positiveZero, equal: false, strictEqual: false },
   {
     name: 'Float64Array NaN with different payload bytes',
@@ -127,11 +128,14 @@ describe('typed array byte equality tester', () => {
     expect(passes(() => expect(a).not.toEqual(b))).toBe(!equal);
   });
 
-  it('answers only "equal" for same-constructor integer arrays and defers everything else', () => {
+  it('answers only "equal" for same-constructor arrays with the same bytes and defers everything else', () => {
     expect(typedArrayBytesEqual(ramp(new Uint8Array(8)), ramp(new Uint8Array(8)))).toBe(true);
     expect(typedArrayBytesEqual(ramp(new Uint8Array(64)), differing())).toBeUndefined();
-    expect(typedArrayBytesEqual(new Float32Array([1]), new Float32Array([1]))).toBeUndefined();
-    expect(typedArrayBytesEqual(new Float64Array([1]), new Float64Array([1]))).toBeUndefined();
+    expect(typedArrayBytesEqual(new Float32Array([1, Number.NaN]), new Float32Array([1, Number.NaN]))).toBe(true);
+    expect(typedArrayBytesEqual(new Float64Array([1]), new Float64Array([1]))).toBe(true);
+    // Unequal bytes are never answered "different": two NaN payloads are equal to vitest, 0 and -0 are not.
+    expect(typedArrayBytesEqual(new Float64Array(new Uint32Array([1, 0x7ff80000]).buffer), new Float64Array([Number.NaN]))).toBeUndefined();
+    expect(typedArrayBytesEqual(negativeZero, positiveZero)).toBeUndefined();
     expect(typedArrayBytesEqual(Buffer.from([1]), Buffer.from([1]))).toBeUndefined();
     expect(typedArrayBytesEqual(new Uint8Array([1]), new Uint8ClampedArray([1]))).toBeUndefined();
     const bytes = new Uint8Array([1, 2]);

@@ -46,7 +46,7 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     const spy = handlers();
     render(<CatalogueBand model={catalogueStage(inputs)} details={{}} primaryDisabledReason={BUSY} handlers={spy} />);
     const look = document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="look-through"]')!;
-    expect(look.disabled).toBe(true);
+    expect(look.getAttribute('aria-disabled')).toBe('true');
     expect(look.getAttribute('aria-label')).toContain(BUSY);
     const keep = document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!;
     // The second Keep stays focusable so its tooltip can open; it refuses the click itself.

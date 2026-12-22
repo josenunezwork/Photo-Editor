@@ -114,8 +114,8 @@ describe('saveProject refusals', () => {
 
     await expect(result.current.saveProject('poster.gimpshop', undefined, (reason) => reported.push(reason))).resolves.toBe(false);
 
-    expect(ports.showToast).toHaveBeenCalledWith('Wait for the pending document operation before saving.', 'info');
-    expect(reported).toEqual(['Wait for the pending document operation before saving.']);
+    expect(ports.showToast).toHaveBeenCalledWith('Wait for the current document action to finish before saving.', 'info');
+    expect(reported).toEqual(['Wait for the current document action to finish before saving.']);
   });
 
   it('says why a save is refused with no document open', async () => {
@@ -161,8 +161,8 @@ describe('saveProject refusals', () => {
 
     await expect(result.current.saveProject('poster.gimpshop', undefined, (reason) => reported.push(reason))).resolves.toBe(false);
 
-    expect(ports.showToast).toHaveBeenCalledWith('Finish the active raster edit before saving.', 'info');
-    expect(reported).toEqual(['Finish the active raster edit before saving.']);
+    expect(ports.showToast).toHaveBeenCalledWith('Finish the edit on the canvas before saving.', 'info');
+    expect(reported).toEqual(['Finish the edit on the canvas before saving.']);
   });
 
   it('leaves a successful save silent on the refusal channel', async () => {

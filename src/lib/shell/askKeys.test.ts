@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASK_AREA_TOOL_CHORDS, ASK_ENTER_KEEP_GUARD_MS, ASK_HOVER_OUTLINES_ACTION, ASK_SHORTCUT_HINTS, askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askHoverOutlinesChord, askKeyAction, askKeyEndsBefore, type AskComposerEnterState, type AskKeyEvent } from './askKeys';
 import { SHORTCUTS } from './shortcutLabels';
-import { KEYBOARD_SHORTCUT_SECTIONS } from './keymap';
+import { KEYBOARD_SHORTCUT_SECTIONS } from './shortcutHelp';
 
 function event(key: string, target: EventTarget | null, init: Partial<AskKeyEvent> = {}): AskKeyEvent {
   return { key, target, metaKey: false, ctrlKey: false, altKey: false, ...init };
@@ -82,7 +82,7 @@ describe('askKeyAction', () => {
       'Go to the request box',
       'Send the request',
       'Keep the draft or result',
-      'Discard the draft or result; with none, leave the request box',
+      'Discard the draft or result; with none, leave the request box or the Send card',
       'Hold to see Before',
       'Next or previous look, option or set photo',
       'Show or hide outlines under the pointer',

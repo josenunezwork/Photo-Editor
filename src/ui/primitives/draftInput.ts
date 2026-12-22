@@ -31,20 +31,6 @@ export function resolveNumericDraft(draft: string | null, currentValue: number):
 }
 
 /**
- * Resolve a text draft into the value to commit on blur.
- *
- * Returns `null` when the draft never started (`null`) or matches the current
- * value, so the store call (and its history entry) is skipped when nothing changed.
- */
-export function resolveTextDraft(draft: string | null, currentValue: string): string | null {
-  if (draft === null || draft === currentValue) {
-    return null;
-  }
-
-  return draft;
-}
-
-/**
  * Marks the input a draft-then-commit field is currently holding an uncommitted
  * edit in. Present only while a draft exists, so it is a live fact about state
  * rather than a static description of the component.

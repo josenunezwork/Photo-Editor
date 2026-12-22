@@ -6,7 +6,6 @@ import {
   agentImageInspectionMaxEdge,
   agentImageInspectionMaxEdgeForSamples,
   agentImageInspectionReadbackIsBounded,
-  cropAgentImageInspectionRectSample,
   maskAgentImageInspectionSelectionSample,
 } from './agentImageInspectionSample';
 import { computeAgentSelectionCoverageV1 } from './agentSelectionCoverageCompute';
@@ -35,11 +34,6 @@ describe('agent image inspection readback bounds', () => {
     expect(result?.data).toEqual(new Uint8Array([0, 0, 0, 0, 10, 20, 30, 100, 40, 50, 60, 255, 0, 0, 0, 0]));
   });
 
-  it('crops only trusted rect-centre samples and fails closed when no capped sample falls inside', () => {
-    const source = { width: 4, height: 1, data: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) };
-    expect(cropAgentImageInspectionRectSample(source, 4, 1, { x: 1, y: 0, width: 2, height: 1 })?.data).toEqual(new Uint8Array([5, 6, 7, 8, 9, 10, 11, 12]));
-    expect(cropAgentImageInspectionRectSample(source, 4, 1, { x: 4, y: 0, width: 1, height: 1 })).toBeNull();
-  });
 });
 
 describe('computeAgentSelectionCoverageV1 (ADR 0031)', () => {

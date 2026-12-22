@@ -4,7 +4,6 @@ import {
   AUTOMATION_JOB_CRITIC_DIGEST_COPY,
   AUTOMATION_JOB_CRITIC_DIGEST_MAX_ROWS,
   automationJobCriticDigestV1,
-  automationJobCriticNarrationV1,
 } from './automationJobCriticDigest';
 import type {
   AutomationJobCriticId,
@@ -196,16 +195,10 @@ describe('automationJobCriticDigestV1', () => {
     expect(items.map((entry) => entry.ordinal)).toEqual(snapshot);
   });
 
-  it('carries the standing advisory sentence and no per-target narration', () => {
+  it('carries the standing advisory sentence', () => {
     expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.authority).toBe(
       'Advisory only. These checks never kept or put back a photo.',
     );
-    const digest = automationJobCriticDigestV1({
-      items: [item(0, 'succeeded', receipt([['white-balance-drifted', 300]]))],
-      terminal: true,
-    });
-    expect(automationJobCriticNarrationV1(digest)).toBe(digest!.summary);
-    expect(automationJobCriticNarrationV1(null)).toBeNull();
   });
 
   it('emits no severity, prose, persona, or authority-shaped field', () => {

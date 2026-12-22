@@ -14,6 +14,7 @@ import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BLEND_IF_EDITOR_COPY as COPY } from './blendIfReviewCopy';
 import { blendIfDraft, blendIfFieldName, boundedBlendIfText, resetBlendIfBand, reviewedBlendIf, reviewedBlendIfBand, type BlendIfDraft } from './blendIfReviewModel';
 
@@ -28,7 +29,7 @@ export interface BlendIfReviewProps {
   readonly dispatch: (owner: BlendIfReviewOwner, candidate: BlendIf) => BlendIfApplyResult;
 }
 
-const FIELD = 'focus-ring block h-8 w-full rounded border-0 bg-control-fill px-2 text-right text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:h-11';
+const FIELD = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
 
 /** The range as a gradient strip with a tick at each endpoint; its numbers sit in the caption, not in a second grid. */
 function RangeStrip({ range, channel, label }: { readonly range: BlendIfRange | null; readonly channel: BlendIfChannel; readonly label: string }) {

@@ -46,6 +46,7 @@ describe('PROJECT_ROLE_METHOD_COPY (Run Automation review)', () => {
     expect(COPY.saveQueue).toBe('Save This List');
     expect(COPY.openQueue).toBe('Open a Saved List…');
     expect(COPY.saveHint).toBe('Approve at least one sample to save.');
-    expect(COPY.batchScope(8)).toBe('Checking 8 photos in this project, not counting the samples.');
+    expect(COPY.batchScope(8)).toBe('Checks 8 photos in this project, not counting the samples.');
+    expect(COPY.batchScopeSelected(1)).toBe('Checks 1 selected photo, not counting the samples.');
   });
 });

@@ -1,4 +1,5 @@
 import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
+import { persistRecentColors } from '@/lib/recent/recentColors';
 import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -6,7 +7,7 @@ import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/im
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { measurePointTextInkV1, planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
@@ -28,7 +29,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -47,6 +48,7 @@ import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorS
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
+import { createLayerPropertyDraftSlice, type LayerPropertyDraftSlice } from './slices/layerPropertyDraftSlice';
 import { createLayerStyleSlice, layerStyleTargetRefusal, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
@@ -87,6 +89,7 @@ import {
   parentForNewLayer,
   setDocumentForLayerMutation,
   updateLayerSet,
+  withLayerBlendIf,
   type LayerFlipAxis,
 } from './layerStateHelpers';
 import {
@@ -149,7 +152,7 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
@@ -212,6 +215,7 @@ import {
   initiateHistorySpills,
   planPushCommand,
   redoCommand,
+  registerCommandBottomEvictionResources,
   undoCommand,
   warmHistoryNearCursor,
   type Command,
@@ -283,6 +287,8 @@ export interface TextSpliceCommitRequest {
   readonly baseContent: string;
   readonly finalContent: string;
   readonly splices: readonly TextSplice[];
+  /** Styles of single letters in `finalContent` as the draft shows them; null for none. Left out, the splices carry the stored ones. */
+  readonly runs?: TextContent['runs'] | null;
 }
 
 export interface TextRunStyleCommitRequest extends TextFormatRange {
@@ -664,6 +670,22 @@ export interface AutomationIsolationQuarantine {
   readonly reason: 'inverse-rollback-failed' | 'restore-integrity-failed';
 }
 
+export interface DocumentRevertResources {
+  /** The saved copy's stored selections; undefined keeps the current ones (its format does not hold any). */
+  readonly savedSelections?: readonly SavedSelection[];
+  /** What the edited layers hold; History bills at most the room it has left (see `commitDocumentRevert`). */
+  readonly memoryBytes: number;
+  /** Frees one layer of the edited photo, once Undo can no longer reach it. */
+  readonly disposeBeforeLayer: (layerId: string) => void;
+  /** Frees every reloaded layer, once Redo can no longer reach them. */
+  readonly disposeReloaded: () => void;
+}
+
+/** After `stale` or `too-large` nothing changed and the reloaded layers still belong to the caller. */
+export type DocumentRevertResult =
+  | { readonly status: 'committed'; readonly witness: DocumentCommitWitness }
+  | { readonly status: 'stale' | 'too-large' | 'unconfirmed' };
+
 /**
  * Transient signal that the last edit was too large for the undo memory budget. The edit is still
  * applied and remains undoable (history keeps the newest entry rather than silently dropping it), but
@@ -758,7 +780,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -842,6 +864,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   addSavedColors: (colors: readonly string[]) => SavedPaletteMutationReceipt;
   clearSavedColors: () => SavedPaletteMutationReceipt;
   deleteSavedColor: (color: string) => SavedPaletteMutationReceipt;
+  moveSavedColor: (color: string, index: number) => SavedPaletteMutationReceipt;
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
@@ -946,6 +969,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     },
   ) => void;
   previewDocument: (document: Document) => void;
+  /** File ▸ Revert to Saved as one History entry. `reloaded` keeps the document id and brings fresh, already uploaded layers. */
+  commitDocumentRevert: (before: Document, reloaded: Document, resources: DocumentRevertResources) => DocumentRevertResult;
   commitDocumentChange: (
     label: string,
     before: Document,
@@ -1046,11 +1071,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
-  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage. */
-  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions) => void;
+  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage; `strength` (0..1) fades it for this use. */
+  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions, strength?: number) => void;
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
   applyAutoColor: () => void;
@@ -1420,8 +1446,19 @@ let pendingRasterCommitFlush: (() => void) | null = null;
 let flushingPendingRasterCommit = false;
 let isHistoryTransactionBusy: () => boolean = () => false;
 
-/** Settles any in-flight asynchronous PBO stroke commit before History or tab state moves. */
+let landLayerPropertyDraft: () => void = () => {};
+
+/**
+ * Settles any in-flight asynchronous PBO stroke commit before History or tab state moves, then writes
+ * a live style or Blend If drag as its own step, so the command that follows cannot swallow or revert it.
+ */
 export function flushPendingRasterCommit(): void {
+  settleReleasedStroke();
+  landLayerPropertyDraft();
+}
+
+/** The stroke half alone: a preview tick settles a stroke without ending its own drag. */
+function settleReleasedStroke(): void {
   const flush = pendingRasterCommitFlush;
   if (!flush || flushingPendingRasterCommit || isHistoryTransactionBusy()) {
     return;
@@ -1596,7 +1633,7 @@ interface SavedSelectionMetadataPublication {
   readonly documentId: string;
   readonly before: SavedSelection[];
   readonly after: SavedSelection[];
-  readonly kind: SavedSelectionMetadataKind;
+  readonly kind: SavedSelectionMetadataKind | 'revert';
   readonly request?: SavedSelectionDialogRequest;
 }
 
@@ -1659,6 +1696,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     readonly before: Document;
     readonly beforeSelectedLayerIds: readonly string[];
     readonly witness: ReturnType<typeof layerOpacityWitness>;
+    /** Set for a style or Blend If drag: an edit arriving mid-drag commits it under this name instead of reverting it. */
+    readonly landLabel: string | null;
   }
   const issuedMaskDraftTokens = new WeakSet<MaskPropertiesDraftToken>();
   const settledMaskDraftTokens = new WeakSet<MaskPropertiesDraftToken>();
@@ -1863,6 +1902,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       : !!receipt && get().opacityDraft === null && ownsLayerOpacityDraft(receipt, get()) };
   };
   const retireActiveMaskPropertiesDraftToBefore = (): void => {
+    landLayerPropertyDraft();
     const draft = activeMaskPropertiesDraft;
     if (!draft) return;
     const state = get();
@@ -1996,6 +2036,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
   isHistoryTransactionBusy = () => activeHistoryTransaction !== null;
   isMaskPropertiesDraftActive = () => activeMaskPropertiesDraft !== null;
+  landLayerPropertyDraft = () => {
+    const draft = activeMaskPropertiesDraft;
+    if (!draft?.landLabel || retiringMaskPropertiesDraft === draft || activeHistoryTransaction !== null) return;
+    const label = draft.landLabel;
+    modelDraft.commit(draft.token, () => ({ label }));
+  };
   const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
     if (activeHistoryTransaction === null) {
       return false;
@@ -3193,7 +3239,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     completedMaskDraft?: ActiveMaskPropertiesDraft,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
-    flushPendingRasterCommit();
+    // Committing a drag must not land that same drag again from the flush.
+    if (completedMaskDraft) settleReleasedStroke();
+    else flushPendingRasterCommit();
     if (!completedMaskDraft) retireActiveMaskPropertiesDraftToBefore();
     assertDocumentMutationAllowed(options?.isolationToken);
     if (options?.deferHistoryCleanup && !isActiveIsolationToken(options.isolationToken)) {
@@ -3294,6 +3342,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
+            if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
               buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3305,7 +3354,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             : null,
           historyMemoryWarning: options?.deferHistoryCleanup ? state.historyMemoryWarning : warningRef.warning ?? state.historyMemoryWarning,
           pendingInitialFit: false,
-          dirty: document !== null,
+          dirty: document !== null && savedSelectionMetadata?.kind !== 'revert',
         };
         if (completedEffectDraft && document) effectPublicationRef.witness = effectDraftWitness({ ...state, ...nextState });
         if (opacityPublicationRef && document) opacityPublicationRef.witness = layerOpacityWitness({ ...state, ...nextState });
@@ -3410,7 +3459,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
 
-  const replaySavedSelectionMetadata = (command: Command, direction: 'redo' | 'undo'): void => {
+  const replaySavedSelectionMetadata = (
+    command: Command,
+    direction: 'redo' | 'undo',
+    targetSelectedLayerIds?: readonly string[],
+  ): void => {
     const witness = savedSelectionHistory.witness(command);
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (!witness?.before || !witness.after || !nativeWitness) {
@@ -3447,7 +3500,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const savedSelections = savedSelectionHistory.plan(state.savedSelections, witness.documentId,
           targetEntries, savedSelectionRetentionSources(), command, false);
         if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
-        const patch = { ...setDocumentForLayerMutation(target, state), savedSelections, dirty: true };
+        const patch = {
+          ...setDocumentForLayerMutation(target, state, targetSelectedLayerIds),
+          ...(nativeWitness.refitViewport && (state.viewportFollowsCanvas || state.pendingInitialFit)
+            ? fitViewportForDocument(target, state) : {}),
+          savedSelections, dirty: true,
+        };
         prepared = true;
         return patch;
       });
@@ -3480,6 +3538,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (publicationError !== null) throw publicationError;
   };
 
+  const releaseDocumentSwapCommand = (command: Command): void => {
+    savedSelectionHistory.dispose(command);
+    const native = completedDocumentCommandWitnesses.get(command);
+    if (native) for (const published of [native.before, native.after, native.initialPublishedAfter]) {
+      if (published && publishedCommandsByDocument.get(published) === command) publishedCommandsByDocument.delete(published);
+    }
+    completedDocumentCommandWitnesses.delete(command);
+    command.retainedSelectionBuffers = undefined;
+  };
+
   const commitSavedSelectionMetadata = (
     document: Document,
     beforeEntries: SavedSelection[],
@@ -3493,15 +3561,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       label: savedSelectionCommandLabel(kind), icon: 'selection',
       do: () => replaySavedSelectionMetadata(command, 'redo'),
       undo: () => replaySavedSelectionMetadata(command, 'undo'),
-      dispose: () => {
-        savedSelectionHistory.dispose(command);
-        const native = completedDocumentCommandWitnesses.get(command);
-        if (native) for (const published of [native.before, native.after, native.initialPublishedAfter]) {
-          if (published && publishedCommandsByDocument.get(published) === command) publishedCommandsByDocument.delete(published);
-        }
-        completedDocumentCommandWitnesses.delete(command);
-        command.retainedSelectionBuffers = undefined;
-      },
+      dispose: () => releaseDocumentSwapCommand(command),
     };
     savedSelectionHistory.register(command, document.id, beforeEntries, afterEntries);
     if (!savedSelectionHistory.plan(get().savedSelections, document.id, afterEntries, savedSelectionRetentionSources(), command)) {
@@ -3532,6 +3592,82 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (state.document === document && (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS) === beforeEntries
         && error instanceof Error && error.message === SAVED_SELECTION_METADATA_COPY.capacity) return 'too-large';
       return 'unconfirmed';
+    }
+  };
+
+  /**
+   * File ▸ Revert to Saved: the whole document and its stored selections change places with the reloaded saved copy,
+   * as one entry on the existing timeline. Never route this through `setDocument`, which starts a new timeline and so
+   * would destroy the work Undo has to bring back. `after` arrives with its own layer ids and textures, and every
+   * texture of `before` stays resident until this entry leaves the bottom of History.
+   */
+  const commitDocumentRevert: EditorState['commitDocumentRevert'] = (before, reloaded, resources) => {
+    const beforeEntries = get().savedSelections[before.id] ?? EMPTY_SAVED_SELECTIONS;
+    const afterEntries = resources.savedSelections === undefined ? beforeEntries
+      : resources.savedSelections.length > 0 ? [...resources.savedSelections] : EMPTY_SAVED_SELECTIONS;
+    const admissionRefused = (): boolean => {
+      if (get().document !== before) return true;
+      try { assertHistoryTransactionIdle(); assertSavedSelectionMetadataAllowed(); return false; } catch { return true; }
+    };
+    if (reloaded.id !== before.id || admissionRefused()) return { status: 'stale' };
+    // A settled stroke is a new document, so the caller's `before` would no longer be what is on the canvas.
+    flushPendingRasterCommit();
+    if (admissionRefused()) return { status: 'stale' };
+    const after: Document = { ...reloaded, revision: bumpRevision(before).revision };
+    const beforeSelectedLayerIds = [...get().selectedLayerIds];
+    let applied = true;
+    const command: Command = {
+      label: 'Revert to Saved', icon: 'file', memoryBytes: resources.memoryBytes, structuralSnapshot: true,
+      do: () => { replaySavedSelectionMetadata(command, 'redo'); applied = true; },
+      undo: () => { replaySavedSelectionMetadata(command, 'undo', beforeSelectedLayerIds); applied = false; },
+      dispose: () => {
+        releaseDocumentSwapCommand(command);
+        // Applied, the reloaded layers belong to the photo and to every later step; undone, nothing else can reach them.
+        if (!applied) resources.disposeReloaded();
+      },
+    };
+    savedSelectionHistory.register(command, before.id, beforeEntries, afterEntries);
+    // The step is billed only up to the room left, so its layers never push the earlier steps out of History. What it
+    // cannot shed, its selections, may still not fit: then it refuses here, before anything changes.
+    command.retainedSelectionBuffers = documentPairSelectionBuffers(before, after);
+    const { undoStack, maxMemoryBytes } = get().history;
+    const stackBytes = (memoryBytes: number, spilled?: ReadonlySet<Command>) =>
+      estimateRetainedMemory([...undoStack, { ...command, memoryBytes }], [], spilled);
+    const spillable = new Set(undoStack.filter((step) => step.spill?.canSpill()));
+    command.memoryBytes = Math.max(0, Math.min(resources.memoryBytes, maxMemoryBytes - stackBytes(0)));
+    if (undoStack.length > 0 && stackBytes(0, spillable) > maxMemoryBytes) {
+      releaseDocumentSwapCommand(command);
+      return { status: 'too-large' };
+    }
+    if (!savedSelectionHistory.plan(get().savedSelections, before.id, afterEntries, savedSelectionRetentionSources(), command)) {
+      releaseDocumentSwapCommand(command);
+      return { status: 'too-large' };
+    }
+    completedDocumentCommandWitnesses.set(command, {
+      before, after, initialPublishedAfter: null, resourceReplayPublication: null,
+      refitViewport: before.width !== after.width || before.height !== after.height,
+    });
+    try {
+      const witness = pushCompletedCommand(command, undefined, after, before, undefined, undefined, {
+        documentId: before.id, before: beforeEntries, after: afterEntries, kind: 'revert',
+      });
+      if (!witness) {
+        releaseDocumentSwapCommand(command);
+        return { status: 'stale' };
+      }
+      registerCommandBottomEvictionResources(command, before.layers.map((layer) => layer.id), (layerId) => {
+        if (!get().document?.layers.some((layer) => layer.id === layerId)) resources.disposeBeforeLayer(layerId);
+      });
+      return { status: 'committed', witness };
+    } catch {
+      const native = completedDocumentCommandWitnesses.get(command);
+      if (native?.initialPublishedAfter) {
+        resourceReplayQuarantinedCommands.add(command);
+        quarantineCompletedDocumentResourceReplay(before.id, get().history);
+        return { status: 'unconfirmed' };
+      }
+      releaseDocumentSwapCommand(command);
+      return { status: 'stale' };
     }
   };
 
@@ -4428,6 +4564,131 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
 
+  /** One live model preview at a time (mask properties, layer styles, Blend If): no History until its commit. */
+  const modelDraft = {
+    begin: (layerId: string, landLabel: string | null): MaskPropertiesDraftBeginResult => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const state = get();
+      const document = state.document;
+      if (!document || document.revision < 0 || state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft) {
+        return { status: 'refused' };
+      }
+      const layer = findLayerById(document.layers, layerId);
+      if (!layer || (landLabel === null && !layer.hasMask)) return { status: 'refused' };
+      const token = Object.freeze({}) as MaskPropertiesDraftToken;
+      issuedMaskDraftTokens.add(token);
+      activeMaskPropertiesDraft = {
+        token,
+        layerId,
+        before: document,
+        beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
+        witness: layerOpacityWitness(state),
+        landLabel,
+      };
+      return { status: 'started', token };
+    },
+    preview: (token: MaskPropertiesDraftToken, applyPreview: (document: Document, layerId: string) => Document): MaskPropertiesDraftResult => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedMaskPropertiesDraft(token);
+      if (!draft) return maskDraftRefusal(token);
+      let unchanged = false;
+      let publishedDraft = null as ActiveMaskPropertiesDraft | null;
+      try {
+        set((state) => {
+          if (activeMaskPropertiesDraft !== draft || !ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) {
+            return state;
+          }
+          const updated = applyPreview(state.document!, draft.layerId);
+          if (updated === state.document) {
+            unchanged = true;
+            return state;
+          }
+          const preview = withTransientRevision(updated);
+          const mutation = setDocumentForLayerMutation(preview, state);
+          publishedDraft = { ...draft, witness: layerOpacityWitness({ ...state, ...mutation }) };
+          recordIsolationDocument(state, undefined, preview);
+          publishingMaskPropertiesDraft = publishedDraft;
+          activeMaskPropertiesDraft = publishedDraft;
+          return mutation;
+        });
+      } catch { /* Judge ownership after synchronous notification. */ }
+      finally { publishingMaskPropertiesDraft = null; }
+      if (unchanged) return { status: 'previewed' };
+      const current = get();
+      return publishedDraft && activeMaskPropertiesDraft === publishedDraft
+        && ownsLayerOpacityDraft(publishedDraft.witness, current) && current.opacityDraft === null
+        ? { status: 'previewed' } : maskDraftRefusal(token);
+    },
+    commit: (
+      token: MaskPropertiesDraftToken,
+      planCommit: (before: Document, after: Document, layerId: string) => { label: string } | null,
+    ): MaskPropertiesDraftResult => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedMaskPropertiesDraft(token);
+      if (!draft) return maskDraftRefusal(token);
+      const after = get().document!;
+      const planned = planCommit(draft.before, after, draft.layerId);
+      if (!planned) {
+        if (after === draft.before) {
+          activeMaskPropertiesDraft = null;
+          settledMaskDraftTokens.add(token);
+          maskDraftSettlementReceipts.set(token, draft.witness);
+          return { status: 'unchanged', undoReady: true };
+        }
+        settleMaskDraftState(draft, (state) => {
+          if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
+          recordIsolationDocument(state, undefined, draft.before);
+          return {
+            ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+            historyThumbnailCaptureTarget: null,
+          };
+        });
+        return maskDraftRefusal(token);
+      }
+      const before = draft.before;
+      const committed = { ...after, revision: before.revision + 1 };
+      const selectedLayerIds = draft.beforeSelectedLayerIds;
+      const command: Command = {
+        label: planned.label,
+        do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
+        undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
+      };
+      try {
+        completedDocumentCommandWitnesses.set(command, {
+          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+        });
+        pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, undefined, undefined, undefined, draft);
+      } catch { /* Preserve conflict/refusal handling below. */ }
+      if (maskDraftCommitReceipts.has(token)) return { status: 'committed', undoReady: maskDraftCommitIsCurrent(token) };
+      if (activeMaskPropertiesDraft === draft && ownsLayerOpacityDraft(draft.witness, get()) && get().opacityDraft === null) {
+        return { status: 'refused' };
+      }
+      conflictedMaskDraftTokens.add(token);
+      if (activeMaskPropertiesDraft === draft) activeMaskPropertiesDraft = null;
+      return maskDraftRefusal(token);
+    },
+    cancel: (token: MaskPropertiesDraftToken): MaskPropertiesDraftResult => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedMaskPropertiesDraft(token);
+      if (!draft) return maskDraftRefusal(token);
+      if (get().document === draft.before) {
+        activeMaskPropertiesDraft = null;
+        settledMaskDraftTokens.add(token);
+        maskDraftSettlementReceipts.set(token, draft.witness);
+        return { status: 'cancelled' };
+      }
+      settleMaskDraftState(draft, (state) => {
+        if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
+        recordIsolationDocument(state, undefined, draft.before);
+        return {
+          ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+          historyThumbnailCaptureTarget: null,
+        };
+      });
+      return { status: settledMaskDraftTokens.has(token) ? 'cancelled' : 'refused' };
+    },
+  };
+
   const state: Partial<EditorState> = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
@@ -5151,6 +5412,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return setDocumentForLayerMutation(document, state);
       });
     },
+    commitDocumentRevert,
     commitDocumentChange: (label, before, after, options) => {
       if (before === after) {
         return null;
@@ -5687,7 +5949,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     invertSelection: () => {
       const document = get().document;
 
-      if (!document) {
+      // Inverting no selection would install an all-zero mask, which clips every later edit to nothing.
+      if (!document?.selection) {
         return;
       }
 
@@ -6442,36 +6705,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             layerId,
             'property',
           );
-          return updateLayerSet(document, layerIds, (layer) => {
-            // A fully open Blend If is the absence of the property, not a value: dropping the key
-            // keeps an untouched layer byte-identical to one that never carried it.
-            if (isDefaultBlendIf(next)) {
-              if (!layer.blendIf) {
-                return layer;
-              }
-
-              const { blendIf: _blendIf, ...rest } = layer;
-              return rest;
-            }
-
-            const current = layer.blendIf;
-            if (
-              current
-              && current.channel === next.channel
-              && current.thisLayer.blackFull === next.thisLayer.blackFull
-              && current.thisLayer.blackFade === next.thisLayer.blackFade
-              && current.thisLayer.whiteFade === next.thisLayer.whiteFade
-              && current.thisLayer.whiteFull === next.thisLayer.whiteFull
-              && current.underlying.blackFull === next.underlying.blackFull
-              && current.underlying.blackFade === next.underlying.blackFade
-              && current.underlying.whiteFade === next.underlying.whiteFade
-              && current.underlying.whiteFull === next.underlying.whiteFull
-            ) {
-              return layer;
-            }
-
-            return { ...layer, blendIf: next };
-          });
+          return withLayerBlendIf(document, layerIds, next);
         },
         undefined,
         undefined,
@@ -6639,7 +6873,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       return true;
     },
-    applyPresetDefinition: (preset, options) => {
+    applyPresetDefinition: (preset, options, strength) => {
       flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
@@ -6655,6 +6889,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
         measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        strength,
       );
       if (nodes.length === 0) return;
 
@@ -6749,6 +6984,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // determine whether the supplied value is blank; otherwise retain the
       // exact string that was approved (including line endings).
       const content = options.content?.trim() ? options.content : baseText.content;
+      const runs = content === options.content ? normalizeTextRuns(content, options.runs) : undefined;
       const fontFamily = options.fontFamily?.trim() || baseText.fontFamily;
       const fontSize = clampFiniteNumber(options.fontSize, baseText.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
       const letterSpacing = clampFiniteNumber(options.letterSpacing, baseText.letterSpacing, MIN_TEXT_LETTER_SPACING, MAX_TEXT_LETTER_SPACING, 10);
@@ -6781,10 +7017,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ...(boxWidth ? { boxWidth } : {}),
             ...(boxHeight ? { boxHeight } : {}),
             overflow,
+            ...(runs ? { runs } : {}),
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow };
+        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -7393,7 +7630,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               return document;
             }
             const size = layerSourceSize(layer);
-            const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+            const finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
+              ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
+              ...(request.layout ? {
+              // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
+              ...(request.layout.x !== undefined && request.layout.x !== layer.text.x ? { x: request.layout.x } : {}),
+              ...(request.layout.y !== undefined && request.layout.y !== layer.text.y ? { y: request.layout.y } : {}),
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
               ...(request.layout.overflow !== undefined ? { overflow: request.layout.overflow } : {}),
@@ -7406,6 +7648,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
+              } : {}),
             }, size.w, size.h) : replayed.text;
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
@@ -8143,125 +8386,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       executeCommand: (command) => executeCommand(command),
       publishCommandDocument: (document) => setDocumentFromCommand(document),
       admitDocumentGrowthOrWarn,
-      maskPropertiesDraft: {
-        begin: (layerId): MaskPropertiesDraftBeginResult => {
-          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
-          const state = get();
-          const document = state.document;
-          if (!document || document.revision < 0 || state.effectDraft || state.opacityDraft || activeMaskPropertiesDraft) {
-            return { status: 'refused' };
-          }
-          const layer = findLayerById(document.layers, layerId);
-          if (!layer?.hasMask) return { status: 'refused' };
-          const token = Object.freeze({}) as MaskPropertiesDraftToken;
-          issuedMaskDraftTokens.add(token);
-          activeMaskPropertiesDraft = {
-            token,
-            layerId,
-            before: document,
-            beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
-            witness: layerOpacityWitness(state),
-          };
-          return { status: 'started', token };
-        },
-        preview: (token, applyPreview): MaskPropertiesDraftResult => {
-          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
-          const draft = currentOwnedMaskPropertiesDraft(token);
-          if (!draft) return maskDraftRefusal(token);
-          let unchanged = false;
-          let publishedDraft = null as ActiveMaskPropertiesDraft | null;
-          try {
-            set((state) => {
-              if (activeMaskPropertiesDraft !== draft || !ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) {
-                return state;
-              }
-              const updated = applyPreview(state.document!, draft.layerId);
-              if (updated === state.document) {
-                unchanged = true;
-                return state;
-              }
-              const preview = withTransientRevision(updated);
-              const mutation = setDocumentForLayerMutation(preview, state);
-              publishedDraft = { ...draft, witness: layerOpacityWitness({ ...state, ...mutation }) };
-              recordIsolationDocument(state, undefined, preview);
-              publishingMaskPropertiesDraft = publishedDraft;
-              activeMaskPropertiesDraft = publishedDraft;
-              return mutation;
-            });
-          } catch { /* Judge ownership after synchronous notification. */ }
-          finally { publishingMaskPropertiesDraft = null; }
-          if (unchanged) return { status: 'previewed' };
-          const current = get();
-          return publishedDraft && activeMaskPropertiesDraft === publishedDraft
-            && ownsLayerOpacityDraft(publishedDraft.witness, current) && current.opacityDraft === null
-            ? { status: 'previewed' } : maskDraftRefusal(token);
-        },
-        commit: (token, planCommit): MaskPropertiesDraftResult => {
-          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
-          const draft = currentOwnedMaskPropertiesDraft(token);
-          if (!draft) return maskDraftRefusal(token);
-          const after = get().document!;
-          const planned = planCommit(draft.before, after, draft.layerId);
-          if (!planned) {
-            if (after === draft.before) {
-              activeMaskPropertiesDraft = null;
-              settledMaskDraftTokens.add(token);
-              maskDraftSettlementReceipts.set(token, draft.witness);
-              return { status: 'unchanged', undoReady: true };
-            }
-            settleMaskDraftState(draft, (state) => {
-              if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
-              recordIsolationDocument(state, undefined, draft.before);
-              return {
-                ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
-                historyThumbnailCaptureTarget: null,
-              };
-            });
-            return maskDraftRefusal(token);
-          }
-          const before = draft.before;
-          const committed = { ...after, revision: before.revision + 1 };
-          const selectedLayerIds = draft.beforeSelectedLayerIds;
-          const command: Command = {
-            label: planned.label,
-            do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
-            undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
-          };
-          try {
-            completedDocumentCommandWitnesses.set(command, {
-              before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
-            });
-            pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, undefined, undefined, undefined, draft);
-          } catch { /* Preserve conflict/refusal handling below. */ }
-          if (maskDraftCommitReceipts.has(token)) return { status: 'committed', undoReady: maskDraftCommitIsCurrent(token) };
-          if (activeMaskPropertiesDraft === draft && ownsLayerOpacityDraft(draft.witness, get()) && get().opacityDraft === null) {
-            return { status: 'refused' };
-          }
-          conflictedMaskDraftTokens.add(token);
-          if (activeMaskPropertiesDraft === draft) activeMaskPropertiesDraft = null;
-          return maskDraftRefusal(token);
-        },
-        cancel: (token): MaskPropertiesDraftResult => {
-          try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
-          const draft = currentOwnedMaskPropertiesDraft(token);
-          if (!draft) return maskDraftRefusal(token);
-          if (get().document === draft.before) {
-            activeMaskPropertiesDraft = null;
-            settledMaskDraftTokens.add(token);
-            maskDraftSettlementReceipts.set(token, draft.witness);
-            return { status: 'cancelled' };
-          }
-          settleMaskDraftState(draft, (state) => {
-            if (!ownsLayerOpacityDraft(draft.witness, state) || state.opacityDraft !== null) return state;
-            recordIsolationDocument(state, undefined, draft.before);
-            return {
-              ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
-              historyThumbnailCaptureTarget: null,
-            };
-          });
-          return { status: settledMaskDraftTokens.has(token) ? 'cancelled' : 'refused' };
-        },
-      },
+      maskPropertiesDraft: { ...modelDraft, begin: (layerId) => modelDraft.begin(layerId, null) },
+    }), createLayerPropertyDraftSlice({
+      get,
+      settleReleasedStroke,
+      modelDraft,
     }), createLayerStackSlice({
       get,
       settlePendingStroke: () => {
@@ -8346,6 +8475,11 @@ useEditorStore.subscribe((state) => {
     const selection = ownSelectionValue(state.document);
     if (selection) historySnapshotsBySelection.set(selection, snapshot);
   }
+});
+
+// Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
+useEditorStore.subscribe((state, previous) => {
+  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────

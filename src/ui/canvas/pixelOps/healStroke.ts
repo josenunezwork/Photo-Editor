@@ -2,7 +2,7 @@ import {
   pruneIdenticalRawTextureTilePairs,
   rawTextureTilesByteLength,
   type RawTextureTileSnapshot,
-} from '@/engine/gl/rawTextureTileSnapshot';
+} from '@/engine/gl/rasterTileRects';
 import { regionTileRects, type PixelRegionRect, type RegionTileDiff } from './regionTileHistory';
 
 export interface HealPoint { x: number; y: number; }

@@ -101,8 +101,7 @@ describe('SaveProjectAsDialog', () => {
       const user = userEvent.setup();
       const onOpenChange = vi.fn();
       renderDialog({ onOpenChange, onSubmit: vi.fn(async () => false), replacesOpenedFile: true });
-      expect(screen.getByText('You choose where')).toBeTruthy();
-      expect(screen.getByText('Save updates the new file from now on')).toBeTruthy();
+      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).textContent).toContain('You choose where to keep the file.');
 
       await user.click(screen.getByRole('button', { name: 'Save Copy' }));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save Copy' }).getAttribute('aria-disabled')).toBe('false'));
@@ -213,7 +212,7 @@ describe('SaveProjectAsDialog', () => {
 
   it('never carries a previous attempt’s reason into the next one', async () => {
     const user = userEvent.setup();
-    const first = 'Wait for the pending document operation before saving.';
+    const first = 'Wait for the current document action to finish before saving.';
     let attempt = 0;
     const onSubmit = vi.fn(async (onRefusal: (reason: string) => void) => {
       attempt += 1;
@@ -348,7 +347,7 @@ describe('SaveProjectAsDialog platform words', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'hero.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -399,7 +398,7 @@ describe('SaveProjectAsDialog platform words', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'hero.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -437,7 +436,7 @@ describe('SaveProjectAsDialog platform words', () => {
 });
 
 describe('SaveProjectAsDialog dialogParts visual language', () => {
-  it('renders a DialogIconTile header, document subtitle, borderless field, checklist, and quiet/filled footer buttons', () => {
+  it('renders a DialogIconTile header, document subtitle, borderless field, one plain note, and quiet/filled footer buttons', () => {
     const previousDocument = useEditorStore.getState().document;
     useEditorStore.setState({ document: createBlankDocument(960, 720, 'studio-ceramic') });
     try {
@@ -460,18 +459,15 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
       expect(primaryButton.className).toContain('text-on-action');
       expect(primaryButton.className).not.toContain('bg-accent-muted');
 
-      const checklist = screen.getByRole('list', { name: 'What happens' });
-      expect(within(checklist).getByText('Editable project copy')).toBeTruthy();
-      expect(within(checklist).getByText('Save stops updating opened file')).toBeTruthy();
-
-      const details = screen.getByText('Details').closest('details')!;
-      expect(details.open).toBe(false);
+      // The consequence is one sentence in plain view, not folded behind a disclosure.
+      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).closest('details')).toBeNull();
+      expect(screen.queryByText('Details')).toBeNull();
     } finally {
       useEditorStore.setState({ document: previousDocument });
     }
   });
 
-  it('warns about the opened file only when there is one, and ends on one button', async () => {
+  it('warns about the opened file only when there is one, and closes itself after a settled save', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
@@ -479,11 +475,31 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
       return true;
     });
     renderDialog({ fileName: 'new.gimpshop', onOpenChange, onSubmit, replacesOpenedFile: false });
-    expect(screen.getByText('Editable project copy')).toBeTruthy();
-    expect(screen.queryByText('Save stops updating opened file')).toBeNull();
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote)).toBeTruthy();
+    expect(screen.queryByText(/Save stops updating/u)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    // The save's notice says where the file went, so there is no second screen to dismiss.
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false));
+    expect(screen.queryByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction })).toBeNull();
+  });
+
+  it.each([
+    ['an unconfirmed delivery', { delivery: 'download-unconfirmed', editorCompletion: 'complete' }, true],
+    ['unfinished editor steps', { delivery: 'on-disk', editorCompletion: 'needs-review' }, true],
+    ['a save that reported failure', { delivery: 'on-disk', editorCompletion: 'complete' }, false],
+    ['a stated reason', { delivery: 'on-disk', editorCompletion: 'complete', reason: 'The tab changed.' }, true],
+  ] as const)('stays open with one button after %s', async (_label, result, complete) => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome({ fileName: 'new.gimpshop', ...result });
+      return complete;
+    });
+    renderDialog({ fileName: 'new.gimpshop', onOpenChange, onSubmit });
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     const done = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction });
+    expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction })).toBeNull();
     await user.click(done);
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
@@ -506,7 +522,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'studio-ceramic.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -517,7 +533,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
 
     const resultList = await screen.findByRole('list', { name: 'Save result' });
     expect(within(resultList).getByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeTruthy();
-    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="success"]')).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull();
   });
 

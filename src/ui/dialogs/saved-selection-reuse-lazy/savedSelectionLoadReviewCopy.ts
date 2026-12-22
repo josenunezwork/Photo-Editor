@@ -24,17 +24,17 @@ export const SAVED_SELECTION_LOAD_REVIEW_COPY = {
   featherValue: (radius: number) => `Feather ${numberText(radius, 1)} px`,
   optionLabel: (name: string, width: number, height: number) => `${name} · ${dimensionText(width, height, '')}`,
   previewAlt: (name: string, inverted: boolean) => (inverted ? `Inverted preview of ${name}` : `Preview of ${name}`),
-  retired: 'This decision has ended. Review the current source explicitly before applying another selection.',
-  refused: 'The current source cannot be reviewed while another document operation or presentation is active.',
+  retired: 'Choose Review Current Source before applying another selection.',
+  refused: 'The editor is busy with something else. Finish it, then choose Review Current Source.',
   applying: 'Applying the reviewed selection…',
-  unconfirmed: 'Publication could not be confirmed. No automatic retry or Undo was performed.',
-  unchanged: 'No selection change was confirmed. Review the current source before applying again.',
-  renewedFailed: 'The selection change was confirmed, but a fresh Load Selection request could not be confirmed. Review the current source before continuing.',
+  unconfirmed: 'Could not confirm the selection changed. It was not retried or undone for you. Check the canvas and History before trying again.',
+  unchanged: 'The selection did not change. Review it before applying again.',
+  renewedFailed: 'The selection changed, but this list could not be refreshed. Choose Review Current Source before continuing.',
   bounds: (x: number, y: number, w: number, h: number) => `Bounds: ${dimensionText(w, h)} at (${x.toString()}, ${y.toString()}).`,
   boundsCompact: (x: number, y: number, w: number, h: number) => `${dimensionText(w, h)} at (${x.toString()}, ${y.toString()})`,
 };
 
 export function savedSelectionLoadOutcome(sequence: number, name: string, publishedWithError: boolean): string {
   return `Apply ${sequence.toString()}: “${name}” changed the selection.`
-    + (publishedWithError ? ' The action also reported an error.' : '');
+    + (publishedWithError ? ' Something went wrong afterward; check the canvas and History.' : '');
 }

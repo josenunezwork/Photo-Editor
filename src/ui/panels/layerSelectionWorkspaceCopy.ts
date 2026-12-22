@@ -17,11 +17,11 @@ export const LAYER_SELECTION_WORKSPACE_COPY = {
   lastMember: 'Keep at least one layer selected',
   targetScope: 'Edits go to layer pixels.',
   groupScope: 'A selected group brings the layers inside it along when you move, group, duplicate or delete.',
-  unresolvedScope: 'The group structure could not be read. Check Layers before organizing.',
-  retired: 'The layer context changed. Review the current selection before choosing an action.',
-  refused: 'The requested selection was not confirmed. Review the current selection before continuing.',
-  uncertain: 'The editor changed, but the requested selection could not be confirmed. Inspect the current selection before continuing.',
-  appliedWithFailure: 'The requested selection is present, but an additional update failed. Inspect the current selection before continuing.',
+  unresolvedScope: 'These groups could not be read. Check Layers before continuing.',
+  retired: 'The layers changed. Check the current selection before continuing.',
+  refused: 'The layer selection did not change. Try again.',
+  uncertain: 'Could not confirm the layer selection. Check which layers are selected before continuing.',
+  appliedWithFailure: 'The layers were selected, but something went wrong afterward. Check which layers are selected before continuing.',
   alreadySelected: 'These layers are already selected.',
 } as const;
 

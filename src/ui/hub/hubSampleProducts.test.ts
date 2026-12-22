@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles, drawSampleProduct, type SampleCanvasFactory } from './hubSampleProducts';
+import { createSampleProductFiles, drawSampleProduct, type SampleCanvasFactory } from './hubSampleProducts';
+import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from './hubSampleProductSpecs';
 
 /** A 2D context that records the fill colours it was given, enough to see what was drawn. */
 function recordingContext() {

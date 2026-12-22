@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -107,7 +108,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
               <button
                 type="button"
                 aria-label={COPY.closeDialog}
-                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                className={BUTTON_ICON}
                 onClick={() => workflow.close(review)}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -213,7 +214,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                                 </span>
                               </span>
 
-                              <span aria-hidden="true" className="text-[14px] text-secondary">→</span>
+                              <span aria-hidden="true" className="text-[13px] text-secondary">→</span>
 
                               <span className="flex items-center gap-2.5 rounded bg-panel p-2">
                                 <LibraryThumbnailImage

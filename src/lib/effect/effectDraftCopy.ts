@@ -15,7 +15,7 @@ export const EFFECT_DRAFT_COPY = {
   refused: `Could not finish the adjustment. Use the buttons in the ${PANEL} panel.`,
   blocked: `Finish or cancel the adjustment in the ${PANEL} panel first. If it is stuck, choose Keep Current State.`,
   finished: 'Adjustment added to History.',
-  cancelled: 'Adjustment cancelled.',
+  cancelled: 'Adjustment canceled.',
   kept: 'Current state kept. Review History before undoing earlier changes.',
   unchanged: 'Nothing to change.',
   closeChanged: 'The document changed before it could be closed. Review it and close it again.',

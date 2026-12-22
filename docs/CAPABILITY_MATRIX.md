@@ -1131,7 +1131,7 @@ and canary evidence remain the only execution authority.
 ## Where To Start
 
 - [Manual — The Project Hub: projects, versions, and Cloud backup](manual/project-hub.md)
-- [Manual — Project batch automation (queue to Jobs)](manual/automation-recipes.md#project-batch-automation-queue-to-jobs)
+- [Manual — Project batch automation (queue to Activity)](manual/automation-recipes.md#project-batch-automation-queue-to-activity)
 - [Manual — The AI & Automation workspace](manual/ai-and-automation.md)
 - [Automation and LLM Tooling](AUTOMATION.md)
 - [Hosted project-backup decision](adr/0002-hosted-project-backup.md)

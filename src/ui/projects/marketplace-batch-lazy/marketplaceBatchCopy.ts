@@ -5,7 +5,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
   debris: 'Loose bits or debris',
-  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Light halo around product', fringe: 'Color fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
+  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centered', halo: 'Light halo around product', fringe: 'Color fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
 };
 /** What a person sees when a rule does not pass; the numbers behind it stay under Measurements. */
 export const RULE_HELP: Readonly<Record<RuleId, string>> = {
@@ -86,7 +86,8 @@ export const COPY = {
   captureOnRun: 'Uses current pixels when you run. The original stays unchanged.',
   sourceUnavailable: 'This photo is no longer available. Close this dialog and open it again from the photo.',
   sourceTooLarge: 'This photo is too large to process on this device.',
-  run: (n: number) => n === 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'image')}`,
+  /** With nothing to run on the button names its action, never "0 images"; the reason is written beside it. */
+  run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'image')}`,
   download: (n: number, withWarnings = false) => `Download ${countNoun(n, withWarnings ? 'Image' : 'Passing Image')}`,
   nonePassed: 'No images passed, so there is nothing to download.',
   nonePassedButWarned: 'No images passed. Include warnings to download the ones with warnings.',

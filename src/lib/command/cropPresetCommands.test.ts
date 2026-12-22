@@ -84,13 +84,14 @@ describe('crop preset commands', () => {
     expect(cropPresetCommands(vi.fn(() => true), true).find(entry => entry.id === 'tool-options:crop:straighten')!.keywords).toBeUndefined();
   });
 
-  it('resets stale flipped orientation when entering Straighten while leaving preset Flip sticky', () => {
+  it('resets stale flipped orientation when choosing a ratio and when entering Straighten', () => {
     const document = createBlankDocument(1200, 800, 'Landscape');
     useEditorStore.setState({ document, activeTool: 'crop' });
     useCropSession.setState({ flipped: true });
 
-    selectCropPreset('4:3', () => true);
-    expect(useCropSession.getState().flipped).toBe(true);
+    selectCropPreset('9:16', () => true);
+    expect(useCropSession.getState().flipped).toBe(false);
+    useCropSession.setState({ flipped: true });
 
     selectStraightenTool(() => true);
     expect(useCropSession.getState().flipped).toBe(false);

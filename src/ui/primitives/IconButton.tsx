@@ -16,8 +16,11 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   children: ReactNode;
 }
 
-/** The active button's fill, border and accent edge, shared by a button and a gliding mark. */
-export const ACTIVE_MARK_CLASS_NAME = 'border-accent-muted bg-active shadow-[inset_2px_0_0_var(--accent)]';
+/**
+ * The on state of the button system (`BUTTON_ICON_TOGGLE`), shared by a button and a gliding mark: the ink wash, with an
+ * outline only under increased contrast.
+ */
+export const ACTIVE_MARK_CLASS_NAME = 'border-transparent bg-accent-surface-strong [@media(prefers-contrast:more)]:border-control';
 
 export function iconButtonClassName({
   active = false,
@@ -31,7 +34,8 @@ export function iconButtonClassName({
   size?: IconButtonSize;
 }): string {
   return clsx(
-    'btn btn-ghost focus-ring mo-press inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro hover:bg-hover hover:text-primary active:bg-active',
+    'btn btn-ghost focus-ring mo-press inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro',
+    active && !activeMarkOutside ? 'text-primary' : 'hover:bg-button-fill hover:text-primary',
     active && 'text-primary',
     active && !activeMarkOutside && ACTIVE_MARK_CLASS_NAME,
     size === 'md' && 'graphite-icon-button',

@@ -228,6 +228,12 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     const index = points.findIndex(point => point.id === id);
     return index > 0 && index < points.length - 1 ? points.filter(point => point.id !== id) : null;
   }, null);
+  /** The end points anchor the domain and cannot be deleted; this puts one back in its corner. */
+  const resetEndpoint = (id: string) => updatePoints(points => {
+    const index = points.findIndex(point => point.id === id);
+    if (index !== 0 && index !== points.length - 1) return null;
+    return points.map((point, pointIndex) => pointIndex === index ? { ...point, y: index === 0 ? 0 : 1 } : point);
+  }, id);
   const addPoint = (point: CurveControlPoint | ((points: CurveControlPoint[]) => CurveControlPoint)) => {
     const id = `curve-point-${crypto.randomUUID()}`;
     return updatePoints(points => [...points, { ...(typeof point === 'function' ? point(points) : point), id }], id);
@@ -333,8 +339,23 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     const value = curveCoordinateValue(edit.numeric.text);
     if (!edit.numeric.composing && value !== null) patch(edit, { [axis]: storedToneValue(value) });
   };
-  const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>, axis: CurveCoordinate) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      const field = event.currentTarget;
+      if (field.readOnly) return;
+      const edit = numericOwner(field, axis) ?? (session.current ? null : beginNumeric(field, axis));
+      const point = edit && normalizedPoints(edit.curves[channel]).find(entry => entry.id === edit.pointId);
+      if (!edit?.numeric || edit.numeric.composing || !point) return;
+      // The steps stay in this field's one open edit: Enter or leaving commits them together, Escape drops them.
+      const level = curveCoordinateValue(edit.numeric.text) ?? toneLevel(point[axis]);
+      const next = clampFinite(level + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1), 0, TONE_LEVEL_MAX);
+      edit.numeric = { ...edit.numeric, text: String(Math.round(next * 10) / 10) };
+      setNumeric(edit.numeric);
+      patch(edit, { [axis]: storedToneValue(next) });
+      return;
+    }
     if (event.key === 'Escape' || event.key === 'Enter') {
       event.preventDefault(); event.stopPropagation();
       if (finish(event.key === 'Escape')) event.currentTarget.blur();
@@ -407,13 +428,13 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
       if (edit.numeric.composing) edit.numeric.finishOnCompositionEnd = true;
       else finish();
     },
-    onKeyDown: numericKeyDown,
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => numericKeyDown(event, axis),
   });
   const points = normalizedPoints(curves[channel]);
   const selectedIndex = points.findIndex(point => point.id === selectedPointId);
   return {
     channel, points, selectedIndex, selectedPoint: points[selectedIndex] ?? null, feedback,
-    changeChannel, selectPoint, addPoint, deletePoint, updatePoints, startPointer, addPointer, removePointer, movePointer,
+    changeChannel, selectPoint, addPoint, deletePoint, resetEndpoint, updatePoints, startPointer, addPointer, removePointer, movePointer,
     finishPointer, pointKeyDown, pointKeyUp, editorKeyDown, numericProps,
     finishPoint: (id: string) => {
       const edit = session.current;

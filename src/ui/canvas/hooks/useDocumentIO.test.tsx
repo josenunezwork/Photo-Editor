@@ -11,7 +11,8 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.cop
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -41,6 +42,7 @@ import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { savedRevertFileFor } from './savedRevertSource';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -263,6 +265,32 @@ describe('useDocumentIO', () => {
     expect(useEditorStore.getState().document).toBeNull();
     expect(useEditorStore.getState().history).toEqual(history);
     expect(ports.tabOperationBusyRef.current).toBe(false);
+  });
+
+  it('notes a clean open quietly, since the photo itself confirms it', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = { ...createBlankDocument(8, 8, 'Opened'), layers: [], activeLayerId: null };
+    const photoshop = await import('@/lib/project/photoshop');
+    const parse = vi.spyOn(photoshop, 'parsePhotoshopBuffer').mockReturnValue({
+      document: opened, layerAssets: {}, maskAssets: {}, warnings: [],
+    } as never);
+    const showToast = vi.fn();
+    const ports = {
+      ...lifecyclePorts(source, showToast),
+      isPhotoshop: () => true,
+      compositorRef: { current: { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() } } as never },
+    };
+    const file = new File(['psd'], 'design.psd', { type: 'image/vnd.adobe.photoshop' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([1, 2, 3]).buffer });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.openPhotoshop(file, { recordRecent: false });
+      expect(showToast).toHaveBeenCalledOnce();
+      expect(showToast.mock.calls[0]![0]).toContain('design.psd');
+      expect(showToast.mock.calls[0]![4]).toMatchObject({ quiet: true });
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('captures all PSD import warnings before deferred publication', async () => {
@@ -1586,7 +1614,8 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().setDocument(source, { dirty: false });
     const sourceSession = useEditorStore.getState().captureDocumentSession();
     useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
-    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source, showToast)));
 
     useEditorStore.getState().selectChannelRow(channel);
     useEditorStore.getState().showAllChannelsVisible();
@@ -1614,6 +1643,7 @@ describe('useDocumentLifecycle close ordering', () => {
     await result.current.switchDocumentTab('source');
     expect(useEditorStore.getState().channelTarget).toBe(ALL_CHANNELS_TARGETED);
     expect(useEditorStore.getState().history).toBe(sourceSession.history);
+    expect(showToast, 'the chosen tab is its own confirmation').not.toHaveBeenCalled();
   });
 
   it('restores the inactive tab’s on-disk save destination when switching back', async () => {
@@ -1650,17 +1680,19 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().restoreDocumentSession(sourceSession);
     useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
     // The canvas presents the arriving photo while the change still holds its fence, and that present clears the
-    // flag. The change's own notice is its last step before the fence is released, so the present is modelled there.
-    const presentedDuringChange: boolean[] = [];
-    const ports: DocumentLifecyclePorts = lifecyclePorts(source, vi.fn(() => {
-      presentedDuringChange.push(ports.tabTransitionRef.current && useEditorStore.getState().document === target);
-      ports.dirtyRef.current = false;
-    }));
+    // flag, so only a request made after the fence is released counts.
+    const ports: DocumentLifecyclePorts = lifecyclePorts(source, vi.fn());
+    const askedAfterChange: boolean[] = [];
+    Object.defineProperty(ports.dirtyRef, 'current', {
+      get: () => askedAfterChange.length > 0,
+      set: (dirty: boolean) => {
+        if (dirty && !ports.tabTransitionRef.current && useEditorStore.getState().document === target) askedAfterChange.push(true);
+      },
+    });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.switchDocumentTab('target');
-    expect(presentedDuringChange).toEqual([true]);
     expect(ports.tabTransitionRef.current).toBe(false);
-    expect(ports.dirtyRef.current).toBe(true);
+    expect(askedAfterChange).toEqual([true]);
   });
 
   it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
@@ -1710,7 +1742,7 @@ describe('useDocumentLifecycle close ordering', () => {
       // Closing the tab itself still prompts to save the linked project.
       useEditorStore.setState({ hubOpen: false });
       const pending = result.current.closeDocumentTab('source');
-      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: false }));
+      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue' }));
       captured.current!.resolve('save-to-project');
       await pending;
       expect(captured.current).toBeNull();
@@ -2261,7 +2293,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     await expect(result.current.saveProject('painted.gimpshop')).resolves.toBe(false);
     expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(archiveCallsBefore);
-    expect(ports.showToast).toHaveBeenCalledWith('Finish the active raster edit before saving.', 'info');
+    expect(ports.showToast).toHaveBeenCalledWith('Finish the edit on the canvas before saving.', 'info');
 
     pointerupStillOwnsPixels = false;
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
@@ -2325,10 +2357,11 @@ describe('useDocumentLifecycle save identity', () => {
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     const write = vi.fn().mockResolvedValue(undefined);
     const close = vi.fn().mockResolvedValue(undefined);
+    const written = new File([new Uint8Array([1, 2, 3])], 'opened.gimpshop');
     const handle = {
       kind: 'file' as const,
       name: 'opened.gimpshop',
-      getFile: vi.fn(),
+      getFile: vi.fn().mockResolvedValue(written),
       queryPermission: vi.fn().mockResolvedValue('granted'),
       createWritable: vi.fn().mockResolvedValue({ write, close }),
     } as unknown as FileSystemFileHandle;
@@ -2344,6 +2377,14 @@ describe('useDocumentLifecycle save identity', () => {
     expect(close).toHaveBeenCalledOnce();
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, saveDestination: 'on-disk' });
     expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
+    // Revert to Saved now goes back to this save, not to the bytes the tab first opened.
+    expect(savedRevertFileFor(savedObject.id)).toEqual({ kind: 'project', file: written });
+
+    // Another app replaced the file before it could be read back: those bytes are nobody's save here.
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    vi.mocked(handle.getFile).mockResolvedValueOnce(new File([new Uint8Array(9)], 'opened.gimpshop'));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(savedRevertFileFor(savedObject.id)).toBeNull();
   });
 
   it('keeps an opened handle through multiple authoritative edits and Undo, but never through a same-id clone', async () => {
@@ -3321,6 +3362,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     /** Each pick, open and drop hands out its own handle object, as browsers do. */
     function handleOn(disk: { bytes: number[] }, isSameEntry: Same = async (other) => (other as unknown as { disk: unknown }).disk === disk, write?: () => Promise<void>) {
       return { kind: 'file', name: 'shared.gimpshop', disk, isSameEntry, queryPermission: async () => 'granted',
+        getFile: async () => new File([new Uint8Array(disk.bytes)], 'shared.gimpshop'),
         createWritable: async () => ({ write: write ?? (async (bytes: ArrayBuffer) => { disk.bytes = [...new Uint8Array(bytes)]; }), close: async () => {}, abort: async () => {} }),
       } as unknown as FileSystemFileHandle;
     }
@@ -3347,6 +3389,8 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     }
 
     function expectAReleased(ports: DocumentLifecyclePorts) {
+      // Its saved bytes are gone, so Revert must not offer them.
+      expect(savedRevertFileFor(tab('source').session!.document!.id)).toBeNull();
       expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
       expect(ports.documentFileHandleDocumentsRef.current.has('source')).toBe(false);
       expect(tab('source')).toMatchObject({ dirty: true, session: { dirty: true } });

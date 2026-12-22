@@ -7,19 +7,23 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
   closeWithoutSaving: 'Close Without Saving',
   saveAndClose: 'Save and Close',
   cancel: 'Cancel',
-  leaveTitle: 'Leave the Editor?',
-  leaveWithoutSaving: 'Leave Without Saving',
-  leaveDescription: (title: string) => `“${title}” has unsaved changes. If you leave, the tab stays open.`,
   description: (title: string): string =>
     `“${title}” has unsaved changes. They will be lost if you close without saving.`,
-  noFile: 'Save a copy to keep your work before closing.',
   /** Read per use: a browser with a Save dialog asks where the file goes; the others download it. */
   get downloadNotice(): string {
     return supportsSaveFilePicker()
       ? 'Save a Copy asks where to keep the file.'
       : 'Save a Copy downloads a file. This document stays open until you close it.';
   },
-  saveCopy: 'Save a Copy…',
+  /** An ellipsis only where a Save dialog follows; a download goes out at once. */
+  get saveCopy(): string {
+    return supportsSaveFilePicker() ? 'Save a Copy…' : 'Save a Copy';
+  },
+  get saveAnotherCopy(): string {
+    return supportsSaveFilePicker() ? 'Save Another Copy…' : 'Save Another Copy';
+  },
+  /** Names the file on this device that Save and Close writes. */
+  savesToFile: (fileName: string): string => `Changes go to “${fileName}”.`,
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get copyRequested(): string {
     return savesGoStraightToDownloads()

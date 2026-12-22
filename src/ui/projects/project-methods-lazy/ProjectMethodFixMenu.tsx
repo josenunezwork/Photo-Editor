@@ -12,6 +12,7 @@ import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_STACKED_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 
 /**
  * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.
@@ -183,7 +184,7 @@ function MenuLabel({ ask = false, children }: { readonly ask?: boolean; readonly
 }
 
 /** A ghost "…" button: no fill until hover or open, so a card's one named action stays the visible one. */
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 
 export interface ProjectMethodFixMenuProps {
   readonly tabIndex?: number;
@@ -222,7 +223,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
         </DropdownMenu.Trigger>
       </Tooltip>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+        <DropdownMenu.Content align="start" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
           {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
             onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}><MenuLabel>{FIX_COPY.byHand}</MenuLabel></DropdownMenu.Item> : null}
@@ -233,7 +234,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
           {onOriginal ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="original" onSelect={onOriginal}><MenuLabel>{FIX_COPY.original}</MenuLabel></DropdownMenu.Item> : null}
           {onLeftOut ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="left-out" onSelect={onLeftOut}><MenuLabel>{FIX_COPY.leftOut}</MenuLabel></DropdownMenu.Item> : null}
           {recorded && onClear ? <>
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="clear" onSelect={onClear}><MenuLabel>{FIX_COPY.clear}</MenuLabel></DropdownMenu.Item>
           </> : null}
         </DropdownMenu.Content>

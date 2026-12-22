@@ -354,7 +354,7 @@ describe('anchored lasso completion', () => {
       click(canvas, [60, 22], 1, shift);
       const [, second] = polygonTrace().points;
       expect(second!.y).toBe(10);
-      expect(second!.x).toBeCloseTo(10 + Math.hypot(50, 12), 6);
+      expect(second!.x).toBeCloseTo(60, 6);
       click(canvas, [60, 40]);
       expect(polygonTrace().points[2]).toEqual({ x: 60, y: 40 });
     });
@@ -374,7 +374,7 @@ describe('anchored lasso completion', () => {
       selectRightCorner();
       corners.slice(0, 3).forEach((point) => click(canvas, point));
       pressShift('keydown');
-      expect(canvas.dataset.cursor).toBe('cursor-crosshair');
+      expect(canvas.dataset.cursor).toBe('cursor-select-constrain');
       pointer(canvas, 'pointermove', [12, 11], shift);
       // Over the close target the line meets the pointer, so the target lights up.
       expect(polygonTrace().preview).toEqual({ x: 12, y: 11 });
