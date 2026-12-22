@@ -229,6 +229,7 @@ export async function executeMintedRecipeStep(
 export const STEP_DOES_NOT_FIT_COPY = Object.freeze({
   layer: 'The selected layer in this photo is locked or can’t take these steps.',
   already: 'This photo already has one of these changes, so it was left alone.',
+  unchanged: 'These steps changed nothing in this photo, so it was left alone.',
 });
 
 /** One photo cannot take a step, proven before anything was committed: a project run skips that photo and goes on. */
