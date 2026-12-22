@@ -22,13 +22,13 @@ export function undoNotificationAction(document: Document, epoch: number, comman
   };
 }
 
-/** Bind live feedback to the exact History entry without retaining its pixel resources. */
+/** Bind live feedback to the exact History entry without retaining its pixel resources. A null message is an edit that shows itself. */
 export function showDocumentEditSuccess(
   notify: ShowNotification | undefined,
-  message: string,
+  message: string | null,
   edit: DocumentCommitWitness | DocumentEditPredecessor | null,
 ): void {
-  if (!notify || !edit) return;
+  if (!notify || !edit || message === null) return;
 
   if ('documentId' in edit) {
     const command = commandPublishedForWitness(edit);

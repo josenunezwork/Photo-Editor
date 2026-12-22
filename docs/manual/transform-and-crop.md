@@ -356,10 +356,9 @@ so on a tablet these two buttons are the whole exit.
 - **Layer pixels are not discarded.** Content that falls outside the new canvas stays in its layer and
   reappears if you enlarge the canvas again or move the layer.
 
-Every geometry command reports itself by name when it finishes, fails, or cannot be undone — *Crop
-applied.*, *Rotate 90° Right applied.*, *Flip Vertical applied.*, *Scale image applied.*, *Canvas size
-applied.* Crop, Scale Image, Canvas Size, both flips and both rotations previously shared one
-sentence, *Geometry change applied.*, which named none of them.
+A crop, flip, rotation or new canvas size shows itself on the photo, so no message follows it; Undo takes it
+back. Image Size can look unchanged at Fit, so it says *Scale image applied.* Every geometry command names
+itself when it fails or cannot be undone.
 - Guides are re-mapped into the new canvas.
 - Selection coverage is cropped and shifted into the new canvas.
 
@@ -377,7 +376,7 @@ how many raster layers and raster masks the document contains, and that layer pi
 intact while layer positions, guides and selection coverage shift into the cropped canvas. The confirm
 button is labelled **Crop to Selection**.
 
-Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no
+If the command is somehow invoked with no
 selection, it reports **No active selection to crop.** and does nothing.
 
 Crop to Selection is classified `destructive` in the command catalog and, like the Crop tool, goes
@@ -404,7 +403,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
   would change the size; while both still match the document, no line is shown.
 
-On apply (history label **Canvas size**), a toast reads *Canvas size applied.* Ordinary
+On apply (history label **Canvas size**), ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
 the new document size. Guides shift with the content. An active selection is dropped if its dimensions
 no longer match the document.

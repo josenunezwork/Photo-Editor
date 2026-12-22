@@ -7,7 +7,7 @@ import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometr
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
-import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage } from './geometryEditCopy';
+import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage } from './geometryEditCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
 vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,
@@ -109,8 +109,8 @@ describe('bounded geometry transaction publication and recovery', () => {
     expect(getOptions()?.spillController).toBeUndefined();
     expect(state.releaseDocumentIsolation).toHaveBeenCalledTimes(1);
     expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
-    expect(host.toast).toHaveBeenCalledWith(geometryEditSuccessMessage(host.plan.operation), 'success', undefined, undefined,
-      expect.objectContaining({ undoCommand: expect.any(WeakRef) }));
+    // The turned photo is its own confirmation.
+    expect(host.toast).not.toHaveBeenCalled();
     // Fast completion stays silent except for the final clear in finally.
     expect(host.busy).toHaveBeenCalledTimes(1);
     expect(host.busy).toHaveBeenLastCalledWith(null, null);
