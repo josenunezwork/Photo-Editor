@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -137,7 +138,7 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   await user.click(more);
   const menu = await screen.findByRole('menu', { name: SELECTION_COPY.moreLabel });
   const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
-  expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
+  expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown + shortcutGlyphLabel(SHORTCUTS.selectAll), SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
   // Three group labels, in order, and the separator sits between the selecting rows and the first photo action.
   const labels = ['Selection', 'Photos', 'Project'].map(word => within(menu).getByText(word));
   const kids = [...menu.children];

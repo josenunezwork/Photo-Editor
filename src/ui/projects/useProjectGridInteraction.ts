@@ -76,7 +76,8 @@ function photoTarget(grid: HTMLElement | null, id: string): HTMLButtonElement | 
 export function useProjectGridInteraction(ports: GridPorts) {
   const [scope, setScope] = useState(() => ({ projectId: ports.projectId, ...readProjectGridView(ports.projectId) }));
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // Back from the editor, Tab and the first arrow key start on the photo that was open, if it is in view.
+  const [activeId, setActiveId] = useState<string | null>(() => readProjectGridView(ports.projectId).selected.at(-1) ?? null);
   const [gridFocused, setGridFocused] = useState(false);
   const [scrollPending, setScrollPending] = useState(() => readProjectGridView(ports.projectId).scrollTop > 0);
   const [viewport, setViewport] = useState<GridViewport | null>(null);
@@ -96,7 +97,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const nextView = readProjectGridView(ports.projectId);
     setScope({ projectId: ports.projectId, ...nextView });
     setQuickLookId(null);
-    setActiveId(null);
+    setActiveId(nextView.selected.at(-1) ?? null);
     setGridFocused(false);
     setScrollPending(nextView.scrollTop > 0);
     groupedLayoutReady.current = false;

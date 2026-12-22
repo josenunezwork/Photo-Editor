@@ -1258,6 +1258,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
     onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
+    onInvertShown: () => { if (!working) selection.invertShown(visibleDocuments); },
+    onEnterPhotos: () => {
+      const target = tileCull.paneRef.current?.querySelector<HTMLElement>(
+        ':is([data-project-doc-grid], [data-project-families-grid]) [data-project-photo-target][tabindex="0"]');
+      const id = target?.dataset.projectPhotoTarget;
+      if (!target || id === undefined) return false;
+      target.focus();
+      if (!working && !selection.enabled && selection.ids.size === 0) selection.selectOnly(id);
+      return true;
+    },
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -3305,6 +3315,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     gridTileHost.current = {
       activate: (ref, event) => {
         if (working) return;
+        // Safari leaves focus where it was when a button is clicked, and the arrow keys would then start elsewhere.
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
         if (event.shiftKey) selection.selectRange(ref.id, gridDocuments, event.ctrlKey || event.metaKey || selection.enabled);
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
@@ -4411,6 +4423,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
+              if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
               if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled);
               else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
               else selection.selectOnly(ref.id);

@@ -11,6 +11,9 @@ interface Ports {
   isCurrentView: () => boolean;
   undoNewest: () => void;
   onSelectAllShown?: () => void;
+  onInvertShown?: () => void;
+  /** Moves focus onto a photo when no control has it; false when there is none to take it. */
+  onEnterPhotos?: () => boolean;
 }
 
 /** Selection checkboxes are inputs too, but hold no text to undo. */
@@ -28,22 +31,38 @@ function overlayOpen(): boolean {
   ) !== null;
 }
 
-/** Cmd+Z and Cmd+A for the whole project page: one listener, so they work from a photo, a star in the details panel or the selection bar alike. */
+/** Focus on the page itself, as a click on empty space leaves it: no control owns the arrow keys. */
+const onPageItself = (target: EventTarget | null): boolean => target === document.body
+  || (target instanceof Element && target.hasAttribute('data-project-detail'));
+
+/**
+ * Cmd+Z, Cmd+A and Shift+Cmd+I for the whole project page: one listener, so they work from a photo, a star in the
+ * details panel or the selection bar alike. An arrow key pressed with nothing focused goes to the photos.
+ */
 export function useProjectGridUndo(bindings: Ports): void {
   const ports = useRef(bindings);
   ports.current = bindings;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.defaultPrevented || event.isComposing || event.altKey) return;
+      if (!(event.ctrlKey || event.metaKey)) {
+        if (!/^(?:Arrow(?:Left|Right|Up|Down)|Home|End)$/u.test(event.key) || !onPageItself(event.target)) return;
+        if (ports.current.covered || overlayOpen() || !ports.current.isCurrentView()) return;
+        if (ports.current.onEnterPhotos?.()) event.preventDefault();
+        return;
+      }
       const key = event.key.toLowerCase();
-      if (key !== 'z' && (key !== 'a' || !ports.current.onSelectAllShown)) return;
+      // The same chord inverts the selection in the editor.
+      const invert = event.shiftKey && key === 'i' && ports.current.onInvertShown !== undefined;
+      if (event.shiftKey && !invert) return;
+      if (!invert && key !== 'z' && (key !== 'a' || !ports.current.onSelectAllShown)) return;
       // Ask beside the project owns its own keys, its buttons included.
       if (ownsTextUndo(event.target) || isAutomationWorkspaceTarget(event.target) || overlayOpen() || !ports.current.isCurrentView()) return;
-      if (key === 'a') {
+      if (key === 'a' || invert) {
         if (ports.current.covered) return;
         event.preventDefault();
-        ports.current.onSelectAllShown?.();
+        if (invert) ports.current.onInvertShown?.();
+        else ports.current.onSelectAllShown?.();
         return;
       }
       event.preventDefault();
