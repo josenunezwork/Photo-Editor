@@ -91,6 +91,8 @@ import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/she
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
+import { layerName } from '@/state/editorStateHelpers';
+import { rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -589,19 +591,6 @@ function includeAutomationInWorkspaceReset(
   };
 }
 
-function layerNameDraft(existingNames: string[], base: string): string {
-  const names = new Set(existingNames);
-  let index = existingNames.length + 1;
-  let name = base + ' ' + index.toString();
-
-  while (names.has(name)) {
-    index += 1;
-    name = base + ' ' + index.toString();
-  }
-
-  return name;
-}
-
 /**
  * Run a whole-document flip or rotate, or say why it cannot run.
  *
@@ -1028,9 +1017,9 @@ export function MenuBar() {
   const [photoAction, setPhotoAction] = useState<{ method: string; label: string } | null>(null);
   const [photoActionValues, setPhotoActionValues] = useState<EditorCommandParameters>({});
 
-  /** Opens the parameter dialog for one photo action, seeded with that filter's own defaults. */
+  /** Opens the parameter dialog for one photo action, seeded with what was last applied for it this session, else its defaults. */
   const openPhotoAction = useCallback((method: string, label: string) => {
-    setPhotoActionValues({ ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
+    setPhotoActionValues(rememberedPhotoActionValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
     setPhotoAction({ method, label });
   }, []);
 
@@ -1501,7 +1490,7 @@ export function MenuBar() {
       return;
     }
 
-    setNewLayerName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Layer'));
+    setNewLayerName(layerName(currentDocument, 'Layer'));
     setNewLayerFill('transparent');
     setMenuDialogsMounted(true);
     setNewLayerDialogOpen(true);
@@ -1513,7 +1502,7 @@ export function MenuBar() {
       return;
     }
 
-    setNewGroupName(layerNameDraft(currentDocument.layers.map((layer) => layer.name), 'Group'));
+    setNewGroupName(layerName(currentDocument, 'Group'));
     setMenuDialogsMounted(true);
     setNewGroupDialogOpen(true);
   }, []);
@@ -3976,6 +3965,7 @@ export function MenuBar() {
           { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
           { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
           { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
+          { label: 'Smooth…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => actions?.openSelectionRefinement('smooth') },
           { label: '-' },
           {
             label: 'Alpha to Selection',
