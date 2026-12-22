@@ -5016,7 +5016,7 @@ export function MenuBar() {
             onWidthChange={setCanvasWidth}
             open={canvasDialogOpen}
             sizeHint={canvasSizeHint}
-            summaryLabel="Canvas change"
+            summaryLabel="New size"
             title="Canvas Size"
             width={canvasWidth}
           />
@@ -5048,7 +5048,7 @@ export function MenuBar() {
             onWidthChange={setLinkedCasWidth}
             open={casDialogOpen}
             sizeHint={casSizeHint}
-            summaryLabel="Carved output"
+            summaryLabel="New size"
             title="Content-Aware Scale"
             width={casWidth}
           />

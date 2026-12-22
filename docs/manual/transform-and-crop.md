@@ -391,7 +391,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
-- A **Canvas change** summary line, for example
+- A **New size** summary line, for example
   `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
   would change the size; while W and H still match the document, no line is shown.
 
@@ -441,7 +441,7 @@ its shape and flat regions absorb the change. Either axis can grow or shrink.
 - **W** and **H** fields.
 - **Constrain proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- A **Carved output** summary line in the same format as Image Size, likewise shown only when the
+- A **New size** summary line in the same format as Image Size, likewise shown only when the
   size changes.
 
 Three things about this command are important and easy to be surprised by:
