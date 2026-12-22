@@ -55,6 +55,8 @@ const mozjpegSize = { rawBytes: 251_524, gzipBytes: 58_953, sha256: MOZJPEG.sha2
 const RAW = LAZY_WASM_MODULES.find((module) => module.feature === 'raw-decode')!;
 const rawSize = { rawBytes: 1_044_947, gzipBytes: 274_800, sha256: RAW.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
+const FILL = LAZY_WASM_MODULES.find((module) => module.feature === 'fill')!;
+const fillSize = { rawBytes: 56_416, gzipBytes: 22_981, sha256: FILL.sha256 };
 const healSize = { rawBytes: 30_137, gzipBytes: 11_282, sha256: HEAL.sha256 };
 /**
  * main's browser build emits every lazy WASM module exactly once, shared by the page and workers:
@@ -69,6 +71,7 @@ const mainBuild = (): WasmReport => ({
     'assets/jpeg_encoder-Ab3dEf_h.wasm': { ...jpegSize },
     'assets/png_encoder-Cd4Fg_h1.wasm': { ...pngSize },
     'assets/heal-HeAlHaSh.wasm': { ...healSize },
+    'assets/fill-FiLlHaSh.wasm': { ...fillSize },
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
     'heic-lazy/raw_decoder-12345678.wasm': { ...rawSize },
@@ -98,6 +101,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'assets/jpeg_encoder-Ab3dEf_h.wasm',
       'assets/png_encoder-Cd4Fg_h1.wasm',
       'assets/heal-HeAlHaSh.wasm',
+      'assets/fill-FiLlHaSh.wasm',
       'heic-lazy/libheif-BfiPCEgt.wasm',
       'heic-lazy/icc_transform-12345678.wasm',
       'heic-lazy/raw_decoder-12345678.wasm',
@@ -113,6 +117,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       ['jpeg-export', 'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm', jpegSize],
       ['png-export', 'worker-lazy/png_encoder-Cd4Fg_h1.wasm', pngSize],
       ['heal', 'worker-lazy/heal-HeAlHaSh.wasm', healSize],
+      ['fill', 'worker-lazy/fill-FiLlHaSh.wasm', fillSize],
       ['icc-transform', 'worker-lazy/icc_transform-12345678.wasm', iccSize],
       ['raw-decode', 'worker-lazy/raw_decoder-12345678.wasm', rawSize],
       ['mozjpeg-encode', 'worker-lazy/mozjpeg_enc-24d4177f.wasm', mozjpegSize],
@@ -292,6 +297,13 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(bytes.length).toBe(healSize.rawBytes);
   });
 
+  it('pins the committed fill binary', async () => {
+    const { createHash } = await import('node:crypto');
+    const bytes = readFileSync(new URL('../native/fill-wasm/fill.wasm', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(FILL.sha256);
+    expect(bytes.length).toBe(fillSize.rawBytes);
+  });
+
   it('pins the committed filters2 binary to the loader\'s digest', async () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
@@ -392,6 +404,7 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     { sourcePath: 'native/filters2-wasm/filters2.wasm', loaderPath: ['src', 'lib', 'pixelOps', 'filters2Wasm.ts'] },
     { sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'jpegWasmEncode.ts'] },
     { sourcePath: 'native/heal-wasm/heal.wasm', loaderPath: ['src', 'lib', 'pixelOps', 'healWasm.ts'] },
+    { sourcePath: 'native/fill-wasm/fill.wasm', loaderPath: ['src', 'lib', 'fill', 'textureFillWasm.ts'] },
     { sourcePath: 'native/png-wasm/png_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'pngWasmEncode.ts'] },
     { sourcePath: 'native/colour-wasm/icc_transform.wasm', loaderPath: ['src', 'lib', 'image', 'iccTransformWasm.ts'] },
     { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', loaderPath: ['src', 'lib', 'export', 'mozjpegEncode.ts'] },
