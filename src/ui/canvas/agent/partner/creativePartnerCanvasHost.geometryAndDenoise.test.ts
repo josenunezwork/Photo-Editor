@@ -17,7 +17,7 @@ import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partne
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { buildGeometryKeepOperationV1, cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { passTime, skippableClock } from '@/test/skippableClock';
 import { waitForState } from '@/test/waitForState';
@@ -135,11 +135,51 @@ function createRealSessionHarness(options: {
   const keepReads = () => { const changed = reading.onKeepRead; reading.onKeepRead = null; changed?.(); };
 
   const currentBase = () => layerStore.get('base')!;
-  /** The bottom layer as the canvas shows it: a crop leaves that layer larger than the canvas, and offset. */
-  const onCanvas = (doc: Document) => {
-    const layer = doc.layers[0], base = layerStore.get(layer?.id ?? 'base') ?? currentBase();
-    return base.width === doc.width && base.height === doc.height ? base : { width: doc.width, height: doc.height,
-      data: cropTopLeftRgba8(base.data, base.width, base.height, Math.max(0, -(layer?.offset.x ?? 0)), Math.max(0, -(layer?.offset.y ?? 0)), doc.width, doc.height) };
+  /**
+   * The whole photo as the canvas shows it, bottom layer first: photo layers where they lie, then each effect through
+   * its mask. A fill draws its color or clears what is under it; any other effect
+   * makes the photo lighter or darker (or warmer or cooler) by the sum of its settings.
+   */
+  const composite = (doc: Document) => {
+    const { width, height } = doc, data = new Uint8Array(width * height * 4);
+    const shift = (effect: AdjustmentNode) => {
+      const by = Math.round(12 * Math.max(-1, Math.min(1, Object.values(effect.params).reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0))));
+      return effect.type === 'color-temperature' ? [by, 0, -by] : [by, by, by];
+    };
+    const recolor = (rgba: Uint8Array, at: number, effect: AdjustmentNode, share: number) => shift(effect).forEach((by, channel) => {
+      rgba[at + channel] = Math.max(0, Math.min(255, Math.round(rgba[at + channel]! + by * share)));
+    });
+    for (const layer of doc.layers) {
+      if (!layer.visible) continue;
+      const mask = layer.hasMask && layer.maskEnabled ? maskStore.get(layer.id) : undefined;
+      const covered = (x: number, y: number) => mask
+        ? mask.data[(mask.height - 1 - Math.floor((y + 0.5) * mask.height / height)) * mask.width + Math.floor((x + 0.5) * mask.width / width)]! : 1;
+      const effects = layer.effects.filter(effect => effect.enabled);
+      const raster = layer.type === 'raster' ? layerStore.get(layer.id) : undefined;
+      if (layer.type === 'raster' && !raster) throw new Error(`The canvas has no pixels for the layer "${layer.name}".`);
+      const pixel = new Uint8Array(4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const at = (y * width + x) * 4, share = covered(x, y) * layer.opacity;
+        if (raster) {
+          const sx = Math.floor((x + 0.5 - layer.offset.x) * raster.width / layer.size.w), sy = Math.floor((y + 0.5 - layer.offset.y) * raster.height / layer.size.h);
+          if (sx < 0 || sy < 0 || sx >= raster.width || sy >= raster.height) continue;
+          pixel.set(raster.data.subarray((sy * raster.width + sx) * 4, (sy * raster.width + sx) * 4 + 4));
+          for (const effect of effects) recolor(pixel, 0, effect, 1);
+          const top = pixel[3]! / 255 * share, under = data[at + 3]! / 255 * (1 - top), alpha = top + under;
+          for (let channel = 0; channel < 3; channel++) data[at + channel] = alpha === 0 ? 0 : Math.round((pixel[channel]! * top + data[at + channel]! * under) / alpha);
+          data[at + 3] = Math.round(alpha * 255);
+        } else for (const effect of effects) {
+          if (effect.type !== 'color-fill') recolor(data, at, effect, share);
+          else if (effect.params.transparent === true) data[at + 3] = Math.round(data[at + 3]! * (1 - share));
+          else {
+            const color = Number.parseInt(String(effect.params.color).slice(1), 16), fill = share * Number(effect.params.opacity);
+            for (let channel = 0; channel < 3; channel++) data[at + channel] = Math.round(data[at + channel]! * (1 - fill) + (color >> 16 - 8 * channel & 255) * fill);
+            data[at + 3] = Math.round(data[at + 3]! + (255 - data[at + 3]!) * fill);
+          }
+        }
+      }
+    }
+    return { width, height, data };
   };
   const uploadPixels = (id: string, w: number, h: number, data: Uint8Array) => {
     layerStore.set(id, { width: w, height: h, data: new Uint8Array(data) });
@@ -172,9 +212,14 @@ function createRealSessionHarness(options: {
     isContextLost: () => false,
     invalidate: vi.fn(),
     captureCompositeSample: (doc: Document, maxEdge: number) => {
-      const base = onCanvas(doc);
-      return downsampleRgba8(base.data, base.width, base.height, maxEdge);
+      const shown = composite(doc);
+      return downsampleRgba8(shown.data, shown.width, shown.height, maxEdge);
     },
+    captureCompositeSampleAsync: async (doc: Document, maxEdge: number) => {
+      const shown = composite(doc);
+      return downsampleRgba8(shown.data, shown.width, shown.height, maxEdge);
+    },
+    readCompositePixelsSrgb: composite,
     readLayerPixelsSrgb: (layer: { id: string }) => {
       const entry = layerStore.get(layer.id);
       if (!entry) return null;
@@ -193,7 +238,7 @@ function createRealSessionHarness(options: {
     }),
     openCreativeNativeCapture: async (doc: Document) => {
       reading.opened++; keepReads();
-      const raster = onCanvas(doc);
+      const raster = composite(doc);
       const glBytes = flipTopLeftToGlLowerLeft(raster.data, raster.width, raster.height);
       const ticket = {
         token: Object.freeze({}),
@@ -290,18 +335,10 @@ function createRealSessionHarness(options: {
     const rawAfter = materializeDocumentGeometryPlan(plan, before);
     if (!rawAfter) return;
     const after = afterTransform ? afterTransform(rawAfter) : rawAfter;
-    const prevBase = currentBase();
-    const nextPixels = cropTopLeftRgba8(
-      prevBase.data,
-      prevBase.width,
-      prevBase.height,
-      operation.x,
-      operation.y,
-      after.width,
-      after.height,
-    );
-    const prevSnapshot = { width: prevBase.width, height: prevBase.height, data: new Uint8Array(prevBase.data) };
-    const nextSnapshot = { width: after.width, height: after.height, data: nextPixels };
+    // A plain crop moves the photo layer and leaves its pixels alone. Only a turn writes new ones.
+    const prevSnapshot = currentBase();
+    const nextSnapshot = operation.angle ? { width: after.width, height: after.height,
+      data: cropTopLeftRgba8(prevSnapshot.data, prevSnapshot.width, prevSnapshot.height, operation.x, operation.y, after.width, after.height) } : prevSnapshot;
     layerStore.set('base', nextSnapshot);
     // As on the graphics card, a crop puts every mask in a new texture.
     const masksBefore = before.layers.filter(layer => layer.hasMask).map(layer => [layer.id, maskStore.get(layer.id)!] as const);
@@ -414,6 +451,7 @@ function createRealSessionHarness(options: {
     session,
     reading,
     layerStore,
+    composite,
     maskStore,
     readMaskPixels: vi.mocked(bridge.readMaskPixels!),
     commitDocumentGeometry,
@@ -1391,7 +1429,12 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(history.undoStack).toHaveLength(edit === 'undo' ? 0 : 2);
     expect(ask.view().publication).not.toBe('uncertain');
     expect(ask.view().sourceStatus).toBe('changed');
-    expect(await ask.h.session.admitSource(document!)).toEqual({ code: 'admitted' });
+    if (edit === 'opacity') {
+      // A faint photo is not a photo Ask can work on. Taking that change back is enough to go on.
+      expect(await ask.h.session.admitSource(document!)).toMatchObject({ code: 'refused', reason: 'unsupported' });
+      useEditorStore.getState().undo();
+    }
+    expect(await ask.h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
     expect(ask.h.session.client.dispatch({ type: 'submit', text: 'brighten it', context: ask.view().inputContext! }).code).toBe('accepted');
     await waitForState(() => expect(ask.view().publicationReview).not.toBeNull());
   });
@@ -1892,11 +1935,18 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   });
 
   /** An off-centre product on white whose cutout is read from the pixels. */
-  const shopPhoto = async () => {
+  const findProduct = () => {
     subjectCutout.compute.mockImplementation(async (image: { width: number; height: number; rgba: Uint8Array }) => ({
-      alpha: Uint8Array.from({ length: image.width * image.height }, (_, i) => image.rgba[i * 4]! < 128 ? 255 : 0), method: 'plain-background' }));
-    return conversing(productPhoto(400, 300).pixels);
+      alpha: Uint8Array.from({ length: image.width * image.height }, (_, i) => [0, 1, 2].every(c => image.rgba[i * 4 + c]! < 128) ? 255 : 0), method: 'plain-background' }));
   };
+  const shopPhoto = async () => { findProduct(); return conversing(productPhoto(400, 300).pixels); };
+  /** The same, with a product large enough for a small listing square and wholly inside a centred square crop. */
+  const largePixels = () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) pixels.set(x >= 80 && x < 200 && y >= 60 && y < 200 ? [60, 65, 75, 255] : [255, 255, 255, 255], (y * 400 + x) * 4);
+    return pixels;
+  };
+  const largeProduct = async () => { findProduct(); return conversing(largePixels()); };
   const FRAMING_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, false);
   const SHADOW_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(false, true);
 
@@ -2017,6 +2067,151 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     if (text.startsWith('centre')) expect(offCentre).toBeLessThanOrEqual(3);
     const shaded = photo.data.some((value, i) => i % 4 === 3 && value > 0 && value < 200 && photo.data[i - 1]! < 40);
     expect(shaded).toBe(text.includes('shadow'));
+  });
+
+  type Asked = Awaited<ReturnType<typeof shopPhoto>>;
+  /** Sends a request and says how Ask answered it: a draft on the photo, or the sentence that says why not. */
+  const answered = async (ask: Asked, text: string): Promise<'drafted' | string> => {
+    expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
+    await waitForState(() => {
+      const { execution, publicationReview, refusal } = ask.view();
+      expect(execution === 'idle' || execution === 'awaiting-choice').toBe(true);
+      expect(refusal !== null || publicationReview !== null).toBe(true);
+    });
+    return ask.view().refusal === null ? 'drafted' : ask.h.session.subjectBackground!.getFailure!() ?? `no reason given (${ask.view().refusal})`;
+  };
+  const keepDraft = async (ask: Asked) => expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  /** What Flatten Image and Continue From This Photo leave: one photo layer holding the picture as it was shown. */
+  const flatten = async (ask: Asked) => {
+    const document = useEditorStore.getState().document!, shown = ask.h.composite(document);
+    ask.h.layerStore.set('flat', shown);
+    useEditorStore.getState().setDocument({ ...document, layers: [createRasterLayer({ id: 'flat', name: 'Background', width: shown.width, height: shown.height })], activeLayerId: 'flat' });
+    expect(await ask.h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+  };
+  /** The share of pixels that differ enough to see. Colors under fully clear pixels are not part of the picture. */
+  const farApart = (a: ReturnType<Asked['h']['composite']>, b: ReturnType<Asked['h']['composite']>) => {
+    expect([a.width, a.height]).toEqual([b.width, b.height]);
+    let far = 0;
+    for (let i = 0; i < a.data.length; i += 4) {
+      const alpha = [a.data[i + 3]!, b.data[i + 3]!];
+      if (Math.abs(alpha[0]! - alpha[1]!) > 24 || Math.max(...alpha) > 24 && [0, 1, 2].some(c => Math.abs(a.data[i + c]! - b.data[i + c]!) * Math.min(...alpha) / 255 > 24)) far++;
+    }
+    return far / (a.data.length / 4);
+  };
+  /** The draft as the person sees it: a crop is shown as a frame over the whole photo, and what lies in the frame is kept. */
+  const shownDraft = (ask: Asked) => {
+    const shown = ask.h.composite(ask.h.shownPreview() ?? useEditorStore.getState().document!), frame = creativeAssignmentDraftCropFrameV1(ask.view().currentDraft!.graph);
+    if (!frame) return shown;
+    const { x, y, width, height } = buildGeometryKeepOperationV1(shown, frame, null);
+    return { width, height, data: cropTopLeftRgba8(shown.data, shown.width, shown.height, x, y, width, height) };
+  };
+  const cornerPixels = ({ width, height, data }: ReturnType<Asked['h']['composite']>) =>
+    [0, width - 1, (height - 1) * width, width * height - 1].map(p => [...data.subarray(p * 4, p * 4 + 4)]);
+
+  // One rule for every edit here: what Ask says, what the draft shows and what Keep saves are the same picture.
+  const EDITS = ['remove the background', 'centre the product', 'add a soft floor shadow', 'crop to square', 'make it warmer'];
+  const SEQUENCES = EDITS.flatMap(a => EDITS.flatMap(b => EDITS.filter(c => a !== b && b !== c && a !== c).map(c => [a, b, c] as const)));
+  it.each(SEQUENCES)('says, shows and keeps one picture for "%s", "%s", "%s"', async (...requests) => {
+    const ask = await largeProduct();
+    /** The photo before each step on the History list, so Undo and Redo can be compared at the end. */
+    const pictures: ReturnType<typeof ask.h.composite>[] = [];
+    let cleared = false, flattened = false;
+    for (const [step, text] of requests.entries()) {
+      const document = useEditorStore.getState().document!, said = `step ${step + 1}, "${text}"`;
+      const answer = await answered(ask, text);
+      if (answer !== 'drafted') {
+        // A request that has to wait for a flat photo says so, and works once that is done.
+        expect(answer, said).toBe(PRODUCT_DRAFT_COPY.layered);
+        expect(useEditorStore.getState().document).toBe(document);
+        await flatten(ask);
+        flattened = true;
+        expect(await answered(ask, text), `${said}, on the flat photo`).toBe('drafted');
+      }
+      cleared ||= text === 'remove the background';
+      const draft = shownDraft(ask), reply = ask.view().reply!.text;
+      if (cleared) expect(cornerPixels(draft).map(corner => corner[3]), said).toEqual([0, 0, 0, 0]);
+      if (/transparent/u.test(reply)) expect(cleared, reply).toBe(true);
+      // A shadow kept earlier is part of the photo, and is centred with the product.
+      if (/[Cc]entered/u.test(reply) && !requests.slice(0, step).some(earlier => earlier.includes('shadow'))) expect(seeThrough(draft).offCentre, reply).toBeLessThanOrEqual(4);
+      pictures.push(ask.h.composite(useEditorStore.getState().document!));
+      await keepDraft(ask);
+      expect(farApart(draft, ask.h.composite(useEditorStore.getState().document!)), `${said}: draft and kept photo`).toBeLessThan(0.002);
+    }
+    if (flattened) return;
+    pictures.push(ask.h.composite(useEditorStore.getState().document!));
+    for (const picture of pictures.slice(0, -1).reverse()) { useEditorStore.getState().undo(); expect(farApart(picture, ask.h.composite(useEditorStore.getState().document!))).toBe(0); }
+    for (const picture of pictures.slice(1)) { useEditorStore.getState().redo(); expect(farApart(picture, ask.h.composite(useEditorStore.getState().document!))).toBe(0); }
+  });
+
+  it.each([
+    ['remove the background', 'KEEP', 'center the product on pure white at 150 x 150 with 6% margin'],
+    ['remove the background and center the product on pure white at 150 x 150 with 6% margin'],
+    ['remove the background', 'center the product on pure white at 150 x 150 with 6% margin'],
+  ])('puts the product on white when %j ends by asking for white', async (...requests) => {
+    const ask = await largeProduct();
+    for (const text of requests) {
+      if (text === 'KEEP') { await keepDraft(ask); continue; }
+      const answer = await answered(ask, text);
+      if (answer !== 'drafted') { expect(answer).toBe(PRODUCT_DRAFT_COPY.layered); await flatten(ask); expect(await answered(ask, text)).toBe('drafted'); }
+    }
+    expect(ask.view().reply!.text).toContain('Centered on white at 150 × 150 px');
+    expect(ask.view().reply!.text).not.toContain('transparent');
+    const draft = shownDraft(ask);
+    await keepDraft(ask);
+    const kept = ask.h.composite(useEditorStore.getState().document!);
+    for (const picture of [draft, kept]) expect(cornerPixels(picture)).toEqual(Array(4).fill([255, 255, 255, 255]));
+    expect(farApart(draft, kept)).toBeLessThan(0.002);
+  });
+
+  it.each(['make it warmer and centre the product', 'centre the product and make it warmer', 'add a contact shadow and make it warmer'])('after a kept crop, the draft of "%s" is not reported as a failure', async text => {
+    const ask = await largeProduct();
+    await ask.say('crop to square');
+    await keepDraft(ask);
+    expect(await answered(ask, text)).toBe('drafted');
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toContain('temperature');
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
+    expect(ask.view().reply!.text).toContain('Flatten Image');
+  });
+
+  /** Every sentence of this kind of advice, and a request that is answered with it. */
+  it.each([
+    ...['centre the product', 'add a soft floor shadow', 'centre the product and add a soft floor shadow'].flatMap(product => [
+      ...['reduce noise', 'crop to square', 'make it warmer', 'rotate it 3 degrees'].flatMap(other => [
+        [[], `${other} and ${product}`, product], [['crop to square'], `${other} and ${product}`, product],
+        [['make it warmer'], `${other} and ${product}`, product], [['remove the background'], `${other} and ${product}`, product],
+      ] as const),
+      [['crop to square'], product, product], [['make it warmer'], product, product],
+    ] as const),
+    [[], 'crop to square THEN centre the product', 'centre the product'], [[], 'reduce noise THEN centre the product', 'centre the product'],
+    [['crop to square'], 'reduce noise THEN centre the product', 'centre the product'], [[], 'centre the product THEN crop to square', 'crop to square'],
+    [[], 'add a soft floor shadow THEN reduce noise', 'reduce noise'],
+  ] as const)('advice given after keeping %j for "%s" works when it is followed', async (kept, text, again) => {
+    const ask = await largeProduct();
+    for (const earlier of kept) { await ask.say(earlier); await keepDraft(ask); }
+    let advice = '';
+    for (const part of text.split(' THEN ')) {
+      const answer = await answered(ask, part);
+      advice = answer === 'drafted' ? ask.view().reply!.text : answer;
+    }
+    if (!/Keep (?:this|that)|Flatten/u.test(advice)) return;
+    if (ask.view().currentDraft && /Keep (?:this|that)/u.test(advice)) await keepDraft(ask);
+    if (advice.includes('Flatten Image')) await flatten(ask);
+    expect(await answered(ask, again), advice).toBe('drafted');
+  });
+
+  it.each(['centre the product', 'add a soft floor shadow', 'center the product on pure white at 150 x 150 with 6% margin'])('on a photo kept from a set, "%s" says to flatten the photo first', async text => {
+    findProduct();
+    const pixels = largePixels();
+    // As a set's Keep leaves a removed background: the photo hidden under its cutout.
+    const ask = await conversing(pixels, h => {
+      h.layerStore.set('cutout', { width: 400, height: 300, data: pixels.map((value, i) => i % 4 === 3 && pixels[i - 1]! > 128 ? 0 : value) as Uint8Array });
+      const document = useEditorStore.getState().document!;
+      useEditorStore.getState().setDocument({ ...document, activeLayerId: 'cutout',
+        layers: [{ ...document.layers[0]!, visible: false }, createRasterLayer({ id: 'cutout', name: 'Cutout', width: 400, height: 300 })] });
+    });
+    expect(await answered(ask, text)).toBe(PRODUCT_DRAFT_COPY.layered);
+    await flatten(ask);
+    expect(await answered(ask, text)).toBe('drafted');
   });
 
   it.each(['crop to square', 'crop to square and add a soft floor shadow', 'crop to square and centre the product'])('after "%s", "brighten it" keeps to the product on a pale grey backdrop', async first => {
