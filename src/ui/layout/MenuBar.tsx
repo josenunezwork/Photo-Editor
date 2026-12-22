@@ -174,6 +174,7 @@ const ClearHistoryDialog = retryableLazy(async () => ({
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -942,6 +943,7 @@ export function MenuBar() {
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
   const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
     loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -4831,6 +4833,7 @@ export function MenuBar() {
               onOpenChange={setCommandPaletteOpen}
               onReturnFocus={focusCommandPaletteLauncher}
               previousSearch={commandPaletteSearchRef.current}
+              typedAhead={paletteTypedAhead}
               onSearchSnapshotChange={rememberCommandPaletteSearch}
               open
             />
