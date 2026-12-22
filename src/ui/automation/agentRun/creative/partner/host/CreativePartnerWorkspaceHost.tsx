@@ -103,7 +103,7 @@ import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } fr
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
-import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { projectAssignmentActivity, projectPausedEngineActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -129,7 +129,7 @@ import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/tas
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
-import { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
+import { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImagePausedTurn, type GeneralImageThreadSeat } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixelsAsync } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
@@ -620,7 +620,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineLiveTurn, setEngineLiveTurn] = useState<GeneralImageLiveTurn | null>(null);
   // Same test as AskExperience's `composerStop` (`draft.text.trim()`), so the live row's (or rail's) Stop shows exactly while the send seat's does not.
   const composerHoldsWords = draft.text.trim().length > 0;
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]);
+  // A paused engine request, which Activity lists under Needs You with the panel's own words.
+  const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords }), [composerHoldsWords]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
@@ -3122,6 +3124,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /></Suspense> : undefined,
         activity: <>
           {active && body === 'activity' ? <AskActivityBridge savedReadState={savedSeriesStatus} savedSeries={savedSeries}
+            pausedEngine={enginePausedTurn ? projectPausedEngineActivity(enginePausedTurn, activityUpdatedAt.current) : null}
+            onOpenPausedEngine={() => navigateBody('conversation')}
             assignment={view.brief ? projectAssignmentActivity(view, {
             title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
           }) : null} onOpenSavedSeries={id => { setSavedSeriesId(id); navigateBody('series'); }}

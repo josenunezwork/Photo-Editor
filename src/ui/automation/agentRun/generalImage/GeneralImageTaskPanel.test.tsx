@@ -18,6 +18,7 @@ import type { OpenCollectionLearningSourceResult } from '@/lib/automation/genera
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_DISCARD_UNDO_MS, GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GeneralImageThreadContext, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import * as exportFiles from '@/lib/export/encode';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
@@ -1242,6 +1243,26 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getAllByText(COPY.notYetModelReviewed).length).toBeGreaterThan(0);
     await waitFor(() => expect(liveStatus().textContent).toContain(COPY.held));
     expect(liveStatus().textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.reviewing);
+  });
+
+  it('hands a paused run to Ask Activity with its own paused sentence and the spend its result shows, and takes it back on resume', async () => {
+    const paused: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'held', holdPoint: 'before-critic', source, goal: 'Replace the sign',
+      candidates: [candidate], selectedCandidateId: candidate.id, imageCostMicros: 130_000,
+      imageReceipts: [{ chargedMicros: 130_000, costStatus: 'reported' }] };
+    const task = liveController(paused);
+    const onPausedTurn = vi.fn();
+    const seat: GeneralImageThreadSeat = { onLiveTurn: vi.fn(), onPausedTurn };
+    const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+    render(<TooltipProvider><GeneralImageThreadContext.Provider value={seat}><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></GeneralImageThreadContext.Provider></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(onPausedTurn).toHaveBeenLastCalledWith({ goal: 'Replace the sign', status: COPY.held, spend: '$0.13 image generation · 1 try used' }));
+    // The spend handed over is the very text the result shows, not a second wording of it.
+    expect(screen.getAllByText('$0.13 image generation · 1 try used').length).toBeGreaterThan(0);
+    expect(task.controller.resume).not.toHaveBeenCalled();
+    await act(async () => { task.setView({ ...paused, phase: 'planning', holdPoint: null }); });
+    expect(onPausedTurn).toHaveBeenLastCalledWith(null);
   });
 
   it('places a question before image review and describes the Answer field with it', async () => {
