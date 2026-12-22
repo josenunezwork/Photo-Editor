@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
+import { useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { ScrubValue, Slider } from '@/ui/primitives';
 import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
 
@@ -16,7 +17,11 @@ interface LayerOpacityControlProps {
   tooltip: string;
 }
 
-export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: LayerOpacityControlProps) {
+export function LayerOpacityControl({ layerId, value: settledValue, mixed: settledMixed, label, tooltip }: LayerOpacityControlProps) {
+  // The panel holds its document during the drag; one value covers every layer the drag changes.
+  const live = useLiveLayerOpacity(layerId);
+  const value = live === null ? settledValue : Math.round(live * 100);
+  const mixed = live === null && settledMixed;
   const createGesture = useLayerOpacityGesture(layerId);
   const gesture = useRef<{ handle: LayerOpacityGesture | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean; generation: number;
     scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(

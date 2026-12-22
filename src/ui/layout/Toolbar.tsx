@@ -22,7 +22,7 @@ import { Contrast } from '@/ui/icons/moreIcons';
 import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
-import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { sameDocumentWhileDrafting, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
@@ -530,7 +530,7 @@ export function Toolbar() {
     const canvas = ownerDocument.getElementById('canvas-workspace');
     const current = useEditorStore.getState();
 
-    if (!document || !sameDocumentExceptEffectPreview(document, current.document) || current.hubOpen || current.zenMode
+    if (!document || !sameDocumentWhileDrafting(document, current.document) || current.hubOpen || current.zenMode
       || ownerDocument.visibilityState !== 'visible' || ownerDocument.activeElement !== event.target
       || !toolbarFocusTargetVisible(event.currentTarget)
       || !(canvas instanceof HTMLElement) || !toolbarFocusTargetVisible(canvas)) {
