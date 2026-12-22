@@ -257,13 +257,15 @@ interface AskSetPreparationNeeds {
   readonly haltSetChanges: (turnRunning: boolean) => void;
   readonly endNewSetWindow: () => void;
   readonly captureReply: () => AskSetReplyHandler | undefined;
+  /** Answers the request whose drafts are on screen, for what becomes of them when the set closes; null while there are none. */
+  readonly setReplyRef: MutableRefObject<AskSetReplyHandler | null>;
   readonly boundProjectId: () => string | null;
   readonly bindingRef: MutableRefObject<AskSetBinding | null>;
   readonly beginSetLifecycleEvent: (event: 'stop' | 'close' | 'retire' | 'prepare') => void;
 }
 
 export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
-  const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
+  const { setReplyRef, internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
   /**
    * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
    * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
@@ -1164,6 +1166,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           settleJudgement(ctx, { toneTarget: carriedTone.target, toneSettled: true });
         }
         markPreparing(false);
+        setReplyRef.current = null;
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
           reply(COPY.replyNeedsEngine, false);
@@ -1179,6 +1182,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       }
 
       replyPending = true;
+      setReplyRef.current = reply;
       reply?.(COPY.preparingProgress(0, rawTargets.length), true);
 
       const inputs = await loadInputs(abort.signal);

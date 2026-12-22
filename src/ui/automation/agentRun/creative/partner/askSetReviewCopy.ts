@@ -253,6 +253,8 @@ export const ASK_SET_REVIEW_COPY = {
   openProjectLookAction: 'Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
+  /** The request's answer once its set closed with drafts nobody kept. */
+  replyDiscardedSet: (kept: number) => kept > 0 ? `Kept ${countNoun(kept, 'photo')}. The other drafts were discarded.` : 'Drafts discarded. No photo changed.',
   replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {
     const parts = [`Prepared ${countNoun(counts.drafts, 'draft')} for ${countNoun(counts.total, 'photo')}.`];
     if (counts.edgeChecks) parts.push(`${countNoun(counts.edgeChecks, 'photo')} needed an edge check.`);

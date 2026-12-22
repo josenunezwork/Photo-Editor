@@ -452,11 +452,14 @@ export function useAskSetController(options: {
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
+  /** The request whose drafts are on screen; close answers it when it drops drafts nobody kept. */
+  const setReplyRef = useRef<AskSetReplyHandler | null>(null);
   const {
     prepareSetTile,
     settleRetryJudgement,
     runPreparation,
   } = useAskSetPreparation({
+    setReplyRef,
     internalMapRef,
     isTileFrozen,
     commitTiles,
@@ -777,6 +780,11 @@ export function useAskSetController(options: {
   });
 
   const close = useCallback(() => {
+    // Read before the tiles go: drafts nobody kept are discarded here, and their request must stop pointing at them.
+    const discarded = tilesRef.current.some(tile => tile.afterUrl !== null && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone');
+    const kept = tilesRef.current.filter(tile => tile.status === 'kept').length;
+    const answerRequest = setReplyRef.current;
+    setReplyRef.current = null;
     beginSetLifecycleEvent('close');
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
@@ -822,7 +830,8 @@ export function useAskSetController(options: {
     setIntent(null);
     setProjectId(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
+    if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept), kept > 0);
+  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
