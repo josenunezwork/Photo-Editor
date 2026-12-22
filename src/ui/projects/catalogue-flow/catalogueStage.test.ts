@@ -367,7 +367,7 @@ describe('catalogueStage and catalogueStatusCounts: kept so far and all settled'
       .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '9 left as they were' });
     // Does not claim all settled when photos are left alone or set aside.
     expect(catalogueStage({ ...base, photoCount: 6, withLook: 5, keptCount: 5, leftAlone: 1 }))
-      .toMatchObject({ stage: 'settled', headline: '5 photos kept, not exported yet', secondary: '1 left alone' });
+      .toMatchObject({ stage: 'settled', headline: '5 photos kept, not exported yet', secondary: '1 left as they were' });
     expect(catalogueStage({ ...base, photoCount: 4, withLook: 3, keptCount: 3, setAside: 1 }))
       .toMatchObject({ stage: 'settled', headline: '3 photos kept, not exported yet' });
   });

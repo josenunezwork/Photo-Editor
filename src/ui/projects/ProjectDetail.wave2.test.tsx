@@ -317,7 +317,7 @@ describe('ProjectDetail: the first row and Not This One', () => {
     expect(band()).not.toMatch(/need(s)? you/);
     expect(card('r0').textContent).toContain('Set aside');
     const notThisOne = card('r1').querySelector<HTMLButtonElement>('[data-project-doc-corner] button');
-    expect(notThisOne?.textContent).toBe('Not This One');
+    expect(notThisOne?.textContent).toBe('Set Aside');
     expect(card('r0').querySelector('[data-project-doc-corner]')).toBeNull();
     fireEvent.click(notThisOne!);
     expect(mocks.setAsideCalls).toEqual(['r1']);

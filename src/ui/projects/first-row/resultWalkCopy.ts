@@ -6,14 +6,14 @@ const KEYS: readonly ResultWalkKey[] = [
   { cap: '→', does: 'Next' },
   { cap: '←', does: 'Back' },
   { cap: 'Enter', does: 'Keep' },
-  { cap: 'H', does: 'Not This One' },
+  { cap: 'H', does: 'Set Aside' },
   { cap: 'B', does: 'Before' },
   { cap: 'Esc', does: 'Close' },
 ];
 
 /** Words for looking through results one at a time. Nothing here counts or judges what the person saw. */
 export const RESULT_WALK_COPY = {
-  notThisOne: 'Not This One',
+  notThisOne: 'Set Aside',
   setAside: 'Set aside',
   spotCheck: (index: number, total: number) => `Spot check ${index} of ${total}`,
   ofRest: (index: number, total: number) => `${index} of ${total}`,

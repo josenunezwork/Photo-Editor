@@ -83,12 +83,12 @@ export const CATALOGUE_BAND_COPY = {
    * Under an export button while some photos are left out of the look, so none goes out without the band saying so.
    * Details' "This run" counts them in the same words.
    */
-  leftAlone: (count: number) => `${count.toString()} left alone`,
+  leftAlone: (count: number) => `${count.toString()} left as they were`,
   /**
    * The same, when the Export beside it sends them all: the line then adds up to the Export's count. `asOriginals`
    * only while none of them has edits of its own; otherwise they go "without the look".
    */
-  leftAloneExported: (count: number, asOriginals: boolean) => `${count.toString()} left alone, exported ${
+  leftAloneExported: (count: number, asOriginals: boolean) => `${count.toString()} left as they were, exported ${
     asOriginals ? `as ${count === 1 ? 'the original' : 'originals'}` : 'without the look'}`,
   /**
    * What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words.

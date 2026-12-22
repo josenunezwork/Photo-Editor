@@ -385,12 +385,12 @@ it('NO-DELETE (unsettled tone Retry skips deliveredTileTone): Retry after Stop l
   act(() => { prep = hook.result.current.startSetDraft(request('make all the photos match each other', 3)); });
   await waitFor(() => expect(photo1Renders).toBe(2));
 
-  // Stop during settle pass marks all 3 tiles "Stopped before this draft was finished. Retry to finish it."
+  // Stop during settle pass marks all 3 tiles "Stopped before this draft was finished. Try again to finish it."
   act(() => hook.result.current.stop());
   settleGate.open();
   await act(() => prep);
 
-  // User follows "Retry to finish it" on all 3 tiles, then clicks Keep All.
+  // User follows "Try again to finish it" on all 3 tiles, then clicks Keep All.
   for (let i = 0; i < 3; i += 1) {
     act(() => { expect(hook.result.current.retryTile(`photo-${i + 1}`)).toBe(true); });
     await waitFor(() => expect(hook.result.current.view.tiles[i]!.status).toBe('ready'));

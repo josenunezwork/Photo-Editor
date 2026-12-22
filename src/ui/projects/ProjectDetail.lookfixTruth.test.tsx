@@ -263,7 +263,7 @@ describe('the band and Ask name one Export count', () => {
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were'));
     await waitFor(() => expect(bandButton(/^Export 6 Photos$/)).toBeTruthy());
     const standing = askProjectStanding(project.id);
     expect(standing).not.toBeNull();
@@ -280,7 +280,7 @@ describe('the band and Ask name one Export count', () => {
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported as the original'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were, exported as the original'));
     const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
     expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 original');
     const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
@@ -299,7 +299,7 @@ describe('the band and Ask name one Export count', () => {
     expect(recordFix(project, { jobId: 'job-1', ordinal: 5, kind: 'by-hand',
       recordedHead: { tileDocumentId: 'tile-before', revisionAtAdd: 1, versionCount: 0 } }, fixed)).toBe(true);
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported without the look'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were, exported without the look'));
     const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
     expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
     expect(exportButton.getAttribute('aria-label')).not.toContain('original');

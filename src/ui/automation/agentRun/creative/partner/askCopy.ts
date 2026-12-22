@@ -78,7 +78,7 @@ export const ASK_COPY = Object.freeze({
   editorTools: 'You do this one by hand with the editor’s tool.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
-  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
+  title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
   selectedArea: 'This Area',
@@ -168,7 +168,7 @@ export const ASK_COPY = Object.freeze({
   reconcile: 'Continue From This Photo', recovery: 'I couldn’t confirm the last Keep.',
   sourceUnavailable: 'Return to this photo or choose another one.',
   contextUnavailable: 'No project details yet.',
-  activityUnavailable: 'No activity yet.',
+  activityUnavailable: 'No requests yet.',
   seriesUnavailable: 'No series yet.',
   decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
   clarification: (words: string, onDraft = false) => !words ? 'What change would you like to make to this photo?'
@@ -221,7 +221,7 @@ export const ASK_COPY = Object.freeze({
   zeroOutsideBadge: '0 pixels changed outside',
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',
-  beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
+  beforeHeld: 'Showing the photo before this draft. Release to see the draft again.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone.',
   /** Shown once, on the first Keep of a session (wave 2 wires it). */
   keptInThisTab: 'Kept in this tab. Export to save a file.',
@@ -488,7 +488,7 @@ export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'subject-white-background', label: 'White background', text: 'make the background pure white', group: 'background' },
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },
-  { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop', group: 'background' },
+  { id: 'colour-pop', label: 'Color pop', text: 'Colour pop', group: 'background' },
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([

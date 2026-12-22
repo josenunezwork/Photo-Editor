@@ -412,7 +412,7 @@ describe('ProjectDetail: Details adds up', () => {
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', aside, 'leave');
     await mount(project);
     const counts = await openDetails();
-    await waitFor(() => expect(counts.textContent).toBe('8 photos · 2 ready · 2 kept · 1 decided by you · 3 left alone'));
+    await waitFor(() => expect(counts.textContent).toBe('8 photos · 2 ready · 2 kept · 1 decided by you · 3 left as they were'));
     expect(document.querySelector('[data-run-details-made-here]')).not.toBeNull();
   });
 });
@@ -437,7 +437,7 @@ describe('ProjectDetail: left alone counts only photos still in the project with
     expect(compact.textContent).toContain('1 left alone');
     const user = userEvent.setup();
     await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
-    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('4 photos · 1 ready · 2 kept · 1 left alone'));
+    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('4 photos · 1 ready · 2 kept · 1 left as they were'));
   });
 });
 
@@ -499,7 +499,7 @@ describe('ProjectDetail: a saved Show Them view survives a return to the page', 
 });
 
 describe('ProjectDetail: after Keep, the band and Details say the same thing in the same words', () => {
-  it('reads "5 photos kept, not exported yet · 1 left alone" beside Details\' "5 kept · 1 left alone", with Show still there', async () => {
+  it('reads "5 photos kept, not exported yet · 1 left as they were" beside Details\' "5 kept · 1 left as they were", with Show still there', async () => {
     const runIds = ids(5, 'r');
     project = projectOf([...runIds, 'a0']);
     mocks.states = new Map(runIds.map(id => [id, 'kept']));
@@ -509,12 +509,12 @@ describe('ProjectDetail: after Keep, the band and Details say the same thing in 
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were'));
     expect(band()).not.toContain('no look');
     expect(document.querySelector('[data-left-alone-line="compact"]')?.textContent).toContain('1 left alone');
     const user = userEvent.setup();
     await user.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
-    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('6 photos · 5 kept · 1 left alone'));
+    await waitFor(() => expect(document.querySelector('[data-run-details-counts]')?.textContent).toBe('6 photos · 5 kept · 1 left as they were'));
   });
 });
 

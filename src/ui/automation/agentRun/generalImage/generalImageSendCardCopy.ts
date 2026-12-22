@@ -58,9 +58,9 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceOff: 'The image service is off for this request.',
   /** Raw image-service identifier and hold terms kept inside the disclosure, never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your image limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${holdAmount} reserved per image; an empty reply may retry once within your image limit; you pay what the service reports).`,
   sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
-    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your image limit; you pay what the service reports).`,
+    `Image service: ${rawServiceName} (up to ${cropHoldAmount} reserved per crop; whole-photo edits require a separate click and reserve up to ${fullHoldAmount}; an empty reply may retry once within your image limit; you pay what the service reports).`,
   referencePhotos: 'Reference photos',
   addReferencePhoto: 'Add a reference',
   chooseFile: 'Choose a file…',

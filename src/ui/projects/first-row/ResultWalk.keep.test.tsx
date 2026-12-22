@@ -100,7 +100,7 @@ describe('ResultWalk Keep', () => {
     // Focus never left the dialog, so its keys still arrive (and are refused until Keep settles).
     expect(document.activeElement).toBe(keep);
     fireEvent.click(keep);
-    for (const name of ['Not This One', 'Previous', 'Next']) {
+    for (const name of ['Set Aside', 'Previous', 'Next']) {
       const control = screen.getByRole<HTMLButtonElement>('button', { name });
       expect(control.getAttribute('aria-disabled'), name).toBe('true');
       expect(control.hasAttribute('disabled'), name).toBe(false);

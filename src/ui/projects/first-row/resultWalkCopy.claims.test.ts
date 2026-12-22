@@ -31,7 +31,7 @@ describe('result walk copy', () => {
   });
 
   it('draws the same six keys as caps that the help sentence names, in the same order', () => {
-    expect(RESULT_WALK_COPY.help).toBe('→ Next · ← Back · Enter Keep · H Not This One · B Before · Esc Close');
+    expect(RESULT_WALK_COPY.help).toBe('→ Next · ← Back · Enter Keep · H Set Aside · B Before · Esc Close');
     expect(RESULT_WALK_COPY.keys.map(key => `${key.cap} ${key.does}`).join(' · ')).toBe(RESULT_WALK_COPY.help);
     expect(RESULT_WALK_COPY.keys.find(key => key.cap === 'H')?.does).toBe(RESULT_WALK_COPY.notThisOne);
   });

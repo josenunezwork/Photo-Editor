@@ -167,7 +167,7 @@ applying them to a different source.
 
 On a supported photo with a clear subject, try **“blur the background”**, **“darken the background”**,
 **“brighten the subject”**, **“warm the subject”**, **“colour pop”** or **“make the subject pop”**.
-“Colour pop” keeps the subject coloured and makes the background black and white. Ask finds the
+“Color pop” keeps the subject coloured and makes the background black and white. Ask finds the
 subject on the device and shows the proposed area with the draft. It does not change your ordinary
 selection. More/Less and Strength keep the same area while adjusting the treatment.
 

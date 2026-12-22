@@ -176,7 +176,7 @@ describe('ResultWalk', () => {
     open(onNotThisOne);
     await screen.findByTestId('viewport');
     pass(2_500);
-    fireEvent.click(screen.getByRole('button', { name: 'Not This One' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set Aside' }));
     expect(onNotThisOne).toHaveBeenCalledWith('ref-4');
     expect(position()).toBe('Logo removed');
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });

@@ -97,7 +97,7 @@ it('collapses clean rating, flag, and clear-product batches into a one-line bar 
   expect(region.querySelector('details')).not.toBeNull();
 });
 
-it('keeps the expanded Results list with Retry Failed and retry notice when any outcome is unconfirmed', () => {
+it('keeps the expanded Results list with Try Failed Again and retry notice when any outcome is unconfirmed', () => {
   render(<ProjectDocumentSelectionResults {...base} result={resultOf('changed', 'unconfirmed')} retryAvailable />);
   expect(document.querySelector('details')).toBeNull();
   expect(screen.getByRole('region', { name: COPY.results })).toBeTruthy();
