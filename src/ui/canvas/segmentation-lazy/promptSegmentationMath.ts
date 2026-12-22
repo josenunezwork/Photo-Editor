@@ -1,6 +1,7 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
 import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
 import { resolveZoomMask, zoomPlan, zoomProbeNeeded, type PromptZoomDecode, type PromptZoomStep } from '@/lib/segmentation/sam2ZoomSelection';
+import { clickNudgePoints, resolveClickNudges } from '@/lib/segmentation/sam2ClickNudge';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
 
 /**
@@ -27,6 +28,10 @@ export interface PromptMaskMath {
   zoomPlan?(mode: PromptMode, decodes: readonly PromptPointsDecode[], width: number, height: number): readonly PromptZoomStep[];
   /** Whether a step's prompt is decoded, given the step's lead answer (default: every prompt). */
   zoomPromptNeeded?(lead: PromptZoomDecode, prompt: readonly PromptPoint[], width: number, height: number): boolean;
+  /** For a click nothing answered: points close by to ask about, one decode each. */
+  clickNudges?(click: PromptPoint, width: number, height: number): readonly PromptPoint[];
+  /** The mask those points agree on, or null when the click stays refused. */
+  resolveNudges?(click: PromptPoint, decodes: readonly PromptPointDecode[], width: number, height: number): Uint8Array | null;
   /** The mask from the full-frame and window decodes, or null to keep {@link resolve}'s answer. */
   resolveZoom?(mode: PromptMode, decodes: readonly PromptPointsDecode[], zooms: readonly PromptZoomDecode[], width: number, height: number): Uint8Array | null;
 }
@@ -42,5 +47,7 @@ export const PROMPT_MASK_MATH: PromptMaskMath = {
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
   zoomPlan: (mode, decodes, width, height) => zoomPlan(mode, decodes, width, height),
   zoomPromptNeeded: (lead, prompt, width, height) => zoomProbeNeeded(lead, prompt[0]!, width, height),
+  clickNudges: (click, width, height) => clickNudgePoints(click, width, height),
+  resolveNudges: (click, decodes, width, height) => resolveClickNudges(click, decodes, width, height),
   resolveZoom: (mode, decodes, zooms, width, height) => resolveZoomMask(mode, decodes, zooms, width, height),
 };
