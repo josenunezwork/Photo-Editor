@@ -156,6 +156,7 @@ import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, creat
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
+import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -7410,7 +7411,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
 
           const sourceSize = layerSourceSize(current);
-          return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
+          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h);
+          return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
         }),
       );
     },
@@ -7576,7 +7578,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'resource-unavailable';
               return document;
             }
-            result.after = updateLayer(document, layerId, current => ({ ...current, text: formatted.text }));
+            result.after = updateLayer(document, layerId, current => ({ ...current, text: keepTextLinesInPlace(request.expectedText, formatted.text) }));
             return result.after;
           },
           undefined,
@@ -7639,7 +7641,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               return document;
             }
             const size = layerSourceSize(layer);
-            const finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
+            let finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
               ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
               ...(request.layout ? {
               // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
@@ -7658,7 +7660,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               } : {}),
-            }, size.w, size.h) : replayed.text;
+            }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
+            // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
+            const keptY = request.layout?.y;
+            if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;
