@@ -194,7 +194,7 @@ describe('SaveProjectAsDialog', () => {
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
-    // The save toast is z-30 and this dialog's overlay is z-50, so this alert is
+    // The save toast is z-notice and this dialog's overlay is z-dialog, so this alert is
     // the only sentence the user can read — and "not saved" was false here: the
     // bytes reached the browser's download.
     expect((await screen.findByRole('alert')).textContent).toBe(downloaded);

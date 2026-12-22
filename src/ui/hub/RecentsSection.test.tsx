@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -101,6 +101,20 @@ it('uses the shared empty state with one primary that opens the photo picker', (
   expect(container.querySelector('[data-recents-empty] :not(button).border')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.startAction }));
   expect(onOpenFilePicker).toHaveBeenCalledTimes(1);
+});
+
+it('leads back to Projects from an empty Recents only when there are projects', () => {
+  const onOpenProjects = vi.fn();
+  const view = () => <TooltipProvider><RecentsSection recentPreview={[]} recentAssets={{}} onOpenRecent={vi.fn()} onOpenFilePicker={vi.fn()} onOpenProjects={onOpenProjects} /></TooltipProvider>;
+  const before = useLibraryStore.getState().projects;
+  useLibraryStore.setState({ projects: [] });
+  const { rerender } = render(view());
+  expect(screen.queryByRole('button', { name: COPY.projectsAction })).toBeNull();
+  act(() => useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shoes', createdAt: 1, updatedAt: 1, documents: [] }] }));
+  rerender(view());
+  fireEvent.click(screen.getByRole('button', { name: COPY.projectsAction }));
+  expect(onOpenProjects).toHaveBeenCalledOnce();
+  act(() => useLibraryStore.setState({ projects: before }));
 });
 
 it('drops the file-picker hint and labels saved project files Open on desktop', () => {

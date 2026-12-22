@@ -19,6 +19,7 @@ import { copyImageBlobToClipboard } from '@/lib/clipboard/clipboardImageWrite';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -138,7 +139,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit, outcomeShown }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -154,6 +155,11 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
 
       await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
+      const finishNotice = (message: string, action?: NotificationAction) => {
+        if (outcomeShown) showToast(message, 'success', action, undefined, quietNotificationPolicy(currentDocument.id));
+        else if (action) showToast(message, 'success', action);
+        else showToast(message, 'success');
+      };
       let captureStarted = false;
       let encodedBytes: number | undefined;
       let handoffCompleted = false;
@@ -224,8 +230,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
           const revealAction = revealSavedFileAction(deepFileName);
-          if (revealAction) showToast(imageExportedCopy(deepFileName), 'success', revealAction);
-          else showToast(imageExportedCopy(deepFileName), 'success');
+          finishNotice(imageExportedCopy(deepFileName), revealAction);
           return;
         }
 
@@ -267,12 +272,12 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           ? EXPORT_DELIVERY_COPY.reducedToFit(imageExportedCopy(fileName), dimensionText(size.reducedTo.width, size.reducedTo.height))
           : imageExportedCopy(fileName);
         const revealAction = revealSavedFileAction(fileName);
-        if (revealAction) showToast(finished, 'success', revealAction);
+        if (revealAction) finishNotice(finished, revealAction);
         else if (typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
-          showToast(finished, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
-        } else showToast(finished, 'success');
+          finishNotice(finished, { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
+        } else finishNotice(finished);
       } catch (error) {
         const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
         const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;

@@ -1,4 +1,4 @@
-import type { VectorContent } from '@/model/VectorContent';
+import type { VectorContent, VectorShapeKind } from '@/model/VectorContent';
 
 /**
  * UI-facing pure helpers for vector layers — the copy and gating rules shared by
@@ -11,6 +11,11 @@ import type { VectorContent } from '@/model/VectorContent';
  */
 
 export type VectorLayerKind = 'shape' | 'path';
+
+/** What a drawn shape's layer is called, before its number. */
+export const SHAPE_LAYER_NAMES: Readonly<Record<VectorShapeKind, string>> = {
+  rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', polygon: 'Polygon', star: 'Star',
+};
 
 const LONG_HEX = /^#[0-9a-f]{6}$/;
 const SHORT_HEX = /^#[0-9a-f]{3}$/;

@@ -2,7 +2,7 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { BAND_LINE, GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { useObjectModelAsk, type ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
@@ -16,6 +16,8 @@ export interface ObjectModelAskProps {
   readonly question?: (megabytes: number) => string;
   /** Set where the person was stopped by the question: offers Not Now beside Download, which leaves everything as it was. */
   readonly onNotNow?: () => void;
+  /** The view around the question already has its one filled button (Ask's Send, the selection bar's Ask), so this one takes the quiet fill. */
+  readonly quiet?: boolean;
   /** The model is here, so what the question held back can go on. Never starts it for the person. */
   readonly onReady?: () => void;
 }
@@ -53,7 +55,7 @@ function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
 /** A double click's second press never answers: these buttons appear where Apply, Cancel or Download just was. */
 export const onePress = (answer: () => void) => (event: MouseEvent) => { if (event.detail <= 1) answer(); };
 
-function ObjectModelAskLine({ model, waiting, question, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
+function ObjectModelAskLine({ model, waiting, question, onNotNow, onReady, quiet = false }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
   const view = objectModelAskView(model, waiting, question);
   const ready = model.state === 'on-device' || model.state === 'allowed';
   const latestReady = useRef(onReady);
@@ -72,7 +74,7 @@ function ObjectModelAskLine({ model, waiting, question, onNotNow, onReady }: Omi
     {view.action ? <div className="flex items-center gap-1">
       {onNotNow ? <button className={GHOST} data-object-model-ask-control="not-now"
         onClick={onePress(() => { model.withdraw(); onNotNow(); })} type="button">{COPY.notNow}</button> : null}
-      <button className={PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
+      <button className={quiet ? SECONDARY : PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
         onClick={onePress(() => model.download())} type="button">{view.action}</button>
     </div> : model.cancellable ? <button className={GHOST} data-object-model-ask-control="cancel"
       onClick={onePress(() => model.withdraw())} type="button">{COPY.cancel}</button> : null}
