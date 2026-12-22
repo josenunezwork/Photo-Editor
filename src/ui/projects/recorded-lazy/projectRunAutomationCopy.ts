@@ -39,10 +39,10 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   heldNeedsEditor: 'This step needs the editor',
   /**
    * Offered beside photos held only because text is placed on a product the run couldn't find. The choice is this
-   * run's: every photo runs again with it, and the saved automation keeps its own place.
+   * run's: every photo in scope runs with it, and the saved automation keeps its own place.
    */
   wholePhoto: 'Place on the Whole Photo Instead',
-  wholePhotoHelp: 'Runs every photo again with the text placed by the photo’s edges. The saved automation doesn’t change.',
+  wholePhotoHelp: 'Runs every photo in this run with the text placed on the whole photo. The saved automation doesn’t change.',
   /** The step's line once chosen, and the run's note with the way back. */
   wholePhotoStep: (say: string) => `${say} (on the whole photo, this run only)`,
   wholePhotoOn: 'This run places text on the whole photo, not on the product.',

@@ -49,6 +49,8 @@ describe('PROJECT_ROLE_METHOD_COPY (Run Automation review)', () => {
     expect(COPY.batchScope(8, 2)).toBe('Checks 8 photos in this project, including your 2 samples.');
     expect(COPY.batchScope(8, 0)).toBe('Checks 8 photos in this project.');
     expect(COPY.batchScopeSelected(3, 1)).toBe('Checks 3 selected photos, including your sample.');
+    // Also shown when a selection holds only photos that can't be read, so it can't speak for the project.
+    expect(COPY.batchNone).toBe('There are no photos to check.');
     expect(COPY.summary(6, 0)).toBe('6 of 6 ready');
     expect(COPY.summary(4, 2)).toBe('4 of 6 ready · 2 held for review');
   });

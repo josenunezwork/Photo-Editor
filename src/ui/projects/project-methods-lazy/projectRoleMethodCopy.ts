@@ -29,7 +29,7 @@ const withSamples = (samples: number) => samples ? `, including your ${samples =
 export const PROJECT_ROLE_METHOD_COPY = {
   heading: 'Run Automation',
   open: 'Run Automation…',
-  description: 'Try it on samples, check every photo on this device, then export.',
+  description: 'Try it on samples, check your photos on this device, then export.',
   /** An automation that needs no approved samples: one photo stands in for them. */
   recipeDescription: 'Try it on one photo, run the rest on this device, then export.',
   loading: 'Loading automations…',
@@ -63,7 +63,8 @@ export const PROJECT_ROLE_METHOD_COPY = {
   batchScope: (count: number, samples: number) => `Checks ${countNoun(count, 'photo')} in this project${withSamples(samples)}.`,
   /** The same, when photos were selected in the project first. */
   batchScopeSelected: (count: number, samples: number) => `Checks ${countNoun(count, 'selected photo')}${withSamples(samples)}.`,
-  /** Why Check Photos is off. */
+  /** With brightness matched to the set, an approved sample is matched too: its result is not the preview approved. */
+  samplesMatched: 'Brightness is matched across the set, so a sample can look different from the preview you approved.',
   inspect: (name: string) => `Inspect ${name}`,
   inspectUnavailable: 'This result can’t be shown at full size. The photo may have changed since it was checked.',
   inspectLabels: {
@@ -71,7 +72,8 @@ export const PROJECT_ROLE_METHOD_COPY = {
     backTip: 'Back to the results. Esc also closes this view.',
     help: 'Drag or use the arrow keys to move around the photo. J and K page through the results, F switches Fit and 100%, B switches Before and After (hold it to peek). Inspecting changes nothing.',
   },
-  batchNone: 'This project has no photos to check.',
+  /** Why Check Photos is off: an empty project, or a selection of photos that can’t be read. */
+  batchNone: 'There are no photos to check.',
   ready: 'Ready to Export',
   held: 'Held for Review',
   method: (name: string, version: number) => (version > 1 ? `${name} · Version ${version}` : name),

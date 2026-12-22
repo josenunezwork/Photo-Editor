@@ -107,5 +107,10 @@ describe('runProjectRoleBatch visit source', () => {
     expect(without.some(row => row.setSummary)).toBe(true);
     expect(withSamples.map(row => row.photoId)).toEqual(ids);
     expect(withSamples.slice(2)).toEqual(without);
+    // The samples follow the set's brightness, so their pixels are not the approved ones: the screen says so (samplesMatched).
+    for (const [i, sample] of method.proof.samples.entries()) {
+      expect(withSamples[i]!.output).not.toBeNull();
+      expect(withSamples[i]!.output!.outputDigest).not.toBe(sample.outputDigest);
+    }
   });
 });

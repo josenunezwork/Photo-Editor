@@ -611,7 +611,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   }, [recipeRows, recipeTargets]);
   // Offered only where it would help: a photo whose every hold is text on a product that wasn't found.
   const wholePhotoOffer = useMemo(() => !wholePhoto && recipe !== null && recipeHeld.some(row =>
-    row.holds.every(hold => hold.reason === 'part-missing' && recipe.textOnPart.has(hold.stepId))), [wholePhoto, recipe, recipeHeld]);
+    row.holds.length > 0 && row.holds.every(hold => hold.reason === 'part-missing' && recipe.textOnPart.has(hold.stepId))), [wholePhoto, recipe, recipeHeld]);
   const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
     .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
@@ -899,6 +899,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     return { before, after: sample.raster };
   };
   const roleRunning = roleRun !== null;
+  // Under 3 voters the runner matches nothing, so the samples keep the pixels the person approved.
+  const samplesMatched = rows.length ? rows.some(row => row.setSummary && trainingIds.has(row.photoId))
+    : method?.program.policies?.toneSync === 'set-median' && samplesInScope > 0 && targets.length - samplesInScope >= 3;
   const roleResume = Boolean(method && !program) && !roleRunning && rows.length > 0 && roleLeft > 0 && roleLeft < targets.length;
   const roleFinished = !roleRunning && rows.length > 0 && targets.length > 0 && roleLeft === 0;
   const runRole = (fresh: boolean) => {
@@ -1113,6 +1116,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {roleRunning ? <RunProgress done={rows.length} total={roleRun} />
         : rows.length ? <RunResult summary={COPY.summary(ready.length, held.length)} />
           : <p className={SCOPE}>{!targets.length ? COPY.batchNone : selectedSet.size ? COPY.batchScopeSelected(targets.length, samplesInScope) : COPY.batchScope(targets.length, samplesInScope)}</p>}
+      {samplesMatched && !roleRunning ? <p className="text-[12px] text-secondary">{COPY.samplesMatched}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         {roleFinished ? [roleExport, roleRunButton] : [roleRunButton, roleExport]}
         {busy ? <button className={BUTTON} type="button" ref={stopButton} onClick={() => activity.current?.abort()}>

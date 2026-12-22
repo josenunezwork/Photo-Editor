@@ -465,8 +465,8 @@ export const CLIPS = {
       { take: 'automation', from: 'stop', to: 'save', caption: 'Stop: the edit becomes a step' },
       { take: 'automation', from: 'save', to: 'samples', caption: 'Save it, run it on the project' },
       { take: 'automation', from: 'samples', to: 'check', caption: 'Preview three samples, approve them' },
-      { take: 'automation', from: 'check', to: 'checked', caption: 'Check the other photos' },
-      { take: 'automation', from: 'checked', to: 'end', caption: 'Export the three that are ready' },
+      { take: 'automation', from: 'check', to: 'checked', caption: 'Check every photo' },
+      { take: 'automation', from: 'checked', to: 'end', caption: 'Export the six that are ready' },
     ],
   },
   teaser: {
