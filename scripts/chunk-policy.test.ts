@@ -673,8 +673,9 @@ const REVIEWED_WORKFLOW_FAMILIES = [
 
 describe('reviewed workflow on-demand families', () => {
   it.each(REVIEWED_WORKFLOW_FAMILIES)('keeps %s exact, separately routed, and closed to nearby names', (name, names, rootFor) => {
-    expect([...names]).toEqual([name]);
-    expect(rootFor(name)).toBe(`${name}-lazy`);
+    // Project destinations load in two steps, the strip on the page and then its window, into one root.
+    expect([...names]).toEqual(name === 'project-deliverables' ? [name, 'project-deliverables-window'] : [name]);
+    for (const own of names) expect(rootFor(own)).toBe(`${name}-lazy`);
     for (const rejected of ['', `${name}-extra`, `${name}-lazy`, `assets/${name}`, 'agent-run', 'whole-layer-pixel-ops']) {
       expect(rootFor(rejected)).toBeNull();
     }
