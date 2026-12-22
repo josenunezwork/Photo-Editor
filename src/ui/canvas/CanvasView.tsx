@@ -6348,9 +6348,12 @@ export function CanvasView() {
     };
     const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
     const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    // A project save counts once the Library shows its row, which can follow its receipt (useDocumentIO notes the savepoint first).
+    const unsubscribeLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) reconcile(); });
     return () => {
       unsubscribeTabs();
       unsubscribeLibrarySave();
+      unsubscribeLibrary();
     };
   }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 

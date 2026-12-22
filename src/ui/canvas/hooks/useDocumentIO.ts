@@ -607,11 +607,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // A Library project save keeps the tab dirty, so the checkpoint writer would
   // keep offering it after a quit. Record the savepoint as each save lands and
   // remove a checkpoint only while the tab still shows the saved document.
-  useEffect(() => useProjectCollectionSaveStore.subscribe(() => {
+  // A save publishes its receipt and its Library row separately, in either order,
+  // and only the two together prove it. Listening to the receipt alone missed every
+  // save whose row came second (Ask's Save & Next Photo), so listen to both.
+  const noteProjectSavepoints = useCallback(() => {
     const projects = useLibraryStore.getState().projects;
     for (const tab of documentTabsRef.current) {
       const { document } = liveTabDocument(tab.id);
-      if (!document || hasRecoverySavepoint(tab.id, document) || !readProjectCollectionSave(document, projects)) continue;
+      // A tab still opening is already active while the editor holds the photo being left: that save is not this tab's.
+      if (!document || tab.session?.document?.id !== document.id) continue;
+      if (hasRecoverySavepoint(tab.id, document) || !readProjectCollectionSave(document, projects)) continue;
       // A Library snapshot stores no named selections: while the tab has any,
       // the checkpoint stays (and keeps being written) as their only copy.
       noteRecoverySavepoint(tab.id, document, {
@@ -620,7 +625,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
-  }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
+  }, [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
+  useEffect(() => {
+    const stopReceipts = useProjectCollectionSaveStore.subscribe(noteProjectSavepoints);
+    const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
+    return () => { stopReceipts(); stopLibrary(); };
+  }, [noteProjectSavepoints]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
