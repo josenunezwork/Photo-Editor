@@ -13,6 +13,13 @@ afterEach(() => {
 });
 
 describe('CloseDocumentDialog', () => {
+  it('cancels on Escape and never discards', async () => {
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Photo' }} />);
+    await userEvent.keyboard('{Escape}');
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
+  });
+
   it.each([false, true])('gives the detached photo a primary file copy action, storage pressure=%s', storagePressure => {
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: true, copyRequired: true,

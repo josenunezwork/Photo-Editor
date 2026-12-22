@@ -469,6 +469,8 @@ export interface ShapeInteraction {
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
+  /** What the box can land on, read at the press. */
+  snapLines: readonly SnapLine[];
 }
 
 /**
@@ -516,7 +518,8 @@ export interface VectorEditInteraction {
   readonly pointerId: number;
   readonly layerId: string;
   readonly ref: VectorAnchorRef;
-  readonly kind: VectorHandleKind;
+  /** `radius` is a corner grip of a drawn rectangle; its `ref` names the corner, not an anchor. */
+  readonly kind: VectorHandleKind | 'radius';
   readonly startContent: VectorContent;
   readonly grabOffset: PointShape;
   /** Latched once Alt is observed mid-drag: the handle stays independent for the rest of the gesture. */
@@ -531,7 +534,8 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
-  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
+  /** `press` is the unsnapped point: a click with no drag puts its text exactly there. */
+  | { type: 'text-placement'; pointerId: number; press: LocalPoint; start: LocalPoint; current: LocalPoint; rect: RectShape; snapLines: readonly SnapLine[] }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction

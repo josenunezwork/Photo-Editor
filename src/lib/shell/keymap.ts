@@ -322,6 +322,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
+          if (key === 'd') {
+            if (admitEdit()) store.reselect();
+            event.preventDefault();
+            return;
+          }
+
           if (key === 'i') {
             if (admitEdit()) store.invertSelection();
             event.preventDefault();

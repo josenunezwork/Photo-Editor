@@ -324,6 +324,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
     && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
+  // A hidden layer below everything shown: what a set Keep leaves when it removes a background (the photo hidden under
+  // its Cutout), whatever has been done to the Cutout or put above it since. Ask reads the composite, and on layers it
+  // only adds adjustments on top or lets the editor's own geometry move every layer, so see-through pixels keep as shown.
+  // Work that would read the bottom layer itself refuses this stack (`layerFromAreaDocumentRefusalV1` wants it visible).
+  const cutoutOverHiddenPhoto = (() => {
+    const roots = shape.layers.filter(layer => layer.parentId === null);
+    return roots.length > 1 && !roots[0]!.visible && roots.some(layer => layer.visible);
+  })();
   // One photo whose own mask is on, with nothing but adjustment layers above it: what the mask hides may be see-through.
   // Any other layered photo must still be opaque.
   const photoWithOwnMask = (() => {
@@ -399,8 +407,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     let interrupted = false;
     streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
       width: original.width, height: original.height, storage, localPreview: true,
-      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
-      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
+      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask || cutoutOverHiddenPhoto,
+      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask || cutoutOverHiddenPhoto,
       isCurrent: () => wanted() && ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
     if (streamedSource) break;
     if (!wanted() || !interrupted || !unchangedPhoto()) return null;
@@ -970,7 +978,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
-    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides,
+    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides || cutoutOverHiddenPhoto,
     reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
     rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
     get committedResources() { return committedResources; },

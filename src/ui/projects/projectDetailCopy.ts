@@ -18,9 +18,6 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${whenFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
-  /** While photos are selected the floating selection bar would cover the suggested look, so it waits behind one line. */
-  lookHiddenWhileSelecting: 'Suggested look is hidden while photos are selected.',
-  showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
   emptyDropBody: 'Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.',
@@ -200,11 +197,17 @@ export function projectItemCount(count: number, allPhotos: boolean): string {
   return count === 0 ? 'No photos yet' : countNoun(count, allPhotos ? 'photo' : 'document');
 }
 
+/** A project's size counts what is stored on this device, so linked photos, whose files are not in it, are named beside it. */
+export function projectSizeText(bytes: string, linked = 0, count = 0): string {
+  if (linked === 0) return bytes;
+  return `${linked === count ? 'linked' : `${linked.toString()} linked`}, ${bytes} stored`;
+}
+
 export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Project Info',
   count: projectItemCount,
-  size: (bytes: string) => bytes,
+  size: projectSizeText,
   projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${whenFragment(time)}`,
   layers: 'Layers',

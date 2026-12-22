@@ -4,6 +4,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 
+import { paintBackgroundColor, paintForegroundColor } from './workspaceSlice';
 import { createQuickMaskSlice, type QuickMaskSliceState } from './quickMaskSlice';
 
 function harness(document: QuickMaskSliceState['document'], assertImpl?: () => void) {
@@ -57,6 +58,23 @@ describe('quick mask slice', () => {
 
     expect(() => test.slice.toggleQuickMask()).toThrowError(/Automation owns the active document/);
     expect(test.state().quickMaskActive).toBe(false);
+  });
+});
+
+describe('quick mask palette', () => {
+  it('paints in pure white first, swaps to black, and gives the painting colors back on leaving', () => {
+    const store = () => useEditorStore.getState();
+    store().setDocument(createBlankDocument(8, 8));
+    const painting = [store().foregroundColor, store().backgroundColor];
+    store().toggleQuickMask();
+    expect([paintForegroundColor(store()), paintBackgroundColor(store())]).toEqual(['#ffffff', '#000000']);
+    store().swapColors();
+    expect(paintForegroundColor(store())).toBe('#000000');
+    store().resetColors();
+    expect(paintForegroundColor(store())).toBe('#ffffff');
+    store().toggleQuickMask();
+    expect([paintForegroundColor(store()), paintBackgroundColor(store())]).toEqual(painting);
+    expect(store().maskForegroundWhite).toBe(false);
   });
 });
 
