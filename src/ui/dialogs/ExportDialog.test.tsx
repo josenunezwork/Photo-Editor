@@ -3374,6 +3374,16 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
       expect(request!.scope).toBe('document');
       expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
     }
+    // The frame scrolls (a leftover overflow-hidden once won over overflow-auto), and a drag pans it until release.
+    const frame = document.querySelector<HTMLElement>('[data-export-preview-frame]')!;
+    expect(frame.className.split(' ')).toContain('overflow-auto');
+    expect(frame.className.split(' ')).not.toContain('overflow-hidden');
+    fireEvent.pointerDown(shown, { button: 0, clientX: 300, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 180, clientY: 150, pointerId: 1 });
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 0, clientY: 0, pointerId: 1 });
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
     // Fit goes back to the whole picture.
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
     expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);
