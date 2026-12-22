@@ -53,6 +53,33 @@ describe('AskJobList', () => {
     expect(document.querySelector('p')).toBeNull();
   });
 
+  it('brings the rows in one after another when it opens, and moves nothing while typing filters it', () => {
+    const real = HTMLElement.prototype.animate;
+    const animate = vi.fn(function animate(this: HTMLElement, _frames: Keyframe[], _options: KeyframeAnimationOptions) { return { cancel: vi.fn() }; });
+    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
+    const list = (text: string, open = true) => <AskJobList text={text} open={open} engine="on" thumbnails={thumbnails} onPick={() => {}} onClose={() => {}} />;
+    try {
+      const shown = render(list(''));
+      expect(animate.mock.contexts.map(row => row.getAttribute('data-ask-job-row'))).toEqual([...document.querySelectorAll('[data-ask-job-row]')].map(row => row.getAttribute('data-ask-job-row')));
+      expect(animate.mock.calls.map(([, options]) => options.delay)).toEqual([0, 40, 80, 120, 160, 200]);
+      animate.mockClear();
+      shown.rerender(list('white'));
+      shown.rerender(list(''));
+      expect(animate).not.toHaveBeenCalled();
+      shown.rerender(list('', false));
+      shown.rerender(list(''));
+      expect(animate).toHaveBeenCalledTimes(6);
+    } finally { HTMLElement.prototype.animate = real; }
+  });
+
+  it('fades a row’s own picture in over the plain photo', () => {
+    render(<AskJobList text="" open engine="on" thumbnails={thumbnails} onPick={() => {}} onClose={() => {}} />);
+    const pictures = [...document.querySelectorAll('[data-ask-job-row="white-background"] img')];
+    expect(pictures.map(image => image.getAttribute('src'))).toEqual(['blob:white', 'blob:plain']);
+    expect(pictures[0]!.className).toContain('animate-fade-in motion-reduce:animate-none');
+    expect(pictures[1]!.className).not.toContain('animate-');
+  });
+
   it('picks once on Enter, once on a click, and moves between rows with the arrow keys', () => {
     const onPick = vi.fn<(job: AskJobRow) => void>();
     const onExitUp = vi.fn();

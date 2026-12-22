@@ -1,8 +1,9 @@
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
+import { playMotion } from '@/ui/primitives/motion';
 import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
 import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
 import { ASK_JOB_LIST_COPY, ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
@@ -39,13 +40,14 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
     return <span aria-hidden="true" data-ask-job-thumb="split" data-ask-job-split={lookUrl ? 'ready' : 'pending'}
       className={`relative block h-24 w-36 shrink-0 overflow-hidden rounded [@media(max-height:820px)]:size-11 ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
       {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} data-ask-job-before="true" className="absolute inset-0 size-full object-cover" /> : null}
-      {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} data-ask-job-after="true" className="absolute inset-0 size-full object-cover [clip-path:inset(0_0_0_50%)]" /> : null}
-      {lookUrl ? <span className="absolute inset-y-0 left-1/2 w-px bg-panel" /> : null}
+      {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} data-ask-job-after="true" className="absolute inset-0 size-full object-cover [clip-path:inset(0_0_0_50%)] animate-fade-in motion-reduce:animate-none" /> : null}
+      {lookUrl ? <span className="absolute inset-y-0 left-1/2 w-px bg-panel animate-fade-in motion-reduce:animate-none" /> : null}
     </span>;
   }
-  const url = lookUrl ?? plainUrl;
-  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`block size-11 shrink-0 overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
-    {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : null}
+  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`relative block size-11 shrink-0 overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+    {/* The job's own picture fades in over the plain photo, so a row fills in rather than blinking. */}
+    {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} className="relative z-[1] size-full object-cover animate-fade-in motion-reduce:animate-none" /> : null}
+    {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" /> : null}
   </span>;
 }
 
@@ -103,6 +105,15 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
       return first !== undefined;
     },
   }));
+  // The rows rise in one after another when the list opens; filtering it by typing moves nothing.
+  const listed = rows !== null;
+  const arrived = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) { arrived.current = false; return; }
+    if (!listed || arrived.current) return;
+    arrived.current = true;
+    rowButtons().forEach((button, index) => { playMotion(button, 'reveal', { index }); });
+  }, [open, listed]);
   if (!rows) return null;
 
   const pick = (row: AskJobRow, fromKeyboard: boolean) => {
