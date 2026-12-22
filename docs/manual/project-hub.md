@@ -12,9 +12,9 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
-[![Project Hub Start section with the drop area, Open File, New Canvas, Paste Image, and Open Sample Document](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+[![Project Hub Start section with the drop area, Open File, New Canvas, Paste Photo, and Open Sample Document](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
 
-<sub>Clean-profile Start section in Essentials · the drop area with **Open File**, then New Canvas, Paste Image and the sample document · the rest closed under **More starting options** · click for full resolution</sub>
+<sub>Clean-profile Start section in Essentials · the drop area with **Open File**, then New Canvas, Paste Photo and the sample document · the rest closed under **More starting options** · click for full resolution</sub>
 
 ## Getting to the hub, and back to the editor
 
@@ -99,7 +99,7 @@ three buttons:
 
 | Button | What it does |
 |---|---|
-| **New Canvas** | Opens the New Document setup (canvas size, DPI, and fill) |
+| **New Canvas** | Opens the New Canvas setup (canvas size, DPI, and fill) |
 | **Open File** | Opens the file picker for an image or GIMPshop project |
 | **Import** | Opens every supported image in a folder, each as its own tab |
 
@@ -129,7 +129,7 @@ draws six product photos on this device and makes them into a project, so you ca
 flow without your own photos.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
+Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
 picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
 Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
 whether you left it open on this device.

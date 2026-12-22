@@ -39,13 +39,13 @@ line stays outside it. Inside **More**, an empty saved-picks, saved-colors or re
 is one line. In Pro the panel shows every section as before.
 
 **Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Open Scopes in Pro**
-(registered in the command palette as **Open Scopes Panel in Pro Workspace**) switches to Pro
+(registered in Search Commands as **Open Scopes Panel in Pro Workspace**) switches to Pro
 and reveals the panel. Nothing about the open document changes.
 
 To open any of them in Pro: **Window ▸ Panels ▸ Color Panel** / **Scopes Panel** (in Essentials:
 **Window ▸ Panels ▸ Open Color Panel** / **Open Scopes in Pro**), or
 **Window ▸ Go to Panel** for the same panels with focus moved into them. From
-the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
+Search Commands (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
 

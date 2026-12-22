@@ -8,7 +8,7 @@ where adjustment layers differ from layer effects, and exactly which actions do 
 
 Nothing here is Pro-only. The Adjust panel is one of the four panels in the Essentials **Focus Dock**
 (Layers, Adjust, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter
-menus and the command palette are identical in both workspaces.
+menus and Search Commands are identical in both workspaces.
 
 [![Pro Adjust panel with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
 
@@ -89,7 +89,7 @@ filters, gathered into the **Repair & Detail** and **Artistic** submenus at the 
 (also found as **Total Variation Denoise**), **Remove Specks…** (also found as **Median Filter**), **Equalize**,
 **Pixel Sort…**, **Reduce Colors…** (also found as **Quantize Colors**), **Cell Mosaic…** (also found as **Superpixel Mosaic**),
 **Low Poly…**, **Ink Sketch…**, **Stipple…**, **Painterly…**, **CMYK Halftone…**, **Crosshatch Sketch…**,
-and **Pixel Art…** (plus **Dither (Floyd–Steinberg)** in the Command Palette, and **Canny Edges…** and
+and **Pixel Art…** (plus **Dither (Floyd–Steinberg)** in Search Commands, and **Canny Edges…** and
 **Normal Map…**, which close the Pro menu as top-level rows because they produce a map rather than a treatment) — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
 afterwards. Twenty-one parameterized actions open a dialog titled with the action's name. The dialog
@@ -285,7 +285,7 @@ searchable entries.
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
 
-### From the command palette
+### From Search Commands
 
 Press **Cmd+K** (**Ctrl+K** on Windows/Linux). Every Image and Filter menu leaf — including the ones
 that now sit inside a submenu — is a palette command, grouped under `Image` and `Filter`
@@ -991,7 +991,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
-| Command palette | **Cmd+K** (**Ctrl+K** on Windows/Linux) |
+| Search Commands | **Cmd+K** (**Ctrl+K** on Windows/Linux) |
 
 ---
 

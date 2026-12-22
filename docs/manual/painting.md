@@ -29,7 +29,7 @@ that layer's mask when a mask edit target is active. The rules are:
 - If a selection is active, brush coverage, bucket coverage, and gradient alpha are all multiplied by
   the selection value, so feathered selection edges produce feathered paint edges.
 - Painting outside the document bounds does nothing; the gesture is ignored before any work starts.
-- A layer converted with **Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Command Palette in Essentials) refuses every one of
+- A layer converted with **Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Search Commands in Essentials) refuses every one of
   these tools — Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn,
   Sponge, Blur / Sharpen, Smudge, and Liquify — and the hint says why. Its **mask** stays paintable;
   **Rasterize Smart Object** lifts the protection (see [Layers](layers.md#smart-objects)).
@@ -124,7 +124,7 @@ tools is active in Essentials, the `…` button reads **"More tools, <tool name>
 specialist tool selected its tooltip counts what is behind it — **"14 more tools, including Lasso,
 Magic Wand, Pencil, Clone, and Liquify."**
 
-**Command palette.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
+**Search Commands.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
 with its shortcut. Search by name (`brush`, `smudge`, `liquify`) or by a synonym: `paint draw stroke`
 finds Brush, `flood paint fill bucket` finds Bucket Fill, `blend ramp fade` finds Gradient,
 `stamp heal retouch duplicate` finds Clone, and `spot repair blemish fix seamless` finds the Healing
@@ -670,7 +670,7 @@ on* above, and the Selections chapter for the full workflow.
 | Fill selection or layer with foreground / background color | `Alt+Backspace` / `Cmd/Ctrl+Backspace` |
 | Undo / Redo | `Cmd+Z` / `Shift+Cmd+Z` |
 | Toggle Quick Mask | `Shift+Q` |
-| Command palette | `Cmd+K` |
+| Search Commands | `Cmd+K` |
 
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
 is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the

@@ -43,8 +43,7 @@ It is row 1; the first retained command is row 2.
 | Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History Panel** (checkable toggle) |
 | Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
-To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In the
-command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
+To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In Search Commands (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
 The panel header carries a **badge** counting the undo steps — for example `12 steps`. Its tooltip
@@ -76,7 +75,7 @@ with the reason **Nothing to undo** or **Nothing to redo**.
 **Search Commands (Cmd+K) → Step Backward** and **Step Forward** are Photoshop-style aliases for the same two
 actions. *Step Forward* also displays the **Ctrl+Y** shortcut.
 
-### Command palette
+### Search Commands
 
 Press **Cmd/Ctrl+K** and type `undo` or `redo`. The palette also matches the curated synonyms
 `revert`, `back`, `step`, `forward`, and `again`, so `step backward` and `step forward` find the
@@ -391,7 +390,7 @@ and localStorage does not provide a transaction across browser windows.
 The **Copy Summary** item in the panel's **More history actions** menu puts a plain-text summary of the timeline on the clipboard, for bug
 reports and handoff notes. The same text is available from
 **Edit ▸ Share Details ▸ Copy History Summary**, and from
-the command palette by searching `copy history summary` (aliases include `history`, `timeline`,
+Search Commands by searching `copy history summary` (aliases include `history`, `timeline`,
 `undo`, `redo`, `states`, `memory`, `handoff`).
 
 The copied text contains:

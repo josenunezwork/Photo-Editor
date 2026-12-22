@@ -432,9 +432,9 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 ### Opening the Automation panel
 
 - **Window ▸ Panels ▸ Automation Panel** (a checkable menu item in Pro; toggled on when expanded).
-- The command palette entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
+- The Search Commands entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
-- In the command palette (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
+- In Search Commands (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
 
 The panel header carries a **badge** with the number of recipes currently available (built-ins plus
 your saved custom recipes). Its tooltip reads, for example, *5 automation recipes for repeat design
@@ -444,8 +444,8 @@ Pro panel layout.
 ### Essentials versus Pro
 
 The Automation panel is genuinely Pro-only. In the Essentials workspace **Window ▸ Panels** shows
-**Open Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
-Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
+**Open Automation in Pro** (registered in Search Commands as **Open Automation Panel in Pro
+Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from Search Commands).
 Choosing either switches the workspace and announces *Pro workspace on, for the Automation
 panel*. Use the top-bar workspace control, **Search Commands (Cmd+K) → Use Essentials Workspace**, or Preferences to
 switch back.
@@ -1117,7 +1117,7 @@ API, Runtime.*).
 | **Download recipe JSON** | `<recipe-id>.gimpshop-recipe.json` |
 | **Download LLM tool manifest** | `gimpshop-llm-tools.json` |
 | **Download agent playbook** | `gimpshop-automation-agent-playbook.md` |
-| **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
+| **Copy AI Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
 Three menu items cover the same ground without opening the panel.
@@ -1127,7 +1127,7 @@ Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
 **Edit ▸ Share Details ▸ Copy AI Prompt** (Search Commands: **Copy LLM Automation Prompt**) is the
-same artefact as the panel's **Copy LLM Prompt**. In the command palette these match on
+same artefact as the panel's **Copy AI Prompt**. In Search Commands these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown

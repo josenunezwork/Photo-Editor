@@ -52,12 +52,12 @@ actions have their own red fill.
 
 ## Getting around with the keyboard
 
-Most menu actions are searchable in the command palette (`Cmd+K` / `Ctrl+K`), but only the published
+Most menu actions are searchable in Search Commands (`Cmd+K` / `Ctrl+K`), but only the published
 subset has a keyboard chord: about 31 distinct menu commands carry one (the pinned menu map's 96
 shortcut fields are those commands repeated across its four surface snapshots), compared with
 roughly 330 palette commands per surface. If you cannot find a control, search the palette first; it is
 built by walking the menu tree, so anything in a menu is in the palette. The complete published key
-map lives in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated
+map lives in [Shortcuts and Search Commands](shortcuts-and-command-palette.md) and is not repeated
 here. This section covers the parts that matter specifically for keyboard-only and screen-reader
 operation.
 
@@ -148,9 +148,9 @@ clear of the header, and the font browser's family list does the same as you arr
 a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown at a time.
 
 **Both workspaces.** The Window menu carries **Window ▸ Go to Panel ▸ Go to <panel> Panel** items
-(and the command palette also keeps **Focus <panel> Panel**). **Go to** moves keyboard focus to the
+(and Search Commands also keeps **Focus <panel> Panel**). **Go to** moves keyboard focus to the
 named panel's header in Pro or its selected tab in Essentials while preserving other open panels;
-**Focus** in the command palette expands the requested panel in Pro and collapses the other dock
+**Focus** in Search Commands expands the requested panel in Pro and collapses the other dock
 panels. Both still work when that panel is already selected, and open the Adjust drawer on narrow screens
 if it is closed. Ordinary **Window ▸ Panels** commands retain their existing reveal behavior. **Focus Automation Panel** reveals its current destination and keeps the normal menu focus return.
 
@@ -603,7 +603,7 @@ is keyboard-contained by design and blocks editing until you choose one of its t
 - **Nothing on this page is a WCAG conformance claim.** Specific criteria are cited where a specific
   behaviour was measured. The gaps section names the failures that are known.
 
-Related reading: [Shortcuts and the command palette](shortcuts-and-command-palette.md) ·
+Related reading: [Shortcuts and Search Commands](shortcuts-and-command-palette.md) ·
 [Overview and first run](overview.md) · [The Project Hub](project-hub.md) ·
 [Ask](ask.md) · [Canvas and view](canvas-and-view.md) ·
 [Layers, groups, and masks](layers.md) ·
