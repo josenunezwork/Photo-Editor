@@ -221,6 +221,17 @@ describe('Selection tools on an existing selection', () => {
     expect(undoLabels()).toEqual(['Marquee select', 'Select none']);
   });
 
+  it('a plain click lets go of an empty selection, which shows no outline to click away from', () => {
+    const { canvas } = openCanvas('marquee');
+    select({ x: 100, y: 80, w: 120, h: 60 });
+    drag(canvas, { x: 90, y: 70 }, { x: 240, y: 160 }, { altKey: true });
+    expect(useEditorStore.getState().document!.selection).not.toBeNull();
+    expect(selectionBounds()).toBeNull();
+    pointer(canvas, 'pointerdown', { x: 300, y: 250 });
+    pointer(canvas, 'pointerup', { x: 300, y: 250 });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+  });
+
   it('Shift or Alt inside the selection still starts a new shape', () => {
     const { canvas } = openCanvas('marquee');
     select({ x: 100, y: 80, w: 120, h: 60 });

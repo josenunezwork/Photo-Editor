@@ -26,6 +26,8 @@ export interface MarqueeGestureState {
 export interface LassoGestureState {
   readonly pointerId: number | null;
   readonly latchedMode: SelectionCombineMode;
+  /** False while the Shift that chose Add at the first point is still held, so it does not also snap the edges. */
+  angleUnlocked: boolean;
 }
 
 export function isSelectionTool(tool: string): tool is SelectionToolId {
@@ -48,6 +50,14 @@ export function resolveModifierCombineMode(
   return fallback;
 }
 
+/**
+ * With nothing selected every mode starts a new selection. Subtracting from nothing would otherwise
+ * leave an all-zero mask, which shows no outline and clips every later edit to nothing.
+ */
+export function combineModeWithSelection(mode: SelectionCombineMode, hasActiveSelection: boolean): SelectionCombineMode {
+  return hasActiveSelection ? mode : 'replace';
+}
+
 export function beginMarqueeSelectionGesture(options: {
   readonly pointerId: number;
   readonly shiftKey: boolean;
@@ -63,7 +73,7 @@ export function beginMarqueeSelectionGesture(options: {
   const consumeForCombine = hasActiveSelection && (shiftKey || altKey);
   const latchedMode = consumeForCombine
     ? resolveModifierCombineMode({ shiftKey, altKey }, defaultMode)
-    : defaultMode;
+    : combineModeWithSelection(defaultMode, hasActiveSelection);
 
   return {
     gesture: {
@@ -81,11 +91,28 @@ export function beginLassoSelectionGesture(
   shiftKey: boolean,
   altKey: boolean,
   defaultMode: SelectionCombineMode,
+  hasActiveSelection: boolean,
 ): LassoGestureState {
   return {
     pointerId,
-    latchedMode: resolveModifierCombineMode({ shiftKey, altKey }, defaultMode),
+    latchedMode: combineModeWithSelection(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode), hasActiveSelection),
+    angleUnlocked: !(shiftKey && hasActiveSelection),
   };
+}
+
+/** Whether Shift snaps the next Polygon Lasso edge to 45°. Letting go of Shift once unlocks it for the trace. */
+export function resolvePolygonAngleLock(gesture: LassoGestureState | null | undefined, shiftKey: boolean): boolean {
+  if (gesture && !shiftKey) gesture.angleUnlocked = true;
+  return shiftKey && gesture?.angleUnlocked === true;
+}
+
+/** `point` moved onto the nearest 45° line through `from`. */
+export function snapPointToAngle(from: PointShape, point: PointShape): PointShape {
+  const dx = point.x - from.x;
+  const dy = point.y - from.y;
+  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  const length = dx * Math.cos(angle) + dy * Math.sin(angle);
+  return { x: from.x + length * Math.cos(angle), y: from.y + length * Math.sin(angle) };
 }
 
 export function peekMarqueeDragConstraints(
@@ -109,6 +136,7 @@ export function resolveMarqueeDragConstraints(
   return peekMarqueeDragConstraints(gesture, keys);
 }
 
+/** Freehand only. Polygon and Magnetic Lasso keep the mode of their first click: the keys mean other things mid-trace. */
 export function effectiveLassoCombineMode(
   gesture: LassoGestureState | null | undefined,
   liveKeys: SelectionModifierKeys,
@@ -204,7 +232,7 @@ function cursorForCombineMode(mode: SelectionCombineMode): string {
   return 'cursor-crosshair';
 }
 
-export function selectionCursorClass(options: {
+export interface SelectionGestureView {
   readonly activeTool: string;
   readonly defaultMode: SelectionCombineMode;
   readonly hasActiveSelection: boolean;
@@ -216,10 +244,30 @@ export function selectionCursorClass(options: {
   readonly ringArmed?: boolean;
   readonly marqueeGesture?: MarqueeGestureState | null;
   readonly lassoGesture?: LassoGestureState | null;
-}): string | null {
+}
+
+/**
+ * How the shape being drawn, or the next press, combines with the selection. The cursor and the options
+ * bar's mode buttons both read this, so they cannot disagree.
+ */
+export function selectionGestureCombineMode(view: SelectionGestureView): SelectionCombineMode {
+  const { defaultMode, hasActiveSelection, interactionType, lassoGesture, lassoMode, marqueeGesture } = view;
+  const keys = { shiftKey: view.shiftKey, altKey: view.altKey };
+  if (interactionType === 'marquee') {
+    return marqueeGesture?.latchedMode ?? combineModeWithSelection(defaultMode, hasActiveSelection);
+  }
+  if (interactionType === 'magneticLasso' || (interactionType === 'lasso' && lassoMode === 'polygon')) {
+    return lassoGesture?.latchedMode ?? combineModeWithSelection(defaultMode, hasActiveSelection);
+  }
+  const mode = interactionType === 'lasso'
+    ? effectiveLassoCombineMode(lassoGesture, keys, defaultMode)
+    : resolveModifierCombineMode(keys, defaultMode);
+  return combineModeWithSelection(mode, hasActiveSelection);
+}
+
+export function selectionCursorClass(options: SelectionGestureView): string | null {
   const {
     activeTool,
-    defaultMode,
     hasActiveSelection,
     shiftKey,
     altKey,
@@ -235,14 +283,16 @@ export function selectionCursorClass(options: {
     return null;
   }
 
+  // Space carries a Marquee or a held Lasso outline; between Polygon clicks it still pans.
+  if (spacePressed && (interactionType === 'marquee' || (interactionType === 'lasso' && lassoMode !== 'polygon'))) {
+    return 'cursor-crop-move';
+  }
+
   if (activeTool === 'lasso' && (lassoMode === 'ring-assist' || (!interactionType && ringArmed))) {
     return spacePressed && !interactionType ? null : 'cursor-crosshair';
   }
 
   if (interactionType === 'marquee') {
-    if (spacePressed) {
-      return 'cursor-crop-move';
-    }
     const constraints = peekMarqueeDragConstraints(marqueeGesture, { shiftKey, altKey });
     if (constraints.constrainAspect) {
       return 'cursor-select-constrain';
@@ -250,20 +300,14 @@ export function selectionCursorClass(options: {
     if (constraints.fromCenter) {
       return 'cursor-select-center';
     }
-    return cursorForCombineMode(marqueeGesture?.latchedMode ?? defaultMode);
+    return cursorForCombineMode(selectionGestureCombineMode(options));
   }
 
   if (!interactionType && spacePressed) {
     return null;
   }
 
-  if (activeTool === 'marquee') {
-    if (hasActiveSelection) {
-      return cursorForCombineMode(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode));
-    }
-    if (defaultMode !== 'replace') {
-      return cursorForCombineMode(defaultMode);
-    }
+  if (activeTool === 'marquee' && !hasActiveSelection) {
     if (shiftKey) {
       return 'cursor-select-constrain';
     }
@@ -273,11 +317,11 @@ export function selectionCursorClass(options: {
     return 'cursor-crosshair';
   }
 
-  if (interactionType === 'lasso' || interactionType === 'magneticLasso') {
-    return cursorForCombineMode(effectiveLassoCombineMode(lassoGesture, { shiftKey, altKey }, defaultMode));
+  if (interactionType === 'lasso' && lassoMode === 'polygon' && shiftKey && lassoGesture?.angleUnlocked) {
+    return 'cursor-select-constrain';
   }
 
-  return cursorForCombineMode(resolveModifierCombineMode({ shiftKey, altKey }, defaultMode));
+  return cursorForCombineMode(selectionGestureCombineMode(options));
 }
 
 export function selectionBoundsFromPoints(

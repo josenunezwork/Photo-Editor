@@ -89,8 +89,25 @@ export function drawPointerSizeReadout(
   if (roundedW < 1 || roundedH < 1) {
     return;
   }
+  drawPointerReadout(context, dimensionText(roundedW, roundedH), pointerScreen, canvasSize);
+}
 
-  const label = dimensionText(roundedW, roundedH);
+/** Where a carried outline would land, in the words the status bar uses for a selection's origin. */
+export function drawSelectionCarryReadout(
+  context: CanvasRenderingContext2D,
+  origin: LocalPoint,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
+  drawPointerReadout(context, 'x ' + origin.x.toString() + ', y ' + origin.y.toString(), pointerScreen, canvasSize);
+}
+
+function drawPointerReadout(
+  context: CanvasRenderingContext2D,
+  label: string,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
   const padX = 6;
   const height = 20;
 
@@ -337,6 +354,10 @@ export function drawMagneticLassoDragOverlay(
     strokePolyline(segment);
   }
 
+  // The casing stays solid under a dashed fallback, so neither state fades into the photo.
+  context.lineWidth = 2.25;
+  context.strokeStyle = halo;
+  strokePolyline(interaction.livePath);
   context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
   context.lineWidth = 1.15;
   context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : inner;

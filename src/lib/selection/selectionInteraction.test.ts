@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   beginLassoSelectionGesture,
   beginMarqueeSelectionGesture,
+  combineModeWithSelection,
   effectiveLassoCombineMode,
+  resolvePolygonAngleLock,
+  selectionGestureCombineMode,
+  snapPointToAngle,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
   selectionBoundsFromPoints,
@@ -128,7 +132,7 @@ describe('selectionInteraction', () => {
       marqueeGesture: freshMarquee,
     })).toBe('cursor-select-constrain');
 
-    const lassoGesture = beginLassoSelectionGesture(2, false, false, 'replace');
+    const lassoGesture = beginLassoSelectionGesture(2, false, false, 'replace', true);
     expect(effectiveLassoCombineMode(lassoGesture, { shiftKey: true, altKey: false }, 'replace')).toBe('add');
     expect(selectionCursorClass({
       activeTool: 'lasso',
@@ -153,6 +157,45 @@ describe('selectionInteraction', () => {
       lassoMode: 'freehand',
       lassoGesture,
     })).toBe('cursor-select-intersect');
+  });
+
+  it('starts a new selection in every mode while nothing is selected', () => {
+    expect(combineModeWithSelection('subtract', false)).toBe('replace');
+    expect(combineModeWithSelection('subtract', true)).toBe('subtract');
+    expect(beginLassoSelectionGesture(1, false, true, 'replace', false).latchedMode).toBe('replace');
+    expect(beginMarqueeSelectionGesture({
+      pointerId: 1, shiftKey: false, altKey: false, defaultMode: 'subtract', hasActiveSelection: false,
+    }).gesture.latchedMode).toBe('replace');
+    for (const activeTool of ['marquee', 'lasso', 'magneticLasso', 'wand']) {
+      expect(selectionCursorClass({
+        activeTool, defaultMode: 'subtract', hasActiveSelection: false, shiftKey: false, altKey: false,
+        spacePressed: false, interactionType: null,
+      }), activeTool).toBe('cursor-crosshair');
+    }
+  });
+
+  it('keeps the mode of the first click through a Polygon or Magnetic Lasso trace, where Shift snaps to 45°', () => {
+    const plain = beginLassoSelectionGesture(null, false, false, 'replace', true);
+    const view = {
+      defaultMode: 'replace', hasActiveSelection: true, shiftKey: true, altKey: false, spacePressed: false, lassoGesture: plain,
+    } as const;
+    expect(selectionGestureCombineMode({ ...view, activeTool: 'lasso', interactionType: 'lasso', lassoMode: 'polygon' })).toBe('replace');
+    expect(selectionGestureCombineMode({ ...view, activeTool: 'magneticLasso', interactionType: 'magneticLasso' })).toBe('replace');
+    expect(selectionCursorClass({ ...view, activeTool: 'lasso', interactionType: 'lasso', lassoMode: 'polygon' })).toBe('cursor-select-constrain');
+
+    const added = beginLassoSelectionGesture(null, true, false, 'replace', true);
+    expect(resolvePolygonAngleLock(added, true)).toBe(false);
+    expect(resolvePolygonAngleLock(added, false)).toBe(false);
+    expect(resolvePolygonAngleLock(added, true)).toBe(true);
+    expect(added.latchedMode).toBe('add');
+  });
+
+  it('snaps a point to the nearest 45° line through the last corner', () => {
+    expect(snapPointToAngle({ x: 10, y: 10 }, { x: 50, y: 14 })).toEqual({ x: 50, y: 10 });
+    const diagonal = snapPointToAngle({ x: 0, y: 0 }, { x: 40, y: 30 });
+    expect(diagonal.x).toBeCloseTo(35);
+    expect(diagonal.y).toBeCloseTo(35);
+    expect(snapPointToAngle({ x: 5, y: 5 }, { x: 5, y: 5 })).toEqual({ x: 5, y: 5 });
   });
 
   it('computes live bounding boxes for lasso point traces', () => {

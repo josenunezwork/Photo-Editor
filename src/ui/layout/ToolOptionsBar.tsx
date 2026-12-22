@@ -1,4 +1,6 @@
-import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { combineModeWithSelection, resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
+import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
@@ -170,6 +172,7 @@ export function ToolOptionsBar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
+  const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -192,6 +195,9 @@ export function ToolOptionsBar() {
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
     transformMode: options.transformMode,
+    lassoMode: options.lassoMode,
+    marqueeStyle: options.marqueeStyle,
+    selectionMode: options.selectionMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
@@ -438,7 +444,7 @@ export function ToolOptionsBar() {
             items={selectionModeToggleItems()}
             label="Selection mode"
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
-            value={options.selectionMode}
+            value={heldCombineMode ?? options.selectionMode}
           />
           {activeTool === 'marquee' ? (
             <ToggleGroup
@@ -579,8 +585,8 @@ export function ToolOptionsBar() {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
-              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
+              <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
               </Tooltip>

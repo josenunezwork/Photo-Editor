@@ -73,6 +73,9 @@ Modifiers while dragging:
 
 - **Shift** constrains to a square (or circle). It overrides the ratio preset.
 - **Alt/Option** draws from the centre instead of from the corner.
+- **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
+
+Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
 
 Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Drag** style.
@@ -99,9 +102,9 @@ and History before making another selection.
 The **Freehand / Polygon / Circle** toggle chooses the mode.
 
 - **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
-- **Polygon**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
-  the canvas also closes it once at least three points exist. **Esc** abandons the in-progress
-  polygon.
+- **Polygon**: click to place each corner. **Enter** closes the shape once it has three corners; a double-click on
+  the canvas also closes it once at least three points exist. Hold **Shift** to snap the next edge to 45°.
+  **Backspace** removes the last corner; **Esc** abandons the in-progress polygon.
 - **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
   it becomes a selection.
 
@@ -181,8 +184,8 @@ Because the arithmetic runs on fractional coverage, the modes behave sensibly on
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
 the lower of the two.
 
-When there is no current selection, **Add** and **Intersect** behave like **New**, and **Subtract** produces an
-empty selection.
+When there is no current selection, every mode behaves like **New** in the selection tools and in **Subject** and
+**Background**.
 
 The same four modes appear, with fuller labels, in three other places:
 
@@ -192,7 +195,9 @@ The same four modes appear, with fuller labels, in three other places:
   Layer Bounds from Selection", and so on).
 
 The mode stays where you leave it until you change it. With a selection already on the photo, holding
-**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click.
+**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click. The mode is set
+by the first click of a Polygon or Magnetic Lasso trace; keys pressed later in the trace do not change it.
+The mode buttons and the pointer show the mode in force while the keys are down.
 
 ## Feather and antialiasing
 
@@ -222,12 +227,10 @@ as `feather N px`, and what a stored selection carries when you save it.
 | **Select ▸ None** | **Cmd/Ctrl+D** | Clears the selection entirely (back to unrestricted). History: `Select none` |
 | **Select ▸ Invert** | **Shift+Cmd/Ctrl+I** | Replaces each value with `1 − value`. History: `Invert selection` |
 
-All three are disabled without an open document. The shortcuts are ignored while a text field has
-focus.
+All three are disabled without an open document, and **Invert** is off while nothing is selected. The
+shortcuts are ignored while a text field has focus.
 
-Invert is a literal per-pixel inversion, with no special case for the empty state. Inverting when
-nothing is selected produces an *empty* selection, not a full one; inverting a full **Select All**
-produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
+Inverting a full **Select All** produces an *empty* selection. A plain click with Marquee or Lasso lets it go. See [What can go wrong](#what-can-go-wrong).
 
 ### Feather…, Grow…, Shrink…, Border…
 
@@ -608,11 +611,9 @@ sample."). A colour that matches nothing gives an empty selection.
 
 ## What can go wrong
 
-**"I inverted and now nothing paints."** Invert is a literal `1 − value` with no empty-state special
-case. Inverting when nothing is selected, or inverting a full **Select All**, leaves an *empty*
-selection: every pixel at 0. The status bar reads "No selection" because the bounds are empty, but
-paint strokes are still being multiplied by zero, so nothing appears. Press **Cmd/Ctrl+D**
-(**Select ▸ None**) to clear the mask completely and restore unrestricted editing.
+**"I inverted and now nothing paints."** Inverting a full **Select All** leaves an *empty* selection:
+every pixel at 0, so edits change nothing. The note at the bottom of the canvas says so. Click the photo
+with Marquee or Lasso, or press **Cmd/Ctrl+D** (**Select ▸ None**), to clear it.
 
 **The Magic Wand does nothing when I click.** The wand needs an active, unlocked **raster** layer,
 even in **Merged** mode. If the active layer is a group, an adjustment layer, or locked, the click is

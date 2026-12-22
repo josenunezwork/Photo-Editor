@@ -4,6 +4,7 @@ import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
+  drawSelectionCarryReadout,
   pointerSizeReadoutPlacement,
   snapScreenCoordToDeviceHalfPixel,
 } from './selectionDragOverlay';
@@ -83,6 +84,12 @@ describe('selectionDragOverlay', () => {
     // Readout is placed right beside cursorScreen (70, 50), not at bottom-right (220, 150).
     expect(Number(textCall?.[2])).toBeLessThan(120);
     expect(Number(textCall?.[3])).toBeLessThan(100);
+  });
+
+  it('names where a carried selection would land', () => {
+    const { calls, context } = createMockContext();
+    drawSelectionCarryReadout(context, { x: 140, y: 0 }, { x: 70, y: 50 }, { width: 800, height: 600 });
+    expect(calls.find(([name]) => name === 'fillText')?.[1]).toBe('x 140, y 0');
   });
 
   it('clips an off-edge Ellipse Marquee to document bounds instead of squashing its radii', () => {
@@ -165,6 +172,20 @@ describe('selectionDragOverlay', () => {
       mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
       canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK,
     }))).toBe('#1f1f22');
+  });
+
+  it('cases the live Magnetic Lasso path in both states, so it reads on a photo of its own colour', () => {
+    for (const livePathFallback of [false, true]) {
+      const { context } = createMockContext();
+      const strokes: string[] = [];
+      (context.stroke as ReturnType<typeof vi.fn>).mockImplementation(() => { strokes.push(String(context.strokeStyle)); });
+      drawMagneticLassoDragOverlay(context, {
+        type: 'magneticLasso', anchors: [{ x: 10, y: 10 }], cursor: { x: 60, y: 40 }, segments: [],
+        livePath: [{ x: 10, y: 10 }, { x: 60, y: 40 }], livePathFallback,
+      }, { toScreen: (p) => p, canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK });
+      expect(strokes).toHaveLength(2);
+      expect(strokes[0]).toBe('rgba(14,14,16,0.8)');
+    }
   });
 
   it('draws every selection drag in one ink per appearance', () => {

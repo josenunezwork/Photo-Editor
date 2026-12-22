@@ -496,6 +496,10 @@ without an image is left alone.
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Quick mask | Shift+Q |
 | Switch an active Marquee between rectangle and ellipse | M |
+| Add to, subtract from or intersect a selection | Shift+drag / Alt+drag / Shift+Alt+drag |
+| Draw a marquee with equal sides, or from its center | Shift+drag / Alt+drag |
+| Move a marquee or lasso outline while drawing it | Space+drag |
+| Snap a Polygon Lasso edge to 45° | Shift+click |
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
