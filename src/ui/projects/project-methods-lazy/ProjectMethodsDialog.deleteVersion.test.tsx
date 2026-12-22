@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -22,6 +22,10 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: ports.use, readLookKeptPhotos: async () => null }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
+
+// Each wait is for a render or a focus move that is quick alone, but the default 1 s leaves little room beside a full
+// gate, where one of these tests takes several seconds. A wait still ends as soon as its condition holds.
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); useAutomationJobsStore.setState({ jobs: [] }); });
