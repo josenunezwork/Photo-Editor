@@ -73,7 +73,7 @@ const UI = {
   statePaused: 'Paused',
   stateStopped: 'Stopped',
   stateMissing: 'Missing',
-  statQueued: 'Not kept yet',
+  statQueued: 'Not saved yet',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
@@ -162,8 +162,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       }).map(item => item.documentId));
       recordKeptFiles(stale.size === 0 ? project : { ...project, documents: project.documents.filter(ref => !stale.has(ref.id)) }, written);
     },
-    async runLook(documentIds) {
-      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+    async runLook(documentIds, watching) {
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
         import('@/lib/library/projectPhotoPrepStore'),
@@ -179,25 +179,40 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       if (!newIds) return 'not-turned-on';
       // The person already ran the look on all of them: nothing starts, and their kept files are still written.
       if (!candidates.some(id => newIds.has(id))) return 'started';
+      const identity = await watchedFolderIdentity(grantId);
       const gate = await unattendedStart({
-        project: projectKey(project), startedBy: 'watch-folder', identity: await watchedFolderIdentity(grantId),
+        project: projectKey(project), startedBy: 'watch-folder', identity,
         targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
       });
       if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
       const ids = gate.targets;
+      if (!watching()) return 'not-turned-on';
+      // Reading the photos can take minutes: a pause or an untick meanwhile stops it, and no run starts.
+      let halted = false;
+      const halt = () => {
+        halted = true;
+        const reading = projectMethodRunStart(projectId);
+        if (reading?.state === 'reading') reading.controller.abort();
+      };
       // On this device, drafts to review: the reason a run nobody started cannot send or pay.
       const outcome = await startProjectMethodRun(projectId, ids.length, async (progress, signal) => {
-        const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, progress, {
+        const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, (done) => { if (watching()) progress(done); else halt(); }, {
           browserOnly: true,
           reviewDrafts: true,
           ...(entry.markLearningDocumentIds?.length ? { markLearningDocumentIds: entry.markLearningDocumentIds } : {}),
           ...(entry.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
         }, signal, readValidPhotoPreps, ensureReadPermission);
+        if (!await readUnattended(projectKey(project), identity) || !watching()) halt();
         signal.throwIfAborted();
         const result = await submit(submission);
         if (result.status === 'conflict') throw new Error('conflict');
         return { jobId: result.job.id, unreadable };
       });
+      // The photos wait as they were; the page shows no failure for a run the person stopped themselves.
+      if (outcome && outcome.state !== 'submitted' && halted) {
+        consumeProjectMethodRunStart(projectId, outcome);
+        return 'not-turned-on';
+      }
       if (outcome?.state === 'submitted') {
         await bindUnattendedRun({
           project: projectKey(project), jobId: outcome.jobId, lookMethodId: methodId, lookContentDigest: entry.version.contentDigest,
@@ -450,6 +465,10 @@ function HotFolderPanelBody({ folders, project, opener }: {
   // from before the app closed shows too: nothing watches it until the person starts it, and that must not be silent.
   const headerShown = !opener || status.kind !== 'off' || saved !== null;
 
+  // A folder that could not be opened, or whose record could not be read, says nothing about its photos.
+  const countsUnknown = status.kind === 'paused' && status.queued + status.done + status.failed === 0
+    && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
+
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
   const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
 
@@ -561,7 +580,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   </div>
                 </section>
 
-                <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
+                {countsUnknown ? null : <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
                   <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.activityHeading}</h3>
                   {status.queued + status.done + status.failed === 0 ? (
                     <p className="text-[12px] leading-5 text-muted">{COPY.noPhotosYet}</p>
@@ -575,7 +594,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   />}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
                   <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
-                </section>
+                </section>}
 
                 {activeAlert ? (
                   <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">

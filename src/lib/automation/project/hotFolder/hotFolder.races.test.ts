@@ -170,6 +170,75 @@ describe('hotFolder — real race defects on pause during start / runLook', () =
   });
 });
 
+describe('hotFolder — a watcher that ends without a word', () => {
+  const quiet = (fake: FakeWatchFolder, extra: Partial<HotFolderDeps> = {}) => {
+    const checks: (() => void)[] = [];
+    const passes: (() => void)[] = [];
+    const queue = (list: (() => void)[]) => (run: () => void) => {
+      list.push(run);
+      return () => { const at = list.indexOf(run); if (at >= 0) list.splice(at, 1); };
+    };
+    const added: string[] = [];
+    const hf = createHotFolder(config(), {
+      folders: fake.asSection(),
+      isIngestable: name => name.endsWith('.jpg'),
+      addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
+      runLook: async () => 'not-turned-on',
+      photoHead: () => 'h1',
+      exportPhoto: async () => null,
+      schedule: queue(passes),
+      scheduleCheck: queue(checks),
+      ...extra,
+    });
+    const passNow = async () => { while (passes.length > 0) { passes.shift()!(); await hf.idle(); } };
+    return { hf, checks, added, passNow };
+  };
+
+  it('starts watching again at the next check and picks up what arrived meanwhile', async () => {
+    const fake = new FakeWatchFolder();
+    const { hf, checks, added, passNow } = quiet(fake);
+    await hf.start();
+    await passNow();
+    // The system's watcher closed itself, then a photo arrived; nothing reported either.
+    fake.watching = false;
+    fake.addFile('late.jpg', new Uint8Array([1]), 1_000);
+    checks.shift()!();
+    await vi.waitFor(() => expect(checks).toHaveLength(1));
+    await hf.idle();
+    await passNow();
+    expect(fake.watching).toBe(true);
+    expect(added).toEqual(['late.jpg']);
+  });
+
+  it('stops saying it watches once the folder is gone, and checks no more', async () => {
+    const fake = new FakeWatchFolder();
+    const section = fake.asSection();
+    let gone = false;
+    const { hf, checks, passNow } = quiet(fake, {
+      folders: { ...section, watch: async request => (gone ? { ok: false, code: 'gone' } : section.watch(request)) },
+    });
+    await hf.start();
+    await passNow();
+    gone = true;
+    checks.shift()!();
+    await vi.waitFor(() => expect(hf.status()).toMatchObject({ kind: 'paused', reason: 'gone' }));
+    expect(checks).toHaveLength(0);
+  });
+
+  it('a pause ends the checks, and tells a run still getting ready', async () => {
+    const fake = new FakeWatchFolder();
+    fake.addFile('shoe.jpg', new Uint8Array([1]), 1_000);
+    let watching = null as (() => boolean) | null;
+    const { hf, checks, passNow } = quiet(fake, { runLook: async (_ids, still) => { watching = still; return 'not-turned-on'; } });
+    await hf.start();
+    await passNow();
+    expect(watching!()).toBe(true);
+    await hf.pause();
+    expect(watching!()).toBe(false);
+    expect(checks).toHaveLength(0);
+  });
+});
+
 describe('hotFolder — uncovered output-name edge cases', () => {
   it('accepts trimmed Unicode output names and rejects whitespace-only and Windows reserved device names', () => {
     expect(hotFolderOutputName('  Édits 2026  ')).toBe('Édits 2026');

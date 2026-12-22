@@ -40,9 +40,12 @@ export const HOT_FOLDER_COPY = {
   /** Without the person's tick, while saved Looks load, or when the running Look is no longer saved: never a raw id. */
   watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   noPhotosYet: 'No photos from this folder yet.',
-  /** `queued` counts every photo without a kept result, most of them waiting on the person, so it is never called a queue. */
+  /**
+   * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
+   * kept already (while paused, or when a write failed), so it is not called "not kept" either.
+   */
   counts: (queued: number, done: number, failed: number) => [
-    `${queued} not kept yet`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
+    `${queued} not saved yet`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'

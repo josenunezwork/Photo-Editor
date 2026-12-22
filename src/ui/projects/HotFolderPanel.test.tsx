@@ -35,6 +35,10 @@ const fake = vi.hoisted(() => ({
   newIds: [] as string[],
   submissionPolicies: [] as unknown[],
   recheck: vi.fn(),
+  controller: new AbortController(),
+  consume: vi.fn(),
+  /** Runs while the photos of a run are being read. */
+  whileReading: async (): Promise<void> => undefined,
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ folders: { pick: fake.pick } }),
@@ -53,10 +57,15 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: () => fake.read(),
   projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
     fake.submissionPolicies.push(policy);
+    await fake.whileReading();
     return { submission: { ids, policy }, unreadable: [] };
   },
-  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
-    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
+  projectMethodRunStart: () => ({ state: 'reading', controller: fake.controller }),
+  consumeProjectMethodRunStart: fake.consume,
+  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) => {
+    fake.controller = new AbortController();
+    try { return { state: 'submitted', ...await run(() => undefined, fake.controller.signal) }; } catch { return { state: fake.controller.signal.aborted ? 'stopped' : 'failed' }; }
+  },
 }));
 vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
 vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
@@ -101,6 +110,7 @@ const describedText = (element: HTMLElement): string =>
 
 afterEach(() => {
   cleanup(); fake.running = null; fake.switchOn.mockClear(); fake.pick.mockReset(); fake.recheck.mockClear();
+  fake.consume.mockClear(); fake.whileReading = async () => undefined;
   fake.projects = []; fake.newIds = []; fake.submissionPolicies = [];
   stopWatchRuntimeForTests(); fake.libraryListeners.clear(); resetReshotsForTests();
   resetProjectRecordHandleForTests(); vi.unstubAllGlobals();
@@ -353,8 +363,8 @@ describe('HotFolderPanel', () => {
     const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
-    for (const label of ['Not kept yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
-    expect(activity.textContent).toContain('3 not kept yet · 12 kept and saved · 1 could not be added');
+    for (const label of ['Not saved yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
+    expect(activity.textContent).toContain('3 not saved yet · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
   });
 
@@ -362,7 +372,14 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'watching', ...counts });
     await openRunningPanel(COPY.launchWatching);
     expect(screen.getByText(COPY.noPhotosYet)).toBeTruthy();
-    expect(screen.queryByText('Not kept yet')).toBeNull();
+    expect(screen.queryByText('Not saved yet')).toBeNull();
+  });
+
+  it.each(['gone', 'failed', 'ledger-damaged'])('does not claim there are no photos when the folder could not be read: %s', async (reason) => {
+    runAs({ kind: 'paused', reason, ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.queryByText(COPY.noPhotosYet)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
   });
 
   it('enables Start Watching once a folder is chosen and starts watching on click', async () => {
@@ -476,20 +493,20 @@ describe('a watched folder\'s run', () => {
   });
 
   it('starts nothing for 20 arrivals without the tick', async () => {
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).toHaveBeenCalledTimes(0);
     expect(await events('run-started')).toHaveLength(0);
   });
 
   it('starts nothing when only another folder is ticked', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g2'), true);
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).toHaveBeenCalledTimes(0);
   });
 
   it('with the tick, submits the 20 once as device-only drafts and records the run and its limits', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).toHaveBeenCalledTimes(1);
     expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids);
     expect(fake.submissionPolicies).toEqual([expect.objectContaining({ browserOnly: true, reviewDrafts: true })]);
@@ -501,19 +518,36 @@ describe('a watched folder\'s run', () => {
   it('with the tick, a model check that fails starts nothing and the photos keep waiting', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).not.toHaveBeenCalled();
     expect(objectModelOnDevice).not.toHaveBeenCalled();
+  });
+
+  it('submits nothing when the person pauses while the photos are being read, and shows no failure', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    let watching = true;
+    fake.whileReading = async () => { watching = false; };
+    expect(await deps().runLook(ids, () => watching)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
+    expect(await events('run-started')).toHaveLength(0);
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('submits nothing when the person unticks while the photos are being read', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    fake.whileReading = async () => { await setUnattended(KEY, await watchedFolderIdentity('g1'), false); };
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('runs only the photos without a result and answers started when none are new', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     fake.newIds = ids.slice(0, 5);
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids.slice(0, 5));
     fake.newIds = [];
     submit.mockClear();
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).not.toHaveBeenCalled();
   });
 });
