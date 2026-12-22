@@ -23,6 +23,10 @@ const fake = vi.hoisted(() => ({
   projects: [] as unknown[],
   newIds: [] as string[],
   policies: [] as unknown[],
+  controller: new AbortController(),
+  consume: vi.fn(),
+  /** Runs while the photos of a run are being read; `read` says one more photo was read. */
+  whileReading: async (_read: () => void, _signal: AbortSignal): Promise<void> => undefined,
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ background: { hold: vi.fn(), release: vi.fn() }, login: fake.login }),
@@ -43,12 +47,18 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
     if (fake.failRead) throw new Error('read failed');
     return { methods: fake.looks };
   },
-  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
+  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, progress: (done: number) => void, policy: unknown, signal: AbortSignal) => {
     fake.policies.push(policy);
+    await fake.whileReading(() => progress(1), signal);
     return { submission: { ids, policy }, unreadable: [] };
   },
-  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
-    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
+  projectMethodRunStart: () => ({ state: 'reading', controller: fake.controller }),
+  consumeProjectMethodRunStart: fake.consume,
+  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) => {
+    const controller = new AbortController();
+    fake.controller = controller;
+    try { return { state: 'submitted', ...await run(() => undefined, controller.signal) }; } catch { return { state: controller.signal.aborted ? 'stopped' : 'failed' }; }
+  },
 }));
 vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
 vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
@@ -67,6 +77,7 @@ const LOOK_DIGEST = 'a'.repeat(64);
 const SAVED_LOOK = { methodId: 'look-1', name: 'Clean White', versions: [{ version: { contentDigest: LOOK_DIGEST, definition: {} }, proof: {}, stale: false }] };
 let databaseSeq = 0;
 const tickSchedule = async () => { await setUnattended(KEY, await scheduleIdentity(KEY), true); };
+const untickSchedule = async () => { await setUnattended(KEY, await scheduleIdentity(KEY), false); };
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 const AT = new Date(2030, 0, 2, 9, 30).getTime();
 
@@ -96,6 +107,8 @@ beforeEach(async () => {
   fake.projects = [];
   fake.newIds = [];
   fake.policies = [];
+  fake.consume.mockClear();
+  fake.whileReading = async () => undefined;
   localStorage.clear();
   fake.scheduler.schedule.mockClear();
   fake.scheduler.cancel.mockClear();
@@ -392,6 +405,53 @@ describe('a scheduled run', () => {
     const started = (await projectRecord().readEventsOfType(KEY, 'run-started')).rows;
     expect(started).toEqual([expect.objectContaining({ actor: 'run', jobId: 'job-s', startedBy: 'schedule', targetCount: 2 })]);
     expect((await projectRecord().readRunBinding('job-s')).row?.limits).toEqual({ startedBy: 'schedule', leavesDevice: false, spendCeilingMicros: 0 });
+  });
+
+  it('submits nothing when the person unticks while the photos are being read, and shows no failure', async () => {
+    await tickSchedule();
+    fake.whileReading = untickSchedule;
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(fake.submit).not.toHaveBeenCalled();
+    expect((await projectRecord().readEventsOfType(KEY, 'run-started')).rows).toEqual([]);
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('stops reading at the next photo once unticked, not only at the end', async () => {
+    await tickSchedule();
+    let stopped = false;
+    fake.whileReading = async (read, signal) => {
+      await untickSchedule();
+      read();
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+      stopped = true;
+    };
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(stopped).toBe(true);
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('cancels when unticked after the run came due but before its photos are read', async () => {
+    await tickSchedule();
+    vi.mocked(lookNeedsObjectModel).mockImplementationOnce(async () => { await untickSchedule(); return false; });
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(fake.policies).toEqual([]);
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('a run already submitted carries on when the person unticks then', async () => {
+    await tickSchedule();
+    fake.submit.mockImplementationOnce(async () => { await untickSchedule(); return { status: 'created', job: { id: 'job-s' } }; });
+    expect(await startScheduledRun(entry)).toBe('started');
+    expect(fake.consume).not.toHaveBeenCalled();
+    expect((await projectRecord().readEventsOfType(KEY, 'run-started')).rows).toHaveLength(1);
+  });
+
+  it('a tick that can no longer be read starts nothing and is a failure, not the person\'s choice', async () => {
+    await tickSchedule();
+    fake.whileReading = async () => { vi.spyOn(projectRecord(), 'readEventsOfType').mockRejectedValue(new Error('no read')); };
+    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(fake.submit).not.toHaveBeenCalled();
+    expect(fake.consume).not.toHaveBeenCalled();
   });
 
   it('with the tick, a model check that fails starts nothing and never rejects', async () => {

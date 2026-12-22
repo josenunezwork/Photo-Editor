@@ -39,7 +39,7 @@ import {
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
+import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
@@ -94,11 +94,18 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
   }
 }
 
-/** The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use. */
+/**
+ * The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use.
+ * Taking the tick away before the run is submitted cancels it: reading the photos can take minutes.
+ */
 export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
   const submit = latestSubmit;
-  if (!submit) return 'failed';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+  const due = currentProject(entry.projectId);
+  if (!submit || !due) return 'failed';
+  const identity = await scheduleIdentity(projectKey(due));
+  const tick = () => readUnattendedTick(projectKey(due), identity);
+  const wasOn = await tick() === 'on';
+  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
     import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
     import('@/lib/library/projectPhotoPrepStore'),
@@ -107,29 +114,52 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const project = currentProject(entry.projectId);
   const saved = await readSavedProjectMethods(entry.projectId);
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
-  if (!project || !latest || latest.stale) return 'failed';
+  if (!project || project.createdAt !== due.createdAt || !latest || latest.stale) return 'failed';
   const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
   if (!newIds) return 'failed';
   const gate = await unattendedStart({
-    project: projectKey(project), startedBy: 'schedule', identity: await scheduleIdentity(projectKey(project)),
+    project: projectKey(project), startedBy: 'schedule', identity,
     targets: project.documents.map(ref => ref.id), newTargets: newIds, modelOnDevice: await lookModelReady(latest.version.definition),
   });
-  if (!gate.ok) { refusals.set(entry.id, gate.why); return 'failed'; }
+  if (!gate.ok) {
+    if (gate.why === 'not-turned-on' && wasOn && await tick() === 'off') return 'cancelled';
+    refusals.set(entry.id, gate.why);
+    return 'failed';
+  }
   refusals.delete(entry.id);
   const ids = gate.targets;
   // Device only: a schedule approves nothing, so a Look that would need a paid or cloud step is not started.
+  let withdrawn = false;
   const outcome = await startProjectMethodRun(entry.projectId, ids.length, async (progress, signal) => {
-    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, progress, {
+    // This run's own controller, taken now: a check that ends late must never stop a later run of the project.
+    const reading = projectMethodRunStart(entry.projectId);
+    const withdraw = () => { withdrawn = true; if (reading?.state === 'reading') reading.controller.abort(); };
+    let checking = false;
+    const checkTick = async () => {
+      if (checking) return;
+      checking = true;
+      if (await tick() === 'off') withdraw();
+      checking = false;
+    };
+    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, (done) => { progress(done); void checkTick(); }, {
       browserOnly: true,
       reviewDrafts: true,
       ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
       ...(latest.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
     }, signal, readValidPhotoPreps, ensureReadPermission);
+    const now = await tick();
+    if (now === 'off') withdraw();
     signal.throwIfAborted();
+    if (now !== 'on') throw new Error('The tick could not be read.');
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };
   });
+  // Stopped by the person, here or with the run's own Stop: not a failure. The page shows nothing for a run they unticked.
+  if (outcome?.state === 'stopped') {
+    if (withdrawn) consumeProjectMethodRunStart(entry.projectId, outcome);
+    return 'cancelled';
+  }
   if (outcome?.state === 'submitted') {
     await bindUnattendedRun({
       project: projectKey(project), jobId: outcome.jobId, lookMethodId: entry.methodId, lookContentDigest: latest.version.contentDigest,

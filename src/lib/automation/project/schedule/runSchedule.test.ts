@@ -155,6 +155,21 @@ describe('run scheduler', () => {
     expect(t.states()).toEqual(['r1:not-started']);
   });
 
+  it('drops a run the person withdrew while it was starting, and reports no outcome for it', async () => {
+    const t = setup({ result: 'cancelled' });
+    const onOutcome = vi.fn();
+    const scheduler = createRunScheduler({ ...t.deps, onOutcome });
+    scheduler.schedule(input(T0 + 1000));
+    scheduler.schedule(input(T0 + HOUR));
+    t.setClock(T0 + 2000);
+    await scheduler.wake();
+    expect(t.states()).toEqual(['r2:waiting']);
+    expect(t.log).toEqual(['hold', 'start:r1', 'release']);
+    expect(onOutcome).not.toHaveBeenCalled();
+    await scheduler.wake();
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
+  });
+
   it('still starts when the shell offers no hold, and when taking the hold fails', async () => {
     const none = setup({ noHold: true });
     none.scheduler.schedule(input(T0 + 1000));
