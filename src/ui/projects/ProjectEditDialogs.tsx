@@ -13,7 +13,8 @@ import { projectPhotoIsStale } from './projectDocumentLinkage';
 import { projectEditorSession } from './projectEditorSession';
 import { saveProjectEdit } from './saveProjectEdit';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
-import { SECONDARY } from './projectButtonStyles';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 export type ProjectExportChoice = 'edited' | 'originals' | null;
 
@@ -42,18 +43,20 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
     } catch (error) { setMessage(projectLinkedFailureMessage(error)); }
     finally { setBusy(false); }
   };
-  return <Dialog open icon={Save} title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <div className="grid gap-2 text-[13px]">
+  return <Dialog open icon={Save} title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}
+    footer={<>
+      <button type="button" className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} aria-disabled={busy || undefined} onClick={() => { if (!busy) onClose(); }}>{COPY.close}</button>
+      <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(busy && !stale) || undefined} disabled={stale || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { if (!busy) void save(); }}>{COPY.save}</button>
+    </>}>
+    <div className="mt-3 grid gap-2 text-[12px] leading-5 text-secondary">
       <Select label={COPY.saveTitle} value={fidelity} disabled={busy} onChange={value => setFidelity(value as SnapshotFidelity)}
         options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
-      {fidelity === 'flattened' ? COPY.renderedMeaning : COPY.saveMeaning}
+      {fidelity === 'flattened' ? COPY.renderedMeaning : null}
     </div>
     {stale && photo ? <div className="mt-3"><ProjectPhotoConflictNotice actions={actions} project={freshProject}
       photo={photo} document={currentSession?.document ?? null} tabId={currentSession?.tabId ?? null} busy={busy}
       forced={stale} onSaveAsNew={head => { void save(head); }} onReloaded={onClose} /></div> : null}
     {message && !isProjectPhotoConflictMessage(message) ? <p role="status" className="mt-3 text-[12px]">{message}</p> : null}
-    <div className="mt-4 flex gap-2"><button type="button" className={SECONDARY} aria-disabled={(busy && !stale) || undefined} disabled={stale || (message === COPY.saved || message === COPY.alreadySaved)} onClick={() => { if (!busy) void save(); }}>{COPY.save}</button>
-      <button type="button" className={SECONDARY} aria-disabled={busy || undefined} onClick={() => { if (!busy) onClose(); }}>{COPY.close}</button></div>
   </Dialog>;
 }
 
@@ -66,10 +69,11 @@ export function useProjectExportChoice(projectId: string) {
   return {
     showing: open,
     choose: () => new Promise<ProjectExportChoice>(resolve => { pending.current?.(null); pending.current = resolve; setOpen(true); }),
-    dialog: open ? <Dialog open icon={Download} title={COPY.exportTitle} description={COPY.exportMeaning} onOpenChange={shown => { if (!shown) settle(null); }}>
-      <div className="flex flex-wrap gap-2 pt-3"><button type="button" className={SECONDARY} onClick={() => settle('edited')}>{COPY.exportEdited}</button>
-        <button type="button" className={SECONDARY} onClick={() => settle('originals')}>{COPY.exportOriginals}</button>
-        <button type="button" className={SECONDARY} onClick={() => settle(null)}>{COPY.cancel}</button></div>
-    </Dialog> : null,
+    dialog: open ? <Dialog open icon={Download} title={COPY.exportTitle} description={COPY.exportMeaning} onOpenChange={shown => { if (!shown) settle(null); }}
+      footer={<>
+        <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => settle(null)}>{COPY.cancel}</button>
+        <button type="button" className={BUTTON_SECONDARY_LARGE} onClick={() => settle('originals')}>{COPY.exportOriginals}</button>
+        <button type="button" className={BUTTON_SECONDARY_LARGE} onClick={() => settle('edited')}>{COPY.exportEdited}</button>
+      </>}>{null}</Dialog> : null,
   };
 }

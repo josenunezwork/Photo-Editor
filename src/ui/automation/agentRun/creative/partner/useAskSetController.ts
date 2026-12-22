@@ -13,6 +13,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetPreparedCount, askSetToneSummary } from './askSetProgress';
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
+import { ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
@@ -695,6 +696,13 @@ export function useAskSetController(options: {
     return state.projects.find(item => item.id === sample.projectId)?.documents
       .filter(ref => ref.source.kind !== 'placeholder' && covered.has(ref.id)).length ?? 0;
   });
+
+  // The sample's own line follows a photo that leaves the project, or comes back, as the button beside it does.
+  useEffect(() => {
+    if (sample?.saidTotal === undefined || sample.saidTotal === sampleOthers + 1) return;
+    sample.reply(ASK_SET_SCOPE_COPY.sampleReply(sampleOthers + 1), true);
+    setSample({ ...sample, saidTotal: sampleOthers + 1 });
+  }, [sample, sampleOthers, setSample]);
 
   /**
    * "Do the Other N": the sampled request on every photo it covered, the sample included, with the words given to the

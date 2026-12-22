@@ -489,7 +489,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
             </li>)}
           </ul> : null}
         </div>}
-        <input accept=".json,application/json" className="sr-only" data-brand-kit-file-input="true"
+        <input accept=".json,application/json" className="hidden" data-brand-kit-file-input="true"
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
       </div>
     </Dialog>

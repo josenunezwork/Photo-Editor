@@ -188,6 +188,8 @@ export function GradientLineOverlay({
   };
   const addStop = (event: MouseEvent) => {
     event.stopPropagation();
+    // The second click of a double-click would stack another stop on the one just added.
+    if (event.detail > 1) return;
     const offset = Math.round(along(gradientOffsetAt(screen, shape, localPoint(event)).offset) * 1000) / 1000;
     // The color the ramp already shows there, so adding a stop changes nothing until it is edited.
     const { a, b, g, r } = sampleGradientStops(optionStops, offset, options.gradientBlendSpace);

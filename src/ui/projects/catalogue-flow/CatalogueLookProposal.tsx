@@ -652,14 +652,14 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
       {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
-          when they arrive. */}
-      {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
+          when they arrive. Waiting for the download's answer there are none to come, and a held line reads as a hole. */}
+      {nothingToShow ? null : <div className={`flex ${waitsForModel ? '' : 'min-h-[18px]'} min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`} data-catalogue-look-proposal-summary-line>
         {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
         {chips.canUndo ? <button className={TEXT_LINK} data-catalogue-look-undo
           {...busyRefusal(holdAdjust, () => proposal.undoChange(), adjustReason)} type="button">{COPY.undoChange}</button> : null}
       </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
-      <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
+      <div className={`flex ${waitsForModel ? '' : 'min-h-4'} flex-wrap items-baseline gap-x-3 text-[11px] text-secondary`}>
         <p className="empty:-mr-3">{message}</p>
         <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
         {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}

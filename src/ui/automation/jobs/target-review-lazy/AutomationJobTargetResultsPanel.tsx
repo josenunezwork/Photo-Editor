@@ -169,7 +169,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring flex flex-col rounded has-[table]:min-h-0" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
+      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} initialViewMode={viewMode} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
     </div> : page ? <div className="flex flex-col gap-2 has-[table]:min-h-0" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
@@ -238,10 +238,10 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     onCloseReview={onCloseReview}
                   />
                 ) : <TargetResultsTable rows={page.rows} />}
-              <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
+              {page.pageCount > 1 ? <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
                 <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{copy.previous}</button>
                 <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{copy.next}</button>
-              </nav>
+              </nav> : null}
     </div> : null}
   </>;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { COMMAND_LINE_COPY as COPY } from './commandLineCopy';
 import { COMMAND_LINE_RUN_TEXT } from './commandLineText';
 
@@ -72,7 +73,7 @@ export function CommandLineCard({ open, onClose, writeClipboard = defaultWriteCl
       footer={
         <div className="ml-auto flex shrink-0 items-center gap-2" data-command-line-footer="true">
           <button
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`}
             onClick={onClose}
             ref={doneRef}
             type="button"
@@ -96,7 +97,7 @@ export function CommandLineCard({ open, onClose, writeClipboard = defaultWriteCl
             </code>
             <div className="mt-2 flex items-center gap-2">
               <button
-                className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center gap-1.5 whitespace-nowrap`}
+                className={BUTTON_SECONDARY}
                 data-command-line-copy="true"
                 onClick={() => void handleCopy()}
                 type="button"

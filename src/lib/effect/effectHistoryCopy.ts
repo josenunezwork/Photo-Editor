@@ -6,11 +6,15 @@ import { effectParamDisplayLabel } from './effectParamLabels';
 export function effectParameterHistoryLabel(node: AdjustmentNode | null, parameterNames: readonly string[]): string {
   if (!node || !hasOp(node.type)) return 'Change effect parameter';
   const definition = getOpDefinition(node.type);
-  const labels = parameterNames.map((name) => {
-    const spec = definition.params.find((parameter) => parameter.name === name);
+  const specs = parameterNames.map((name) => definition.params.find((parameter) => parameter.name === name));
+  const labels = parameterNames.map((name, index) => {
+    const spec = specs[index];
     return spec ? effectParamDisplayLabel(node.type, spec) : name;
   });
-  return `${definition.label}: ${labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters'}`;
+  const changed = labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters';
+  // A graph named after its adjustment would say it twice ("Curves: Curves").
+  const isGraph = specs.length === 1 && specs[0]?.kind !== 'slider';
+  return isGraph && changed === definition.label ? `Change ${changed}` : `${definition.label}: ${changed}`;
 }
 
 /**

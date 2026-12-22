@@ -267,7 +267,7 @@ describe('StatusBar', () => {
     expect(pickerField.parentElement!.parentElement!.className).toContain('min-[1440px]:flex');
     const selectionField = expectStatusField('Selection bounds: 4 × 2 px, bounding box covers 4% of the canvas at x 1, y 2');
     expect(selectionField.parentElement!.parentElement!.className).toContain('min-[1440px]:flex');
-    expect(selectionField.parentElement!.parentElement!.className).toContain('max-w-[180px]');
+    expect(selectionField.parentElement!.parentElement!.className).toContain('max-w-[240px]');
 
     const initialMemoryLabel = documentMemoryStatusMeta(document, history).ariaLabel;
     expectStatusField(initialMemoryLabel);
