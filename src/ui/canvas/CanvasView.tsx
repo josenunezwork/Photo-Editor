@@ -9317,7 +9317,7 @@ export function CanvasView() {
     historyLabel?: string,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
-    const fitViewportOnSizeChange = operation.kind === 'scale-image';
+    const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
