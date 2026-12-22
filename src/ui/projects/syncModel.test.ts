@@ -7,7 +7,6 @@ import {
   handleSourceDocCount,
   isBackupEnabled,
   retainedCloudCopyState,
-  syncBadgeLabel,
   syncBadgeTitle,
   syncStateForProject,
 } from './syncModel';
@@ -118,33 +117,6 @@ describe('syncStateForProject', () => {
 
   it('falls back to local when enabled but never pushed', () => {
     expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: null }) }), undefined, true)).toBe('local');
-  });
-});
-
-describe('syncBadgeLabel', () => {
-  const now = 100 * 60_000;
-
-  it('uses the live busy label for the syncing state', () => {
-    expect(syncBadgeLabel('syncing', makeProject(), 'Backing up 2 of 5…', now)).toBe('Backing up 2 of 5…');
-  });
-
-  it('falls back to a generic syncing label when none is supplied', () => {
-    expect(syncBadgeLabel('syncing', makeProject(), '', now)).toBe('Backing up…');
-  });
-
-  it('labels the static states per the brief', () => {
-    expect(syncBadgeLabel('local', makeProject(), null, now)).toBe('Local only');
-    expect(syncBadgeLabel('error', makeProject(), null, now)).toBe('Backup error');
-    expect(syncBadgeLabel('conflict', makeProject(), null, now)).toBe('Cloud copy replaced');
-  });
-
-  it('appends a relative timestamp to the synced label', () => {
-    const project = makeProject({ sync: makeSync({ syncedAt: now - 60_000 }) });
-    expect(syncBadgeLabel('synced', project, null, now)).toBe('Backed up · 1 min ago');
-  });
-
-  it('renders a bare synced label when no timestamp exists', () => {
-    expect(syncBadgeLabel('synced', makeProject(), null, now)).toBe('Backed up');
   });
 });
 

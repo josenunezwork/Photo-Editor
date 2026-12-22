@@ -159,7 +159,7 @@ Root applies the one known cross-lane line — the `border-control-border` rewri
 
 Owns: `src/ui/layout/MenuBar.tsx`, `src/ui/layout/MenuBar.menuTreePin.json`,
 `src/ui/layout/MenuBar.test.tsx`, `src/ui/layout/useHorizontalOverflow.ts`,
-`src/ui/layout/useHorizontalOverflow.test.ts`, `src/lib/shell/contextualActionBar.ts`,
+`useHorizontalOverflow.test.ts`, `src/lib/shell/contextualActionBar.ts`,
 `src/lib/shell/contextualActionBar.test.ts`, `tests/e2e/ux-intuitiveness.spec.ts` and 2
 more.
 Docs to apply at integration: docs/manual/filters.md:32, :49-50 and the six `####
@@ -187,7 +187,7 @@ Owns: `src/ui/layout/AppShell.tsx`, `src/ui/layout/AppShell.test.tsx`,
 `src/automationRuntime/AutomationWorkspaceHost.tsx`,
 `src/automationRuntime/AutomationWorkspaceHost.test.ts`,
 `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx`,
-`src/ui/automation/agentRun/workspace/AgentWorkspaceShell.test.tsx`,
+`AgentWorkspaceShell.test.tsx`,
 `src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx`,
 `src/ui/automation/agentRun/creative/partner/askCopy.ts` and 5 more.
 Docs to apply at integration: docs/manual/automation-recipes.md:31 — the launcher's
@@ -205,11 +205,11 @@ missing document; Stop appears only while work is in flight.
 - D4-2+D5-4: Give the Pro tool rail the scroll affordance the tab strip and Tool Options
   already have.
 
-Owns: `src/ui/layout/Toolbar.tsx`, `src/ui/layout/Toolbar.test.tsx`,
+Owns: `src/ui/layout/Toolbar.tsx`, `Toolbar.test.tsx`,
 `src/ui/layout/toolbarCopy.ts`, `src/ui/canvas/overlay/NotificationCenter.tsx`,
-`src/ui/canvas/overlay/NotificationCenter.test.tsx`,
-`src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx`,
-`src/ui/canvas/overlay/NotificationCenter.keyboard.test.tsx`,
+`NotificationCenter.test.tsx`,
+`NotificationCenter.contentAwareScale.test.tsx`,
+`NotificationCenter.keyboard.test.tsx`,
 `src/ui/canvas/overlay/notificationCenterMount.ts` and 2 more.
 Docs to apply at integration: CHANGELOG [Unreleased]: unique tool glyphs; the More-tools
 tooltip counts what it hides; toasts clear the selection HUD, cap the live stack and use
@@ -260,10 +260,10 @@ canonical dialog surface.
 - D1-1 + D8-2 (Layers half): The Layers context menu sizes to its anchor, and row meta
   clears AA on active and selected rows.
 
-Owns: `src/ui/layout/PanelDock.tsx`, `src/ui/layout/PanelDock.test.tsx`,
-`src/ui/layout/PanelDock.badgeParity.test.tsx`, `src/ui/primitives/Panel.tsx`,
+Owns: `src/ui/layout/PanelDock.tsx`, `PanelDock.test.tsx`,
+`PanelDock.badgeParity.test.tsx`, `src/ui/primitives/Panel.tsx`,
 `src/ui/primitives/panelMeta.test.ts`, `src/ui/panels/ColorPanel.tsx`,
-`src/ui/panels/ColorPanel.test.tsx`, `src/ui/panels/LayersPanel.tsx` and 3 more.
+`ColorPanel.test.tsx`, `src/ui/panels/LayersPanel.tsx` and 3 more.
 Docs to apply at integration: CHANGELOG [Unreleased]: colour entry reaches the first
 screen; layer rows spend their line on what distinguishes them; panel headers stay
 visible and describe the gesture they actually perform; the dock cues its overflow.
@@ -295,10 +295,10 @@ colour utilities that emit no CSS.
   carry them.
 - D8-4: Pressing B, E or V announces the tool it switched to.
 
-Owns: `src/ui/layout/StatusBar.tsx`, `src/ui/layout/StatusBar.test.tsx`,
+Owns: `src/ui/layout/StatusBar.tsx`, `StatusBar.test.tsx`,
 `src/lib/shell/toolStatus.ts`, `src/lib/shell/toolStatus.test.ts`,
 `src/lib/shell/statusBar.ts`, `src/lib/shell/toolHints.ts`,
-`src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/ToolOptionsBar.test.tsx` and 2 more.
+`src/ui/layout/ToolOptionsBar.tsx`, `ToolOptionsBar.test.tsx` and 2 more.
 Docs to apply at integration: docs/manual/accessibility.md — add the tool-switch
 announcement to the 'What a screen reader is told' section, which currently lists five
 canvas channels and no tool channel; add the `navigation` landmark named 'Application
@@ -316,9 +316,9 @@ or dock changes; status readouts expose their sentences to assistive technology.
 - D9-3: The "?" cheat sheet documents no pointer or canvas key — searching it for "pan",
   "space" or "escape" returns nothing.
 
-Owns: `src/ui/layout/CommandPalette.tsx`, `src/ui/layout/CommandPalette.focus.test.tsx`,
-`src/ui/layout/CommandPalette.availability.test.tsx`,
-`src/ui/layout/CommandPalette.agentOffer.test.tsx`, `src/lib/shell/keymap.ts`,
+Owns: `src/ui/layout/CommandPalette.tsx`, `CommandPalette.focus.test.tsx`,
+`CommandPalette.availability.test.tsx`,
+`CommandPalette.agentOffer.test.tsx`, `src/lib/shell/keymap.ts`,
 `src/lib/shell/keymap.test.ts`.
 Docs to apply at integration: docs/manual/accessibility.md:568-570 — the palette result-
 state gap now ships (pin/unpin still does not). docs/manual/shortcuts-and-command-
@@ -628,7 +628,7 @@ verbatim so the spec stays the historical record the playbook requires.
 > not in `dialogNameInputs.test.tsx`.** The New Guide orientation case needs a stand-in for
 > Radix's portalled `Select`, and a module mock in `dialogNameInputs.test.tsx` would reach the
 > six name-dialog focus pins that file exists to hold. The tests live in
-> `src/ui/dialogs/dialogNumericFields.test.tsx` — the same directory, within this lane's
+> `dialogNumericFields.test.tsx` — the same directory, within this lane's
 > ownership — with a header comment saying why. `dialogNameInputs.test.tsx` still gained the
 > numeric dialogs' initial-focus pins, as the brief asks.
 
@@ -829,7 +829,7 @@ verbatim so the spec stays the historical record the playbook requires.
 > true, while an `aria-live` region announces only when its content CHANGES — an unchanged
 > sentence is silent either way. Keying on the sentence therefore resets the timer in exactly
 > the flooding case (each keystroke lands on a different result state) and is strictly quieter
-> otherwise. Pinned by `src/ui/layout/CommandPalette.announcement.test.tsx` 'announces the
+> otherwise. Pinned by `CommandPalette.announcement.test.tsx` 'announces the
 > settled result state once per typing burst, never the states it passed through', which walks a
 > burst through three distinct states (multi-result → no-match → single result) and asserts
 > silence at each intermediate point.

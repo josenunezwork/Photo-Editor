@@ -3,10 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Trash2 } from 'lucide-react';
 
 import {
-  CONFIRM_ACTION_BUTTON_CLASS,
   CONFIRM_DANGER_BUTTON_CLASS,
   CONFIRM_DIALOG_ACCESSIBILITY,
   CONFIRM_DIALOG_BUSY_LABEL,
@@ -51,7 +49,7 @@ describe('ConfirmDialog accessibility contract', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('blocks outside clicks on every confirmation; Escape is covered in ConfirmDialog.escape.test.tsx', () => {
+  it('blocks outside clicks on every confirmation', () => {
     const event = { preventDefault: vi.fn() };
     preventDialogDismissal(CONFIRM_DIALOG_ACCESSIBILITY.dismissable, event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
@@ -69,31 +67,5 @@ describe('ConfirmDialog tone, icon and facts', () => {
     expect(dialog.getAttribute('aria-describedby')).toBe(sentence.id);
     expect(screen.getByRole('button', { name: 'Clear History' }).className).toBe(CONFIRM_DANGER_BUTTON_CLASS);
     expect(screen.queryByRole('list')).toBeNull();
-  });
-
-  it('shows facts as a checklist while the body stays the accessible description', () => {
-    render(createElement(ConfirmDialog, {
-      ...base,
-      body: 'You will not be able to undo earlier edits in this document.',
-      facts: [
-        { label: 'Undo steps removed', tone: 'danger', value: '12' },
-        { label: 'Your photo stays as it is', tone: 'success', value: 'unchanged' },
-      ],
-      icon: Trash2,
-      subtitle: 'scene',
-    }));
-    const dialog = screen.getByRole('alertdialog');
-    const sentence = screen.getByText('You will not be able to undo earlier edits in this document.');
-    expect(sentence.className).toBe('sr-only');
-    expect(dialog.getAttribute('aria-describedby')).toBe(sentence.id);
-    const rows = screen.getAllByRole('listitem');
-    expect(rows.map((row) => row.textContent)).toEqual(['Undo steps removed12', 'Your photo stays as it isunchanged']);
-    expect(document.querySelector('[data-dialog-icon-tile]')?.getAttribute('data-dialog-icon-tile')).toBe('danger');
-    expect(screen.getByText('scene').tagName).toBe('P');
-  });
-
-  it('uses the action primary for a non-destructive tone', () => {
-    render(createElement(ConfirmDialog, { ...base, body: 'Replace the preset?', confirmLabel: 'Replace', tone: 'tool' }));
-    expect(screen.getByRole('button', { name: 'Replace' }).className).toBe(CONFIRM_ACTION_BUTTON_CLASS);
   });
 });

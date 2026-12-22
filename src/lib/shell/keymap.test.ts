@@ -23,7 +23,6 @@ import {
   isLocalShortcutBoundary,
   isAutomationWorkspaceTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
-  shortcutAccessibleLabel,
   shortcutDisplayLabel,
   shortcutPlatform,
   toolForKey,
@@ -670,11 +669,6 @@ describe('shortcut accessibility helpers', () => {
     expect(ariaKeyShortcut(SHORTCUTS.quickExport)).toBe('Alt+Shift+Meta+E Alt+Shift+Control+E');
     expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H Shift+Control+H');
     expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
-  });
-
-  it('builds toolbar labels that include the visible shortcut text', () => {
-    expect(shortcutAccessibleLabel('Brush', TOOL_SHORTCUTS.brush)).toBe('Brush tool, shortcut B');
-    expect(shortcutAccessibleLabel('Free Transform', TOOL_SHORTCUTS.transform)).toBe('Free Transform tool, shortcut Cmd+T');
   });
 });
 

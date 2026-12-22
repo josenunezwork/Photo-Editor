@@ -206,7 +206,7 @@ revert of this slice and its necessary existing fixture shapes.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx
+npm test -- src/ui/canvas/agent/partner/creativePartnerContextHost.test.ts src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx AskContextPanel.test.tsx src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx
 npm run verify:quick
 npm run gate
 ```

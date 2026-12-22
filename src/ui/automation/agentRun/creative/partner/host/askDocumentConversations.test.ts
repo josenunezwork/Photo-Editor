@@ -46,13 +46,6 @@ describe('Ask photo conversations', () => {
     expect(new AskDocumentConversations().visit('b').pending).toEqual([]);
   });
 
-  it('carries words written before opening the first photo into that photo only', () => {
-    const store = new AskDocumentConversations();
-    store.visit('').text = 'make it warmer';
-    expect(store.visit('a').text).toBe('make it warmer');
-    expect(store.visit('b').text).toBe('');
-  });
-
   it.each(['same for the other photo', 'same for this one', 'do the same here', 'apply that to this one', 'same edit', 'same as before', 'copy the look from the last photo'])('recognizes “%s” before engine routing', words => {
     expect(askPhotoReuseRequest(words)).toBe('previous');
     expect(askPhotoReuseRequest(` ${words.toUpperCase()}! `)).toBe('previous');

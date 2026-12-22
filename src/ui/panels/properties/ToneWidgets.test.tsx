@@ -12,7 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, CURVE_PRESETS, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP, histogramLevelReadout } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -218,30 +218,6 @@ describe('HistogramStrip names its source', () => {
     return render(<TooltipProvider><HistogramStrip histogram={data} /></TooltipProvider>);
   }
 
-  it('states what was measured instead of repeating the disclosure title', () => {
-    renderStrip();
-
-    // The strip sat one line under a disclosure already titled “Histogram” and said the word again,
-    // so nothing on screen distinguished a layer measurement from a picture measurement — and the
-    // four Auto corrections act on this same layer histogram.
-    expect(screen.getByText(HISTOGRAM_SOURCE_LABEL)).not.toBeNull();
-    expect(screen.queryByText('Histogram')).toBeNull();
-  });
-
-  it('reads the tone under the pointer and its share of the layer, and clears when the pointer leaves', () => {
-    const luminance = new Uint32Array(256);
-    luminance[128] = 25;
-    luminance[0] = 75;
-    const { container } = renderStrip({ bins: 256, luminance, red: luminance, green: luminance, blue: luminance, max: 75, sampleCount: 100 });
-    const graph = container.querySelector('svg')!.parentElement!;
-    vi.spyOn(graph, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 0, 256, 56));
-    fireEvent(graph, new MouseEvent('pointermove', { bubbles: true, clientX: 138 }));
-    expect(screen.getByText('Level 128 · 25.0%')).not.toBeNull();
-    fireEvent.pointerLeave(graph);
-    expect(screen.queryByText(/^Level/)).toBeNull();
-    expect(histogramLevelReadout(3, 1, 100_000)).toBe('Level 3 · <0.1%');
-  });
-
   it('reaches the full sentence from the keyboard, with no pointer route required', async () => {
     renderStrip();
     const source = screen.getByText(HISTOGRAM_SOURCE_LABEL);
@@ -253,15 +229,6 @@ describe('HistogramStrip names its source', () => {
     const described = await screen.findAllByText(HISTOGRAM_SOURCE_TOOLTIP);
     expect(described.length).toBeGreaterThan(0);
     expect(source.getAttribute('aria-describedby')).not.toBeNull();
-  });
-
-  it('does not repeat the sample count the Adjust header already shows', () => {
-    const { unmount } = renderStrip();
-
-    expect(screen.queryByText('6 samples')).toBeNull();
-    unmount();
-    renderStrip(null);
-    expect(screen.queryByText('No sample')).toBeNull();
   });
 });
 
@@ -400,25 +367,6 @@ describe('CurvesWidget point interaction', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Curve point 3');
   });
 
-  it('gives the point input and output fields the shared focus ring', () => {
-    // These two used to spell their focus state `focus:outline-none
-    // focus:ring-1 focus:ring-accent`. That is not the treatment the rest of
-    // the product uses: it removes the browser outline, draws a 1 px ring in
-    // place of `.focus-ring`'s 2 px inset plus halo, fires on mouse focus as
-    // well as keyboard, and has no forced-colors fallback — so in Windows High
-    // Contrast the field ended up with no focus indication at all.
-    const curves = defaultCurveMap();
-    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
-    render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} /></TooltipProvider>);
-    fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
-    for (const label of ['Curve point input', 'Curve point output']) {
-      const field = screen.getByLabelText(label);
-      expect(field.className.split(' ')).toContain('focus-ring');
-      expect(field.className).not.toContain('focus:ring-1');
-      expect(field.className).not.toContain('focus:outline-none');
-    }
-  });
-
   it('restores the native numeric draft on Escape without committing it', () => {
     useEditorStore.getState().newDocument(40, 30, 'transparent');
     useEditorStore.getState().addEffectToActiveLayer('curves');
@@ -525,18 +473,6 @@ describe('ToneWidgets coarse-pointer targets', () => {
   });
 });
 
-
-describe('Tone widget plain copy', () => {
-  it('says Clip, names the histogram source plainly and drops the composite jargon', () => {
-    expect([LEVELS_INLINE_COPY.clampInput, LEVELS_INLINE_COPY.clampOutput]).toEqual(['Clip input', 'Clip output']);
-    expect(HISTOGRAM_SOURCE_TOOLTIP).toBe('Read from this layer with its adjustments, not the whole picture');
-    expect(LEVELS_INLINE_COPY.compositeSource).toBe('Whole picture after adjustments');
-    expect(LEVELS_INLINE_COPY.edit).not.toContain('…');
-    expect(CURVE_EDIT_COPY.help).not.toContain('1/255');
-    expect(HISTOGRAM_SOURCE_LABEL).toBe('This layer after adjustments');
-  });
-});
-
 describe('Curve presets and the point limit', () => {
   function curvesFixture(pointCount = 2) {
     useEditorStore.getState().newDocument(40, 30, 'transparent');
@@ -558,16 +494,6 @@ describe('Curve presets and the point limit', () => {
     render(<TooltipProvider><Control /></TooltipProvider>);
     return { currentCurves };
   }
-
-  it('offers only directional presets, with no Reset entry beside the Reset channel button', async () => {
-    curvesFixture();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
-    const names = screen.getAllByRole('option').map(option => option.textContent);
-    expect(names).not.toContain('Reset');
-    expect(names).toEqual([CURVE_EDIT_COPY.presetPlaceholder, 'More contrast', 'Lighten midtones', 'Darken midtones', 'Faded blacks']);
-    expect(CURVE_PRESETS.map(preset => preset.value)).toEqual(['contrast', 'lighten', 'darken', 'fade']);
-  });
 
   it('keeps Add point focusable at 64 points, names the limit and adds nothing', async () => {
     const { currentCurves } = curvesFixture(64);

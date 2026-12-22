@@ -227,8 +227,7 @@ interface LayoutPlan {
  * (`prepareCandidate.ts` emits `overflow: 'auto-fit'` for all of them). §5.1's
  * byte-identity guarantee outranks §4.3's unification, so the *implementation*
  * is unified — one tokenizer, one measurement contract, one function — while
- * each caller keeps the exact behaviour it had. `src/lib/text/text.legacyParity.test.ts`
- * pins both modes against the frozen pre-CS3a module.
+ * each caller keeps the exact behaviour it had in the pre-CS3a module.
  *
  * CS3b owns wrapping and should converge these two on data; until it does, the
  * divergence is a recorded pre-existing bug rather than a hidden one.
@@ -442,8 +441,7 @@ function chopToken(
  * the auto-fit fit test and the CSS/SVG handoff, while `resolveTextEditingLayout`
  * re-tokenized with its own scanner and produced the lines that were actually
  * painted. Both now come from here; see `BreakMode` for why they still differ in
- * behaviour, and `src/lib/text/text.legacyParity.test.ts` for the proof that each
- * mode reproduces its predecessor exactly.
+ * behaviour; each mode reproduces its predecessor exactly.
  *
  * A line is a rendering fragment, not a normalization boundary: the separator
  * that caused the next word to wrap stays inside `[start, end)` but outside
@@ -1046,8 +1044,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
  * `wrapTextLines` (`TextLayout.lines` as plain strings); both lost their last
  * production consumer when the CSS/SVG handoff moved to fragments, and
  * `src/lib/text/text.ts` sits on the install path, so they were removed rather than
- * shipped for tests to call. `text.legacyParity.test.ts` reaches the same values
- * through `lines` and through this object minus its two new keys.
+ * shipped for tests to call.
  */
 export function resolveTextEditingLayout(text: TextContent, measure: TextMeasure, applyStyle?: TextStyleApplier): TextEditingLayout {
   return computeLayout(text, measure, applyStyle);

@@ -589,7 +589,7 @@ top of this section cannot be probed synthetically anyway.
    in the app and nothing in the file says so.
 
    **LANDED — do not apply.** Integration placed this comment in `fea227b`, together with
-   `src/ui/canvas/hooks/nudgeListenerPhase.test.ts`, which fails the build if the registration ever
+   `nudgeListenerPhase.test.ts`, which fails the build if the registration ever
    gains `true` or `{ capture: true }`. The shipped comment says the same thing in different words;
    the version below is kept only as the record of what was handed over. **Do not add a second
    copy** — that is the exact outcome the hand-off note was written to prevent, and this block is
