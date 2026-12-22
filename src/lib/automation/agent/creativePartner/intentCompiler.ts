@@ -679,6 +679,8 @@ function clearsDraft(wording: string, conversation: ProgramConversation | null |
 const NAMED_CHANGE_RE = /^(undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of) (?:(?:the|that|my|this) )?([a-z]+(?: [a-z]+){0,2}?)( (?:look|edit|change|effect|filter|adjustment|grade))?$/u;
 /** Names of an effect rather than of something in the photo: "remove the shadow", "the glare" or "the yellow" stay removals. */
 const EFFECT_NAMES: ReadonlySet<string> = new Set('warmth|coolness|brightness|darkness|contrast|saturation|vibrance|clarity|sharpness|sharpening|grain|film grain|vignette|sepia|glow|blur'.split('|'));
+const UNDO_VERB_RE = /^(?:undo|revert|reverse|cancel|remove|drop|lose|take off|get rid of)\b/u;
+const BARE_EFFECT_RE = /^((?:the|that|my|this) )?([a-z]+(?: [a-z]+)?)$/u;
 const CHANGE_NAMES: Readonly<Record<string, string>> = Object.freeze({ coolness: 'cool', darkness: 'dark', brightening: 'bright', darkening: 'dark',
   sharpening: 'sharpen', blurring: 'blur', whitening: 'whiten' });
 
@@ -1608,6 +1610,9 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
     : creativeAssignmentFieldRangesV1('local')[kind]?.find(([name]) => name === field);
   const values = valuesOf(findOperation(request.program, kind, scope));
   const current = values?.[field];
+  // "Undo the warmth" can leave the look at zero. It is off the photo, so asking for it again is a first request.
+  if (current === 0 && request.brief.clauses.some(clause => clause.operation?.kind === kind && sameScope(clause.scope, scope)
+    && isNeutralOperationValue(clause.operation) && readNamedChange(clause.wording) !== null)) return null;
   if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
   const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')
     ? { operation: null, scope, support: 'needs-clarification' as const } : null;
@@ -2194,8 +2199,16 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
   const pieces = splitCreativeAssignmentSubmissionV1(qualified, hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.
-  return pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
+  const said = pieces.map((piece, index) => index > 0 && readPhotoComplaint(pieces[0]!) && !readPhotoComplaint(piece) && readPhotoComplaint(`it's ${piece}`)
     ? `it's ${piece}` : piece);
+  // "Undo the warmth and the brightness" takes back both: a bare effect name after an undo is undone too.
+  for (let i = 1; i < said.length; i += 1) {
+    const verb = readNamedChange(said[i - 1]!) && UNDO_VERB_RE.exec(stripClauseEdges(said[i - 1]!.toLowerCase()))?.[0];
+    const name = verb ? BARE_EFFECT_RE.exec(stripClauseEdges(said[i]!.toLowerCase())) : null;
+    // "Blur" with no article is as likely a request to blur.
+    if (name && EFFECT_NAMES.has(name[2]!) && (name[1] || name[2] !== 'blur')) said[i] = `${verb!} ${said[i]!}`;
+  }
+  return said;
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
@@ -2603,8 +2616,12 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
       }
     }
   }
-  if (route === 'local' && submittedIds.size === 0 && parsed.some(item => item.remove && item.support === 'executable')) {
-    const resetId = `intent-${attempt.intentRevision}-${request.stepOffset ?? 0}`;
+  // Beside a part Ask cannot do ("undo the warmth and remove the logo") the undo still needs its own clause, or the
+  // whole message reads as not done and the change stays on.
+  const takenOff = route === 'local' && !clauses.some(clause => submittedIds.has(clause.clauseId) && clause.support === 'executable')
+    ? parsed.find(item => item.remove && item.support === 'executable') : undefined;
+  if (takenOff) {
+    const resetId = `intent-${attempt.intentRevision}-${parsed.indexOf(takenOff) + (request.stepOffset ?? 0)}`;
     // The clause stands for "taken off" as a zero vignette, which the check proves by the vignette's absence. While the
     // draft holds a vignette that is false and Keep would never unlock, so there the treatment taken off stays at zero.
     const zeroed = operations.some(op => op.kind === 'vignette' && op.scope.kind === 'whole-photo') ? zeroedTreatment(parsed, program) : null;
@@ -2612,7 +2629,7 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
     const vigPrev = zeroed ? -1 : clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
     const id = vigPrev >= 0 ? clauses[vigPrev]!.clauseId : resetId;
     const resetClause: CreativeAssignmentClauseV1 = {
-      clauseId: id, wording: activeWords[0]!, required: true, acceptanceMethod: 'mechanical',
+      clauseId: id, wording: takenOff.wording, required: true, acceptanceMethod: 'mechanical',
       operation: zeroed ? operationOf('local', zeroed.kind, NEUTRAL[zeroed.kind]) : { kind: 'vignette', vignettePermille: 0 },
       scope: zeroed ? { ...zeroed.scope } : { kind: 'whole-photo' },
       support: 'executable', assessment: 'unattempted', dependsOn: [], conflictsWith: [],

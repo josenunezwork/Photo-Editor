@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { measureGeneralImageFramingMargins, generalImageRetainedFrameMatte } from '@/lib/automation/generalImage/framingRaster';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
@@ -233,6 +234,28 @@ describe('local photo framing', () => {
     expect(measured.topMargin).toBeCloseTo(20, -1);
     expect(measured.bottomMargin).toBeCloseTo(20, -1);
     expect(frame.transform.scale).toBeLessThan(1);
+    controller.dispose();
+  });
+
+  it.each([
+    ['Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.', false],
+    ['Center the product. Resize to 3000 × 3000 with 5 px margins.', false],
+    // A connected engine checks nothing more about a frame drawn here, so it does not make the margins right.
+    ['Center the product. Resize to 900 × 900 with 1 px margins. Replace the background with pure white.', true],
+  ])('says the margins were missed and why, and still offers the draft: %s (sharing=%s)', async (goal, share) => {
+    const { controller, worker, start, retained, publish } = fixture();
+    await start(goal, photo(), false, share);
+    const view = controller.getSnapshot(), candidate = view.candidates[0]!;
+    // Four times the photo's own pixels, on a preview that may be smaller than the size asked for.
+    const { transform, requestedSize } = retained[0]!;
+    expect(transform.scale * requestedSize!.width / transform.output.width).toBeCloseTo(4, 2);
+    expect(view).toMatchObject({ phase: 'partial', delivery: { basis: 'best-effort' } });
+    expect(candidate.verificationNotes).toEqual([LOCAL_FRAME_COPY.marginsMissed.enlargement]);
+    expect(view.requirements.map(requirement => requirement.status)).not.toContain('met');
+    expect(generalImageResultLineFromView(view, candidate)).toMatchObject({ kind: 'partial', text: LOCAL_FRAME_COPY.marginsMissed.enlargement, chips: [] });
+    expect(worker.propose).not.toHaveBeenCalled();
+    await controller.keep('human');
+    expect(publish).toHaveBeenCalledOnce();
     controller.dispose();
   });
 

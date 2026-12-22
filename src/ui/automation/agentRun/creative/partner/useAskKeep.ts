@@ -33,6 +33,8 @@ export interface AskKeepControl {
   readonly samePhoto: boolean;
   /** The draft's check ended without an answer, or cannot show the draft does what was asked, so it is no longer "checking". */
   readonly unchecked?: boolean;
+  /** Of those, the check is over for good: the draft can't be shown to do what was asked, and trying again won't change it. */
+  readonly unproven?: boolean;
   /** Why Keep is unavailable, or null while it is available. */
   readonly reason: string | null;
   /** A Keep the host refused, said only while the review it was pressed on is still the one on the photo. */
@@ -112,5 +114,5 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
       setFailure({ reviewId: review.reviewId, message: ASK_DRAFT_BAR_COPY.keepFailed }); finish();
     }
   };
-  return { canKeep, pending, checking, samePhoto, unchecked, reason, failure, keep };
+  return { canKeep, pending, checking, samePhoto, unchecked, unproven, reason, failure, keep };
 }

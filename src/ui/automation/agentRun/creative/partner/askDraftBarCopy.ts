@@ -10,6 +10,7 @@ export const ASK_DRAFT_BAR_COPY = Object.freeze({
   unchecked: 'Can’t check yet.',
   uncheckedReason: 'I can’t read the photo right now, so this draft isn’t checked and can’t be kept yet. You can discard it or ask again.',
   /** The draft's check ended and could not show that every drafted part is on the photo. */
+  unproven: 'Can’t be confirmed.',
   unprovenReason: 'I can’t confirm this draft does what you asked, so it can’t be kept. Discard it, or ask again in other words.',
   /** A Keep's History step, named as the bar named its draft. */
   historyLabel: (name: string) => `Ask: ${name}`,

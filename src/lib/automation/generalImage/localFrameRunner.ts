@@ -14,10 +14,14 @@ import type { ResolvedMatte } from './layerProgramTypes';
 import type { SceneModel, ScenePartName } from './sceneModelTypes';
 import type { GeneralImagePixels } from './types';
 
+export type LocalFrameMarginsMissed = 'enlargement' | 'shadow';
+
 export interface LocalPhotoFrameDraft {
   readonly pixels: GeneralImagePixels;
   readonly frame: GeneralImageRetainedFrame;
   readonly measured: readonly string[];
+  /** What kept the product smaller than the margins asked for need, or null when they are met or none were asked for. */
+  readonly marginsMissed?: LocalFrameMarginsMissed | null;
   readonly opaquePixels: number;
   readonly removal?: import('./operationRemoval').GeneralImageRemovalReceipt;
   /** Optional working-grid alpha8 mask identifying the edited subject for review crops and delivery-gate scoping. */
@@ -82,12 +86,12 @@ export function prepareLocalPhotoFrame(
   if (!facts) return null;
   const result = executeLocalPhotoFrame(request, sourceImage, native, facts);
   if (!result) return null;
-  const { frame, rgba, measured } = result;
+  const { frame, rgba, measured, marginsMissed } = result;
   const pixels = encodeGeneralImagePixels(frame.transform.output.width, frame.transform.output.height, rgba);
   if (!pixels || sameFrameSize(pixels, source) && pixels.rgbaBase64 === source.rgbaBase64 && sameFrameSize(source, frame.requestedSize!)) return null;
   let opaquePixels = 0;
   for (let offset = 3; offset < rgba.length; offset += 4) if (rgba[offset] === 255) opaquePixels++;
-  const draft = Object.freeze({ pixels: Object.freeze(pixels), frame, opaquePixels, measured });
+  const draft = Object.freeze({ pixels: Object.freeze(pixels), frame, opaquePixels, measured, marginsMissed });
   prepared.set(source, { goal, native: { width: native.width, height: native.height }, draft });
   return draft;
 }
@@ -236,11 +240,13 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   }
   const rgba = renderLocalPhotoFrame(sourceImage, output, frame, options?.sourceGrid ? renderedMatte : undefined);
   const measured = ['output-size'];
+  let marginsMissed: LocalFrameMarginsMissed | null = null;
   if (request.frame) {
     measured.push('subject-position');
     if (Math.abs(scale - idealScale) < 1e-6) measured.push('subject-fill');
+    else if (explicitMargin) marginsMissed = shadowScale < maxScale ? 'shadow' : 'enlargement';
   }
-  return { frame, rgba, productMatte: matte, measured: Object.freeze(measured) };
+  return { frame, rgba, productMatte: matte, measured: Object.freeze(measured), marginsMissed };
 }
 
 /**

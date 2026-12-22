@@ -396,7 +396,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, k
   const status: AskResultBarStatus | null = keep.pending ? { kind: 'keeping', text: ASK_DRAFT_BAR_COPY.keeping, mark: <EnergyMark view={KEEPING_ENERGY} ask={false} /> }
     : keep.checking ? { kind: 'checking', text: ASK_COPY.checking, mark: <EnergyMark view={CHECKING_ENERGY} ask={false} /> }
       : keep.samePhoto ? { kind: 'same-photo', text: ASK_COPY.samePhoto }
-        : keep.unchecked ? { kind: 'unchecked', text: ASK_DRAFT_BAR_COPY.unchecked }
+        : keep.unchecked ? { kind: 'unchecked', text: keep.unproven ? ASK_DRAFT_BAR_COPY.unproven : ASK_DRAFT_BAR_COPY.unchecked }
           : keep.failure ? { kind: 'keep-failed', text: ASK_DRAFT_BAR_COPY.keepFailed } : null;
   const versionsList: readonly AskVersion[] = draftComparison ? [
     { id: 'local', label: draftComparison.localLabel, thumbnail: draftComparison.localThumbnail, thumbnailUrl: draftComparison.localThumbnailUrl },

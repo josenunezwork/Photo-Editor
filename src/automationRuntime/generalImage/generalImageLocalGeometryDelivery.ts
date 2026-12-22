@@ -50,7 +50,7 @@ interface LocalGeometryDeliveryPorts<RequestToken> {
 
 export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: LocalGeometryDeliveryPorts<RequestToken>) {
   const stageMeasuredFrame = ({ program, draft }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
-    const { pixels, frame, measured, opaquePixels } = draft;
+    const { pixels, frame, measured, marginsMissed, opaquePixels } = draft;
     const size = frame.requestedSize ?? pixels;
     const perspective = program.reframe.kind === 'perspective';
     const resize = frame.resizeSource !== undefined;
@@ -75,9 +75,11 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       reviewRevision: ports.view().intentRevision,
       hardChecks: 'passed',
       requirementIds,
-      // A request drawn here was read in full, and a placement that measures wrong is refused, so it is done; `review`
-      // still says nobody has looked at it. A correction is drawn alone from the photo and may drop what came before.
-      metRequirementIds: perspective || resize || program.intent[0]?.say === ports.input()?.goal ? requirementIds : [],
+      // A request drawn here was read in full and its placement measured, so it is done unless the margins asked for were
+      // out of reach; `review` still says nobody has looked at it. A correction is drawn alone from the photo and may
+      // drop what came before.
+      metRequirementIds: perspective || resize || !marginsMissed && program.intent[0]?.say === ports.input()?.goal ? requirementIds : [],
+      ...(marginsMissed ? { verificationNotes: Object.freeze([LOCAL_FRAME_COPY.marginsMissed[marginsMissed]]) } : {}),
       measurement: Object.freeze(
         measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels },
       ),

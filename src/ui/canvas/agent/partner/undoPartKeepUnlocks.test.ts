@@ -153,6 +153,49 @@ describe('Keep after taking one change out of a draft', () => {
       actions: { keep: { enabled: false, reason: 'invalid-input' } } });
   });
 
+  it.each([
+    ['a product photo', ['make it warmer and brighter', 'undo the warmth and the brightness'], []],
+    ['a plain photo', ['make it warmer and brighter', 'undo the warmth and the brightness'], []],
+    ['a plain photo', ['add contrast, make it warmer and add a vignette', 'undo the warmth and vignette'], ['brightness-contrast']],
+    ['a plain photo', ['add contrast, make it warmer and add a vignette', 'undo the warmth, the contrast and the vignette'], []],
+    ['a plain photo', ['add a vignette and make it warmer', 'undo the warmth and make it brighter'], ['vignette', 'exposure']],
+  ])('on %s takes off every change one undo names: %j', async (photo, words, left) => {
+    const ask = await openAsk(photo === 'a product photo' ? productPhoto() : drawnPhoto());
+    for (const text of words) await ask.send(text);
+    expect(ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation)).map(operation => operation.kind)).toEqual(left);
+    expect(ask.view()).toMatchObject({ execution: 'idle', decision: null, publicationReview: expect.anything(),
+      actions: { keep: left.length > 0 ? { enabled: true } : { enabled: false, reason: 'invalid-input' } } });
+  });
+
+  it.each([
+    ['undo the warmth and remove the logo'],
+    ['remove the logo and undo the warmth'],
+  ])('takes the warmth off and says the logo was not done: %s', async text => {
+    const ask = await openAsk(productPhoto());
+    await ask.send('make it warmer and brighter');
+    await ask.send(text);
+    expect(ask.view().currentDraft!.graph.operations.filter(operation => !askOperationChangesNothing(operation)).map(operation => operation.kind)).toEqual(['brightness-contrast']);
+    expect(ask.view()).toMatchObject({ execution: 'awaiting-choice', decision: { kind: 'partial' }, publicationReview: expect.anything(),
+      actions: { keep: { enabled: true } }, reply: { kind: 'draft', skipped: ['remove the logo'] } });
+  });
+
+  it.each([
+    [['add a vignette and make it warmer', 'undo the warmth', 'make it warmer'], 'temperature'],
+    [['add a vignette', 'make it warmer', 'undo the warmth', 'make it warmer'], 'temperature'],
+    [['add a vignette and make it brighter', 'undo the brightness', 'make it brighter'], 'exposure'],
+  ])('gives the whole look when it is asked for again: %j', async (words, kind) => {
+    const amount = (ask: Awaited<ReturnType<typeof openAsk>>) => {
+      const { instanceId: _instance, ...operation } = ask.view().currentDraft!.graph.operations.find(item => item.kind === kind)!;
+      return operation;
+    };
+    const first = await openAsk();
+    await first.send(words.at(-1)!);
+    const wanted = amount(first);
+    const ask = await openAsk();
+    for (const text of words) await ask.send(text);
+    expect(amount(ask)).toEqual(wanted);
+  });
+
   it('keeps what is left in one History step that Undo and Redo reverse', async () => {
     const ask = await openAsk();
     const before = useEditorStore.getState();

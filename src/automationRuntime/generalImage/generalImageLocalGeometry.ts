@@ -192,6 +192,7 @@ export async function planLocalGeometry(
     const { executeLocalPhotoFrame, readLocalPhotoFrameFacts } = await import('@/lib/automation/generalImage/localFrameRunner');
     if (signal.aborted) return null;
     let measured: readonly string[] = [];
+    let marginsMissed: LocalPhotoFrameDraft['marginsMissed'] = null;
     let opaquePixels = 0;
     const rendered = await executeLocalGeometry(program, source, bytes, async (image, reframe) => {
       if (reframe.kind !== 'frame') throw new Error('Expected a framing program.');
@@ -210,6 +211,7 @@ export async function planLocalGeometry(
       }, image, native, facts, { literalPixelMargins: true });
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
+      marginsMissed = frame.marginsMissed;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
       return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
     }, signal);
@@ -217,7 +219,7 @@ export async function planLocalGeometry(
     const explicitMargin = request.margin !== null || request.marginPixels !== null;
     if (request.background === null && explicitMargin && !measured.includes('subject-fill')
       && input.sharePreviews && input.maxModelCostMicros > 0) return null;
-    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, marginsMissed, opaquePixels } };
   } catch {
     return null;
   }

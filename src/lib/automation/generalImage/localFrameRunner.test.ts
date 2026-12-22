@@ -67,6 +67,17 @@ describe('framing a product with a cast shadow', () => {
     expect(pixel(95, 100)).toEqual(Uint8Array.from([70, 32, 155, 255]));
   });
 
+  it('names the shadow when room for it keeps the product from the margins asked for', () => {
+    const photo = studio(-60, 8);
+    const framed = (words: string) => prepareLocalPhotoFrame(words, encodeGeneralImagePixels(photo.width, photo.height, photo.data)!)!;
+    const draft = framed('Make it 260 × 260 on white with 10 px margins.');
+    expect(draft.frame.localRaster?.castShadow).toBeDefined();
+    expect(draft.measured).not.toContain('subject-fill');
+    expect(draft.marginsMissed).toBe('shadow');
+    // No margin was asked for, so none was missed.
+    expect(framed('Make it 260 × 260 on white.').marginsMissed).toBeNull();
+  });
+
   it('parses catalogue aspect ratios and background extension while refusing compound edits', () => {
     expect(readLocalFrameRequest('Make it a 4:5 portrait. Center the product.')).toMatchObject({ ratio: { width: 4, height: 5 } });
     expect(readLocalFrameRequest('Extend the background to fill a square.')).toMatchObject({ square: true, background: null });
@@ -123,6 +134,7 @@ it('scales up to 4x native pixels when an explicit margin is requested and caps 
   const capped = executeLocalPhotoFrame(readLocalFrameRequest('Make it 600 × 600 on white with 10% margins.')!, photo, photo, facts)!;
   expect(capped.frame.transform.scale).toBeCloseTo(4, 4);
   expect(capped.measured).not.toContain('subject-fill');
+  expect([scaled.marginsMissed, capped.marginsMissed]).toEqual([null, 'enlargement']);
 });
 
 it('snaps unit-scale translation to integer pixels so fine texture copies byte-exact without sub-pixel softening', () => {

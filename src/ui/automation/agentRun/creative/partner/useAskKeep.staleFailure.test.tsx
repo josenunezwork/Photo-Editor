@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskDraftBar } from './AskPhotoDraft';
 import { ASK_COPY } from './askCopy';
@@ -55,6 +55,23 @@ describe('a draft whose photo cannot be read', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     render(<AskDraftBar name="Warmer" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
     expect(host.querySelector('[data-ask-draft-status]')!.textContent).toBe(ASK_DRAFT_BAR_COPY.unchecked);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('a draft that could not be shown to do what was asked', () => {
+  it('says on the bar what the panel says: the check is over, not still to come', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const view: CreativeAssignmentViewV1 = { ...checked, execution: 'awaiting-choice', publication: 'none', publicationReview: null,
+      decision: { decisionId: 'partial-1', kind: 'partial', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-1'], delegatedResolutionAllowed: false },
+      brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'unattempted' }] },
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    const hook = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
+    expect(hook.result.current).toMatchObject({ canKeep: false, checking: false, reason: ASK_DRAFT_BAR_COPY.unprovenReason });
+    const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    render(<AskDraftBar name="Warmer" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
+    expect(host.querySelector('[data-ask-draft-status]')!.textContent).toBe('Can’t be confirmed.');
     vi.unstubAllGlobals();
   });
 });
