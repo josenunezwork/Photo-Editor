@@ -45,6 +45,13 @@ it('draws Pick as a tick and Reject as a cross, with no fill class, and keeps th
   expect(iconOf(reject)!.getAttribute('class')).toContain('text-danger');
   expect(iconOf(reject)!.getAttribute('class')).not.toContain('fill-');
 
+  // The strip wears the grid's flag circle and a short rating, not a word pill and a row of stars.
+  fireEvent.click(document.querySelector('[data-cull-rating-star="4"]')!);
+  const thumb = document.querySelector('[data-cull-film-item="a"]')!;
+  expect(thumb.querySelector('[data-project-doc-flag-badge="reject"]')).not.toBeNull();
+  expect(thumb.querySelector('.numeric')?.textContent).toBe('4★');
+  expect(thumb.getAttribute('aria-label')).toBe('Cull “Photo a”. Rated 4 stars. Flagged as reject.');
+
   const star = document.querySelector('[data-cull-rating-star="1"] svg')!;
   expect(star.getAttribute('class')).toContain('h-3.5 w-3.5');
 });

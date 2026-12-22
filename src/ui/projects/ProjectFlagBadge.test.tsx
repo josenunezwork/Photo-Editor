@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ProjectFlagBadge } from './ProjectGridTile';
+import { ProjectFlagBadge } from './ProjectFlagBadge';
 
 afterEach(cleanup);
 

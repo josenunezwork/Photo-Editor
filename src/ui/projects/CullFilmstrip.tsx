@@ -6,6 +6,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentFlag, documentRating } from './browserModel';
 import { cullPhotoIdentity } from './cullModeCopy';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
+import { ProjectFlagBadge } from './ProjectFlagBadge';
 
 const PHOTO_WIDTH = 96;
 const PHOTO_GAP = 6;
@@ -108,21 +109,10 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
                 )}
                 value={ref.thumbnail}
               />
-              {flag ? (
-                <span
-                  className={
-                    'absolute right-1 top-1 rounded border px-1 py-0.5 text-[11px] font-semibold text-primary ' +
-                    (flag === 'pick'
-                      ? 'border-accent bg-accent-surface'
-                      : 'border-danger bg-danger-surface')
-                  }
-                >
-                  {flag === 'pick' ? 'Pick' : 'Reject'}
-                </span>
-              ) : null}
+              {flag ? <ProjectFlagBadge flag={flag} label={flag === 'pick' ? 'Pick' : 'Reject'} /> : null}
               {rating !== null ? (
-                <span className="numeric absolute bottom-1 left-1 rounded bg-black/60 px-1 py-0.5 text-[11px] font-medium text-amber-300">
-                  {'★'.repeat(rating)}
+                <span className="numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border bg-warn-surface px-1.5 text-[11px] font-semibold leading-4 text-primary shadow-sm">
+                  {`${rating.toString()}★`}
                 </span>
               ) : null}
             </button>
