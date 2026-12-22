@@ -32,7 +32,7 @@ const builtInFor = (id: string) => BUILT_IN_AUTOMATION_RECIPES.find((candidate) 
  * The built-in's own step of the same kind, whatever its place: a job started before a starter gained a step still
  * runs the steps it was approved with. Each starter has at most one text, one style and one crop.
  */
-function ownStep<Type extends AutomationRecipeStep['type']>(recipe: AutomationRecipe, type: Type) {
+function ownStep<Type extends AutomationRecipeStep['type']>(recipe: Pick<AutomationRecipe, 'id'>, type: Type) {
   return builtInFor(recipe.id)?.steps.find((step): step is Extract<AutomationRecipeStep, { type: Type }> => step.type === type);
 }
 
@@ -41,7 +41,7 @@ function sameText(text: AutomationTextLayerStep, own: AutomationTextLayerStep): 
 }
 
 /** The starters' square crop: a centered square canvas. */
-function isOwnSquare(recipe: AutomationRecipe, step: AutomationRecipeStep): step is Extract<AutomationRecipeStep, { type: 'resize-canvas' }> {
+function isOwnSquare(recipe: Pick<AutomationRecipe, 'id'>, step: AutomationRecipeStep): step is Extract<AutomationRecipeStep, { type: 'resize-canvas' }> {
   const own = ownStep(recipe, 'resize-canvas');
   return step.type === 'resize-canvas' && own !== undefined && own.width === own.height
     && step.width === own.width && step.height === own.height && step.anchor === own.anchor;
@@ -88,6 +88,6 @@ export function builtInStyleScale(recipe: AutomationRecipe, fitted: AutomationRe
 }
 
 /** A step as listed before a run: a starter's square crop has no pixel size until it meets a photo. */
-export function builtInRecipeStepLabel(recipe: AutomationRecipe, step: AutomationRecipeStep): string {
-  return isOwnSquare(recipe, step) ? 'Crop to a centered square' : automationRecipeStepLabel(step);
+export function builtInRecipeStepLabel(recipe: Pick<AutomationRecipe, 'id'>, step: AutomationRecipeStep, labelOf = automationRecipeStepLabel): string {
+  return isOwnSquare(recipe, step) ? 'Crop to a centered square' : labelOf(step);
 }
