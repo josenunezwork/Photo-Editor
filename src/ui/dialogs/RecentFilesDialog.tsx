@@ -210,9 +210,9 @@ export function RecentFilesDialog({
       tone="tool"
     >
       <div className="space-y-3">
-        {fsAccess ? null : (
+        {fsAccess || entries.length === 0 ? null : (
           <div className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
-            Your browser asks you to choose a file again before the editor can read it.
+            This browser needs you to choose a file again to open it.
           </div>
         )}
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
