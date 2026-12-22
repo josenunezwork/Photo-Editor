@@ -58,7 +58,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
+  'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File',
   'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
   'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ];

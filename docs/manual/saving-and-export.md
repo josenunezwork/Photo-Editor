@@ -25,21 +25,21 @@ reached disk, so the app names the destination in its success message.
 | A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd/Ctrl+E`) | No, flattened |
 | Repeat your last export settings in one step | **File ▸ Quick Export** (`Alt+Shift+Cmd/Ctrl+E`) | No |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
-| To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
-| To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
-| Exact appearance, editability not needed, but in `.ora` | **File ▸ Layered Interchange ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
+| To hand layers to GIMP, Krita, MyPaint | **File ▸ Export Layered File ▸ Export OpenRaster (.ora)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| To hand layers to Photoshop | **File ▸ Export Layered File ▸ Export Photoshop (.psd)…** (Pro menu; Command Palette in Essentials) | Approximated |
+| Exact appearance, editability not needed, but in `.ora` | **File ▸ Export Layered File ▸ Export OpenRaster — Flattened (.ora)…** | No — one raster layer |
 | To paste into another app right now | **Search Commands (Cmd+K) → Copy to Clipboard** (PNG) | No |
 | To move a whole Library project to another device | Project Hub ▸ project ▸ **Project options ▸ Back Up Project…** (`.gimpshoproj`) | Per document |
 
 Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
-Layered Interchange** sits in the File menu in Pro and stays searchable in **Search Commands**
+Export Layered File** sits in the File menu in Pro and stays searchable in **Search Commands**
 (`Cmd/Ctrl+K`) in Essentials.
 Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
-library-relevant items (**New…**, **Open…**, **Open Recent…**, **Review Recovery Copies…**,
-**Open Folder in Tabs…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
+library-relevant items (**New…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
+**Review Recovery Copies…**, **Prepare Image Sizes…**, and **Make Marketplace-Ready Images…**). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo
@@ -659,7 +659,7 @@ exact rationals to four decimal places. Because density and pixel scale are inde
 
 ## Layered interchange
 
-These live under **File ▸ Layered Interchange**. They are interchange paths with documented
+These live under **File ▸ Export Layered File**. They are interchange paths with documented
 compatibility warnings — not a promise of full round-trip fidelity, and explicitly not "full Adobe
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 

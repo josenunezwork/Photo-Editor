@@ -506,7 +506,7 @@ const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = 
  */
 const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample', 'Samples',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File', 'Try Sample', 'Samples',
   'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ]);
 
@@ -2930,8 +2930,8 @@ export function MenuBar() {
           // focus return of the next unrelated dialog.
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
-          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { label: START_SECTION_COPY.openFolderInTabs + '…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
+          { label: '-' },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
           {
             label: 'Replace Contents…',
@@ -2941,6 +2941,8 @@ export function MenuBar() {
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => { rememberDialogOpener(null); actions?.replaceContentsFilePicker(); },
           },
+          { label: '-' },
+          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -2978,7 +2980,7 @@ export function MenuBar() {
             onSelect: openExportDialog,
           },
           {
-            label: 'Layered Interchange',
+            label: 'Export Layered File',
             children: [
               { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
               { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },

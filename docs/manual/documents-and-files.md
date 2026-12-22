@@ -451,7 +451,7 @@ OpenRaster **0.0.6** baseline.
 
 ### Exporting
 
-Under **File ▸ Layered Interchange**:
+Under **File ▸ Export Layered File**:
 
 - **Export OpenRaster (.ora)** — writes the editable layer stack, groups, blend modes,
   `mergedimage.png`, and a thumbnail (bounded to 256 × 256).
@@ -568,7 +568,7 @@ Limits and refusals:
 
 ### Exporting
 
-**File ▸ Layered Interchange ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
+**File ▸ Export Layered File ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
 clipping, masks, and a rendered composite preview. Plain single-line point text using Arial,
 Helvetica, Times New Roman, or Courier New at regular or bold weight can retain editable text
 metadata alongside its raster preview. Italic is supported; tracking and decorations must be
@@ -840,7 +840,7 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 - `export image` or `export as` → the Export Image dialog
 - `quick export` → Quick Export and Quick Export PNG
 - `recovery` or `autosave` → Review Recovery Copies…
-- `openraster` or `photoshop` → the Layered Interchange exports
+- `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
 - `sample` → Try Sample and the three guided tours
 

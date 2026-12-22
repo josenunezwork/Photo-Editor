@@ -69,7 +69,7 @@ Only a handful of actions turn live nodes into flat pixels, and each of them tel
   layers, including … live effect …, as pixels."*
 - **Layer > Arrange > Stamp Visible** — writes the current composite into a new raster layer.
 - **Export** — **Quick Export**, **Quick Export PNG**, **Export Image…** (PNG, JPEG, WebP, AVIF where the browser
-  supports it, TIFF, BMP, PDF), and **File ▸ Layered Interchange** (PSD, OpenRaster) all write
+  supports it, TIFF, BMP, PDF), and **File ▸ Export Layered File** (PSD, OpenRaster) all write
   rendered pixels. The nodes remain in the open document. **Save Project As…** is *not* an export: it
   writes a `.gimpshop` project and keeps the nodes editable.
 

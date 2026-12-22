@@ -687,7 +687,7 @@ describe('File on the Project Hub', () => {
       const file = capturedMenu('File');
       expect(file.map(item => item.label)).toEqual([
         'New Project…', 'Import Folder…', '-',
-        'New…', 'Open…', 'Open Recent…', 'Review Recovery Copies…', 'Open Folder in Tabs…',
+        'New…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…',
         'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
       ]);
       file[0]!.onSelect!();
@@ -1645,7 +1645,7 @@ describe('menu information architecture', () => {
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
-    expect(blocked).toHaveLength(21);
+    expect(blocked).toHaveLength(22);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
     expect(referencePicker()).toMatchObject({ disabled: false });
@@ -2507,25 +2507,23 @@ describe('File and View task regrouping', () => {
     };
 
     const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(4);
+    expect(fileSections).toHaveLength(6);
     expect(fileSections[0]).toEqual([
       'New…',
       'Open…',
       'Open Recent…',
-      'Review Recovery Copies…',
       'Open Folder in Tabs…',
-      'Place as Layer…',
-      'Replace Contents…',
-      'Close Document',
     ]);
-    expect(fileSections[1]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
-    expect(fileSections[2]).toEqual([
+    expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
+    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
+    expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[4]).toEqual([
       'Quick Export',
       'Quick Export PNG',
       EXPORT_IMAGE_COPY.menu,
-      'Layered Interchange',
+      'Export Layered File',
     ]);
-    expect(fileSections[3]?.slice(0, 3)).toEqual([
+    expect(fileSections[5]?.slice(0, 3)).toEqual([
       'Prepare Image Sizes…',
       'Make Marketplace-Ready Images…',
       'Samples',
@@ -2597,10 +2595,10 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
     render(<MenuBar />);
 
     const fileItems = capturedMenu('File');
-    const recentIndex = fileItems.findIndex((item) => item.label === 'Open Recent…');
-    expect(recentIndex).toBeGreaterThanOrEqual(0);
-    expect(fileItems[recentIndex + 1]).toMatchObject({
-      commandId: 'editor.file.review-recovery-checkpoints',
+    // After the Open rows, never between them.
+    const reviewIndex = fileItems.findIndex((item) => item.commandId === 'editor.file.review-recovery-checkpoints');
+    expect(reviewIndex).toBeGreaterThan(fileItems.findIndex((item) => item.label === 'Open Folder in Tabs…'));
+    expect(fileItems[reviewIndex]).toMatchObject({
       label: 'Review Recovery Copies…',
       sideEffect: 'view',
     });
@@ -2626,7 +2624,7 @@ describe('Review Recovery Copies in File menu and Command Search', () => {
 
     act(() => { reviewEntry()!.run(); });
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(1);
-    expect(capturedMenu('File')[recentIndex + 1]!.disabled).toBe(false);
+    expect(capturedMenu('File')[reviewIndex]!.disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: /^Review Recovery Copies…/ }));
     expect(reviewRecoveryCheckpoints).toHaveBeenCalledTimes(2);
   });

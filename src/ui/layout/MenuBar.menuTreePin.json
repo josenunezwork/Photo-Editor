@@ -21,19 +21,13 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
             "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Place as Layer…",
@@ -48,6 +42,18 @@
             "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "Close Document",
@@ -2771,19 +2777,13 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
             "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Place as Layer…",
@@ -2798,6 +2798,18 @@
             "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "Close Document",
@@ -2859,7 +2871,7 @@
             "opensDialog": true
           },
           {
-            "label": "Layered Interchange",
+            "label": "Export Layered File",
             "children": [
               {
                 "label": "Export OpenRaster (.ora)…",
@@ -5643,19 +5655,13 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
             "label": "Open Folder in Tabs…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Place as Layer…",
@@ -5669,6 +5675,18 @@
             "disabledReason": "Select a raster layer before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "Close Document",
@@ -5723,7 +5741,7 @@
             "opensDialog": true
           },
           {
-            "label": "Layered Interchange",
+            "label": "Export Layered File",
             "children": [
               {
                 "label": "Export OpenRaster (.ora)…",
@@ -8452,6 +8470,12 @@
             "opensDialog": true
           },
           {
+            "label": "Open Folder in Tabs…",
+            "commandId": "editor.file.open-folder",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Review Recovery Copies…",
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
@@ -8459,12 +8483,6 @@
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true
-          },
-          {
-            "label": "Open Folder in Tabs…",
-            "commandId": "editor.file.open-folder",
-            "sideEffect": "external",
-            "opensDialog": true
           },
           {
             "label": "Prepare Image Sizes…",
