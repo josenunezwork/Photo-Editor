@@ -366,6 +366,7 @@ const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await 
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
 
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
+const ProjectProductsView = retryableSurface(async () => ({ default: (await import('@/ui/projects/products-lazy/ProjectProductsView')).ProjectProductsView }), PROJECT_GRID_COPY.products, 'inline');
 
 const ProjectDocumentSelectionInspector = retryableSurface(() => import('@/ui/projects/ProjectDocumentSelectionInspector'), PROJECT_SELECTION_INSPECTOR_COPY.title, 'inline');
 
@@ -1333,9 +1334,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
+  // Products takes the photo grid's place for this visit; which project it is open for is kept, so another project opens on its photos.
+  const [productsOpenFor, setProductsOpenFor] = useState<string | null>(null);
+  const productsOpen = productsOpenFor === project.id && project.documents.length > 0;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
-    modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
+    modal: productsOpen || versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   // A control that takes itself away when pressed (Not This One, Put Back, Use Originals, a finished Keep) leaves focus on the page, not on <body>.
@@ -1348,7 +1352,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   );
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const offerRemoveRejects = photoQuery.query.flag === 'reject' && rejectDocuments.length > 0;
-  const shownBarVisible = !selectionBarVisible && photoQuery.active && (visibleDocuments.length > 0 || offerRemoveRejects);
+  const shownBarVisible = !selectionBarVisible && !productsOpen && photoQuery.active && (visibleDocuments.length > 0 || offerRemoveRejects);
   const floatingBarVisible = selectionBarVisible || shownBarVisible;
   const rateGridPhoto = (ref: LibraryDocumentRef, value: number | null) => {
     if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'rating', value }, captureSelectedDocuments());
@@ -1363,7 +1367,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     contentReady: photoLookSnapshot.status !== 'loading' && (!showingLeftAlone || lookScope.known),
     reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, floatingBarVisible,
-    busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    busy: working || productsOpen || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
     select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle,
     selectRange: (id, shown, origin) => selection.selectRange(id, shown, false, origin), selectedPhotos: () => captureSelectedDocuments(),
@@ -1375,7 +1379,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   const marqueeRef = useProjectGridMarquee({
     // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
-    pane: tileCull.paneRef, enabled: !working && askResults === null, selecting: selection.enabled, selected: selection.ids,
+    pane: tileCull.paneRef, enabled: !working && !productsOpen && askResults === null, selecting: selection.enabled, selected: selection.ids,
     photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
     select: selection.replace,
   });
@@ -1383,8 +1387,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useProjectGridUndo({
     covered: undoCovered,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(), redoNewest: () => void selection.redoMarks(),
-    onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
-    onInvertShown: () => { if (!working) selection.invertShown(visibleDocuments); },
+    onSelectAllShown: () => { if (!working && !productsOpen) selection.selectShown(visibleDocuments); },
+    onInvertShown: () => { if (!working && !productsOpen) selection.invertShown(visibleDocuments); },
     onEnterPhotos: () => {
       const target = tileCull.paneRef.current?.querySelector<HTMLElement>(
         ':is([data-project-doc-grid], [data-project-families-grid]) [data-project-photo-target][tabindex="0"]');
@@ -4213,8 +4217,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         </div>
 
-        <div className={project.documents.length > 0 ? 'mt-4' : undefined}>
-          {project.documents.length > 0 ? (
+        <div className={project.documents.length > 0 && !productsOpen ? 'mt-4' : undefined}>
+          {project.documents.length > 0 && !productsOpen ? (
             <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
               dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
               total={project.documents.length} photosOnly={photosOnly} countPhotos={countPhotos} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
@@ -4241,6 +4245,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </div>
                 <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
                   onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
+                <button className={TOOLBAR_GHOST} data-project-products-open="true" type="button"
+                  onClick={() => { if (selection.enabled) selection.toggleMode(); selection.clear(); setProductsOpenFor(project.id); }}>{PROJECT_GRID_COPY.products}</button>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {visibleDocuments.length > 0 ? (
@@ -4574,6 +4580,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             ) : null}
           </div>
         </div>
+      ) : productsOpen ? (
+        <Suspense fallback={<ProjectGridWait size={grid.size} />}>
+          <ProjectProductsView busy={working && !selection.savingMarks()} key={project.id} onClose={() => setProductsOpenFor(null)} onLoadClose={() => setProductsOpenFor(null)}
+            onOpenPhoto={openGridPhoto} onUndo={selection.undoMarks} project={project} reserve={selection.reserveTurn} />
+        </Suspense>
       ) : visibleDocuments.length === 0 ? (
         <ProjectPhotoFilterEmpty count={countPhotos} message={triageResult ? PHOTO_TRIAGE_COPY.empty : undefined} photosOnly={photosOnly} query={photoQuery.query}
           onChange={patch => { photoQuery.titleInputRef.current?.focus(); photoQuery.change(patch); }}

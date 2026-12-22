@@ -121,6 +121,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'project-duplicates-lazy/*': background('finding duplicate project photos'),
   'project-families-lazy/*': background('project photo families'),
   'project-overview-lazy/*': background('the project overview'),
+  'project-products-lazy/*': background('a project’s products, product list import and shot list'),
   'project-automation-lazy/*': background('running a recipe on a project, and the desktop app’s scheduled runs'),
   'project-method-lazy/*': background('project Methods'),
   'project-methods-lazy/*': background('project Methods'),

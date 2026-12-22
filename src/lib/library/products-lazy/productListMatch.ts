@@ -1,0 +1,167 @@
+/**
+ * Which listed product each photo shows, from file names and codes alone. `sure` needs a whole, unambiguous match with
+ * nothing left over that could name another product; everything weaker is offered to the person, who decides.
+ */
+import type { LibraryDocumentRef, LibraryProductDetails, LibraryProject } from '@/lib/library/types';
+import { freeFamilyId, type ProductPlacement } from './productEdits';
+import { compactCode, type ListedProduct } from './productListTable';
+import { newProductId, readProductSheet, type ProductRow } from './productSheet';
+import { isShotWord } from './productShots';
+import { nameTokens, withoutImageExtension } from './productText';
+
+export interface MatchPhoto {
+  readonly id: string;
+  readonly title: string;
+  readonly fileName: string | null;
+  /** The product row the photo is in now, so a group's odd photo out can follow the others. */
+  readonly rowId: string | null;
+}
+export type MatchReason = 'file' | 'code' | 'name' | 'group';
+export interface PhotoMatch {
+  readonly photoId: string;
+  /** Best first. `sure` has exactly one. */
+  readonly options: readonly { readonly key: string; readonly reason: MatchReason }[];
+  readonly sure: boolean;
+}
+
+const MAX_OPTIONS = 5;
+const MAX_JOINED = 8;
+
+const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => { const list = map.get(key); if (list) list.push(value); else map.set(key, [value]); };
+
+/** What may follow a product in a file name without naming another one: a short number or a shot. */
+const isFiller = (token: string) => /^\d{1,3}$/u.test(token) || isShotWord(token) || token === 'in' || token === 'copy' || token === 'final';
+
+/** A code strong enough to be believed inside a longer name: at least four characters, one of them a digit. */
+const isStrongCode = (code: string) => code.length >= 4 && /\d/u.test(code);
+
+interface Span { readonly from: number; readonly to: number; readonly products: readonly ListedProduct[] }
+
+/** Every run of tokens that spells a key of `index`, without the ones inside a longer run. */
+function spans(tokens: readonly string[], index: ReadonlyMap<string, readonly ListedProduct[]>): Span[] {
+  const found: Span[] = [];
+  for (let from = 0; from < tokens.length; from += 1) {
+    let joined = '';
+    for (let to = from; to < tokens.length && to < from + MAX_JOINED; to += 1) {
+      joined += tokens[to]!;
+      const products = index.get(joined);
+      if (products) found.push({ from, to, products });
+    }
+  }
+  return found.filter(span => !found.some(other => other !== span && other.from <= span.from && other.to >= span.to && other.to - other.from > span.to - span.from));
+}
+
+function matchOne(names: readonly string[], byFile: ReadonlyMap<string, readonly ListedProduct[]>, byCode: ReadonlyMap<string, readonly ListedProduct[]>,
+  byName: ReadonlyMap<string, readonly ListedProduct[]>, byWord: ReadonlyMap<string, readonly ListedProduct[]>): Omit<PhotoMatch, 'photoId'> | null {
+  const option = (products: Iterable<ListedProduct>, reason: MatchReason) => [...new Set([...products].map(product => product.key))].slice(0, MAX_OPTIONS).map(key => ({ key, reason }));
+  const files = option(names.flatMap(name => byFile.get(name.toLowerCase()) ?? byFile.get(withoutImageExtension(name).toLowerCase()) ?? []), 'file');
+  if (files.length > 0) return { options: files, sure: files.length === 1 };
+
+  let weak: Omit<PhotoMatch, 'photoId'> | null = null;
+  for (const [index, reason] of [[byCode, 'code'], [byName, 'name']] as const) {
+    for (const name of names) {
+      const tokens = nameTokens(withoutImageExtension(name));
+      const hits = spans(tokens, index);
+      if (hits.length === 0) continue;
+      const products = [...new Set(hits.flatMap(hit => hit.products))];
+      const rest = tokens.filter((_, at) => !hits.some(hit => at >= hit.from && at <= hit.to));
+      // Colours that share a name are told apart by the colour in the file name.
+      const variants = products.length > 1 ? products.filter(product => product.variant && nameTokens(product.variant).every(word => rest.includes(word))) : products;
+      const chosen = variants.length === 1 ? variants[0]! : null;
+      if (!chosen) { weak ??= { options: option(products, reason), sure: false }; continue; }
+      const known = new Set([...nameTokens(chosen.name), ...nameTokens(chosen.variant ?? '')]);
+      const clean = rest.every(token => isFiller(token) || known.has(token));
+      const strong = reason === 'name' || rest.length === 0 || isStrongCode(compactCode(chosen.code ?? ''));
+      if (clean && strong) return { options: option([chosen], reason), sure: true };
+      weak ??= { options: option([chosen, ...products], reason), sure: false };
+    }
+    if (weak) return weak;
+  }
+
+  // Most of a product's words, in any order: worth asking about, never worth assuming.
+  const words = new Set(names.flatMap(name => nameTokens(withoutImageExtension(name))));
+  const score = new Map<ListedProduct, number>();
+  for (const word of words) for (const product of byWord.get(word) ?? []) score.set(product, (score.get(product) ?? 0) + 1);
+  const likely = [...score]
+    .map(([product, count]) => ({ product, count, share: count / new Set(nameTokens(product.name)).size }))
+    .filter(entry => entry.count >= 2 && entry.share >= 0.6)
+    .sort((a, b) => b.share - a.share || b.count - a.count)
+    .map(entry => entry.product);
+  return likely.length > 0 ? { options: option(likely, 'name'), sure: false } : null;
+}
+
+/** One entry per photo that some listed product could be; the rest match nothing. */
+export function matchPhotosToList(photos: readonly MatchPhoto[], products: readonly ListedProduct[]): PhotoMatch[] {
+  const byFile = new Map<string, ListedProduct[]>(), byCode = new Map<string, ListedProduct[]>();
+  const byName = new Map<string, ListedProduct[]>(), byWord = new Map<string, ListedProduct[]>();
+  for (const product of products) {
+    for (const file of product.files) {
+      push(byFile, file.toLowerCase(), product);
+      const stem = withoutImageExtension(file).toLowerCase();
+      if (stem !== file.toLowerCase()) push(byFile, stem, product);
+    }
+    const code = compactCode(product.code ?? '');
+    if (code.length >= 2) push(byCode, code, product);
+    const words = nameTokens(product.name);
+    if (words.join('').length >= 3) push(byName, words.join(''), product);
+    for (const word of new Set(words)) if (word.length >= 3 && !isShotWord(word)) push(byWord, word, product);
+  }
+  const matches = new Map<string, PhotoMatch>();
+  for (const photo of photos) {
+    // The file's own name first: a title may have been edited.
+    const names = [...new Set([photo.fileName, photo.title].filter((name): name is string => Boolean(name)))];
+    const match = matchOne(names, byFile, byCode, byName, byWord);
+    if (match) matches.set(photo.id, { photoId: photo.id, ...match });
+  }
+  const rows = new Map<string, Set<string>>();
+  for (const photo of photos) {
+    const match = matches.get(photo.id);
+    if (photo.rowId === null || !match?.sure) continue;
+    rows.set(photo.rowId, (rows.get(photo.rowId) ?? new Set()).add(match.options[0]!.key));
+  }
+  for (const photo of photos) {
+    const own = photo.rowId === null ? undefined : rows.get(photo.rowId);
+    if (matches.has(photo.id) || own?.size !== 1) continue;
+    matches.set(photo.id, { photoId: photo.id, options: [{ key: [...own][0]!, reason: 'group' }], sure: false });
+  }
+  return photos.flatMap(photo => matches.get(photo.id) ?? []);
+}
+
+/** The saved product a listed one is, by code, or by name and colour when neither side has a code to compare. */
+function savedMatch(saved: readonly LibraryProductDetails[], product: ListedProduct): LibraryProductDetails | undefined {
+  const code = compactCode(product.code ?? '');
+  const words = (text: string | undefined) => nameTokens(text ?? '').join(' ');
+  return (code ? saved.find(row => compactCode(row.code ?? '') === code) : undefined)
+    ?? saved.find(row => (!code || !row.code) && words(row.name) === words(product.name) && words(row.variant) === words(product.variant));
+}
+
+/**
+ * What to save for a list and the person's choices. A product already saved keeps its id; one whose photos are exactly
+ * a group on the page takes over that group; any other gets a new id, so photos nobody chose stay where they are.
+ */
+export function planPlacements(
+  project: LibraryProject, rows: readonly ProductRow[], products: readonly ListedProduct[], chosen: ReadonlyMap<string, string>,
+): ProductPlacement[] {
+  const here = new Set(project.documents.map((photo: LibraryDocumentRef) => photo.id));
+  const photosOf = new Map<string, string[]>();
+  for (const [photoId, key] of chosen) if (here.has(photoId)) push(photosOf, key, photoId);
+  const savedRows = readProductSheet(project).products;
+  const used = new Set<string>();
+  return products.map(product => {
+    const photoIds = photosOf.get(product.key) ?? [];
+    const earlier = savedMatch(savedRows, product);
+    let id = earlier && !used.has(earlier.id) ? earlier.id : null;
+    let earlierCode = earlier?.code ?? null;
+    if (id === null && photoIds.length > 0) {
+      const own = new Set(photoIds);
+      const group = rows.find(row => row.photos.length > 0 && !row.saved && row.photos.every(photo => own.has(photo.id)));
+      if (group) { id = freeFamilyId(project, group); earlierCode = group.code; }
+    }
+    if (id === null || (used.has(id))) { id = newProductId(); earlierCode = null; }
+    used.add(id);
+    // A list without names calls a product by its code; that never replaces a name the person has saved.
+    const name = earlier && product.name === product.code ? earlier.name : product.name;
+    const { code = earlier?.code, variant = earlier?.variant, note = earlier?.note } = product;
+    return { product: { id, name, ...(code ? { code } : {}), ...(variant ? { variant } : {}), ...(note ? { note } : {}) }, photoIds, earlierCode };
+  });
+}

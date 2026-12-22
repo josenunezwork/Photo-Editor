@@ -939,6 +939,7 @@ export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['librar
 export const PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-duplicates'] as const);
 export const PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-families'] as const);
 export const PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-overview'] as const);
+export const PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-products'] as const);
 
 /** Human selection refinement; native algorithms and the compact fallback retain their residency. */
 export const SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['selection-refinement'] as const);
@@ -1146,6 +1147,10 @@ export function projectFamiliesOnDemandChunkRoot(name: string): string | null {
 
 export function projectOverviewOnDemandChunkRoot(name: string): string | null {
   return (PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function projectProductsOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function selectionRefinementOnDemandChunkRoot(name: string): string | null {

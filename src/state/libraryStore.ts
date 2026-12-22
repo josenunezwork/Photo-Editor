@@ -1035,6 +1035,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       if (existing.brief !== undefined) next.brief = existing.brief;
       if (existing.decisions !== undefined) next.decisions = existing.decisions;
       if (existing.colorTag !== undefined) next.colorTag = existing.colorTag;
+      if (existing.productSheet !== undefined) next.productSheet = existing.productSheet;
       return next;
     }, now);
     if (!duplicate) return null;
