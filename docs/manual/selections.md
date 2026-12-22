@@ -310,8 +310,8 @@ than the generic *unavailable* every greyed command used to share.
 around a click. Its palette title is **Color Range**; its command id is
 `editor.select.color-range`.
 
-The dialog's description reads: "Selects every pixel close to the reference color, across all
-visible layers."
+It selects every pixel close to the reference color, across all visible layers, which the line under the
+title names.
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |

@@ -70,9 +70,10 @@ it('keeps its controls and drops the result-guide box that restated them', () =>
   expect(dialog.textContent).toContain('studio-ceramic · 800 × 600 · all visible layers');
 });
 
-it('describes itself in plain words, without "merged image"', () => {
+it('says once that it reads all visible layers, with no Details that repeat the controls', () => {
   const { dialog } = renderDialog();
-  expect(dialog.textContent).toContain(COLOR_RANGE_COPY.description);
+  expect(dialog.textContent?.match(/all visible/gi)).toHaveLength(1);
+  expect(dialog.querySelector('details')).toBeNull();
   expect(dialog.textContent).not.toMatch(/merged image/i);
 });
 
@@ -87,9 +88,9 @@ describe('Match preview', () => {
     const preview = dialog.querySelector('[data-color-range-preview]');
     expect(preview).not.toBeNull();
     expect(preview?.querySelector('[data-color-range-preview-thumb="svg"]')).not.toBeNull();
-    expect(preview?.textContent).toContain('6% bounds area');
+    expect(preview?.textContent).toContain('Matched area');
     expect(preview?.textContent).toContain('200 × 150 px');
-    expect(preview?.textContent).toContain('At (10, 20)');
+    expect(preview?.textContent).not.toContain('bounds');
   });
 
   it('estimates pixel coverage from an in-memory Selection mask without extra worker work', () => {
@@ -218,7 +219,7 @@ describe('Feel: value bubbles, combine segments, overlay well', () => {
     expect(segments.length).toBe(4);
     for (const segment of Array.from(segments)) expect(segment.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByRole('radio', { name: 'Add color range selection' })).toBeTruthy();
-    expect(dialog.querySelector('[data-color-range-combine-hint]')?.textContent).toContain('New: replace');
+    expect(dialog.querySelector('[data-color-range-combine-hint]')?.textContent).toBe('Replaces the current selection with the match');
     expect(group?.querySelector('[data-state="on"]')?.textContent).toBe('New');
   });
 
