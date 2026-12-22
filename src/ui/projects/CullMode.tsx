@@ -1475,15 +1475,6 @@ export function CullMode() {
             <span className="sr-only">
               {savingMark ? cullPersistenceSaving(savingMark.action, savingMark.documentTitle) : CULL_SAVING_INLINE_LABEL}
             </span>
-            <button
-              aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-              className="btn btn-quiet focus-ring mo-press inline-flex h-6 shrink-0 items-center rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              data-cull-close-now="true"
-              onClick={closeNow}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-            </button>
           </div>
         ) : null}
 
@@ -1714,9 +1705,7 @@ export function CullMode() {
               className="min-w-0 shrink break-words text-[12px] leading-4 text-secondary"
               role="status"
             >
-              {savingMark
-                ? cullPersistenceClosingAfterSave(savingMark.action, savingMark.documentTitle)
-                : 'Saving remaining marks… Cull will close after they finish.'}
+              {cullPersistenceClosingAfterSave(waitingMarkCount)}
             </span>
             <button
               aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}

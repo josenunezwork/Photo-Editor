@@ -11,7 +11,6 @@ import {
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
   cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
-  cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
   cullPersistenceRetryLabel,
   cullPersistenceWaitingLost,
@@ -259,6 +258,9 @@ describe('CullMode persistence', () => {
       const savingIndicator = document.querySelector('[data-cull-persistence-saving]');
       expect(savingIndicator?.textContent).toContain('Saving…');
       expect(savingIndicator?.closest('header')).not.toBeNull();
+      // One way out of the header: Close, which waits and then offers Close Now with what it would drop.
+      expect(savingIndicator?.querySelector('button')).toBeNull();
+      expect(document.querySelector('[data-cull-close-now]')).toBeNull();
       expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
 
       await act(async () => pending.resolve(changed()));
@@ -291,7 +293,7 @@ describe('CullMode persistence', () => {
     expect(useLibraryStore.getState().cullRequest).not.toBeNull();
     expect(currentId()).toBe('second');
     const closingStatus = document.querySelector('[data-cull-persistence-saving] [role="status"]');
-    expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
+    expect(closingStatus?.textContent).toContain('Saving your last change… Cull closes when it is saved.');
     expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Cull' }).getAttribute('aria-busy')).toBeNull();
     expect(screen.getByRole('listbox', { name: 'Photos to cull' }).getAttribute('aria-busy')).toBe('true');
@@ -339,7 +341,9 @@ describe('CullMode persistence', () => {
     for (const write of writes) setDocumentRating.mockReturnValueOnce(write.promise);
     open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
     for (const key of ['5', '4', '3', 'Escape', '2']) fireEvent.keyDown(window, { key });
+    expect(cullPersistenceCloseNowDrops(2)).toBe('Close Now drops the 2 marks still waiting to be saved.');
     expect(screen.getByText(cullPersistenceCloseNowDrops(2))).toBeTruthy();
+    expect(screen.getByText('Saving your last changes… Cull closes when they are saved.')).toBeTruthy();
     for (const write of writes) {
       expect(useLibraryStore.getState().cullRequest).not.toBeNull();
       await act(async () => write.resolve(changed()));
@@ -384,6 +388,15 @@ describe('CullMode persistence', () => {
     await act(async () => first.resolve(changed()));
     await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
     expect(setDocumentRating).toHaveBeenCalledTimes(2);
+  });
+
+  it('reaches Close Now from the Close button during a hung save, and says what it does', () => {
+    open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
+    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close Cull' }));
+    expect(screen.getByText('Close Now lets this save finish on its own. You will be told if it fails.')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-cull-close-now]')!);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
 
   it('reports a rejected write through the global notification after explicit Close Now', async () => {
