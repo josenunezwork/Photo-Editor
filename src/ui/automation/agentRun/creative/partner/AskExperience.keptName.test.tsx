@@ -9,7 +9,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, preloadAskOpenSurfaces } from './AskExperience';
-import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+import type { AskExperienceHostProps, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 beforeAll(() => preloadAskOpenSurfaces());
 
@@ -108,7 +108,7 @@ describe('the kept line names the change this Keep made', () => {
     let view = await draftOf([warm], 'Warmer, +23 %', 10);
     const line = 'On this device · nothing sent';
     const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23 %', replyDrafted: true }];
-    const props = (keptUndo: AskExperienceProps['keptUndo'], shown = messages): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
+    const props = (keptUndo: AskExperienceProps['keptUndo'], shown = messages): AskExperienceHostProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
       onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep: vi.fn(), presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
       onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages: shown, photo: ports(), keptUndo, turnRoute: { requestId: 'm1', line } });
     const rendered = render(<AskExperience {...props(null)} />);
