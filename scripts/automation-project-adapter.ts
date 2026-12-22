@@ -219,6 +219,11 @@ export async function waitForProjectLookJob(page: Page, request: { projectId: st
   }
 }
 
+/** Said beside the list, so a look this build cannot read is never only absent from it. */
+export function unreadableLooksLine(count: number): string {
+  return `${count} saved look${count === 1 ? '' : 's'} in this project could not be read by this version, so ${count === 1 ? 'it is' : 'they are'} not listed. Nothing was changed; update GIMPshop to read ${count === 1 ? 'it' : 'them'}.`;
+}
+
 export async function runProjectCliWithReceipt(page: Page, input: unknown, output: string, wait: LookWaitOptions,
   printReceipt: (json: string) => void): Promise<void> {
   const resolvedOutput = refuseHeldOutPath(resolve(refuseHeldOutPath(output)));
@@ -227,6 +232,9 @@ export async function runProjectCliWithReceipt(page: Page, input: unknown, outpu
   await mkdir(resolvedOutput, { recursive: true });
   await writeFile(resolve(resolvedOutput, 'receipt.json'), json, { flag: 'wx' });
   printReceipt(json);
+  if (receipt.command === 'list-project-looks' && isRecord(receipt.result) && typeof receipt.result.unreadableLooks === 'number') {
+    wait.onProgress?.(unreadableLooksLine(receipt.result.unreadableLooks));
+  }
   if (receipt.command === 'run-project-look') {
     const { result } = receipt;
     if (!isRecord(result) || typeof result.projectId !== 'string' || typeof result.jobId !== 'string') {

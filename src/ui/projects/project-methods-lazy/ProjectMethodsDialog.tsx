@@ -70,6 +70,7 @@ import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/u
 import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
 import { readDeletedLooks } from '@/ui/projects/look-versions/lookTrash';
 import { DeletedLooks } from '@/ui/projects/look-versions/DeletedLooks';
+import { UnreadableLooks } from '@/ui/projects/look-versions/UnreadableLooks';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -1680,6 +1681,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {saved && !saved.length && !unavailableCount && !unreadableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
         <DeletedLooks offered={!newPhotoLimit && !fixedScope} onRestored={async () => { onLooksChanged?.(); await rereadSaved(true); }}
           onUndoDone={() => setUndoDeletion(null)} projectId={project.id} savedLook={savedLookMenuTrigger} undoDeletion={undoDeletion}>
+        {unavailableCount + unreadableCount > 0 && !newPhotoLimit && !fixedScope ? <UnreadableLooks project={project}
+          onRemoved={deletionId => { setUndoDeletion(deletionId); onLooksChanged?.(); void rereadSaved(true); }} /> : null}
         <ul className="grid gap-2">
           {(savedLooks ?? []).map(method => {
             const latest = method.versions.at(-1)!;

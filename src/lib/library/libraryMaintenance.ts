@@ -14,6 +14,7 @@ interface MaintenanceRows {
   values: readonly unknown[];
   projects: LibraryProject[];
   unreadableLinkedTileIds?: ReadonlySet<string>;
+  foreignProjectIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
 }
@@ -22,6 +23,8 @@ interface MaintenancePort {
   readRows(): Promise<unknown[]>;
   deleteCleanupMarker(operationId: string): Promise<void>;
   projectIncarnation(rows: MaintenanceRows, id: string): string | null;
+  /** Throws for a project this build cannot fully read, so it is never reported as gone. */
+  projectForWrite(rows: MaintenanceRows, id: string): LibraryProject | undefined;
   readProjectIncarnation(id: string): Promise<string | null>;
   projectIncarnationKey(id: string): IDBValidKey;
   projectSyncConsentKey(id: string): IDBValidKey;
@@ -211,7 +214,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<ProjectDeletionCommit | null> {
     return port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
@@ -240,7 +243,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
     const deletion = await port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
@@ -444,7 +447,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing', removedIds: [] } as const;
         const removed = project.documents.filter((document) => requested.has(document.id));
         if (removed.length === 0) return { status: 'no-op', project, removedIds: [] } as const;
@@ -477,7 +480,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `document-remove-batch:${projectId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing', removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
           const removed = project.documents.filter((document) => requested.has(document.id));
           if (removed.length === 0) return { result: { status: 'no-op', project, removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
@@ -525,7 +528,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing' } as const;
         const removed = project.documents.find((document) => document.id === documentId);
         if (!removed) return { status: 'no-op', project } as const;
@@ -556,7 +559,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `document-remove:${projectId}:${documentId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
           const removed = project.documents.find((document) => document.id === documentId);
           if (!removed) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
@@ -605,7 +608,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing' } as const;
         const next = transform(project);
         if (!next || next === project) return { status: 'no-op', project } as const;
@@ -630,7 +633,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `${reason}:${projectId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
           const next = transform(project);
           if (!next || next === project) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };

@@ -8,24 +8,28 @@ import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 
 export interface ProjectBackupExtras {
-  readonly details: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  readonly details: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
   /** Names of saved looks the backup cannot hold. */
   readonly looksLeftOut: readonly string[];
   /** The project's looks could not be read at all. */
   readonly looksUnread: boolean;
+  /** Saved looks left out because this build cannot read them. */
+  readonly unreadableLooks: number;
 }
 
 export async function readProjectBackupExtras(projectId: string): Promise<ProjectBackupExtras> {
   const looks: ProjectArchiveLook[] = [];
   const failed: string[] = [];
   let looksUnread = false;
+  let unreadableLooks = 0;
   try {
     const [{ readSavedProjectMethods }, { serializeProjectLookFile }] = await Promise.all([
       import('./project-methods-lazy/projectMethodSavedLooks'),
       import('./project-methods-lazy/projectMethodShare'),
     ]);
     const saved = await readSavedProjectMethods(projectId);
-    if (!saved || saved.unavailableCount) looksUnread = true;
+    if (!saved) looksUnread = true;
+    unreadableLooks = (saved?.unavailableCount ?? 0) + (saved?.unreadableMethodIds?.length ?? 0);
     for (const method of saved?.methods ?? []) {
       const latest = method.versions.at(-1);
       try {
@@ -38,7 +42,8 @@ export async function readProjectBackupExtras(projectId: string): Promise<Projec
   looks.push(...readProjectBackupLooks(projectId).filter(look => !names.has(look.name)));
   const { kept, leftOut } = looksWithinArchiveLimits(looks);
   const view = savedGridView(projectId);
-  return { details: { ...(view ? { view } : {}), ...(kept.length ? { looks: kept } : {}) }, looksLeftOut: [...failed, ...leftOut], looksUnread };
+  const incomplete = looksUnread || unreadableLooks > 0 || failed.length > 0 || leftOut.length > 0;
+  return { details: { ...(view ? { view } : {}), ...(kept.length ? { looks: kept } : {}), ...(incomplete ? { looksLeftOut: true } : {}) }, looksLeftOut: [...failed, ...leftOut], looksUnread, unreadableLooks };
 }
 
 function savedGridView(projectId: string): ProjectArchiveProjectDetails['view'] {

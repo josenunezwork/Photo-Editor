@@ -195,7 +195,7 @@ describe('prepared method evidence persistence', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
       store.put({ ...row, evidence: { ...(row.evidence as object), preparation: { ...preparation, resolvedInvocationDigest: '9'.repeat(64) } } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 });
 
@@ -324,6 +324,9 @@ describe('explicit saved-method advisory observations', () => {
   });
 });
 
+/** The changed look is never loaded, nor its evidence; it is only named as one this build cannot read. */
+const refusedAsUnreadable = { status: 'ready', methods: [], evidence: [], selectedEvidence: [], learning: [], unreadableMethodIds: ['method-1'] };
+
 describe('project image methods', () => {
   it('checks project identity, isolates projects and removes explicit records', async () => {
     const initial = await listProjectMethods('project');
@@ -400,7 +403,7 @@ describe('project image methods', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as unknown as { id: string; evidence: typeof first; evidenceDigest: string };
       store.put({ ...row, evidence: { ...row.evidence, serviceContextDigest: 'c'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('refuses context evidence that has no bound source digest', async () => {
@@ -410,7 +413,7 @@ describe('project image methods', () => {
     await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, store) => {
       store.put({ id: JSON.stringify(['image-method', 'project', version.methodId, version.contentDigest]), projectId: 'project', version, evidence: { basis: 'human', requirementCount: 1, serviceContextDigest: 'b'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('loads legacy evidence without claiming prior source reuse', async () => {
@@ -432,7 +435,7 @@ describe('project image methods', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as { id: string; projectId: string; version: GeneralImageMethodVersion; evidence: { basis: string; requirementCount: number; sourceDigest: string }; evidenceDigest: string };
       store.put({ ...row, evidence: { ...row.evidence, sourceDigest: 'b'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('refuses changed source code under a previously calculated digest', async () => {
@@ -543,7 +546,7 @@ describe('methodLibrary.preparedReferenceStorage', () => {
       const referenceWitness = { ...prepared.evidence.preparation!.referenceWitness, slotName: 'different-slot' };
       const evidence = { ...prepared.evidence, preparation: { ...prepared.evidence.preparation!, referenceWitness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(referenceWitness) } };
       await put({ ...prepared, evidence, evidenceDigest: await evidenceHash(prepared.version, evidence) });
-      expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+      expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['reference-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
     });
   });
 });
@@ -673,7 +676,7 @@ describe('methodLibrary.qualification', () => {
         store.put({ ...row, evidence: { ...row.evidence, qualification: { ...q, [field]: replacement } } });
       });
       const issuer = vi.spyOn(qualificationModule, 'issueGeneralImageMethodQualification');
-      expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' }); expect(issuer).not.toHaveBeenCalled();
+      expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['method-1'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] }); expect(issuer).not.toHaveBeenCalled();
     });
 
     it('issues only frozen current same-object proofs including nested receipt identity', async () => {
@@ -751,7 +754,7 @@ describe('methodLibrary.sampleProof', () => {
       if (!row) throw new Error('Missing saved Look');
       store.put({ ...row, evidenceDigest: '0'.repeat(64) });
     });
-    expect(await read('project')).toEqual({ status: 'corrupt' });
+    expect(await read('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
   });
 
   it('storage-proof guard refuses a copied proof without writing a row', async () => {
@@ -847,7 +850,7 @@ describe('methodLibrary.sampleProof', () => {
       Object.assign(row.evidence.sampleProof.trials[0]!.sample, { revision: 'changed' });
       store.put(row);
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
     expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true)).toEqual({ status: 'corrupt' });
   });
 
@@ -1037,7 +1040,7 @@ describe('methodLibrary.sampleProof', () => {
       capabilityUpdatedAt: { 'cap-nonexistent': 1_700_000_000_000 },
     })).toEqual({ status: 'invalid' });
 
-    // Tampering with stored capability proof makes the library detect corruption fail-closed.
+    // Tampering with stored capability proof leaves the look out, named as unreadable.
     await runImageMethodTransaction('project', 'readwrite', (_id, values, store) => {
       const row = structuredClone(values.find(v => (v as { version?: unknown }).version)) as {
         evidence: { capabilityProofs: Record<string, { source: string }> };
@@ -1045,7 +1048,7 @@ describe('methodLibrary.sampleProof', () => {
       row.evidence.capabilityProofs['cap-room-triage']!.source = 'function run(p,s,u){return s.u8(2);}';
       store.put(row);
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
   });
 });
 
@@ -1110,7 +1113,7 @@ describe('methodLibrary.supportSet', () => {
       const fixture = await createGeneralImageSupportSetFixture();
       const preparation = { ...fixture.summary, groups: fixture.summary.groups.map((group, index) => index === 0 ? { ...group, query: 'another object' } : group) };
       await put(await row(fixture.version, { ...fixture.evidence, preparation }));
-      expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+      expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['support-set-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
     });
     it('refuses over-bound census, extra fields and oversized queries rather than increasing limits', async () => {
       for (const change of [
@@ -1121,7 +1124,7 @@ describe('methodLibrary.supportSet', () => {
         const fixture = await createGeneralImageSupportSetFixture();
         const preparation = { ...fixture.summary, ...change };
         await put(await row(fixture.version, { ...fixture.evidence, preparation }));
-        expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+        expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['support-set-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
       }
     });
   });
@@ -1275,15 +1278,21 @@ describe('one row that cannot be read', () => {
     expect(kept).toBe(3);
   });
 
-  it('does not rewrite the row, and no new look is saved over what cannot be checked', async () => {
+  it('is carried through byte for byte when another look is saved, and still blocks a save of the same look', async () => {
     await savedLearning();
     await saveSecond({ ...method, methodId: 'method-2' });
     await poison('method-2', row => ({ ...row, addedLater: true }));
-    const before = await allRows();
+    const poisoned = () => runImageMethodTransaction('project', 'readonly', (_identity, rows) =>
+      JSON.stringify(rows.filter(row => (row as { addedLater?: boolean }).addedLater)));
+    const before = await poisoned();
+    await saveSecond({ ...method, methodId: 'method-3' });
+    expect((await currentMethods()).methods.map(item => item.methodId).sort()).toEqual(['method-1', 'method-3']);
+    expect(await poisoned()).toBe(before);
+    const all = await allRows();
     const { fence } = await currentMethods();
-    expect(await saveManuallyAcceptedMethod('project', fence, { ...method, methodId: 'method-3' }, () => true,
+    expect(await saveManuallyAcceptedMethod('project', fence, { ...method, methodId: 'method-2' }, () => true,
       { basis: 'human', requirementCount: 1, sourceDigest: 'a'.repeat(64) })).toEqual({ status: 'corrupt' });
-    expect(await allRows()).toBe(before);
+    expect(await allRows()).toBe(all);
   });
 
   it('counts a look from a newer version that carries a save time as newer, not as damage', async () => {

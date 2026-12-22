@@ -281,6 +281,14 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(await readEntry('files/ref-ghost/Elsewhere.png')).toBeNull();
   });
 
+  it('names a photo this build could not read among what it left out', async () => {
+    const archive = await buildProjectArchive({ ...makeProject({ documents: [snapshotRef()] }), unreadablePhotos: [{ index: 1, title: 'Newer.png' }, { index: 2 }] }, buildDeps());
+    const { manifest } = await openBytes(archive);
+    expect(manifest.documents.map(entry => entry.id)).toEqual(['ref-snap']);
+    expect(manifest.excluded).toHaveLength(2);
+    expect(manifest.excluded[0]?.title).toBe('Newer.png');
+  });
+
   it('returns a valid all-excluded archive and reports every exclusion', async () => {
     const result = await buildProjectArchiveWithManifest(
       makeProject({

@@ -37,6 +37,7 @@ import { PROJECT_OVERVIEW_COPY } from './overview/projectOverviewCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
+import { unreadablePhotosRefusal } from './unreadable-photos/unreadablePhotosCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -489,7 +490,7 @@ export function ProjectCard({
     const previous = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.colorTag ?? null;
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
-    const colorFailed = () => actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
+    const colorFailed = () => actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
     void setProjectColor(projectId, colorTag).then(() => {
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, projectId, neighbourId));
       const key = `project-color:${projectId}`;
@@ -514,7 +515,7 @@ export function ProjectCard({
     };
     return useLibraryStore.getState().renameProject(project.id, name).then(
       (result) => result.status === 'missing' ? failed(`${PROJECT_RENAME_COPY.missing} ${PROJECT_RENAME_COPY.missingNotice}`) : null,
-      () => failed(PROJECT_CARD_COPY.renameFailed(project.name)),
+      () => failed(unreadablePhotosRefusal(project) ?? PROJECT_CARD_COPY.renameFailed(project.name)),
     );
   };
 
@@ -569,7 +570,7 @@ export function ProjectCard({
       // After the grid has dropped the card.
       if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
     }, () => {
-      actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
+      actions?.showToast(unreadablePhotosRefusal(project) ?? PROJECT_LIFECYCLE_COPY.failure, 'error');
     }).finally(() => { archiving.current = false; });
   };
 
@@ -583,6 +584,8 @@ export function ProjectCard({
     }
     // Photos began arriving after the dialog opened; closing here would read as deleted.
     if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    const unreadable = unreadablePhotosRefusal(current);
+    if (unreadable) throw new ConfirmDialogRefusal(unreadable);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);

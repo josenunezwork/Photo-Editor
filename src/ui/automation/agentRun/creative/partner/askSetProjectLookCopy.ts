@@ -20,11 +20,11 @@ export const ASK_SET_PROJECT_LOOK_COPY = {
   checksFailed: 'The look needs at least three passing samples before it can be saved.',
   changed: 'The set or project changed. Open Save as Look again to review it.',
   readFailed: 'Couldn’t prepare the look for review.',
-  unreadableLook: 'The look can’t be saved: this project has a saved look that couldn’t be read.',
   retryPrepare: 'Try Again',
   nameRequired: 'Name the look first.',
   failed: 'The look could not be saved. Try again.',
   quota: 'This project has reached its saved look limit.',
+  quotaWithUnreadable: 'This project has reached its saved look limit. Saved looks that couldn’t be read still take a place. Open Looks to remove one, then save again.',
   saved: (name: string) => `Saved “${name}” as a look for this project. These photos change only when you Keep.`,
   openLooks: PROJECT_LOOKS_LAUNCH,
 };
