@@ -368,6 +368,7 @@ export const cloneSourceRefusalCopy = paintStrokeCopy.cloneSourceRefusal;
 export const PICKER_NO_PIXEL_LAYER = 'Select a pixel layer to sample';
 
 /** Magic Wand in Layer mode when the active layer has no raster pixels. */
+export const BUCKET_OUTSIDE_LAYER_HINT = 'That spot is outside the layer. Click on the layer, or switch Sample to All layers.';
 export const WAND_NO_PIXEL_LAYER_HINT = 'Select a pixel layer, or switch Sample to All layers.';
 
 /** The layer a Layer-mode pick reads: the active pixel layer, locked or not. */
@@ -4453,6 +4454,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const samplePoint = (width: number, height: number) => (
         sx < 0 || sy < 0 || sx >= width || sy >= height ? null : { x: sx, y: sy }
       );
+      if (!sourceIsDocument && !samplePoint(target.width, target.height)) {
+        const onCanvas = docPoint.x >= 0 && docPoint.y >= 0 && docPoint.x < currentDocument.width && docPoint.y < currentDocument.height;
+        if (onCanvas) showToast(BUCKET_OUTSIDE_LAYER_HINT, 'info');
+        return undefined;
+      }
       const options: WandSelectOptions = {
         threshold: toolOptions.bucketThreshold,
         criterion: toolOptions.bucketCriterion,
