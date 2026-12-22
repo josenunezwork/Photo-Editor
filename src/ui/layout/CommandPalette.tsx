@@ -169,7 +169,6 @@ function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipP
             : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
         )}
         onClick={() => onRun(command)}
-        onKeyDown={(event) => event.stopPropagation()}
         type="button"
       >
         <span className="max-w-[180px] truncate">{commandPaletteDisplayTitle(command)}</span>
@@ -549,6 +548,8 @@ export function CommandPalette({
     const target = event.target;
 
     if (target instanceof HTMLElement && target.closest('button')) {
+      // Typing on a chip or a star goes to the search field: focus moves before the browser inserts the letter.
+      if (event.key.length === 1 && event.key !== ' ' && !event.metaKey && !event.ctrlKey && !event.altKey) inputRef.current?.focus();
       return;
     }
 
@@ -808,7 +809,6 @@ export function CommandPalette({
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
                         onClick={() => runCommand(suggestion.command)}
-                        onKeyDown={(event) => event.stopPropagation()}
                         title={suggestion.rationale}
                         type="button"
                       >
@@ -879,7 +879,6 @@ export function CommandPalette({
                       className="btn btn-ghost focus-ring mo-press ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                       data-command-palette-clear-recent="true"
                       onClick={clearRecentQuickActions}
-                      onKeyDown={(event) => event.stopPropagation()}
                       type="button"
                     >
                       <span>Clear Recent</span>
@@ -909,7 +908,6 @@ export function CommandPalette({
                     resetSearchNavigation();
                     inputRef.current?.focus();
                   }}
-                  onKeyDown={(event) => event.stopPropagation()}
                   title={item.resultLabel}
                   type="button"
                 >
@@ -943,7 +941,6 @@ export function CommandPalette({
                       resetSearchNavigation();
                       inputRef.current?.focus();
                     }}
-                    onKeyDown={(event) => event.stopPropagation()}
                     type="button"
                   >
                     <span className="truncate">{item.label}</span>
@@ -1235,7 +1232,6 @@ export function CommandPalette({
                 )}
                 data-command-palette-active-favorite-toggle={activeMatch.command.id}
                 onClick={() => toggleFavorite(activeMatch.command.id)}
-                onKeyDown={(event) => event.stopPropagation()}
                 type="button"
               >
                 <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />

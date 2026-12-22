@@ -238,6 +238,8 @@ the editor, one line under the search field says so for all of them.
 You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
+With a chip focused, typing goes back to the search box.
+
 Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
 shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
 without running or recording the command. While the Project Hub is open, specific prerequisites

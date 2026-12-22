@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
@@ -46,5 +47,23 @@ describe('CommandPalette search', () => {
     localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([save.id]));
     renderPalette([save]);
     expect(document.querySelector('[data-command-palette-recent-command]')!.lastElementChild!.textContent).toBe(shortcutGlyphLabel('Cmd+S'));
+  });
+
+  it('lets a focused chip keep the palette keys: typing goes to the search field and Cmd+K closes', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([blur.id]));
+    const { onOpenChange } = renderPalette([blur, box]);
+    const chip = document.querySelector<HTMLElement>('[data-command-palette-recent-command]')!;
+    act(() => chip.focus());
+    await user.keyboard('box');
+    expect(document.activeElement).toBe(input());
+    expect((input() as HTMLInputElement).value).toBe('box');
+    expect(blur.run).not.toHaveBeenCalled();
+
+    type('');
+    const again = document.querySelector<HTMLElement>('[data-command-palette-recent-command]')!;
+    act(() => again.focus());
+    expect(fireEvent.keyDown(again, { key: 'k', metaKey: true })).toBe(false);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
