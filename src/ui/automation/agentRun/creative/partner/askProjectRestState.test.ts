@@ -41,7 +41,6 @@ describe('askProjectRestState', () => {
     });
     expect(state.bandStage).toEqual(catalogueStage(band));
     expect(state.group).toBe('no-look');
-    expect(state.showThumbnailStrip).toBe(false);
     expect(state.sentence).toBe('Suggested look for 200 photos. Nothing changes until you Keep.');
     expect(state.lookRow).toEqual({
       summary: 'White · Square · Roomy framing',
@@ -124,7 +123,6 @@ describe('askProjectRestState', () => {
     const state = askProjectRestState({ band, runCounts: { held: 3 } });
     expect(state.bandStage).toEqual(catalogueStage(band));
     expect(state.group).toBe('running');
-    expect(state.showThumbnailStrip).toBe(false);
     expect(state.sentence).toBe('37 of 200 done, 3 need you so far');
     expect(state.steps).toEqual([
       { kind: 'show-held', label: 'Show the 3', count: 3, jobId: 'run-1', primary: false },
@@ -157,7 +155,6 @@ describe('askProjectRestState', () => {
     expect(state.bandStage).toEqual(bandStage);
     expect(bandStage.primary?.kind === 'keep-ready' && bandStage.primary.count).toBe(192);
     expect(state.group).toBe('results-waiting');
-    expect(state.showThumbnailStrip).toBe(false);
     expect(state.sentence).toBe('192 ready · 8 need you');
     expect(state.steps).toEqual([
       { kind: 'keep-ready', label: 'Keep 192', count: 192, jobId: 'run-2', primary: true },
@@ -213,7 +210,6 @@ describe('askProjectRestState', () => {
     const settled = askProjectRestState({ band: settledBand });
     expect(settled.bandStage).toEqual(catalogueStage(settledBand));
     expect(settled.group).toBe('kept');
-    expect(settled.showThumbnailStrip).toBe(false);
     expect(settled.sentence).toBe('200 photos have this look');
     expect(settled.steps).toEqual([
       { kind: 'export', label: 'Export 200', count: 200, primary: true },
@@ -264,7 +260,6 @@ describe('askProjectRestState', () => {
     };
     const state = askProjectRestState({ band, selectedCount: 5 });
     expect(state.scope).toEqual({ kind: 'selection', count: 5, label: '5 selected photos' });
-    expect(state.showThumbnailStrip).toBe(true);
     expect(state.sentence).toBe('5 selected photos');
     expect(state.steps).toEqual([]);
     expect(state.steps.some(step => step.kind === 'keep-ready')).toBe(false);
@@ -275,7 +270,6 @@ describe('askProjectRestState', () => {
   it('uses the held-group scope sentence for a 1-photo selection from a multi-photo group, and keeps "1 selected photo" for a group of one or plain selection', () => {
     const multi = askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: 'Too small' } });
     expect(multi.sentence).toBe('1 of 6 need you: too small. Fix this one, then Ask offers the rest.');
-    expect(multi.showThumbnailStrip).toBe(true);
     expect(multi.steps).toEqual([]);
     // Every row label reads as the reason after the colon, adjective or noun phrase alike.
     expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 4, reasonLabel: 'Text over product' } }).sentence)

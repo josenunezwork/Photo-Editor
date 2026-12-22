@@ -1,3 +1,4 @@
+import type { AskSetReplyHandler } from './askSetReplies';
 import type { AskSetHeldFix } from './askSetHeldFix';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -16,6 +17,27 @@ import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from
 import type { AskSetProjectLookOffer, AskSetProjectLookSample, AskSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
+
+/** A request tried on the first photo it covers. The whole set it stands for was resolved then and does not move with the grid's selection. */
+export interface AskSetSample {
+  readonly projectId: string;
+  readonly scope: AskSetResolvedScope;
+  /** Every photo the request covers, the sample first. */
+  readonly refIds: readonly string[];
+  readonly intent: AskSetCompiledIntent;
+  /** The request's own reply line: finishing the sample is the same turn, so its result replaces the sample's words. */
+  readonly reply: AskSetReplyHandler;
+}
+
+/** The sample as Ask's scope line shows it. */
+export interface AskSetSampleView {
+  readonly name: string;
+  readonly total: number;
+  /** The sample shows a result the rest can follow; false while it drafts, when it failed, and while it is left out. */
+  readonly ready: boolean;
+  /** The person picked the product by hand and has not kept it: drafting the set again would lose the pick. */
+  readonly keepFirst: boolean;
+}
 
 export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';
 
@@ -135,6 +157,8 @@ export interface AskSetSessionView {
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
   readonly projectLook?: AskSetProjectLookOffer;
+  /** Set only while the live set is a sample of a larger one. */
+  readonly sample?: AskSetSampleView;
 }
 
 export interface InternalTileData {

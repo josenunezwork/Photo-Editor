@@ -47,7 +47,9 @@ import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useA
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
-import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
+import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
@@ -171,6 +173,7 @@ const ProjectContextWorkspaceMount = retryableSurface(async () => ({ default: (a
 // region. They load as `agent-ask-surfaces` once the workspace has painted (preloaded on mount, so they are there
 // before anyone can reach them), which keeps them out of the chunk that opening Ask waits for.
 const AskAreaCanvasOverlay = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay')).AskAreaCanvasOverlay }), 'Marked area', 'inline');
+const AskSetScopeLine = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetScopeLine')).AskSetScopeLine }), 'Photos to Change', 'inline');
 const DemonstrationHistoryPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel')).DemonstrationHistoryPanel }), 'Follow this edit', 'inline');
 const ProtectedAreaControls = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls')).ProtectedAreaControls }), 'Protected areas', 'inline');
 const RegionReviewPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel')).RegionReviewPanel }), 'Area review', 'inline');
@@ -2294,17 +2297,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
         });
-        const isStructuralNewSet = Boolean(
-          explicitCompiled
-            && (
-              explicitCompiled.backgroundFill !== null
-              || explicitCompiled.toneMatch !== 'none'
-              || explicitCompiled.referenceLook !== null
-              || explicitCompiled.subjectFilter !== 'all'
-              || explicitCompiled.scope !== 'auto'
-            ),
-        );
-        if (isStructuralNewSet && explicitCompiled) {
+        if (startsNewAskSet(explicitCompiled)) {
           void askSet.startSetDraft(explicitCompiled, recordSetSubmission(input.text));
           return { code: 'accepted' as const };
         }
@@ -2706,6 +2699,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return kind === 'explicit' && isExplicitImageEngineRequest(text)
       ? askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false) : handOff.sink;
   };
+  /** The box's words as the set request Send would start, or null: `askInput`'s earlier branches come first here too. */
+  const setRequestFor = (text: string): AskSetCompiledIntent | null => {
+    if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
+      || (projectWorkspace && askProjectExportRequest(text) !== null)
+      || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
+    const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
+    return count > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }) : null;
+  };
+  const setRequest = setRequestFor(draft.text);
+  const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
+  // Beside an open photo the box is about that photo, so the line shows only once the words name a set.
+  const setScopeShown = !generalImageOpen && (askSet.sample !== null || !setPanelOpen && (setRequest !== null || availableSet.availableCount > 0));
   const isExplicitEngineRoute = (text: string): boolean => engineSendFor(text) === 'explicit';
   // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
@@ -3089,6 +3095,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
+          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} changesDrafts={setOnGrid && !startsNewAskSet(setRequest)}
+            sample={startsNewAskSet(setRequest) ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
+            onTryOne={() => {
+              const request = setRequestFor(draft.text);
+              if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text), true);
+            }} onFinishSample={askSet.finishSample} /></Suspense> : null,
+          setPlaceholder: setOnGrid ? ASK_COMPOSER_COPY.placeholderDrafts : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {

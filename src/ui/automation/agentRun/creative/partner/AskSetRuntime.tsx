@@ -10,6 +10,7 @@ import { AskSetReviewSurface, askSetStoppedGroupStatus, type AskSetReviewSurface
 import { useAskSetController } from './useAskSetController';
 import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
+import type { AskSetSampleView } from './askSetTypes';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { GroupEngineCard } from './group-engine/GroupEngineCard';
 import { useGroupEngineRun } from './group-engine/useGroupEngineRun';
@@ -29,6 +30,8 @@ export function AskSetRuntime(props: {
   readonly onOpenChange: (open: boolean, onGrid: boolean) => void;
   readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
+  /** The sample the live set is, or null: Ask's scope line offers the rest from it. */
+  readonly onSampleChange?: (sample: AskSetSampleView | null) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
   const { startSetDraft, repeatKeptFix } = controller;
@@ -45,7 +48,7 @@ export function AskSetRuntime(props: {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
-    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply)).then(() => {
+    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : []))).then(() => {
       if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid);
     });
   }, [request, repeatKeptFix, startSetDraft]);
@@ -97,6 +100,9 @@ export function AskSetRuntime(props: {
     : view.scope === 'project' ? ASK_SET_HEADER_COPY.project(view.projectName ?? '', view.tiles.length) : ASK_SET_HEADER_COPY.openTabs(view.tiles.length);
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
+  const { onSampleChange } = props;
+  const sampleKey = effectiveOpen && view.sample ? JSON.stringify(view.sample) : null;
+  useEffect(() => { onSampleChange?.(sampleKey === null ? null : JSON.parse(sampleKey) as AskSetSampleView); }, [sampleKey, onSampleChange]);
   if (!props.visible || !inScope) return null;
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}

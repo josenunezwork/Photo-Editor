@@ -1534,6 +1534,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // The before picture is drawn once a request is sent; Ask's send and Discard reach it through askBeforePlayers.
     'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx',
     'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx',
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
     'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx',

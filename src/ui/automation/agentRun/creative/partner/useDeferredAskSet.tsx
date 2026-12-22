@@ -5,6 +5,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
+import type { AskSetSampleView } from './askSetTypes';
 import type { useAskSetController } from './useAskSetController';
 
 const loadRuntime = () => import('./AskSetRuntime');
@@ -12,7 +13,7 @@ const AskSetRuntime = retryableSurface(async () => ({ default: (await loadRuntim
 type Controller = ReturnType<typeof useAskSetController>;
 /** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
 export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
-  & ({ readonly intent: AskSetCompiledIntent; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
+  & ({ readonly intent: AskSetCompiledIntent; readonly firstOnly?: boolean; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
 const takenRequests = new WeakSet<AskSetRequest>();
 /**
@@ -44,11 +45,13 @@ export function useDeferredAskSet(options: {
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
   const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
+  const [sample, setSample] = useState<AskSetSampleView | null>(null);
+  /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
     setState({ open: true, onGrid: false });
     setProgress(null);
     setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}) }));
   }, []);
   /**
    * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's
@@ -65,9 +68,13 @@ export function useDeferredAskSet(options: {
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
+  // Until a first request loads the controller nothing is remembered, so a plain request follows the selection.
+  const rememberedScope = useCallback(() => controllerRef.current?.rememberedScope() ?? null, []);
+  const forgetScope = useCallback(() => { controllerRef.current?.forgetScope(); }, []);
+  const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
     askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      startSetDraft, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
+      sample, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} /></Suspense> : null,
   };
 }
