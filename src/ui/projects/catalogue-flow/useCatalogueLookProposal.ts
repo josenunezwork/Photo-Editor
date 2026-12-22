@@ -168,7 +168,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     return () => window.clearTimeout(timer);
   }, [note]);
 
-  const { setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
+  const { setRunTarget, applyLook, asksForModel, dismissModelAsk } = useProjectLookApply({ project, live, setMessage });
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const startRun = async (saved: ProjectLookSaved, projectPhotoIds: readonly string[]) => {
     const target = savedLookRunTarget(saved);
@@ -391,6 +391,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     step,
     note,
     message,
+    asksForModel,
+    dismissModelAsk,
     ready,
     committing,
     starting: start?.state === 'reading' ? start : null,

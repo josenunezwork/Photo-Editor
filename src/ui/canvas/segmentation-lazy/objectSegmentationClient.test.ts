@@ -317,3 +317,40 @@ it('reattaches a fresh page port after closing the current one without losing th
   vi.advanceTimersByTime(OBJECT_SEGMENTATION_IDLE_MS);
   expect(workers[0]!.terminate).toHaveBeenCalledOnce();
 });
+
+it('starts a download asked for right after a cancelled or failed one only once the worker has let that one go', async () => {
+  const workers: { onmessage: ((event: MessageEvent) => void) | null; postMessage: ReturnType<typeof vi.fn>; ports: MessagePort[] }[] = [];
+  class ModelWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror = null;
+    onmessageerror = null;
+    ports: MessagePort[] = [];
+    postMessage = vi.fn((control: { kind?: string; port?: MessagePort }) => { if (control.kind === 'attach' && control.port) this.ports.push(control.port); });
+    terminate = vi.fn();
+    constructor() { workers.push(this); }
+  }
+  vi.stubGlobal('Worker', ModelWorker);
+  vi.stubGlobal('MessageChannel', MessageChannel);
+  const { fetchPageObjectModelEarly, pageObjectSegmentation } = await import('./objectSegmentationClient');
+  const stop = fetchPageObjectModelEarly();
+  const w = workers[0]!;
+  const kinds = () => w.postMessage.mock.calls.map(([control]) => (control as { kind: string }).kind).filter(kind => kind.startsWith('warm'));
+  const say = (data: unknown) => w.onmessage!({ data } as MessageEvent);
+  stop();
+  fetchPageObjectModelEarly();
+  // Posted now it would join the stopped load and end with it, leaving the page on 0%.
+  expect(kinds()).toEqual(['warm', 'warm-stop']);
+  say({ kind: 'model-download', progress: null, outcome: 'failed' });
+  say({ kind: 'warm-settled' });
+  expect(kinds()).toEqual(['warm', 'warm-stop', 'warm']);
+  // A try that failed on its own is let go the same way before Try Again.
+  say({ kind: 'model-download', progress: null, outcome: 'failed' });
+  const stopWaiting = fetchPageObjectModelEarly();
+  fetchPageObjectModelEarly();
+  stopWaiting();
+  expect(kinds()).toHaveLength(3);
+  say({ kind: 'warm-settled' });
+  expect(kinds()).toEqual(['warm', 'warm-stop', 'warm', 'warm']);
+  pageObjectSegmentation().close();
+  for (const port of w.ports) port.close();
+});

@@ -1,7 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { BAND_LINE, PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { useObjectModelAsk, type ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
@@ -11,6 +12,10 @@ export interface ObjectModelAskProps {
   readonly waiting?: number;
   /** The page's own `useObjectModelAsk()`, when it already holds one; otherwise the line reads its own. */
   readonly ask?: ObjectModelAskModel;
+  /** Set where the person was stopped by the question: offers Not Now beside Download, which leaves everything as it was. */
+  readonly onNotNow?: () => void;
+  /** The model is here, so what the question held back can go on. Never starts it for the person. */
+  readonly onReady?: () => void;
 }
 
 /** The sentence and its one button, or null when there is nothing to say. Pure, so it is tested without a cache. */
@@ -33,28 +38,37 @@ export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'off
  * The line that asks once before the look model's download. Its button is the only thing on the page that starts that
  * download for a person who has not said yes; mounting the line starts nothing.
  */
-export function ObjectModelAsk({ waiting, ask }: ObjectModelAskProps) {
-  return ask ? <ObjectModelAskLine model={ask} waiting={waiting} /> : <OwnObjectModelAsk waiting={waiting} />;
+export function ObjectModelAsk({ ask, ...rest }: ObjectModelAskProps) {
+  return ask ? <ObjectModelAskLine {...rest} model={ask} /> : <OwnObjectModelAsk {...rest} />;
 }
 
-function OwnObjectModelAsk({ waiting }: { readonly waiting?: number }) {
-  return <ObjectModelAskLine model={useObjectModelAsk()} waiting={waiting} />;
+function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
+  return <ObjectModelAskLine {...props} model={useObjectModelAsk()} />;
 }
 
-function ObjectModelAskLine({ model, waiting }: { readonly model: ObjectModelAskModel; readonly waiting?: number }) {
+function ObjectModelAskLine({ model, waiting, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
   const view = objectModelAskView(model, waiting);
+  const ready = model.state === 'on-device' || model.state === 'allowed';
+  const latestReady = useRef(onReady);
+  latestReady.current = onReady;
+  useEffect(() => { if (ready) latestReady.current?.(); }, [ready]);
   if (!view) return null;
   // The ring fills with the same bytes the sentence counts; before the first byte is reported it turns instead.
   const fraction = model.progress && model.progress.total > 0 ? model.progress.loaded / model.progress.total : null;
-  // The button leaves while the model downloads; the line keeps its height (`BAND_LINE`), so nothing under it moves.
+  // The line keeps a button's height (`BAND_LINE`) when it has none, so nothing under it moves.
   return <div className={`${BAND_LINE} flex-wrap`} data-object-model-ask={model.state}>
     <div className="flex min-w-0 items-center gap-1.5">
       {model.state === 'downloading' ? <BusyMark progress={fraction} size={14} /> : null}
       <ProgressStatus className="min-w-0 tabular-nums" phase={model.state === 'downloading' ? 'downloading' : null} text={view.text}
         done={model.progress?.loaded} total={model.progress?.total} />
     </div>
-    {view.action ? <button className={PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
-      onClick={() => model.download()} type="button">{view.action}</button> : null}
+    {view.action ? <div className="flex items-center gap-1">
+      {onNotNow ? <button className={GHOST} data-object-model-ask-control="not-now"
+        onClick={() => { model.withdraw(); onNotNow(); }} type="button">{COPY.notNow}</button> : null}
+      <button className={PRIMARY} data-object-model-ask-control={model.state === 'failed' ? 'try-again' : 'download'}
+        onClick={() => model.download()} type="button">{view.action}</button>
+    </div> : model.cancellable ? <button className={GHOST} data-object-model-ask-control="cancel"
+      onClick={() => model.withdraw()} type="button">{COPY.cancel}</button> : null}
   </div>;
 }
 

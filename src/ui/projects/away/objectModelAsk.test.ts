@@ -8,7 +8,7 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { LOCAL_MODEL_CACHE } from '@/ui/canvas/segmentation-lazy/objectSegmentationRuntime';
 import {
   allowObjectModelDownload, lookNeedsObjectModel, objectModelAllowed, objectModelMegabytes, objectModelOnDevice,
-  objectModelReady, OBJECT_MODEL_NO_PROGRESS_MS, useObjectModelAsk,
+  objectModelReady, withdrawObjectModelDownload, OBJECT_MODEL_NO_PROGRESS_MS, useObjectModelAsk,
 } from './objectModelAsk';
 
 const client = vi.hoisted(() => ({ stop: vi.fn(), fetchEarly: vi.fn(), warm: vi.fn(), page: vi.fn() }));
@@ -26,6 +26,8 @@ const fetchSpy = vi.fn(() => { throw new Error('no network in this test'); });
 
 beforeEach(() => {
   held = false;
+  withdrawObjectModelDownload();
+  vi.clearAllMocks();
   localStorage.clear();
   vi.stubGlobal('caches', { match });
   vi.stubGlobal('fetch', fetchSpy);
@@ -262,4 +264,58 @@ it('goes on when the model loaded but could not be stored, instead of asking for
   act(() => reportObjectModelDownload(null, 'ready'));
   await waitFor(() => expect(result.current.state).toBe('allowed'));
   expect(result.current.ready).toBe(true);
+});
+
+it('cancels the download on every line at once: the yes is taken back and each asks again, with no failure', async () => {
+  const dialog = renderHook(() => useObjectModelAsk());
+  const page = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(dialog.result.current.state).toBe('ask'));
+  await waitFor(() => expect(page.result.current.state).toBe('ask'));
+  expect(dialog.result.current.cancellable).toBe(false);
+  act(() => dialog.result.current.download());
+  await vi.waitFor(() => expect(client.fetchEarly).toHaveBeenCalledTimes(1));
+  act(() => reportObjectModelDownload({ loaded: 10, total: 100 }));
+  expect(page.result.current.cancellable).toBe(true);
+  act(() => page.result.current.withdraw());
+  expect(client.stop).toHaveBeenCalledTimes(1);
+  expect(objectModelAllowed()).toBe(false);
+  expect(await objectModelReady()).toBe(false);
+  // The worker reports the stopped download as failed; it was the person's choice, so no line says it failed.
+  act(() => reportObjectModelDownload(null, 'failed'));
+  for (const { result } of [dialog, page]) {
+    await waitFor(() => expect(result.current.state).toBe('ask'));
+    expect(result.current.failures).toBe(0);
+  }
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(dialog.result.current.state).toBe('ask');
+  expect(client.fetchEarly).toHaveBeenCalledTimes(1);
+});
+
+it('cancels before the first byte too, and a fetch whose code has not loaded yet never starts', async () => {
+  const { result } = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(result.current.state).toBe('ask'));
+  act(() => { result.current.download(); });
+  act(() => { result.current.withdraw(); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  expect(result.current.state).toBe('ask');
+  expect(client.fetchEarly.mock.calls.length).toBe(client.stop.mock.calls.length);
+});
+
+it('lands on the device when the download finished in spite of a late Cancel', async () => {
+  const { result } = renderHook(() => useObjectModelAsk());
+  await waitFor(() => expect(result.current.state).toBe('ask'));
+  act(() => result.current.download());
+  act(() => reportObjectModelDownload({ loaded: 100, total: 100 }));
+  act(() => result.current.withdraw());
+  held = true;
+  act(() => reportObjectModelDownload(null, 'ready'));
+  await waitFor(() => expect(result.current.state).toBe('on-device'));
+});
+
+it('keeps the yes for this visit when the browser will not store it, until it is taken back', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } });
+  allowObjectModelDownload();
+  expect(objectModelAllowed()).toBe(true);
+  withdrawObjectModelDownload();
+  expect(objectModelAllowed()).toBe(false);
 });
