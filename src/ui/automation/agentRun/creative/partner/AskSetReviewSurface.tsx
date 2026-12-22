@@ -1098,11 +1098,13 @@ const SetTileCard = memo(function SetTileCard({
 
 // ── 3. Virtualized tile grid ─────────────────────────────────────────────────
 
+interface AskSetRunHeading { readonly run: AskSetTileRun; readonly count: number; readonly waiting: number }
+
 /** A run's heading: its own full-width grid row, `ASK_SET_GRID_HEADING_HEIGHT` tall, which windowing counts as a row. */
-function runHeading(run: AskSetTileRun, count: number) {
+function runHeading({ run, count, waiting }: AskSetRunHeading) {
   return (
     <h3 key={`run:${run}`} data-ask-set-run={run} className="col-span-full flex h-6 min-w-0 items-end truncate text-[11px] font-semibold leading-4 text-secondary">
-      {COPY.runHeading[run](count)}
+      {run === 'ready' ? COPY.runHeading.ready(count, waiting) : COPY.runHeading[run](count)}
     </h3>
   );
 }
@@ -1167,10 +1169,10 @@ function AskSetTileGrid({
   const tiles = useMemo(() => runs.flatMap(run => run.tiles), [runs]);
   const runLengths = useMemo(() => runs.map(run => run.tiles.length), [runs]);
   const runAt = useMemo(() => {
-    const starts = new Map<number, { readonly run: AskSetTileRun; readonly count: number }>();
+    const starts = new Map<number, AskSetRunHeading>();
     let start = 0;
     for (const run of runs) {
-      starts.set(start, { run: run.run, count: run.tiles.length });
+      starts.set(start, { run: run.run, count: run.tiles.length, waiting: run.tiles.filter(tile => !isReadySetDraft(tile)).length });
       start += run.tiles.length;
     }
     return starts;
@@ -1451,7 +1453,7 @@ function AskSetTileGrid({
         // run's first tile row is inside the mounted range (the padding above already holds its height otherwise).
         const run = runAt.get(index);
         const heading = run && (!range || !layout || layout.tileRow[index]! - 1 >= range.startRow)
-          ? runHeading(run.run, run.count)
+          ? runHeading(run)
           : null;
         const card = (
         <SetTileCard
@@ -1490,7 +1492,7 @@ function AskSetTileGrid({
         );
         return heading ? [heading, card] : [card];
       })}
-      {trailingRun ? runHeading(trailingRun.run, trailingRun.count) : null}
+      {trailingRun ? runHeading(trailingRun) : null}
     </div>
     {presenters.length > 0 ? <div hidden aria-hidden="true" data-ask-set-preview-presenters="true">
       {presenters.map(tile => <img key={`${tile.id}:${tile.enginePreviewCandidateId}`} src={tile.afterUrl!} alt="" decoding="async"

@@ -72,7 +72,11 @@ export const ASK_SET_REVIEW_COPY = {
   /** The review grid's run headings, in drawing order. */
   runHeading: {
     need: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
-    ready: (count: number) => `${count} ready`,
+    /** `waiting` photos of the run have no draft to keep yet: still preparing, or with the image engine. */
+    ready: (count: number, waiting = 0) => [
+      ...(count > waiting ? [`${count - waiting} ready`] : []),
+      ...(waiting > 0 ? [`${waiting} not ready yet`] : []),
+    ].join(' · '),
     done: (count: number) => `${count} done`,
   },
   /** Keep takes the ticked drafts, so the label says so, as the grid's bar does. */
