@@ -2,11 +2,10 @@ import { constants, deflateRawSync } from 'node:zlib';
 import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { inflateWithin } from '@/lib/bytes';
 import { beginPsdInflate, inflate } from '@/lib/project/psdCompressionAdapter';
 import { buildPng, pngChunk } from '@/test/pngFixtures';
 
-import { extractColorProfileFromBytes } from './colorProfile';
+import { extractColorProfileFromBytes, inflateWithin } from './colorProfile';
 import { toBrowserDecodableImageFile } from './foreignImageFormat';
 import { diagnoseImageFailure } from './openDiagnosis';
 import { decodePngPixels } from './pngDecoder';

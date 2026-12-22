@@ -1,6 +1,6 @@
 import { strFromU8, type Unzipped, type Zippable } from 'fflate';
 
-import { inflateWithin } from '@/lib/bytes';
+import { inflateWithin } from '@/lib/image/colorProfile';
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 
