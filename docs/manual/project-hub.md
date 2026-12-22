@@ -112,7 +112,9 @@ visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
 draws six product photos on this device and makes them into a project, so you can try the project
-flow without your own photos. Once you have it, the same tile opens it again.
+flow without your own photos. Once you have it, the same tile opens it again. When you have recent files
+of your own, a **Recent** row with your three newest takes this place (**Show All** opens Recents) and
+the two samples move under **More ways to start**.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
 Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
@@ -143,7 +145,7 @@ a prepared look to a photo.
 ## Recents
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
-shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
+shows a thumbnail when one was captured, the file name, its kind when it is not a photo (**Project**
 or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
 file use **File > Open…**.
@@ -264,7 +266,7 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — A project is a set of product photos you edit together. Drop a folder here to start one."*
+With nothing at all: *"No projects yet — Drop a folder of photos here to edit them as a set."*
 with two buttons: a solid **Import Folder…** and a quiet **Try a Sample Project** (without a folder picker, **New Project…** takes the solid place). The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
@@ -359,7 +361,7 @@ being added).
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and GIMPshop
 suggests one look for all of them. Your files stay where they are."* with one solid Add Photos… button and quiet text buttons for a folder or Photos;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
-above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
+above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
 
 ## Adding files to a project

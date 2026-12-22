@@ -11,13 +11,7 @@ export const START_SECTION_COPY = Object.freeze({
   marketplaceAction: 'Make Marketplace-Ready Images…',
   marketplaceHint: 'Check product photos against marketplace image rules',
   heading: 'Start Creating',
-  dropHeadline: 'Start with a photo',
-  folderHeadline: 'Bring in a folder of photos',
-  folderDescription: 'Each folder becomes a project you can look over and restyle together. To work on one photo with Ask beside it, open a photo instead.',
   openingPhoto: 'Opening your photo…',
-  description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
-  manualDescription: 'Adjust light and color, crop, and build with layers.',
-  dropFormats: 'Drop a photo anywhere, or several to start a project.',
   dropProjectRegion: 'New project from dropped photos',
   dropProjectAdding: (done: number, total: number, name: string) => `Adding ${done.toString()} of ${countNoun(total, 'photo')} to “${name}”…`,
   dropProjectRailLabel: 'Adding photos',
@@ -44,14 +38,8 @@ export const START_SECTION_COPY = Object.freeze({
     return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
   },
   openInTabs: 'Open in tabs instead',
-  sampleHeading: 'Or Try a Sample',
-  sampleDescription: 'Two illustrated scenes to explore.',
-  sampleCitrus: 'Citrus still life',
-  sampleLandscape: 'Evening hills',
-  sampleOpen: (name: string) => `Open sample: ${name}`,
   sampleFailure: SAMPLE_OPEN_FAILED,
   sampleLoading: 'Opening sample…',
-  recentProjects: 'Recent projects',
   projectsDescription: 'Projects keep your work organized on this device.',
   newProject: 'New Project…',
   importFolderAsProject: 'Import Folder…',
@@ -60,7 +48,6 @@ export const START_SECTION_COPY = Object.freeze({
   openFolderInTabsAria: 'Open folder in tabs',
   quickCanvas: 'Quick Canvas',
   quickCanvasSummary: '1600 × 1000',
-  moreStartingOptions: 'More starting options',
 });
 
 /** "Import from Photos…" on the desktop app: the label and one short notice per outcome that needs one. */

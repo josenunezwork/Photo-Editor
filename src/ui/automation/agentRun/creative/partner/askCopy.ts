@@ -144,7 +144,7 @@ export const ASK_COPY = Object.freeze({
   writeRequest: 'Describe a change before sending',
   /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
   engineIdleComposer: 'Start this request in the card above.',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
+  noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */

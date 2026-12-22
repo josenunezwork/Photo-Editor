@@ -28,6 +28,28 @@ describe('Hub whole-window drop overlay', () => {
     expect(screen.queryByText(FIRST_RUN_COPY.dropTitle)).toBeNull();
   });
 
+  const dragItems = (types: readonly string[]) => {
+    const event = new Event('dragenter', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], items: types.map(type => ({ kind: 'file', type })) } });
+    act(() => { window.dispatchEvent(event); });
+  };
+
+  it.each([
+    [['image/jpeg'], 'Drop to open this photo'],
+    [['image/jpeg', 'image/png', 'image/webp'], 'Drop to start a project with 3 photos'],
+  ])('says the one outcome when the held photos are known: %j', (types, words) => {
+    render(<HubDropOverlay enabled />);
+    dragItems(types);
+    expect(screen.getByRole('status').textContent).toBe(words);
+  });
+
+  it.each([[['']], [['image/jpeg', '']], [['image/vnd.adobe.photoshop', 'image/png']], [['image/svg+xml']], [[]]])(
+    'names both outcomes when a folder, layered or untyped file is held: %j', (types) => {
+      render(<HubDropOverlay enabled />);
+      dragItems(types);
+      expect(screen.getByRole('status').textContent).toBe(FIRST_RUN_COPY.dropTitle + FIRST_RUN_COPY.dropDetail);
+    });
+
   it('ignores text drags, clears on drop, and stays off when disabled', () => {
     const { rerender } = render(<HubDropOverlay enabled />);
     drag('dragenter', false);
