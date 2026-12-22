@@ -267,10 +267,10 @@ describe('Zoom tool', () => {
     expect(showZoomReadout).toHaveBeenCalledOnce();
   });
 
-  it('an Alt-click zooms out at once', () => {
+  it('an Alt-click zooms out on release, so it can become a drag', () => {
     const { canvas } = openCanvas('zoom');
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
     expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
   });
@@ -279,16 +279,43 @@ describe('Zoom tool', () => {
     const { canvas } = openCanvas('zoom');
     // x = -100 is left of the photo, on the empty workspace.
     pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: -100, y: 100 }, { altKey: true });
     const next = useEditorStore.getState().viewport;
     expect(next.zoom).toBe(0.33);
     expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
     expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
   });
 
+  it('an Alt-drag zooms smoothly about the press, right for in and left for out, and Escape puts the view back', () => {
+    const { canvas } = openCanvas('zoom');
+    const pressX = 100 * viewport.zoom + viewport.panX;
+    const zoomAt = (travel: number) => {
+      pointer(canvas, 'pointermove', { x: 100 + travel / viewport.zoom, y: 100 }, { altKey: true });
+      const next = useEditorStore.getState().viewport;
+      expect((pressX - next.panX) / next.zoom).toBeCloseTo(100, 6);
+      return next.zoom;
+    };
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    expect(zoomAt(2)).toBe(0.5);
+    expect(zoomAt(60)).toBeCloseTo(0.5 * Math.SQRT2, 9);
+    expect(zoomAt(-120)).toBeCloseTo(0.25, 9);
+    pointer(canvas, 'pointerup', { x: -140, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.25, 9);
+
+    act(() => { useEditorStore.getState().setViewport(viewport); });
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    zoomAt(60);
+    escape();
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
+    pointer(canvas, 'pointerup', { x: 220, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
+  });
+
   it('the readout shows the zoom the view really reached at the limit', () => {
     const { canvas } = openCanvas('zoom');
     act(() => { useEditorStore.getState().setViewport({ ...viewport, zoom: 0.02 }); });
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
     expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
     expect(showZoomReadout).toHaveBeenCalledWith(0.02);
   });
