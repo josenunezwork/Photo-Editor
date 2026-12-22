@@ -96,10 +96,11 @@ place it at native size inside a larger white canvas: this command promises a
 full-frame contain fit, not an unrequested smaller placement. A target larger in
 only one axis can still be valid if the other axis requires no enlargement.
 
-Rendering uses the repository's antialiased separable tent with radius
-`max(1, 1/s)`, premultiplied linear-light RGB and alpha, then white compositing
-and sRGB encoding. It reads every target from the original decoded master;
-deliveries are never resized into other deliveries. At the frame boundary the
+Shrinking uses the same separable Lanczos-3 filter as normal export, stretched
+over `1/s`, in premultiplied linear-light RGB and alpha, then white compositing
+and sRGB encoding. Each result is held within the range of the source pixels
+nearest to it, so edges stay sharp without ringing. It reads every target from
+the original decoded master; deliveries are never resized into other deliveries. At the frame boundary the
 kernel normalizes over existing samples; output pixel centers outside the
 continuous frame are white. A projected source side below one pixel is withheld.
 The exact PNG writer bypasses canvas premultiplication and low-alpha rounding.
