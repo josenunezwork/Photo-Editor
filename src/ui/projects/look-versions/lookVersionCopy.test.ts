@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText, type LookVersionFacts } from './lookVersionCopy';
+import { LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookDeleteText, lookVersionDeleteText, type LookVersionFacts } from './lookVersionCopy';
 import type { LookVersionUse } from './lookVersionUse';
 
 const TRUE: LookVersionFacts = { undoStillWorks: true, draftsStillKeepable: true };
@@ -17,9 +17,9 @@ describe('lookVersionDeleteText', () => {
   });
 
   it('kept photos only', () => {
-    expect(text(use(212, 0))).toBe('Delete Catalogue White, version 4? 212 kept photos were made with it. They stay as they are, and Undo still '
-      + 'works on them. You won’t be able to use this version again. This cannot be undone.');
-    expect(text(use(1, 0))).toBe('Delete Catalogue White, version 4? 1 kept photo was made with it. It stays as it is, and Undo still works on it. '
+    expect(text(use(212, 0))).toBe('Delete Catalogue White, version 4? 212 kept photos were made with it. They stay as they are, and Undo '
+      + 'works on them as before. You won’t be able to use this version again. This cannot be undone.');
+    expect(text(use(1, 0))).toBe('Delete Catalogue White, version 4? 1 kept photo was made with it. It stays as it is, and Undo works on it as before. '
       + 'You won’t be able to use this version again. This cannot be undone.');
     expect(text(use(1472, 0))).toContain('1,472 kept photos were made with it.');
     expect(text(use(212, 0), FALSE)).toContain('They stay as they are. Undo will no longer work on them.');
@@ -28,9 +28,9 @@ describe('lookVersionDeleteText', () => {
 
   it('kept photos and drafts', () => {
     expect(text(use(212, 14))).toBe('Delete Catalogue White, version 4? 212 kept photos and 14 drafts were made with it. The kept photos stay as '
-      + 'they are, and Undo still works on them. The drafts can still be kept. You won’t be able to use this version again. This cannot be undone.');
+      + 'they are, and Undo works on them as before. The drafts can still be kept. You won’t be able to use this version again. This cannot be undone.');
     expect(text(use(1, 1))).toBe('Delete Catalogue White, version 4? 1 kept photo and 1 draft were made with it. The kept photo stays as it is, '
-      + 'and Undo still works on it. The draft can still be kept. You won’t be able to use this version again. This cannot be undone.');
+      + 'and Undo works on it as before. The draft can still be kept. You won’t be able to use this version again. This cannot be undone.');
     expect(text(use(212, 14), FALSE)).toContain('The kept photos stay as they are. Undo will no longer work on them. The drafts can no longer be kept.');
   });
 
@@ -46,7 +46,7 @@ describe('lookVersionDeleteText', () => {
     expect(text(use(0, 3), TRUE, false)).toBe('Delete Catalogue White, version 4? 3 drafts were made with it. '
       + 'You won’t be able to use this version again. This cannot be undone.');
     expect(text(use(2, 1), TRUE, false)).toBe('Delete Catalogue White, version 4? 2 kept photos and 1 draft were made with it. The kept photos stay '
-      + 'as they are, and Undo still works on them. You won’t be able to use this version again. This cannot be undone.');
+      + 'as they are, and Undo works on them as before. You won’t be able to use this version again. This cannot be undone.');
     expect(text(use(0, 3), FALSE, false)).toContain('They can no longer be kept.');
   });
 
@@ -80,4 +80,24 @@ it('no string speaks of proofs, staleness, steps, rules, checks or per cents', (
     }
   }
   for (const line of all) expect(line).not.toMatch(/proof|proven|stale|step|rule|check|%|per ?cent/i);
+});
+
+describe('lookDeleteText', () => {
+  const ask = (u: LookVersionUse | null, versions = 3, options = { unattended: false }) => lookDeleteText('Catalogue White', versions, u, options);
+
+  it('says what goes, what stays and that it is final', () => {
+    expect(ask(use(5, 1)).text).toBe('Delete “Catalogue White” and all 3 of its versions? 5 kept photos and 1 draft were made with it. The kept photos '
+      + 'stay as they are, and Undo works on them as before. The draft can still be kept. This cannot be undone.');
+    expect(ask(use(1, 0), 1).text).toBe('Delete “Catalogue White”? 1 kept photo was made with it. The kept photo stays as it is, and Undo works on it as before. This cannot be undone.');
+    expect(ask(use(0, 0), 1).text).toBe('Delete “Catalogue White”? No photo in this project was made with it. This cannot be undone.');
+    expect(ask(null, 1).text).toBe('Delete “Catalogue White”? This device could not read which photos were made with it. This cannot be undone.');
+  });
+
+  it('names unattended runs where they exist', () => {
+    expect(ask(use(0, 0), 1, { unattended: true }).text).toContain('A watched folder or scheduled run set to use it will not run. This cannot be undone.');
+  });
+
+  it('waits for a run that uses any version', () => {
+    expect(ask(use(1, 0, true))).toEqual({ text: 'A run is using “Catalogue White” now. Delete it after the run finishes.', blocked: true });
+  });
 });

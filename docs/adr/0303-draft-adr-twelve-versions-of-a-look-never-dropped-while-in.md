@@ -35,7 +35,7 @@ Undo and Keep read the look from the run's own stored plan, not from the saved v
   newer saved version of other content, Keep refuses it (`stale-look`), exactly as it did before the delete.
 - (c) Kept, undone, then the version deleted: Keep Again keeps it.
 
-So the confirmation says "Undo still works on them" and "The drafts can still be kept"
+So the confirmation says "Undo works on them as before" and "The drafts can still be kept"
 (`LOOK_VERSION_FACTS = { undoStillWorks: true, draftsStillKeepable: true }`). If those tests ever change, the facts
 and the sentences change with them.
 
