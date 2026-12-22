@@ -131,7 +131,7 @@ import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/p
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
-import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
@@ -368,6 +368,7 @@ const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await imp
 // Saved recorded automations: the picker and its routing load on first use.
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
+const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 const CatalogueRunningDetails = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueRunningDetails }), CATALOGUE_BAND_COPY.runSection, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
@@ -785,6 +786,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [duplicateReview, setDuplicateReview] = useState<LibraryProject | null>(null);
   const [runAutomationOpen, setRunAutomationOpen] = useState(false);
+  const [brandKits, setBrandKits] = useState<'unopened' | 'open' | 'closed'>('unopened');
   // Set by "Run on this project" after a recording is saved: the picker opens with this automation chosen.
   const [runAutomationPreselect, setRunAutomationPreselect] = useState<string | null>(null);
   const duplicatesOpen = duplicateReview?.id === project.id;
@@ -3366,6 +3368,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onSelect: () => scheduleOpenRef.current?.(),
     }] : []),
     {
+      key: 'brand-kits', label: PROJECT_DETAIL_COPY.brandKits, dataAttribute: 'data-project-brand-kits',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setBrandKits('open'); },
+    },
+    {
       key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
       onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
         detail: { opener: 'recipe-history', projectId: project.id },
@@ -3912,6 +3918,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
+      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} /></Suspense> : null}
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker emptyView={(message) => <DialogEmptyState message={message} spot="looks" />} onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
