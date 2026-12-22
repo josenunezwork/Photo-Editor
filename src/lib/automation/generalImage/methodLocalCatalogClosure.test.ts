@@ -260,9 +260,12 @@ describe('saved-Look digest coverage', () => {
     expect(reached.has(flow)).toBe(false);
     expect([...reached].filter(file => /getLocalRemovalExtra/.test(readFileSync(join(root, file), 'utf8'))).sort())
       .toEqual([gi('sceneModelBuilder'), gi('sceneModelTypes')]);
-    const builder = readFileSync(join(root, gi('sceneModelBuilder')), 'utf8');
-    expect(builder.match(/measureLocalRemovalShadow\(|spread\(|this\.measureLocalRemovalExtra\(/g)).toEqual([
-      'this.measureLocalRemovalExtra(', 'spread(', 'measureLocalRemovalShadow(']);
+    // Any form of import counts, and any call: the builder defines the method and never calls it itself.
+    expect([...reached].filter(file => /['"`][^'"`\n]*\/localRemovalShadow(?:\.\w+)?['"`]/.test(readFileSync(join(root, file), 'utf8'))))
+      .toEqual([gi('sceneModelBuilder')]);
+    const builder = readFileSync(join(root, gi('sceneModelBuilder')), 'utf8').replace(/^\s*(?:\/?\*|\/\/).*$/gm, '');
+    expect(builder.match(/\w*LocalRemovalExtra\b|\bmeasureLocalRemovalShadow\(|\bspread\(/g)).toEqual([
+      'getLocalRemovalExtra', 'measureLocalRemovalExtra', 'measureLocalRemovalExtra', 'spread(', 'measureLocalRemovalShadow(']);
     // Route constants read from the unlisted planner registry.
     expect(GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES).toBe(15);
     expect(GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS).toEqual({ light: 'top-front', strength: 0.5 });

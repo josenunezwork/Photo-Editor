@@ -890,6 +890,8 @@ export interface LayerProgramFlowInput {
 const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
 /** Names a picked target (`{ pick }`) where a part name is expected; no part name holds a NUL. */
 const PICKED_SHADOW_KEY = 'pick\u0000';
+/** A local matte takes more than the confident shadow only for an object it may remove at least this share of. */
+const LOCAL_EXTRA_MIN_REMOVABLE = 0.5;
 /** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
 const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
 /** Journal line when a re-ask on the target alone contradicts a reviewer's "still there" finding the measurements also contradict. */
@@ -1878,6 +1880,32 @@ function checkedRemovalWrite(
     ? limitLocalRemovalWrites(layer, matte, options.workingSource, scoped, options.userPermissionMask).limit
     : scoped;
   return { roi: matte.roi, alpha: matte.alpha, ...(limit ? { limit } : {}), where: layer.where, intent: say };
+}
+
+/**
+ * Share of a target's own pixels, its shadow left out, that the program's local removals of it may write: the least of
+ * them when there are several. A person, product or label over it, a protected or subtracted part and a selection each
+ * keep pixels, cut by the runner's own limits.
+ */
+function removableShare(program: LayerProgram, ref: PartRef, atlas: PartAtlas, resolve: ResolveMatteFn, options: ProductCoverCheckOptions): number {
+  const { width, height } = atlas.workingSize;
+  const core = atlas.getMask(ref, 'working');
+  const pixels = core?.reduce((count, value) => value >= 128 ? count + 1 : count, 0);
+  if (!core || !pixels) return 0;
+  let least = 1;
+  for (const layer of program.pre) {
+    if (!collectMatteRefs(layer.where).some(other => 'part' in ref ? 'part' in other && other.part === ref.part : 'pick' in other && other.pick === ref.pick)) continue;
+    const write = checkedRemovalWrite(program, layer, atlas, resolve, options);
+    if (!write) continue;
+    const { roi, alpha, limit } = write, whole = alpha.length === width * height;
+    let count = 0;
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const at = (roi.y + y) * width + roi.x + x, local = y * roi.width + x;
+      if (core[at]! >= 128 && alpha[whole ? at : local] && (!limit || limit[local])) count++;
+    }
+    least = Math.min(least, count / pixels);
+  }
+  return least;
 }
 
 export interface ProductCoverCheckOptions {
@@ -3015,13 +3043,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // What a local matte takes beyond that (`getLocalRemovalExtra`) is read only when this run can send no paid image
   // call: a local draft's matte also shapes the area and picture a paid repair sends, and those must not grow.
   const paidImagePossible = imageServicesAllowed && scene.generativeEditAvailable === true;
-  const localExtraOf = (key: string): Uint8Array | null => paidImagePossible ? null : input.sceneModel?.getLocalRemovalExtra?.(
-    key.startsWith(PICKED_SHADOW_KEY) ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key }) ?? null;
   const localShadows = new Map<string, Readonly<{ extra: Uint8Array; kept: Uint8Array; mask: Uint8Array }>>();
-  const localShadowOf = (key: string): Uint8Array | null => {
-    const kept = key.startsWith(PICKED_SHADOW_KEY) ? null : confidentShadowOf(key);
-    const extra = localExtraOf(key);
-    if (!extra || kept?.length !== extra.length) return extra ?? kept;
+  /** What a local removal takes beside its target: `kept` the confident shadow, `extra` what goes beyond it. */
+  const localShadowOf = (active: LayerProgram, key: string, take: 'all' | 'extra' = 'all'): Uint8Array | null => {
+    const ref: PartRef = key.startsWith(PICKED_SHADOW_KEY) ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key };
+    const kept = take === 'all' && 'part' in ref ? confidentShadowOf(ref.part) : null;
+    if (paidImagePossible) return kept;
+    const extra = input.sceneModel?.getLocalRemovalExtra?.(ref) ?? null;
+    if (!extra && !kept) return null;
+    // The shadow of an object that has to stay is not touched, and one that mostly stays loses no more than before.
+    const share = removableShare(active, ref, atlas, resolveMatte,
+      { userPermissionMask, writePermissionMask: input.writePermissionMask, goal: input.goal });
+    if (!share) return null;
+    if (!extra || share < LOCAL_EXTRA_MIN_REMOVABLE) return kept;
+    if (kept?.length !== extra.length) return extra;
     const earlier = localShadows.get(key);
     if (earlier?.extra === extra && earlier.kept === kept) return earlier.mask;
     const mask = extra.map((value, i) => value || kept[i]!);
@@ -3029,14 +3064,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return mask;
   };
   // The post-paid touch-up pass keeps its own fenced matte: no shadow joins it.
-  const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, localShadowOf, atlas.workingSize);
+  const shadowUnionFor = (active: LayerProgram) =>
+    postPaid ? null : attachedShadowUnion(active, key => localShadowOf(active, key), atlas.workingSize);
   const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
   const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
   // The damage repair copies back photographed detail a draft erased outside its target, a removed shadow included. Only
   // what `getLocalRemovalExtra` proved counts as target there: `getAttachedShadow` can hold a seam or a dark tile, and
   // that detail must come back. A run that can send a paid call keeps the plain atlas: the repair shapes its request.
   const repairAtlas = (active: LayerProgram): PartAtlas =>
-    postPaid ? atlas : attachedShadowUnion(active, localExtraOf, atlas.workingSize)?.cores(atlas) ?? atlas;
+    postPaid ? atlas : attachedShadowUnion(active, key => localShadowOf(active, key, 'extra'), atlas.workingSize)?.cores(atlas) ?? atlas;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true

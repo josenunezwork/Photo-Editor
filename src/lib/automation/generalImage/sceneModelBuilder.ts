@@ -948,9 +948,6 @@ class SceneModelImpl implements SceneModel {
   /** Parts an on-device removal may target, with the other candidates of the same question when the person is to choose. */
   #removalTargets = new Map<ScenePartName, { readonly part: ScenePart; readonly others: readonly ScenePart[] | null; extra?: Uint8Array | null }>();
 
-  /** The matte a removal target had before its rim was grown: a mirror image meets the object at that contact line. */
-  #mattesBeforeRim = new WeakMap<ScenePart, Uint8Array>();
-
   getLocalRemovalExtra(ref: PartRef): Uint8Array | null {
     const part = this.resolvePartByRef(ref);
     const target = part && this.#removalTargets.get(part.name);
@@ -2356,9 +2353,7 @@ class SceneModelImpl implements SceneModel {
       ...(part.mask.regionId ? { regionId: part.mask.regionId } : {}),
     });
     if (!grown) return result;
-    const registered = this.registerPart(grown);
-    this.#mattesBeforeRim.set(registered, matte);
-    return Object.freeze({ ...result, parts: Object.freeze([registered, ...result.parts.slice(1)]) });
+    return Object.freeze({ ...result, parts: Object.freeze([this.registerPart(grown), ...result.parts.slice(1)]) });
   }
 
   /**
@@ -2411,7 +2406,7 @@ class SceneModelImpl implements SceneModel {
     // The search box is only where to look for the object; its shadow may cross it, but never a real fence.
     const fence = part.writeScope && containmentFenceOf(part.writeScope);
     const shadow = measureLocalRemovalShadow({
-      source: this.source, core: rim ?? matte, beforeRim: this.#mattesBeforeRim.get(part) ?? matte, protectedMask,
+      source: this.source, core: rim ?? matte, protectedMask,
       bound: fence ? fence('working', full, this.workingSize) : null,
     });
     if (!rim) return shadow;

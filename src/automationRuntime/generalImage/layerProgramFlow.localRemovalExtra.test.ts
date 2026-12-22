@@ -10,8 +10,8 @@ import { runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramF
 import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture';
 
 // What an on-device removal takes beside its target, through the real scene model and the real flow: the shadow and rim
-// of a candidate the person chose, a mirror image on a glossy surface, and a shadow that crosses the search box. A run
-// that can send a paid image call sends exactly what it sent before.
+// of a candidate the person chose, and a shadow that crosses the search box. An object that has to stay keeps its shadow,
+// a mirror image is taken only as far as without all this, and a run that can send a paid image call sends what it did.
 
 const W = size.width, H = size.height;
 type Rgb = readonly [number, number, number];
@@ -56,15 +56,19 @@ const doubled = (data: Uint8Array) => Uint8Array.from({ length: data.length * 4 
   return data[((y >> 1) * W + (x >> 1)) * 4 + o % 4]!;
 });
 
+type Permission = Readonly<{ alpha: Uint8Array; size: typeof size }>;
+interface RemoveOptions { readonly paid?: boolean; readonly fill?: Rgb; readonly protect?: MatteExpr; readonly painted?: Permission; readonly allowed?: Permission }
+
 /** Runs the flow with a perfect local fill: every pixel its matte covers becomes the clean surface, or `fill`. */
-async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: { paid?: boolean; fill?: Rgb } = {}) {
+async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: RemoveOptions = {}) {
   const f = createFixture('single');
-  const layer: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where, detail: 'none', source: { inpaint: 'lama' } };
+  const layer: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where, detail: 'none', source: { inpaint: 'lama' },
+    ...(options.protect ? { protect: options.protect } : {}) };
   const source: Raster = { ...size, data };
   const sent: { source: Source; roi: unknown; crop: string }[] = [];
   const input: LayerProgramFlowInput = {
     ...f.flowInput, goal: 'Remove the white box.', sceneModel: model, workingSource: source, atlas: model.toPartAtlas(),
-    imageServicesAllowed: options.paid === true,
+    imageServicesAllowed: options.paid === true, userPermissionMask: options.painted, writePermissionMask: options.allowed,
     scene: { ...f.flowInput.scene, native: model.toPartAtlas().nativeSize, markRemoval: undefined, parts: model.listNumberedParts().map(({ part, pick }) => ({
       id: part.name, pick, kind: 'object' as const, label: part.label, reliable: true, box: part.bounds.normalized })) },
     hasImageServiceCapacity: () => true, hasPaidComparisonCapacity: () => true,
@@ -86,8 +90,7 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
     },
   };
   const outcome = await runLayerProgramFlow(input) as { status: string; execution?: LayerProgramExecutionResult | null };
-  expect(outcome.execution, outcome.status).toBeTruthy();
-  return { raster: outcome.execution!.raster, execution: outcome.execution!, sent };
+  return { status: outcome.status, raster: outcome.execution?.raster ?? source, execution: outcome.execution!, sent };
 }
 
 const written = (raster: Raster, data: Uint8Array) => Uint8Array.from({ length: W * H }, (_, i) =>
@@ -186,48 +189,135 @@ describe('a surface with its own dark pattern', () => {
   }
 });
 
-describe('a mirror image on a glossy surface', () => {
-  const can: Box = { x: 34, y: 20, w: 28, h: 28 };
+describe('a mirror image, or a picture printed upside down, under the object', () => {
+  const can: Box = { x: 34, y: 20, w: 28, h: 28 }, contact = can.y + can.h;
   const stripe = (y: number): Rgb => ((y - can.y) % 9 < 4 ? [210, 30, 40] : [244, 242, 236]);
-  const contact = can.y + can.h;
-  for (const [name, base] of [['dark', 40], ['pale', 150]] as const) {
-    const glass = (_x: number, y: number): Rgb => [base + 0.3 * y, base + 3 + 0.3 * y, base + 9 + 0.3 * y];
-    const truth = picture(glass);
-    const under = (x: number, y: number) => x >= can.x && x < can.x + can.w && y >= contact && y < contact + 14;
-    const scene = (below: (y: number) => Rgb, gain: (k: number) => number) => picture((x, y) => {
-      if (inside(can, x, y)) return stripe(y);
-      const k = y - contact;
-      if (x < can.x || x >= can.x + can.w || k < 0 || k >= 20) return glass(x, y);
-      return glass(x, y).map((s, c) => s + gain(k) * (below(k)[c]! - s)) as unknown as Rgb;
-    });
-
-    for (const [fit, mask] of [['whole', rect(can.x, can.y, can.w, can.h)], ['one pixel short', tight(can)]] as const) {
-      it(`goes with the object on a ${name} surface, detector mask ${fit}`, async () => {
-        const data = scene(k => stripe(contact - 1 - k), k => 0.45 * (1 - k / 24));
-        const { model } = await grounded(data, [mask]);
-        const { raster } = await remove(data, truth, model, { part: 's1' });
-        expect(left(raster, truth, under)).toBeLessThan(0.05);
+  const under = [['a fading mirror image', (k: number) => 0.45 * (1 - k / 24)], ['a print', () => 0.4]] as const;
+  const surfaces = [['dark', 40], ['pale', 150]] as const;
+  const masks = [['whole', rect(can.x, can.y, can.w, can.h)], ['one pixel short', tight(can)]] as const;
+  for (const [what, gain] of under) for (const [name, base] of surfaces) for (const [fit, mask] of masks) {
+    it(`goes no further than without the extra area: ${what} on a ${name} surface, detector mask ${fit}`, async () => {
+      const glass = (_x: number, y: number): Rgb => [base + 0.3 * y, base + 3 + 0.3 * y, base + 9 + 0.3 * y];
+      const data = picture((x, y) => {
+        if (inside(can, x, y)) return stripe(y);
+        const k = y - contact;
+        if (x < can.x || x >= can.x + can.w || k < 0 || k >= 20) return glass(x, y);
+        return glass(x, y).map((s, c) => s + gain(k) * (stripe(contact - 1 - k)[c]! - s)) as unknown as Rgb;
       });
-    }
-
-    it(`leaves a faded upside-down picture printed under the object on a ${name} surface`, async () => {
-      const data = scene(k => stripe(contact - 1 - k), () => 0.4);
-      for (const mask of [rect(can.x, can.y, can.w, can.h), tight(can)]) {
-        const { model } = await grounded(data, [mask]);
-        const { raster } = await remove(data, truth, model, { part: 's1' }, { fill: [0, 255, 0] });
-        const touched = written(raster, data);
-        // The rim may take the rows a detector mask stops short of; the picture itself stays.
-        for (let y = contact + 2; y < contact + 20; y++) for (let x = can.x; x < can.x + can.w; x++) expect(touched[y * W + x], `${x},${y}`).toBe(0);
-      }
-    });
-
-    it(`leaves an identical product standing directly below on a ${name} surface`, async () => {
-      const data = scene(k => stripe(can.y + k), () => 1);
-      const { model } = await grounded(data, [rect(can.x, can.y, can.w, can.h)]);
-      const extra = model.getLocalRemovalExtra!({ part: 's1' });
-      for (let y = contact; y < contact + 20; y++) for (let x = can.x; x < can.x + can.w; x++) expect(extra?.[y * W + x] ?? 0).toBe(0);
+      const { model } = await grounded(data, [mask]);
+      const run = async (scene: SceneModel) => {
+        const { status, raster } = await remove(data, picture(glass), scene, { part: 's1' }, { fill: [0, 255, 0] });
+        return { status, touched: written(raster, data) };
+      };
+      expect(await run(model)).toEqual(await run(withoutExtra(model)));
     });
   }
+
+  it('stays as it was beside a shadow the search box cut, which goes', async () => {
+    const box: Box = { x: 36, y: 20, w: 24, h: 24 }, foot = box.y + box.h, near = { left: 3600, top: 1900, right: 6400, bottom: 5000 };
+    const bands = (y: number): Rgb => ((y - box.y) % 9 < 4 ? [250, 214, 150] : [246, 246, 244]);
+    const data = picture((x, y) => {
+      if (inside(box, x, y)) return bands(y);
+      const base = table(x, y).map(v => v * shadowOf(box, x, y)), k = y - foot;
+      if (x < box.x || x >= box.x + box.w || k < 0 || k >= 20) return base as unknown as Rgb;
+      return base.map((s, c) => s + 0.35 * (1 - k / 24) * (bands(foot - 1 - k)[c]! - s)) as unknown as Rgb;
+    });
+    const { model } = await grounded(data, [rect(box.x, box.y, box.w, box.h)], { ...find, near } as PartQuery);
+    const now = written((await remove(data, picture(table), model, { part: 's1' }, { fill: [0, 255, 0] })).raster, data);
+    const before = written((await remove(data, picture(table), withoutExtra(model), { part: 's1' }, { fill: [0, 255, 0] })).raster, data);
+    let shadow = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (now[y * W + x] === before[y * W + x]) continue;
+      expect(before[y * W + x], `${x},${y} was written before`).toBe(0);
+      expect(shadowOf(box, x, y), `${x},${y} is shadow`).toBeLessThan(1);
+      shadow++;
+    }
+    expect(shadow).toBeGreaterThan(20);
+  });
+});
+
+describe('an object that has to stay', () => {
+  const box: Box = { x: 38, y: 30, w: 20, h: 22 };
+  const data = picture((x, y) => inside(box, x, y) ? [240, 240, 238] : table(x, y).map(v => v * shadowOf(box, x, y)) as unknown as Rgb);
+  const truth = picture(table);
+  /** The box with `grow` pixels around it, down to `rows` rows of the box. */
+  const cover = (grow: number, rows = box.h + grow) => rect(box.x - grow, box.y - grow, box.w + 2 * grow, rows + grow);
+  const unchanged = (raster: Raster) => written(raster, data).every(value => !value);
+
+  async function covered(kind: 'person' | 'product' | 'label', mask: Uint8Array, first: boolean, picked = false) {
+    const other = tight({ x: 4, y: 4, w: 14, h: 14 });
+    let segments = picked ? [other, tight(box)] : [tight(box)];
+    const model = buildTier0SceneModel({ pixels: encodeGeneralImagePixels(W, H, data)!, nativeSize: size, documentRevision: 'extra',
+      tools: { segmentText: async noun => (/person/.test(noun) ? [mask] : /box/.test(noun) ? segments : [])
+        .map(alpha => ({ alpha, width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const })) } })!;
+    const add = async () => {
+      if (kind === 'person') { await model.groundPartQuery('p1', { kind: 'auto-people' } as PartQuery); return; }
+      segments = [mask];
+      await model.groundPartQuery('p0', { kind: 'find', noun: 'box', count: 'one' });
+      segments = picked ? [other, tight(box)] : [tight(box)];
+      model.registerPart({ ...model.getPart('p0')!, name: 'p1', kind });
+    };
+    if (first) await add();
+    const result = await model.groundPartQuery('s1', find, undefined, removal);
+    if (!first) await add();
+    const chosen = result.status === 'ambiguous' ? result.candidates.find(part => part.mask.resolveWorkingMask()[40 * W + 48]! >= 128)! : null;
+    const where: MatteExpr = chosen ? { pick: model.getPickForPart(chosen.name)! } : { part: 's1' };
+    return { model, where };
+  }
+
+  for (const kind of ['person', 'product', 'label'] as const) for (const first of [true, false]) for (const picked of [false, true]) {
+    it(`keeps its shadow when a ${kind} found ${first ? 'before' : 'after'} it covers it, ${picked ? 'picked' : 'found'}`, async () => {
+      for (const grow of [2, 4, 8, 20]) {
+        const { model, where } = await covered(kind, cover(grow), first, picked);
+        const main = await remove(data, truth, withoutExtra(model), where);
+        const { status, raster } = await remove(data, truth, model, where);
+        // Only a product can be what the object stands on; then the object goes whole.
+        const gone = left(raster, truth, (x, y) => inside(box, x, y)) < 0.05;
+        if (kind !== 'product') expect(gone, `${grow} px`).toBe(false);
+        if (gone) continue;
+        // Never "completed" with the object still there and only its shadow gone.
+        expect(status, `${grow} px`).toBe(main.status);
+        expect(unchanged(raster), `${grow} px`).toBe(true);
+      }
+    });
+  }
+
+  it('keeps its shadow when it is fenced by the layer, by a subtraction or by a painted or permitted area', async () => {
+    const { model } = await grounded(data, [tight(box)]);
+    const guard = model.registerPart({ ...model.getPart('s1')!, name: 'guard', kind: 'custom',
+      mask: { ...model.getPart('s1')!.mask, resolveWorkingMask: () => cover(1) } });
+    const away: Permission = { alpha: cover(1).map(value => value ? 0 : 255), size };
+    const cases: readonly (readonly [string, MatteExpr, RemoveOptions])[] = [
+      ['protect', { part: 's1' }, { protect: { part: guard.name } }],
+      ['minus', { minus: [{ part: 's1' }, { part: guard.name }] }, {}],
+      ['painted', { part: 's1' }, { painted: away }],
+      ['permitted', { part: 's1' }, { allowed: away }],
+    ];
+    for (const [name, where, options] of cases) {
+      const main = await remove(data, truth, withoutExtra(model), where, options);
+      const { status, raster } = await remove(data, truth, model, where, options);
+      expect(status, name).toBe(main.status);
+      expect(unchanged(raster), name).toBe(true);
+    }
+  });
+
+  it('is removed as before where only a part of it is covered', async () => {
+    for (const [rows, name] of [[6, 'a quarter'], [18, 'most']] as const) {
+      const { model } = await covered('person', cover(8, rows), true);
+      const main = await remove(data, truth, withoutExtra(model), { part: 's1' });
+      const { status, raster } = await remove(data, truth, model, { part: 's1' });
+      const before = written(main.raster, data), now = written(raster, data);
+      expect(status, name).toBe(main.status);
+      let gone = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inside(box, x, y)) {
+        expect(now[y * W + x], `${name} ${x},${y}`).toBe(before[y * W + x]);
+        if (now[y * W + x]) gone++;
+      }
+      expect(gone, name).toBeGreaterThan(20);
+      // Most of the object stays: its shadow is taken no further than before.
+      if (name === 'most') expect(now).toEqual(before);
+    }
+  });
 });
 
 describe('a shadow that crosses the search box', () => {
@@ -303,19 +393,12 @@ async function sentFor(data: Uint8Array, truth: Uint8Array, model: SceneModel, w
 describe('a run that can send a paid image call', () => {
   const count = (mask: Uint8Array | null | undefined) => mask?.filter(Boolean).length ?? 0;
 
-  it('sends the same area and picture as before for a mirror image', async () => {
-    const can: Box = { x: 34, y: 20, w: 28, h: 28 }, contact = can.y + can.h;
-    const stripe = (y: number): Rgb => ((y - can.y) % 9 < 4 ? [210, 30, 40] : [244, 242, 236]);
-    const glass = (_x: number, y: number): Rgb => [40 + 0.3 * y, 43 + 0.3 * y, 49 + 0.3 * y];
-    const data = picture((x, y) => {
-      const k = y - contact;
-      if (inside(can, x, y)) return stripe(y);
-      if (x < can.x || x >= can.x + can.w || k < 0 || k >= 20) return glass(x, y);
-      return glass(x, y).map((s, c) => s + 0.45 * (1 - k / 24) * (stripe(contact - 1 - k)[c]! - s)) as unknown as Rgb;
-    });
-    const { model } = await grounded(data, [rect(can.x, can.y, can.w, can.h)]);
+  it('sends the same area and picture as before for a shadow the search box cut', async () => {
+    const box: Box = { x: 36, y: 34, w: 24, h: 24 }, near = { left: 3600, top: 3400, right: 6400, bottom: 6200 };
+    const data = picture((x, y) => inside(box, x, y) ? [240, 240, 238] : table(x, y).map(v => v * shadowOf(box, x, y)) as unknown as Rgb);
+    const { model } = await grounded(data, [rect(box.x, box.y, box.w, box.h)], { ...find, near } as PartQuery);
     expect(count(model.getLocalRemovalExtra!({ part: 's1' }))).toBeGreaterThan(count(model.getAttachedShadow!('s1')) + 100);
-    const before = await sentFor(data, picture(glass), withoutExtra(model), { part: 's1' });
-    expect(await sentFor(data, picture(glass), model, { part: 's1' })).toEqual(before);
+    const before = await sentFor(data, picture(table), withoutExtra(model), { part: 's1' });
+    expect(await sentFor(data, picture(table), model, { part: 's1' })).toEqual(before);
   });
 });

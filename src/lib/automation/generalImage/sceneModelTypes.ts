@@ -398,8 +398,8 @@ export interface SceneModel {
    */
   getAttachedShadow?(name: ScenePartName): Uint8Array | null;
   /**
-   * What an on-device removal of this target takes beside its matte (working grid, 0/255): its sure cast shadow and
-   * mirror image, not cut at a search box, and for a candidate the person chose its rim too. Null when there is none or
+   * What an on-device removal of this target takes beside its matte (working grid, 0/255): its sure cast shadow,
+   * not cut at a search box, and for a candidate the person chose its rim too. Null when there is none or
    * the part is no removal target. Never for a paid call: it can be larger than `getAttachedShadow`, and the area and
    * picture sent are built from that one.
    */
