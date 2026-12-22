@@ -18,6 +18,7 @@ import {
   type LayerAnchor,
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
+import { contentPlacedOffset } from '@/lib/layer/layerContentPlacement';
 import { layerMovedToOffset, layerMovedToPosition, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
 import { updateLayer, type Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
@@ -148,13 +149,14 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
       const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];
-      commitOffsetWithin(label, layerId, target, (layer, bounds) => alignedLayerOffset(layer, bounds, kind));
+      commitOffsetWithin(label, layerId, target, (layer, bounds) => contentPlacedOffset(layer, alignedLayerOffset, bounds, kind));
     },
     snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
-      commitOffsetWithin(layerAnchorLabel(anchor, target), layerId, target, (layer, bounds) => anchoredLayerOffset(layer, bounds, anchor));
+      commitOffsetWithin(layerAnchorLabel(anchor, target), layerId, target, (layer, bounds) => contentPlacedOffset(layer, anchoredLayerOffset, bounds, anchor));
     },
     centerLayer: (layerId, target = 'canvas') => {
-      commitOffsetWithin(LAYER_CENTER_LABELS[target], layerId, target, centeredLayerOffset);
+      commitOffsetWithin(LAYER_CENTER_LABELS[target], layerId, target,
+        (layer, bounds) => contentPlacedOffset(layer, centeredLayerOffset, bounds, undefined));
     },
     resetLayerTransform: (layerId) => {
       commitDocumentChange('Reset layer transform', (document) => {
