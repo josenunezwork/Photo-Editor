@@ -70,6 +70,8 @@ interface Run {
    * 'unknown': the answer never came back.
    */
   readonly first?: 'wins' | 'lost' | 'refused' | 'blocked' | 'unknown';
+  /** The engine finds the second request's final body equal to the first and does not send it. */
+  readonly engineRefusesRepeat?: boolean;
   /** The second draft loses its comparison too. */
   readonly secondLoses?: boolean;
   /** The turn was shown as one call: no extra slot is declared. */
@@ -106,6 +108,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
       throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? 'overlay-structure-changed' : undefined, receipt);
     }
     if (requests.length === 1 && options.first === 'unknown') throw new GeneralImageImageServiceError('unknown', 'unknown');
+    if (requests.length === 2 && options.engineRefusesRepeat) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'repeated-request');
     const reply = requests.length === 1 || options.second === 'same' ? firstReply : paidClean;
     return { pixels: encodeGeneralImagePixels(size.width, size.height, reply.data)!, summary: 'Edited.', measurements: {},
       chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
@@ -231,7 +234,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     },
   });
   spend.dispose();
-  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks, shownHold };
+  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks, shownHold, view: () => view };
 }
 
 const nearMissAttempts = (outcome: LayerProgramFlowOutcome) => outcome.program?.attempts.filter(a => a.rung === NEAR_MISS_PAID_RUNG) ?? [];
@@ -281,6 +284,21 @@ describe('a removal whose first paid patch fails uses the second try the person 
     const { outcome, requests } = await replay(syntheticScene(), { first: 'lost', second: 'same' });
     expect(requests, attemptsOf(outcome)).toHaveLength(2);
     expect(nearMissAttempts(outcome)).toEqual([]);
+  }, 120_000);
+
+  it('a second try the engine refuses as a repeat costs nothing and leaves the first outcome', async () => {
+    const one = await replay(syntheticScene(), { first: 'lost', oneCall: true });
+    const { outcome, requests, imageEdit, spend, view } = await replay(syntheticScene(), { first: 'lost', engineRefusesRepeat: true });
+    expect(requests, attemptsOf(outcome)).toHaveLength(2);
+    // Only the second try asks the engine to refuse a repeat.
+    expect(imageEdit.mock.calls.map(call => (call as unknown[])[4])).toEqual([undefined, { refuseRepeat: true }]);
+    expect(view()).toMatchObject({ imageCostMicros: CHARGE, imageHeldMicros: 0 });
+    expect(view().imageReceipts).toHaveLength(1);
+    expect(view().notice).toBeNull();
+    expect(spend.state).toMatchObject({ imageServiceBlocked: null, assignmentSettled: CHARGE, taskImageCalls: 1 });
+    const delivered = (result: LayerProgramFlowOutcome) => ({ status: result.status, picture: 'execution' in result ? result.execution?.outputDigest : undefined });
+    expect(delivered(outcome).picture).toBeDefined();
+    expect(delivered(outcome)).toEqual(delivered(one.outcome));
   }, 120_000);
 
   it.each(['blocked', 'unknown'] as const)('first call %s, so no picture came back: nothing more is spent', async first => {

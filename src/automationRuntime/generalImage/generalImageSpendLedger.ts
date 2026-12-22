@@ -682,6 +682,7 @@ export function createGeneralImageSpendLedger(
         dispatch => {
           if (ownsImageRun()) ports.set({ imageEditDispatch: dispatch });
         },
+        ...(run.nearMiss === true ? [{ refuseRepeat: true as const }] : []),
       );
       let detachedOnStop = false;
       const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {

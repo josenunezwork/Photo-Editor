@@ -58,6 +58,7 @@ import { createInMemoryImageReservationLedger, openImageReservationLedger, type 
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
+import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
@@ -217,7 +218,7 @@ class PersonCheckFailedError extends Error {
 interface TaskGrant {
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
-  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
+  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; postedImageRequests?: PostedImageRequests; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
 }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 /** The page origins a worker may pair with: https, the loopback http dev page, or exactly the desktop app (ADR draft-desk-engine). */
@@ -3075,6 +3076,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (controller.signal.aborted) releaseOnEditAbort();
       else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
       let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
+      // The page asks for this on a removal's automatic second try only, so a person's own Try Again may repeat a request.
+      const refuseRepeat = /application\/x-ndjson;[^,]*\brepeats=refused\b/.test(String(request.headers.accept));
+      const postedEdit = JSON.stringify([parsed.intentEpoch, parsed.targetRegionId ?? null, parsed.patchKind ?? null]);
       const assignmentWatch = sharedImageCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, controller.signal) : null;
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
@@ -3088,7 +3092,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+            return withPostedImageRequests(grant.postedImageRequests ??= new Map(), postedEdit, refuseRepeat, () => withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
               const recorded = current() && await reservationLedger.recordImageEscalation({
                 ...body,
                 reservationId,
@@ -3105,7 +3109,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal))));
+                : options.backend.imageEdit(outbound, dispatchSignal)))));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },

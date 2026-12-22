@@ -197,6 +197,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'model-replaced': 'The image provider answered with a different model from the one the engine has a price for, so the engine stopped calling it. Restart the engine with a different image model, or update GIMPshop Web.',
   'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
+  'repeated-request': 'A second try would send the same request again, so nothing was sent.',
   'overlay-structure-changed': 'The image service changed original details such as seams, hardware, or labels.',
   'overlay-strokes-unavailable': 'I couldn’t isolate the remaining lettering for the image service. Nothing was sent.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',

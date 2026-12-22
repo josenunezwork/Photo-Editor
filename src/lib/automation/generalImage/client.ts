@@ -423,10 +423,10 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<unknown> {
-    if (!onPartial && !onDispatch) return request(path, body, signal);
-    // The media parameter asks for the dispatch fact; an older worker matches the bare type and never sends one.
-    const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, refuseRepeat = false): Promise<unknown> {
+    if (!onPartial && !onDispatch && !refuseRepeat) return request(path, body, signal);
+    // The media parameters ask for the dispatch fact and for a repeated body to be refused; an older worker matches the bare type and does neither.
+    const ndjsonType = `application/x-ndjson${onDispatch ? '; events=dispatched' : ''}${refuseRepeat ? '; repeats=refused' : ''}`;
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -813,7 +813,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       }
       return await waitForSceneSamFlight(sceneSamInFlight, key, flight, signal);
     },
-    async imageEdit(input, signal, onPartial, onDispatch) {
+    async imageEdit(input, signal, onPartial, onDispatch, options) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
@@ -824,7 +824,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];
       const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(
-        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch,
+        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch, options?.refuseRepeat === true,
       )));
       if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.');
       return result;

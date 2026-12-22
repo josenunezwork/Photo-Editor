@@ -15,7 +15,7 @@ import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClien
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageLayerSourceTransportError } from './layerSourceProtocol';
-import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
+import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -392,6 +392,21 @@ describe('paired image worker transport', () => {
     })));
     await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, new AbortController().signal))
       .rejects.toMatchObject({ reason: 'invalid-proposal', receipt });
+  });
+  it('asks the engine to refuse a repeat only for an automatic second try, and reads the refusal as not sent', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const accepts: (string | null)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      accepts.push(new Headers(init?.headers).get('Accept'));
+      return Response.json({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'repeated-request' }, { status: 422 });
+    }));
+    const client = createGeneralImageWorkerClient(uri);
+    const request = { taskId: 'task', source: { width: 1, height: 1 } } as unknown as GeneralImageServiceRequest;
+    const partial = () => undefined;
+    for (const options of [undefined, { refuseRepeat: true as const }]) {
+      await expect(client.imageEdit(request, new AbortController().signal, partial, undefined, options)).rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
+    }
+    expect(accepts).toEqual(['application/x-ndjson, application/json', 'application/x-ndjson; repeats=refused, application/json']);
   });
   it('enforces the response byte limit on planner calls', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

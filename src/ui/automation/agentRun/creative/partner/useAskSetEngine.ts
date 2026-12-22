@@ -414,9 +414,10 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
                 return await pinnedWorker.propose(request, signal);
               },
-              async imageEdit(request: Parameters<typeof pinnedWorker.imageEdit>[0], signal: AbortSignal, onPartial?: Parameters<typeof pinnedWorker.imageEdit>[2]) {
+              async imageEdit(...args: Parameters<typeof pinnedWorker.imageEdit>) {
+                const signal = args[1];
                 if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
-                return await pinnedWorker.imageEdit(request, signal, onPartial);
+                return await pinnedWorker.imageEdit(...args);
               },
             };
             const controller = createGeneralImageTaskController(taskWorker, canvas, {

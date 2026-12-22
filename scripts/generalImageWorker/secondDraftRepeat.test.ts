@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { removalMaskStyle } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { repeatsPaidRemovalRequest } from '@/automationRuntime/generalImage/secondDraftRepeat';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
+import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 
 // The rule that stops a repeated second try, held against the bodies the engine would really post. The fetcher is a stub:
 // it keeps the body and answers with an error, so nothing leaves this process.
@@ -81,5 +82,46 @@ describe('a second removal draft that would post the first request again', () =>
     if (a.body === b.body) expect(repeats).toBe(true);
     // Refused although the bodies differ: Nano Banana 3 told the same target, on a crop that only shows more around it.
     else expect(repeats).toBe(name === 'gemini-nano-banana-3' && soft);
+  });
+});
+
+describe('the engine refuses an automatic second try whose final body it has just posted', () => {
+  // A see-through patch in the crop makes Nano Banana 3 drop the tagged mask and describe a box in words, which a wider box does
+  // not change. The device cannot foresee that, so its own check lets the second try through.
+  const cutOut = (() => {
+    const data = decodeGeneralImagePixels(photo)!;
+    for (let y = 505; y < 515; y++) for (let x = 505; x < 515; x++) data[(y * SIZE + x) * 4 + 3] = 0;
+    return encodeGeneralImagePixels(SIZE, SIZE, data)!;
+  })();
+  const markedBox = (grow: number) => removal(box(500, 500, 24, 20, grow), 32);
+
+  it.each(['gemini-nano-banana-3', 'openai'] as const)('%s', async name => {
+    const first = markedBox(16), second = name === 'openai' ? first : markedBox(32);
+    if (name !== 'openai') expect(repeatsPaidRemovalRequest(first.made, second.made, 'target')).toBe(false);
+    let posts = 0;
+    const fetcher: typeof fetch = async (_url, init) => {
+      if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${name}` }], data: [{ id: 'gpt-image-1' }] }), { status: 200 });
+      posts += 1;
+      return new Response('{}', { status: 400 });
+    };
+    const service = name === 'openai' ? createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 })
+      : createGeminiFullFrameImageService({ model: name, apiKey: 'fixture-key', maxCostMicrosPerCall: 1_500_000, fetcher });
+    const signal = new AbortController().signal;
+    const imageService = (await service.status(signal))!;
+    const task: PostedImageRequests = new Map();
+    const send = (made: ReturnType<typeof removal>, secondTry: boolean, posted = task, edit = 'removal') => withPostedImageRequests(posted, edit, secondTry, () =>
+      service.imageEdit({ ...made.request, source: { ...made.request.source, ...cutOut }, imageService } as unknown as GeneralImageServiceRequest, signal)).catch((error: unknown) => error);
+
+    expect(await send(first, false)).toMatchObject({ dispatch: 'sent' });
+    expect(await send(second, true)).toMatchObject({ kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    expect(posts).toBe(1);
+    // Only a hash is kept.
+    expect([...task.values()]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/u)]);
+    // A person's own Try Again, a really different mask, another edit and another task still go out.
+    expect(await send(second, false)).toMatchObject({ dispatch: 'sent' });
+    expect(await send(removal(ell(16), 32), true)).toMatchObject({ dispatch: 'sent' });
+    expect(await send(first, true, task, 'another edit')).toMatchObject({ dispatch: 'sent' });
+    expect(await send(first, true, new Map())).toMatchObject({ dispatch: 'sent' });
+    expect(posts).toBe(5);
   });
 });

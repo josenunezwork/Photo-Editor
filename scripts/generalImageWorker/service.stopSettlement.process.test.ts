@@ -14,6 +14,7 @@ import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHol
 import { deriveSpendLedgerLockPort, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { admitImageRequest } from './postedImageRequests';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 const origin = 'http://127.0.0.1:38482';
@@ -156,12 +157,13 @@ async function startFixture(options?: Readonly<{
   });
   services.push(service);
   await service.listen();
-  const call = (path: string, body: unknown = null, signal?: AbortSignal) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+  const call = (path: string, body: unknown = null, signal?: AbortSignal, accept?: string) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
     method: body === null ? 'GET' : 'POST',
     headers: {
       Origin: origin,
       Authorization: `Bearer ${token}`,
       ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+      ...(accept ? { Accept: accept } : {}),
     },
     body: body === null ? null : JSON.stringify(body),
     ...(signal ? { signal } : {}),
@@ -208,6 +210,31 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       finishRaster();
       await edit.catch(() => undefined);
     }
+  });
+
+  it('refuses an automatic second try that repeats the posted body, gives its whole hold back, and still sends an ordinary repeat', async () => {
+    const f = await startFixture();
+    const post = vi.fn();
+    vi.mocked(f.backend.imageEdit).mockImplementation(async request => {
+      const markPosted = await admitImageRequest('https://image.example', request.prompt);
+      markPosted();
+      post();
+      return { pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 }, summary: 'Edited', measurements: {}, chargedMicros: 40_000, costStatus: 'actual', reservedMicros: 1_500_000,
+        usage: { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 } };
+    });
+    const secondTry = 'application/x-ndjson; repeats=refused, application/json';
+    expect((await f.call('image-edit', makeEdit('task-stop'))).status).toBe(200);
+    const refused = await f.call('image-edit', makeEdit('task-stop'), undefined, secondTry);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(f.service.spendLedgerSnapshot!('asg-stop')).toMatchObject({ heldMicros: 0, settledMicros: 40_000, unconfirmedMicros: 0 });
+    expect((await f.call('image-edit', makeEdit('task-stop'))).status).toBe(200);
+    expect(post).toHaveBeenCalledTimes(2);
+    // The memory belongs to the task: another task's second try with the same words is not a repeat.
+    await f.admitTask('task-next', 'asg-next', 2_000_000);
+    expect((await f.call('image-edit', makeEdit('task-next'), undefined, secondTry)).status).toBe(200);
+    expect(post).toHaveBeenCalledTimes(3);
   });
 
   it('settles a late-reporting single edit after Stop, discards pixels, and updates the disk ledger', async () => {
