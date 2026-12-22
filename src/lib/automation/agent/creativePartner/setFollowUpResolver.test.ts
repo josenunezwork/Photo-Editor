@@ -228,3 +228,28 @@ describe('set follow-up log', () => {
     expect(undoNewestSetFollowUp(log)?.words).toBe('warmer');
   });
 });
+
+describe('a set steered in passing words', () => {
+  const idle: SetFollowUpConversationState = { lastFocusedOrdinals: [], pendingClarification: null } as SetFollowUpConversationState;
+
+  it.each([['a bit less on all', 'a bit less'], ['a bit warmer on all of them', 'a bit warmer'], ['a bit less across the set', 'a bit less']])('reads %s as a change to the whole set', (text, words) => {
+    expect(resolveSetFollowUp(text, makeTiles(), idle)).toEqual(resolveSetFollowUp(words, makeTiles(), idle));
+    expect(resolveSetFollowUp(text, makeTiles(), idle)).toMatchObject({ kind: 'whole-set-adjust' });
+  });
+
+  it.each(['not the first one', 'all but #1', 'everything except #1', 'leave #1 alone', "don't change #1"])('reads %s as leaving that photo out', text => {
+    expect(resolveSetFollowUp(text, makeTiles(), idle)).toMatchObject({ kind: 'resolved', ordinals: [1], action: { type: 'skip' } });
+  });
+
+  it('asks which photo "not this one" is, and takes the one just named', () => {
+    const asked = resolveSetFollowUp('not this one', makeTiles(), idle);
+    expect(asked).toMatchObject({ kind: 'clarify-once', pending: { pendingAction: { type: 'skip' } } });
+    expect(resolveSetFollowUp('not this one', makeTiles(), { ...idle, lastFocusedOrdinals: [2] })).toMatchObject({ kind: 'resolved', ordinals: [2], action: { type: 'skip' } });
+  });
+
+  it('finds a photo by the name under it', () => {
+    const tiles = makeTiles().map(tile => tile.ordinal === 2 ? { ...tile, name: 'Honey jar.jpg' } : tile);
+    expect(resolveSetFollowUp('make the honey jar warmer', tiles, idle)).toMatchObject({ kind: 'resolved', ordinals: [2], action: { type: 'adjust' } });
+    expect(resolveSetFollowUp('skip the honey jar', tiles, idle)).toMatchObject({ kind: 'resolved', ordinals: [2], action: { type: 'skip' } });
+  });
+});
