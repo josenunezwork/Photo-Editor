@@ -28,11 +28,15 @@ import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger';
 const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
+/** The form value each field edits. */
+const FIELD_KEY = { name: 'name', look: 'lookKey', swatches: 'swatches' } as const;
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
 type FocusReturn = { readonly kitId: string } | 'new';
+/** A refusal: under the form field it is about, or above the list when it is about no field. */
+interface DialogError { readonly text: string; readonly field?: 'name' | 'look' | 'swatches' }
 
 interface BrandKitsDialogProps {
   readonly open: boolean;
@@ -116,7 +120,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const [form, setForm] = useState<FormState | null>(null);
   const [looks, setLooks] = useState<readonly OtherProjectSavedLook[] | null>(null);
   const [looksFailed, setLooksFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DialogError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
@@ -129,6 +133,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const formToken = useRef(0);
   const nameInput = useRef<HTMLInputElement>(null);
   const newKitButton = useRef<HTMLButtonElement>(null);
+  const swatchInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const lookSelect = useRef<HTMLButtonElement>(null);
   // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
@@ -144,6 +149,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   }).current;
   const unreadableId = useId();
   const formId = useId();
+  const errorId = useId();
+  const noLooksId = useId();
 
   const formOpen = form !== null;
   useLayoutEffect(() => {
@@ -221,6 +228,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     (edit ?? newKitButton.current)?.focus();
   });
 
+  // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
+  const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
+
   const closeForm = () => {
     formToken.current += 1;
     focusReturn.current = form?.editing ? { kitId: form.editing.id } : 'new';
@@ -237,12 +247,18 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     if (looks === null && !looksRequest.current) loadLooks();
   };
 
+  /** Says what is wrong under its field and puts the person there. */
+  const refuse = (field: NonNullable<DialogError['field']>, text: string) => {
+    setError({ field, text });
+    ({ name: nameInput, look: lookSelect, swatches: swatchInput })[field].current?.focus();
+  };
+
   const submit = async () => {
-    if (!form || busy) return;
+    if (!form || busy || noLooksToPick) return;
     const name = form.name.trim();
-    if (!name) { setError(COPY.errors.name); return; }
+    if (!name) { refuse('name', COPY.errors.name); return; }
     const swatches = normalizeBrandKitSwatches(form.swatches.split(','));
-    if (!swatches) { setError(COPY.errors.swatches); return; }
+    if (!swatches) { refuse('swatches', COPY.errors.swatches); return; }
     let lookName: string;
     let lookText: string;
     if (form.lookKey === KEEP_CURRENT && form.editing) {
@@ -250,7 +266,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       lookText = form.editing.lookText;
     } else {
       const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
-      if (!look) { setError(COPY.errors.look); return; }
+      if (!look) { refuse('look', COPY.errors.look); return; }
       setBusy(true);
       const token = formToken.current;
       try {
@@ -259,7 +275,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       } catch {
         if (live.current) {
           setBusy(false);
-          setError(COPY.errors.lookUnreadable);
+          setError({ field: 'look', text: COPY.errors.lookUnreadable });
           // Save stays focusable while busy; if focus still left it, put it back beside the reason.
           const active = document.activeElement;
           if (!active || active === document.body) saveButton.current?.focus();
@@ -273,7 +289,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     }
     const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText };
     const result = saveBrandKit(input, store);
-    if (result.status !== 'saved') { setError(result.status === 'invalid' ? COPY.errors.lookUnreadable : writeError(result)); return; }
+    if (result.status !== 'saved') {
+      setError(result.status === 'invalid' ? { field: 'look', text: COPY.errors.lookUnreadable } : { text: writeError(result) });
+      return;
+    }
     closeForm();
     setMessage(COPY.saved(result.kit.name));
     refresh();
@@ -289,21 +308,21 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     if (!file) return;
     setError(null);
     setMessage(null);
-    if (file.size > MAX_BRAND_KIT_FILE_BYTES) { setError(COPY.errors.fileTooLarge); return; }
+    if (file.size > MAX_BRAND_KIT_FILE_BYTES) { setError({ text: COPY.errors.fileTooLarge }); return; }
     let text: string;
-    try { text = await readFileText(file); } catch { if (live.current) setError(COPY.errors.fileInvalid); return; }
+    try { text = await readFileText(file); } catch { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const parsed = parseBrandKitFile(text);
-    if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError(COPY.errors.fileInvalid); return; }
+    if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const current = readBrandKits(store);
     const name = parsed.name.replace(/\s+/g, ' ').trim();
     if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText)) {
-      setError(COPY.errors.duplicate(name));
+      setError({ text: COPY.errors.duplicate(name) });
       return;
     }
     const result = saveBrandKit(parsed, store);
-    if (result.status !== 'saved') { setError(writeError(result)); return; }
+    if (result.status !== 'saved') { setError({ text: writeError(result) }); return; }
     setMessage(COPY.imported(result.kit.name));
     refresh();
   };
@@ -321,23 +340,36 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   };
 
   // While the look is prepared the save has already read the form, so the fields hold still until it lands.
-  const editForm = (patch: Partial<FormState>) => { if (form && !busy) setForm({ ...form, ...patch }); };
+  const editForm = (patch: Partial<FormState>) => {
+    if (!form || busy) return;
+    setForm({ ...form, ...patch });
+    // Changing the field answers its refusal; one about another field stays.
+    if (error && (!error.field || FIELD_KEY[error.field] in patch)) setError(null);
+  };
+  /** What marks a field refused and ties it to the sentence under it. */
+  const refusal = (field: NonNullable<DialogError['field']>) =>
+    error?.field === field ? { 'aria-describedby': errorId, 'aria-invalid': true } : {};
+  const fieldError = (field: NonNullable<DialogError['field']>) =>
+    error?.field === field ? <p className="text-[12px] text-ai-error-raised" id={errorId} role="alert">{error.text}</p> : null;
 
-  // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
-  const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
   // The dialog takes the form's title, so the one heading on screen names what is being done.
-  const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : null;
+  const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : undefined;
   const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
     onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <label className="grid gap-1 text-[12px] text-secondary">
-      {COPY.nameLabel}
-      <input className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
-    </label>
+    <div className="grid gap-1.5">
+      <label className="grid gap-1 text-[12px] text-secondary">
+        {COPY.nameLabel}
+        <input {...refusal('name')} className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
+      </label>
+      {fieldError('name')}
+    </div>
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
-      {noLooksToPick ? <p className="text-[13px] text-primary" role="status">{COPY.noLooks}</p> : <Select
+      {noLooksToPick ? <p className="text-[13px] text-primary" id={noLooksId} role="status">{COPY.noLooks}</p> : <Select
         className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
+        describedBy={error?.field === 'look' ? errorId : undefined}
         disabled={busy || (looks === null && !form.editing)}
+        invalid={error?.field === 'look'}
         label={COPY.lookFieldLabel}
         onChange={next => editForm({ lookKey: next === CHOOSE_LOOK ? '' : next })}
         options={[
@@ -349,27 +381,31 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
       />}
+      {fieldError('look')}
     </div>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
       <button className={SECONDARY} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
     </div>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p> : null}
-    <label className="grid gap-1 text-[12px] text-secondary">
-      {COPY.swatchesLabel}
-      <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
-        placeholder="#ffffff, #f4f3ef" value={form.swatches} />
-      <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
-    </label>
-    {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
-    <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
+    <div className="grid gap-1.5">
+      <label className="grid gap-1 text-[12px] text-secondary">
+        {COPY.swatchesLabel}
+        <input {...refusal('swatches')} className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
+          placeholder="#ffffff, #f4f3ef" ref={swatchInput} value={form.swatches} />
+        <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
+      </label>
+      {fieldError('swatches')}
+      {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
+      <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
+    </div>
   </form> : null;
 
   // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
   const footer = form ? <>
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-    <button aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
+    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
   </> : <>
     <button className={BUTTON_SECONDARY_LARGE} {...refused} onClick={() => { if (writable && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...refused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
@@ -380,7 +416,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       <div className="mt-4 grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
-        {error ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error}</p> : null}
+        {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
           {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}

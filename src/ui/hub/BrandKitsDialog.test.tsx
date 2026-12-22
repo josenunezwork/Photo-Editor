@@ -76,9 +76,16 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, nothex' } });
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
   expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches);
+  const colors = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
+  expect(colors.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(colors.getAttribute('aria-describedby') ?? '')).toBe(screen.getByRole('alert'));
+  expect(document.activeElement).toBe(colors);
   expect(kitsOf(storage)).toEqual([]);
 
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, f4f3ef' } });
+  // Correcting the field answers its refusal.
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(colors.getAttribute('aria-invalid')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
   expect(screen.getByRole('alert').textContent).toBe(COPY.errors.look);
   expect(kitsOf(storage)).toEqual([]);
@@ -349,6 +356,9 @@ it('with no saved looks the Look list gives way to the instruction, Save Brand K
   expect(screen.queryByRole('combobox', { name: COPY.lookFieldLabel })).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(save.getAttribute('aria-describedby') ?? '')).toBe(sentence);
+  fireEvent.click(save);
+  expect(screen.queryByRole('alert')).toBeNull();
   // One heading: the dialog itself takes the form's title.
   expect(screen.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['New Brand Kit']);
   expect(screen.getByRole('dialog', { name: 'New Brand Kit' })).toBeTruthy();
