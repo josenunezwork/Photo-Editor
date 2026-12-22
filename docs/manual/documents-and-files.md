@@ -263,7 +263,6 @@ pixels.
 
 Click a tab, or use the keyboard inside the tab list: **Left/Right arrow** move between tabs,
 **Home** and **End** jump to the first and last, **Delete** or **Backspace** closes the active tab.
-A switch confirms with `Switched to <title>`.
 
 The strip announces when an operation is busy. After a switch or close started from the strip,
 focus follows the document that actually remains active once the operation settles. A refused

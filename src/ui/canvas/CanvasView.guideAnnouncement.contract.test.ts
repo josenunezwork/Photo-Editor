@@ -123,8 +123,8 @@ describe('retained pixel-buffer accounting', () => {
   });
 });
 
-it('clears the live queue with notification history so hidden cards cannot resurface', () => {
+it('clears the live queue with notification history, both keeping only conditions that still hold', () => {
   const clear = sourceSlice(CANVAS_VIEW, 'notification history clearing', 'const clearNotificationHistory = useCallback', 'const openNewDocumentSetup');
-  expect(clear).toContain('setNotificationHistory([])');
-  expect(clear).toContain('setToasts([])');
+  expect(clear).toContain('setNotificationHistory((current) => notificationsAfterClear(current, toasts))');
+  expect(clear).toContain('setToasts((current) => notificationsAfterClear(current, toasts))');
 });

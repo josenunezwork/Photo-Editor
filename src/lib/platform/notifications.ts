@@ -27,6 +27,8 @@ export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
+  readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
 }
 
@@ -44,6 +46,11 @@ export function operationNotificationPolicy(documentId: string | null, tone: Not
     subject: { kind: 'document', documentId },
     ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
   };
+}
+
+/** An outcome the screen already shows, kept so it can be heard and looked up. */
+export function quietNotificationPolicy(documentId: string | null): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'success'), quiet: true };
 }
 
 /** The least time a card with a button stays, so F8 or the pointer can reach it. An undone edit's card still leaves at once. */
@@ -119,6 +126,19 @@ export function retireNotificationCondition(
     && (item.subject.kind === 'document' && subject.kind === 'document'
       ? item.subject.documentId === subject.documentId
       : item.subject.kind === 'application' && subject.kind === 'application' && item.subject.key === subject.key)));
+}
+
+/** A notice describing something still true, which only its own observer may withdraw. */
+export function isStandingNotification(notification: EditorNotification, activeIds: ReadonlySet<number>): boolean {
+  return notification.ending.kind === 'condition' && activeIds.has(notification.id);
+}
+
+/** What Clear leaves: a condition that still holds is not history, and its observer raises it only once. */
+export function notificationsAfterClear(
+  items: readonly EditorNotification[], active: readonly EditorNotification[],
+): EditorNotification[] {
+  const activeIds = new Set(active.map((item) => item.id));
+  return items.filter((item) => isStandingNotification(item, activeIds));
 }
 
 export function notificationsForDocument(current: readonly EditorNotification[], documentId: string | null): EditorNotification[] {

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, Trash2, X } from 'lucide-react';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
+import { isStandingNotification, notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -13,6 +13,7 @@ import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY, withFullStop } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
 import { NotificationAnnouncer } from './NotificationAnnouncer';
+import { notificationRows } from './notificationRows';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
@@ -186,13 +187,25 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  // Where F8 left, for the panel it opened; null when the bell opened it.
+  const panelOrigin = useRef<HTMLElement | null>(null);
   // The red count says "errors you have not looked at". Opening the panel shows every one, so it goes then
   // and returns only with a newer error; the panel and the accessible name keep the whole count.
   const newestId = history.reduce((newest, notification) => Math.max(newest, notification.id), 0);
   const [seenId, setSeenId] = useState(0);
   if (open && seenId < newestId) setSeenId(newestId);
-  const unseenErrorCount = history.filter((notification) => notification.tone === 'error' && notification.id > seenId).length;
+  // Read lags seen until the panel closes, so no line changes weight or place while it is being read.
+  const [readId, setReadId] = useState(0);
+  if (!open && readId !== seenId) setReadId(seenId);
+  const rows = useMemo(() => notificationRows({ active, activeDocumentId, history, readId }), [active, activeDocumentId, history, readId]);
+  if (open && rows.length === 0) setOpen(false);
+  const errorCount = rows.filter((row) => row.notification.tone === 'error').length;
+  const unseenErrorCount = rows.filter((row) => row.notification.tone === 'error' && row.notification.id > seenId).length;
+  // Weight tells new from read, so it says nothing when every line is new.
+  const marksUnread = rows.some((row) => !row.unread);
+  const panelAvailable = historyVisible && rows.length > 0;
+  const activeIds = useMemo(() => new Set(active.map((item) => item.id)), [active]);
+  const clearable = history.some((item) => !isStandingNotification(item, activeIds));
   const current = notificationsForDocument(active, activeDocumentId);
   const live = liveNotificationSlice(current);
   const stackRef = useRef<HTMLDivElement | null>(null);
@@ -234,10 +247,19 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     if (!nextToast) jumpOrigin.current = null;
     (nextToast ?? origin ?? document.getElementById('canvas-workspace'))?.focus();
   }, [shownKey]);
+  const closePanel = useCallback((restoreFocus = true) => {
+    detailsFocusRef.current = null;
+    const origin = panelOrigin.current;
+    panelOrigin.current = null;
+    setOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => (origin?.isConnected ? origin : triggerRef.current)?.focus());
+    }
+  }, []);
   // The stack precedes the workspace in tab order, many stops from the canvas, so F8 goes straight to
-  // it and F8 or Escape returns. A dialog keeps its own focus.
+  // it, or to the panel when no toast is showing, and F8 or Escape returns. A dialog keeps its own focus.
   useEffect(() => {
-    if (!stackShown) return;
+    if (!stackShown && !panelAvailable) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const stack = stackRef.current;
@@ -249,23 +271,40 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         jumpOrigin.current = null;
         origin?.focus();
       } else if (event.key === 'F8' && !hasOpenModalLayer()) {
-        const target = stack?.querySelector<HTMLElement>('button:not(:disabled)');
-        if (!target) return;
+        if (panelRef.current?.contains(focused)) {
+          event.preventDefault();
+          closePanel();
+          return;
+        }
+        const origin = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+        const toast = stack?.querySelector<HTMLElement>('button:not(:disabled)');
+        if (toast) {
+          jumpOrigin.current = origin;
+          toast.focus();
+        } else if (panelAvailable) {
+          panelOrigin.current = origin ?? document.getElementById('canvas-workspace');
+          setOpen(true);
+          panelRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+        } else return;
         event.preventDefault();
-        jumpOrigin.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-        target.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stackShown]);
-  const closePanel = useCallback((restoreFocus = true) => {
-    detailsFocusRef.current = null;
-    setOpen(false);
-    if (restoreFocus) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
+  }, [closePanel, panelAvailable, stackShown]);
+  // A line that moves, or a button withdrawn with its condition, drops focus on body. Keep the keyboard in the panel.
+  const lastPanelFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const last = lastPanelFocus.current;
+    if (!last || document.activeElement !== document.body) return;
+    if (last.isConnected) {
+      last.focus();
+      return;
     }
-  }, []);
+    lastPanelFocus.current = null;
+    if (open) panelRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    else if (historyVisible && !panelAvailable) document.getElementById('canvas-workspace')?.focus();
+  }, [historyVisible, open, panelAvailable, rows]);
   const showDetails = useCallback((id: number) => {
     if (!historyVisible || !history.some((item) => item.id === id)) return;
     detailsFocusRef.current = id;
@@ -353,7 +392,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
 
   return (
     <>
-      <EditorNotice><NotificationAnnouncer active={current} /></EditorNotice>
+      <EditorNotice><NotificationAnnouncer active={[...current, ...notificationsForDocument(history.filter((item) => item.quiet), activeDocumentId)]} /></EditorNotice>
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -390,15 +429,20 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         </EditorNotice>
       ) : null}
 
-      {historyVisible && history.length > 0 ? (
+      {panelAvailable ? (
         <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
               aria-label={NOTIFICATION_CENTER_COPY.title}
-              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
+              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(400px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
               onKeyDownCapture={() => setTipsArmed(true)}
               onPointerMoveCapture={() => setTipsArmed(true)}
               data-notification-center-open="true"
+              onBlur={(event) => {
+                // React ignores the blur of a node it moves or removes, so only a real departure clears the record.
+                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) lastPanelFocus.current = null;
+              }}
+              onFocus={(event) => { if (event.target instanceof HTMLElement) lastPanelFocus.current = event.target; }}
               id={panelId}
               ref={panelRef}
               role="region"
@@ -407,7 +451,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 <DialogIconTile icon={Bell} tone="tool" />
                 <div className="flex min-w-0 flex-1 flex-col [@media(pointer:coarse)]:min-w-28">
                   <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">{NOTIFICATION_CENTER_COPY.title}</span>
-                  <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
+                  <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(rows.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
                   <HeaderTip armed={tipsArmed} content="Copy diagnostic details for a bug report">
@@ -415,18 +459,21 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                       <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   </HeaderTip>
-                  <HeaderTip armed={tipsArmed} content="Clear notification history">
+                  {clearable ? <HeaderTip armed={tipsArmed} content="Clear notification history">
                     <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Clear notification history" onClick={() => {
                       // Clearing removes the bell as well as this focused button.
                       // Return to the stable canvas and keep later history closed.
+                      // A condition that still holds stays, and lastPanelFocus keeps the keyboard beside it.
                       const workspace = panelRef.current?.closest<HTMLElement>('#canvas-workspace');
-                      setOpen(false);
+                      const stays = rows.some((row) => isStandingNotification(row.notification, activeIds));
                       onClearHistory();
+                      if (stays) return;
+                      closePanel(false);
                       workspace?.focus();
                     }} size="sm">
                       <Trash2 aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
-                  </HeaderTip>
+                  </HeaderTip> : null}
                   <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Close recent notifications" onClick={() => closePanel()} size="sm">
                     <X aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
@@ -438,48 +485,61 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 </span>
               </p>
               <div className="min-h-0 overflow-y-auto px-2 pb-2">
-                {[...history].reverse().map((notification) => (
-                  <div className="flex items-start gap-2 rounded-floating px-2 py-2 transition-colors duration-150 ease-pro hover:bg-control-fill" key={notification.id}>
-                    {toneIcon(notification.tone)}
-                    <div className="min-w-0 flex-1">
-                      <div className="break-words text-[12px] leading-4 text-primary">{withFullStop(notification.message)}</div>
-                      {notification.details?.length ? (
-                        <div className="mt-1" data-notification-details={notification.id}>
-                          <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
-                            <ul className="space-y-1 text-[12px] leading-4">
-                              {notification.details.map((detail, index) => (
-                                <li className="break-words [overflow-wrap:anywhere]" key={index}>
-                                  {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
-                                </li>
-                              ))}
-                            </ul>
-                          </DialogDetails>
-                        </div>
-                      ) : null}
-                      <div className="mt-0.5 text-[11px] tabular-nums text-secondary" title={exactTimeTitle(notification.createdAt)}>{notificationAgeLabel(notification.createdAt)}</div>
-                    </div>
-                    {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
-                      && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
-                      <button
-                        className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-                        onClick={() => notification.action?.run()}
-                        type="button"
-                      >
-                        {notification.action.label}
-                      </button>
+                {rows.map(({ actionOffered, count, key, needsYou, notification, unread }, index) => (
+                  <Fragment key={key}>
+                    {rows[0]!.needsYou && (index === 0 || rows[index - 1]!.needsYou !== needsYou) ? (
+                      <p className="px-2 pb-0.5 pt-1 text-[11px] font-medium leading-4 text-secondary">
+                        {needsYou ? NOTIFICATION_CENTER_COPY.needsYou : NOTIFICATION_CENTER_COPY.earlier}
+                      </p>
                     ) : null}
-                  </div>
+                    <div className="flex items-start gap-2 px-2" data-notification-row={needsYou ? 'needs-you' : unread ? 'new' : 'read'}>
+                      <span className="grid h-7 shrink-0 place-items-center">{toneIcon(notification.tone)}</span>
+                      <div className="min-w-0 flex-1 py-1.5 text-[12px] leading-4 text-primary">
+                        {unread ? <span className="sr-only">{NOTIFICATION_CENTER_COPY.unread}</span> : null}
+                        <span className={'break-words' + (unread && marksUnread ? ' font-semibold' : '')}>{withFullStop(notification.message)}</span>
+                        <RepeatCount className="ml-1.5 text-secondary" count={count} />
+                        {notification.details?.length ? (
+                          <div className="mt-1" data-notification-details={notification.id}>
+                            <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
+                              <ul className="space-y-1 text-[12px] leading-4">
+                                {notification.details.map((detail, detailIndex) => (
+                                  <li className="break-words [overflow-wrap:anywhere]" key={detailIndex}>
+                                    {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            </DialogDetails>
+                          </div>
+                        ) : null}
+                      </div>
+                      {actionOffered && notification.action ? (
+                        <button
+                          className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                          onClick={() => {
+                            // Its card, if still up, offers the same thing; a standing condition keeps its card until it ends.
+                            if (notification.ending.kind === 'timed') onDismiss(notification.id);
+                            notification.action?.run();
+                          }}
+                          type="button"
+                        >
+                          {notification.action.label}
+                        </button>
+                      ) : null}
+                      <span className="shrink-0 whitespace-nowrap py-1.5 text-[11px] leading-4 tabular-nums text-secondary" title={exactTimeTitle(notification.createdAt)}>{notificationAgeLabel(notification.createdAt)}</span>
+                    </div>
+                  </Fragment>
                 ))}
               </div>
             </div>
           ) : null}
-          <Tooltip content={NOTIFICATION_CENTER_COPY.title} side="top">
+          <Tooltip content={NOTIFICATION_CENTER_COPY.title} shortcut="F8" side="top">
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
-              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
+              aria-label={'Recent notifications, ' + rows.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
               className="focus-ring floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              onClick={() => setOpen((current) => !current)}
+              aria-keyshortcuts="F8"
+              onClick={() => { if (open) closePanel(false); else setOpen(true); }}
               ref={triggerRef}
               type="button"
             >
@@ -487,14 +547,19 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               <span aria-hidden="true" className="grid h-7 w-7 place-items-center rounded transition-colors duration-150 ease-pro group-hover:bg-hover">
                 <Bell className="h-3.5 w-3.5" />
               </span>
-              {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
-              {unseenErrorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" data-notification-unseen-error="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-danger-surface-strong px-1 text-center text-[11px] font-semibold leading-4 text-primary">{unseenErrorCount}</span> : null}
+              {/* One badge, one meaning. Notices waiting behind the two cards are in the accessible name and the panel. */}
+              {unseenErrorCount > 0 ? <span aria-hidden="true" data-notification-unseen-error="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-danger-surface-strong px-1 text-center text-[11px] font-semibold leading-4 text-primary">{unseenErrorCount}</span> : null}
             </button>
           </Tooltip>
         </div>
       ) : null}
     </>
   );
+}
+
+function RepeatCount({ className, count }: { className: string; count: number }) {
+  if (count <= 1) return null;
+  return <span className={'numeric text-[11px] ' + className}><span aria-hidden="true">×{count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(count)}</span></span>;
 }
 
 function NotificationToast({
@@ -513,7 +578,7 @@ function NotificationToast({
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
       <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
-      {notification.tone !== 'success' && notification.count !== undefined && notification.count > 1 ? <span className="numeric shrink-0 text-[11px]"><span aria-hidden="true">×{notification.count}</span><span className="sr-only">{NOTIFICATION_CENTER_COPY.repeated(notification.count)}</span></span> : null}
+      {notification.tone !== 'success' ? <RepeatCount className="shrink-0" count={notification.count ?? 1} /> : null}
       {detailCount > 0 && onShowDetails ? (
         <button
           aria-label={NOTIFICATION_CENTER_COPY.showDetailsLabel(detailCount)}

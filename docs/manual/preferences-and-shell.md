@@ -330,41 +330,44 @@ message about a lasting condition, such as lost crash protection, stays until th
 message is announced once.
 
 At most two notifications are shown at once: errors first, then those with a button, then the newest.
-The bell counts the rest. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
+The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
 also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
 Again**. Pressing the action both dismisses the toast and runs the action. Press **F8** to move keyboard
-focus to the notification, and **F8** or **Esc** to go back.
+focus to the notification, or to **Recent notifications** when none is showing, and **F8** or **Esc** to
+go back. Opening a file raises no toast; it is read aloud and listed in the bell.
 
 ### The bell
 
 The bell sits in the bottom-right corner, above the zoom bar. **It only exists once there is
 something in the history** — on a fresh session with no messages yet, there is no bell.
 
-Its tooltip is *Recent notifications* and its accessible name counts what is inside,
+Its tooltip is *Recent notifications* with its key, **F8**, and its accessible name counts what is inside,
 e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors appears on the
 bell when an error arrives, and goes once you open the panel.
 
-Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, *3 min ago*, *2 hr ago*, then
+Activating it opens a panel headed **Recent notifications**. Anything that needs you, such as a
+warning that still holds or a new failure you can act on, comes first under **Needs you**; the rest is newest
+first, and unread lines are heavier. Each line has a tone icon, the message, its action if it still applies,
+and a relative age. The same message again adds a count (×3) instead of a line. Ages read **Just now**, *3 min ago*, *2 hr ago*, then
 *Yesterday*, the weekday, and after a week the date. Hover it for the exact time.
 The ages keep up while the panel is open.
 Opening the panel moves keyboard focus to its first enabled action, **Copy diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.
-A notification that carried an action keeps that action button in the history row. The panel holds
-the **24** most recent notifications; older ones fall off the end.
+An action that belongs to another document shows again when you return to that document. The panel keeps
+every notification of the session.
 
 Three controls in the panel header:
 
 | Control | Tooltip | What it does |
 | --- | --- | --- |
 | **Copy diagnostics** | *Copy diagnostic details for a bug report* | Writes the diagnostic log — see below |
-| **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it |
+| **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it. A warning that still holds stays, with the panel open |
 | **Close recent notifications** | — | Closes the panel and returns focus to the bell |
 
-**Esc** also closes the panel and returns focus to the bell; clicking outside it closes it without
+**Esc** also closes the panel and returns focus to the bell, or to where you pressed **F8**; clicking outside it closes it without
 moving focus.
 
 After clearing history, a new notification brings back the bell with the panel closed until you

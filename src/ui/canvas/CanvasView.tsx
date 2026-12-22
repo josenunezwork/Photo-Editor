@@ -268,7 +268,7 @@ import {
   appendActiveNotification,
   conditionNotificationPolicy,
   operationNotificationPolicy,
-  notificationWasUndone,
+  notificationsAfterClear, notificationWasUndone,
   retireNotificationCondition,
   appendNotificationHistory,
   snapshotNotificationDetails,
@@ -5625,7 +5625,7 @@ export function CanvasView() {
     if (tone === 'error') {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
-    if (!notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
+    if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
       setToasts((current) => appendActiveNotification(current, notification));
     }
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
@@ -5822,9 +5822,10 @@ export function CanvasView() {
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
-    setNotificationHistory([]);
-    setToasts([]);
-  }, []);
+    // Clear empties the record, not the facts: a warning whose condition still holds is never raised twice.
+    setNotificationHistory((current) => notificationsAfterClear(current, toasts));
+    setToasts((current) => notificationsAfterClear(current, toasts));
+  }, [toasts]);
 
   const openNewDocumentSetup = useCallback(() => {
     const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
@@ -10473,7 +10474,7 @@ export function CanvasView() {
       state.assertDocumentTransitionIdle();
       state.applySelection(selection, mode, label);
     } catch {
-      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
       return false;
     }
     setCircleItRegion(null);
@@ -12208,7 +12209,7 @@ export function CanvasView() {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
                 } else {
-                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
                 }
                 return false;
               }
@@ -12238,7 +12239,7 @@ export function CanvasView() {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info'); return false; }
+            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error'); return false; }
             showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />
