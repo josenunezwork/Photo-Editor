@@ -119,7 +119,7 @@ export function CullPreviewPane({
         ) : storedThumbnail ? (
           <img
             alt=""
-            className="absolute inset-0 h-full w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
+            className="absolute inset-0 h-full w-full object-contain"
             data-cull-preview-thumbnail="true"
             src={storedThumbnail}
           />

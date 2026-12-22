@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import type { PixelBuffer } from '@/lib/export/encode';
@@ -130,12 +130,15 @@ export function CullPreviewCanvas({
   });
   const pan = useScrollViewportPan(viewportRef, zoomed, () => { userPannedRef.current = true; });
 
-  useEffect(() => {
+  // Before paint: setting the canvas size clears it, so a passive effect would show one empty frame between photos.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.getContext('2d')?.putImageData(
-      new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0,
-    );
+    const { buffer, byteOffset, byteLength } = pixels.data;
+    // A view, not a copy: a full-size photo is tens of MB. ImageData refuses shared memory, so that alone is copied.
+    const bytes = buffer instanceof ArrayBuffer
+      ? new Uint8ClampedArray(buffer, byteOffset, byteLength) : new Uint8ClampedArray(pixels.data);
+    canvas.getContext('2d')?.putImageData(new ImageData(bytes, pixels.width, pixels.height), 0, 0);
   }, [pixels]);
 
   useLayoutEffect(() => {
