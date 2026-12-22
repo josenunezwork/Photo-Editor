@@ -60,6 +60,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { drawBrushRing } from './overlay/brushRing';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
@@ -1131,6 +1132,8 @@ export interface OverlayLiveSignature {
   readonly snapFadeStep: number;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
+  readonly brushRingHidden: boolean;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
   readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1222,7 +1225,8 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.pressBlocked === live.pressBlocked
+    && painted.brushRingHidden === live.brushRingHidden;
 }
 
 /**
@@ -1868,6 +1872,7 @@ export function CanvasView() {
   const {
     brushCursorRef,
     pressBlockedRef,
+    brushRingHiddenRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -4995,6 +5000,7 @@ export function CanvasView() {
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         pressBlocked: pressBlockedRef.current,
+        brushRingHidden: brushRingHiddenRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
           : 'none',
@@ -5409,35 +5415,10 @@ export function CanvasView() {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
-        if (metrics) {
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          context.strokeStyle = activeTool === 'eraser'
-            ? 'rgba(239,68,68,0.95)'
-            : activeTool === 'clone' || activeTool === 'heal'
-              ? inkAlpha(canvasInk.ink, 0.95)
-              : 'rgba(236,236,240,0.95)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
-          context.stroke();
-
-          if (metrics.innerRadius) {
-            context.setLineDash([3, 3]);
-            context.strokeStyle = activeTool === 'eraser'
-              ? 'rgba(239,68,68,0.55)'
-              : activeTool === 'clone' || activeTool === 'heal'
-                ? inkAlpha(canvasInk.ink, 0.55)
-                : 'rgba(236,236,240,0.55)';
-            context.beginPath();
-            context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
-            context.stroke();
-            context.setLineDash([]);
-          }
-
-          context.strokeStyle = 'rgba(0,0,0,0.7)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
-          context.stroke();
+        if (metrics && !liveSignature.brushRingHidden) {
+          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
+          const light = (alpha: number) => inkAlpha(ringInk, alpha);
+          drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }

@@ -137,6 +137,7 @@ import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient'
 import { gradientFillSpec } from '@/tools/paint/gradientRamp';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
+import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
@@ -276,6 +277,7 @@ import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun,
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
@@ -2411,6 +2413,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const {
     brushCursorRef,
     pressBlockedRef,
+    brushRingHiddenRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -6111,6 +6114,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }, PICKER_LOUPE_SETTLE_MS);
   }, [samplePickerLoupe]);
   const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
+  brushRingHiddenRef.current = isPanning || spacePanning || (altEyedropperActive && strokeRef.current === null);
   useEffect(() => {
     if (activeTool === 'picker') return;
     if (!altEyedropperActive || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
@@ -9416,7 +9420,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? activeHandleCursorClass
             : activeSelectionCursorClass
               ? activeSelectionCursorClass
-              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive });
+              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive, tinyBrush: (brushCursorMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? Infinity) < TINY_BRUSH_RADIUS });
   const clearPointerCursor = useCallback(() => {
     clearHealEdgeReadout();
     straightPaintGesture?.leave();

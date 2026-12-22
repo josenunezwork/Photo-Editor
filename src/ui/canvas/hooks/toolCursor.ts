@@ -18,6 +18,8 @@ export interface ToolCursorInput {
   readonly settingSource: boolean;
   /** Quick Mask routes paint strokes to the selection mask rather than sampling colour. */
   readonly quickMaskActive?: boolean;
+  /** The brush ring is too small on screen to show around the system crosshair. */
+  readonly tinyBrush?: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface ToolCursorInput {
  * shows not-allowed rather than a tool cursor that promises a stroke, and a
  * Clone/Heal press that would set the source shows the source target.
  */
-export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSource, quickMaskActive = false }: ToolCursorInput): string {
+export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSource, quickMaskActive = false, tinyBrush = false }: ToolCursorInput): string {
   if (pressBlocked) return 'cursor-not-allowed';
   if (settingSource && (activeTool === 'clone' || activeTool === 'heal')) return 'cursor-clone-source';
   if (altKey && !quickMaskActive && ALT_EYEDROPPER_TOOLS.has(activeTool)) return 'cursor-picker-tool';
@@ -34,5 +36,6 @@ export function toolCursorClass({ activeTool, altKey, pressBlocked, settingSourc
   if (activeTool === 'zoom') return altKey ? 'cursor-zoom-tool-out' : 'cursor-zoom-tool';
   if (activeTool === 'picker') return 'cursor-picker-tool';
   if (activeTool === 'text') return 'cursor-text';
+  if (tinyBrush) return 'cursor-brush-precise';
   return CROSSHAIR_TOOLS.has(activeTool) ? 'cursor-crosshair' : 'cursor-default';
 }
