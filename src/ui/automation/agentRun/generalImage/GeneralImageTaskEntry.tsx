@@ -5,6 +5,7 @@ import { generalImageConnection } from './generalImageConnection';
 import { GeneralImageReconnect, useGeneralImageReconnect } from './GeneralImageReconnect';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
+import { useGeneralImageKeepAgain } from './useGeneralImageKeepAgain';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
@@ -93,6 +94,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const askRoot = useRef<HTMLElement | null>(null);
   const completionNotice = useRef<HTMLParagraphElement>(null);
   const keptUndo = useGeneralImageKeptUndo();
+  const { run: runKeepAgain, busy: keepingAgain, problem: keepAgainProblem, clear: clearKeepAgain } = useGeneralImageKeepAgain(keptUndo);
   const editorDocument = useEditorStore(state => state.document);
   const projectCreatedAt = projects.find(project => project.id === projectId)?.createdAt;
   const scope = JSON.stringify([projectId, projectCreatedAt]);
@@ -119,6 +121,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (hostVisible) onOpenChange?.(false);
   }, [scope, hostVisible, keptUndo, onOpenChange]);
   const completionUndone = completion?.outcome === 'kept' && (keptUndo.undone || !findLayerById(editorDocument?.layers ?? [], completion.layerId));
+  const keepAgain = completionUndone && completion.keepAgain?.available() && completion.keepAgain.documentId === editorDocument?.id ? completion.keepAgain : null;
   useEffect(() => {
     if (!completion || hostVisible) return;
     const target = askRoot.current?.querySelector<HTMLElement>('[data-ask-engine-receipt]');
@@ -227,6 +230,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     askRoot.current = root;
     setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
     setExportFailed(false);
+    clearKeepAgain();
     if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(result); }
     setCompletion(request?.localFrameCapture ? { ...result, localFrame: true } : result);
     restoreFocus.current = true;
@@ -251,6 +255,15 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (!keptUndo.undo()) return;
     (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus();
   }
+  function keepResultAgain() {
+    if (!keepAgain || completion?.outcome !== 'kept') return;
+    void runKeepAgain(keepAgain, landed => {
+      const next = { ...completion, ...landed, again: true as const };
+      onKept?.(next);
+      setCompletion(next);
+      (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus();
+    });
+  }
   function exportKept() {
     if (!onExportKept) return;
     const fail = () => { if (mounted.current) setExportFailed(true); };
@@ -260,8 +273,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       if (result instanceof Promise) void result.catch(fail);
     } catch { fail(); }
   }
-  const notice = completion && !scopeChanged && !(completionUndone && undoAnswered) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
-    {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
+  // The thread that answered the Undo offers Redo beside it. Once a later edit took that Redo, Keep Again stands here alone.
+  const answered = completionUndone && undoAnswered, redoLost = keepAgain !== null && !keptUndo.undone;
+  const notice = completion && !scopeChanged && (!answered || redoLost) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+    {completion.outcome === 'kept' ? completionUndone ? answered ? null : COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
+    {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
+    {keepAgainProblem && completionUndone ? <span className="text-primary">{keepAgainProblem}</span> : null}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={undoKept}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && onExportKept && exportKeptEnabled ? <button type="button" data-general-image-export-kept="true" className={ASK_CONTROL_CLASS} onClick={exportKept}>{COPY.exportKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}

@@ -311,6 +311,44 @@ describe('MAGIC1 E4: after Keep', () => {
     expect(within(kept).queryByRole('button', { name: COPY.undoKeep })).toBeNull();
   });
 
+  it('offers Keep Again after Undo, puts the result back without asking the engine, and reads Kept again', async () => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    const documentId = useEditorStore.getState().document!.id;
+    offer();
+    const live = liveController();
+    const ready = { ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'ready' as const, goal: 'g', source, candidates: [candidate], selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id };
+    let keptLayer = '';
+    const publish = async () => {
+      useEditorStore.getState().addLayer({ name: 'General image result' });
+      keptLayer = useEditorStore.getState().activeLayerId!;
+      return { status: 'published' as const, historyEntryId: `general-image-${keptLayer}`, layerId: keptLayer, form: 'overlay' as const, binding: { documentId, revision: 1, generation: 1 }, sourceKey: null };
+    };
+    live.controller.keep = vi.fn(async () => {
+      const result = await publish();
+      live.setView({ ...ready, phase: 'published', steps: [{ step: 1, taskId: 'task-1', candidateId: candidate.id, candidateDigest: 'd', requirementIds: [], basis: 'model', form: 'overlay', historyEntryId: result.historyEntryId, layerId: result.layerId, binding: result.binding, sourceKey: null, changedPixels: 1, previewDataUrl: null }] });
+      return result;
+    });
+    const again = { documentId, layerId: () => keptLayer, available: () => true, publish: vi.fn(publish) };
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), initialGoal: 'g', lastKeep: () => again });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
+    live.setView(ready);
+    fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
+    const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
+    expect(within(kept).queryByRole('button', { name: COPY.keepAgain })).toBeNull();
+    fireEvent.click(within(kept).getByRole('button', { name: COPY.undoKeep }));
+    fireEvent.click(within(kept).getByRole('button', { name: COPY.keepAgain }));
+    await waitFor(() => expect(within(kept).getByText(COPY.kept)).toBeTruthy());
+    expect(within(kept).getByRole('button', { name: COPY.undoKeep })).toBeTruthy();
+    expect(within(kept).queryByRole('button', { name: COPY.keepAgain })).toBeNull();
+    expect(again.publish).toHaveBeenCalledOnce();
+    expect(live.controller.keep).toHaveBeenCalledOnce();
+    expect(live.controller.start).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
   it('withdraws Undo once the photo is edited further', async () => {
     act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
     offer();
