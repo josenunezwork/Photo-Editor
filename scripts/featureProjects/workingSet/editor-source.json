@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d688225fa64c590e2bf9c6cd3cae7f2d73c257b1",
-  "editorRevision": "d688225fa64c590e2bf9c6cd3cae7f2d73c257b1",
+  "qualifiedBase": "05fc46179850f5c092b6fac13118dddf78324b9e",
+  "editorRevision": "05fc46179850f5c092b6fac13118dddf78324b9e",
   "files": [
     {
       "path": "index.html",
@@ -12266,8 +12266,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "89105d3400bfb2de3439eed3bf0ccf87965bb4a5053af2b1d1a9482ae6dc2847",
-      "bytes": 68467
+      "sha256": "7ebe7705afb28b5e813e2c4919815b606678151ada42ca7c78d8736843e30525",
+      "bytes": 71200
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -12311,8 +12311,8 @@
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
-      "sha256": "3ee2e819f4159b0dfc0a10ae41c786cae79144003efe0ed0456957fec88b41a1",
-      "bytes": 9667
+      "sha256": "b411fbf684e8194fad52e87b79964fdfae86395756b1ecd1fabadb882ff31bca",
+      "bytes": 9836
     },
     {
       "path": "src/tools/paint/redEye.ts",
@@ -15991,8 +15991,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "9ad55b53cb653b18350af5c6b52beb5094f9442c0c17e556ed0b9de2d4e0371b",
-      "bytes": 20312
+      "sha256": "d21468408e85f4fa0c5d39a8fb8928f549f68d0536039c9519b7d232d3a45e4a",
+      "bytes": 20732
     },
     {
       "path": "src/ui/canvas/hooks/launchedFiles.ts",
@@ -16106,8 +16106,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "a55231d606465b2c9be1978b1d0446fa09b748c63efc05dfec135b5e5fabcd6b",
-      "bytes": 430454
+      "sha256": "3413fa93119be3d2dabcd4c0cc3388d0260b6278aea0d4e201f464af5f85610e",
+      "bytes": 433183
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16606,8 +16606,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/healStroke.ts",
-      "sha256": "d1d1e3e774dfe7494d36eceab53f5ab00dcaef757dea71256146a0fd070ab548",
-      "bytes": 5438
+      "sha256": "87380d2cb285196305e7ae1f3b127a57997f7594e038f8d823aa6e77a2d31dc4",
+      "bytes": 5564
     },
     {
       "path": "src/ui/canvas/pixelOps/healStrokePixels.ts",
