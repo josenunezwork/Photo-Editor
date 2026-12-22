@@ -307,7 +307,6 @@ export function ToolOptionsBar() {
       setBackgroundColor(meta.color);
     }
 
-    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
   };
   const applyTextToolStylePreset = (presetId: string) => {
     const preset = TEXT_STYLE_PRESETS.find((entry) => entry.id === presetId) ?? customTextStylePresets.find((entry) => entry.id === presetId);
@@ -2104,7 +2103,6 @@ function BrushTipPicker({
       if (tipSelectionIntentRef.current === intent) {
         setTipId(decoded.tip.id);
       }
-      actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
     } catch {
       actions?.showToast(EDITOR_ERROR.importBrushTip, 'error');
     }

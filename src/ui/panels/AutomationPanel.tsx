@@ -1216,37 +1216,31 @@ export function AutomationPanel() {
 
     if (command.command === 'list-recipes') {
       setAgentCommandResult(agentCommandResultText(recipes));
-      actions?.showToast('Listed automation recipes for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'list-task-packs') {
       setAgentCommandResult(agentCommandResultText(AUTOMATION_DESIGNER_LOOP_TASK_PACKS));
-      actions?.showToast('Listed designer loop task packs for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'get-manifest') {
       setAgentCommandResult(agentCommandResultText(AUTOMATION_LLM_TOOL_MANIFEST));
-      actions?.showToast('Loaded automation manifest for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'get-prompt') {
       setAgentCommandResult(automationLlmPrompt());
-      actions?.showToast('Loaded AI prompt for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'get-status') {
       setAgentCommandResult(agentCommandResultText(currentAutomationStatus()));
-      actions?.showToast('Loaded editor status for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'list-editor-commands') {
       setAgentCommandResult(agentCommandResultText(listAutomationEditorCommands(editorCommandRegistry.getCommands(), command.request)));
-      actions?.showToast('Listed live editor commands for Agent Command', 'success');
       return;
     }
 
@@ -1260,7 +1254,6 @@ export function AutomationPanel() {
       }
 
       setAgentCommandResult(agentCommandResultText({ command: found.descriptor, status: currentAutomationStatus() }));
-      actions?.showToast('Previewed editor command without running it', 'success');
       return;
     }
 
@@ -1282,7 +1275,6 @@ export function AutomationPanel() {
 
     if (command.command === 'get-creative-brief-example') {
       setAgentCommandResult(agentCommandResultText(automationCreativeBriefExample()));
-      actions?.showToast('Loaded creative brief example for Agent Command', 'success');
       return;
     }
 
@@ -1311,13 +1303,11 @@ export function AutomationPanel() {
       try {
         if (command.command === 'list-projects') {
           setAgentCommandResult(agentCommandResultText(await automationListProjects()));
-          actions?.showToast('Listed Library projects for Agent Command', 'success');
           return;
         }
 
         if (command.command === 'create-project') {
           setAgentCommandResult(agentCommandResultText(await automationCreateProject(command.name)));
-          actions?.showToast('Created Library project from Agent Command', 'success');
           return;
         }
 
@@ -1328,7 +1318,6 @@ export function AutomationPanel() {
           });
 
           setAgentCommandResult(agentCommandResultText(summary));
-          actions?.showToast('Updated Library project metadata from Agent Command', 'success');
           return;
         }
 
@@ -1338,7 +1327,6 @@ export function AutomationPanel() {
         }
 
         setAgentCommandResult(agentCommandResultText(await automationProjectAnalytics(command.projectId)));
-        actions?.showToast('Read Library project analytics for Agent Command', 'success');
       } catch {
         const message = PROJECT_MANAGEMENT_COPY.commandFailed;
 
@@ -1363,7 +1351,6 @@ export function AutomationPanel() {
       setCreativeBriefResult(result.result.jobSheetJson);
       setCreativeBriefSummary(creativeBriefPlanSummary(result.result));
       setAgentCommandResult(agentCommandResultText(result.result));
-      actions?.showToast('Planned creative brief from Agent Command', 'success');
       return;
     }
 
@@ -1381,14 +1368,12 @@ export function AutomationPanel() {
         ok: true,
         taskPack: pack,
       }));
-      actions?.showToast('Loaded task pack command for Agent Command', 'success');
       return;
     }
 
     if (command.command === 'create-blank-document') {
       const status = await mutationExecutor.createBlankDocument(command.document);
       setAgentCommandResult(agentCommandResultText(status));
-      actions?.showToast('Created a blank document from Agent Command', 'success');
       return;
     }
 
@@ -1402,7 +1387,6 @@ export function AutomationPanel() {
       }
 
       setAgentCommandResult(agentCommandResultText({ ok: true, recipe: validation.recipe }));
-      actions?.showToast('Agent command recipe is valid.', 'success');
       return;
     }
 
@@ -1571,7 +1555,6 @@ export function AutomationPanel() {
       if (command.command === 'open-image-data-url') {
         const status = await mutationExecutor.openImageDataUrl(command.image);
         setAgentCommandResult(agentCommandResultText(status));
-        actions?.showToast('Opened image from Agent Command', 'success');
         return;
       }
 
@@ -1848,7 +1831,6 @@ export function AutomationPanel() {
     setAgentCommandText(automationDesignerLoopTaskPackCommandJson(pack));
     setAgentCommandErrors([]);
     setAgentCommandResult('');
-    actions?.showToast('Loaded ' + pack.title + ' agent command', 'success');
   };
   const copyTaskPackCommand = (pack: AutomationDesignerLoopTaskPack) => {
     void copyTextToClipboard(automationDesignerLoopTaskPackCommandJson(pack))
@@ -1907,7 +1889,7 @@ export function AutomationPanel() {
     }
   };
 
-  const buildCreativeBriefJobSheet = (toast = true): string | null => {
+  const buildCreativeBriefJobSheet = (): string | null => {
     let parsedJson: unknown;
 
     try {
@@ -1939,10 +1921,6 @@ export function AutomationPanel() {
     setCreativeBriefResult(text);
     setCreativeBriefSummary(summary);
 
-    if (toast) {
-      actions?.showToast('Planned creative brief into ' + parsed.result.summary.jobCount.toString() + ' jobs', 'success');
-    }
-
     return text;
   };
 
@@ -1951,11 +1929,10 @@ export function AutomationPanel() {
     setCreativeBriefErrors([]);
     setCreativeBriefResult('');
     setCreativeBriefSummary('');
-    actions?.showToast('Loaded example creative brief', 'success');
   };
 
   const copyCreativeBriefJobSheet = () => {
-    const text = creativeBriefResult || buildCreativeBriefJobSheet(false);
+    const text = creativeBriefResult || buildCreativeBriefJobSheet();
 
     if (!text) {
       return;
@@ -1967,7 +1944,7 @@ export function AutomationPanel() {
   };
 
   const downloadCreativeBriefJobSheet = () => {
-    const text = creativeBriefResult || buildCreativeBriefJobSheet(false);
+    const text = creativeBriefResult || buildCreativeBriefJobSheet();
 
     if (!text) {
       return;
@@ -2016,7 +1993,6 @@ export function AutomationPanel() {
     setAgentCommandText(parsed.result.firstCommandJson);
     setAgentCommandErrors([]);
     setAgentCommandResult('');
-    actions?.showToast('Loaded first brief job into Agent Command', 'success');
   };
 
   const downloadRecipe = () => {
@@ -2121,7 +2097,6 @@ export function AutomationPanel() {
       + '.';
 
     setBridgeSelfTestResult(message);
-    actions?.showToast('Automation bridge self-test passed', 'success');
   };
 
   if (!selectedRecipe || !stats) {

@@ -596,7 +596,7 @@ Output is bounded by a 512 MB file limit and a 1 GiB working-set limit.
 metadata, cull metadata, snapshot documents, and readable handle-source files. Opening one is
 routed to a Library import before any document sniffing, so it can never be mistaken for a
 `.gimpshop`. Import creates a fresh **Local** project and **opens no tabs**; you land in the Project
-Hub's Projects section on the imported project, with `Imported “<name>”.`
+Hub's Projects section on the imported project, with an **Import Complete** summary.
 
 It is a transfer path, not a guaranteed complete backup: unreadable or remote-only documents can be
 skipped, and per-document version history is excluded by design. Bounds are 512 MiB compressed,

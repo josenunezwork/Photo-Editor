@@ -10,12 +10,13 @@ export function shouldMountNotificationCenter(
 
 export const MAX_LIVE_NOTIFICATIONS = 2;
 
-/** Actionable notices lead; within each group the newest occurrence leads. */
+/** Errors lead, so one is never pushed out by a success; then notices with a button; then the newest. */
 export function liveNotificationSlice(active: readonly EditorNotification[]): {
   hidden: number;
   shown: readonly EditorNotification[];
 } {
-  const ordered = [...active].sort((a, b) => Number(Boolean(b.action)) - Number(Boolean(a.action))
+  const rank = (item: EditorNotification) => (item.tone === 'error' ? 2 : 0) + (item.action ? 1 : 0);
+  const ordered = [...active].sort((a, b) => rank(b) - rank(a)
     || b.createdAt - a.createdAt || b.id - a.id);
   return {
     hidden: Math.max(0, ordered.length - MAX_LIVE_NOTIFICATIONS),

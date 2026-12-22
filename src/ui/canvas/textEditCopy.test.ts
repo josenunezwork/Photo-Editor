@@ -12,7 +12,6 @@ import {
   lockedTextDraftRetainedMessage,
   lockedTextLayerEditRefusalMessage,
   textCommitRefusalMessage,
-  textEditUpdatedMessage,
   textInputRefusalMessage,
   textPlacementCopy,
 } from './textEditCopy';
@@ -53,7 +52,6 @@ describe('text edit copy', () => {
     expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('The text edit could not be confirmed. The draft is still open.');
     expect(textPlacementCopy.finishCanvasDraft).toBe('Finish or cancel the text you’re editing on the canvas first.');
     expect(textPlacementCopy.unlockToStyle).toBe('Unlock the text layer to change its style.');
-    expect(textEditUpdatedMessage('Title')).toBe('Updated “Title”.');
   });
 
   it('avoids developer jargon like "commit" across every exported string', () => {
@@ -62,7 +60,6 @@ describe('text edit copy', () => {
       ...Object.values(inlineTextBoxCopy),
       ...Object.values(inlineTextStripCopy),
       ...Object.values(textPlacementCopy).map((entry) => (typeof entry === 'function' ? entry('Headline') : entry)),
-      textEditUpdatedMessage('Headline'),
       lockedTextLayerEditRefusalMessage('Headline'),
       lockedTextDraftRetainedMessage('Headline'),
       textInputRefusalMessage('invalid-selection'),

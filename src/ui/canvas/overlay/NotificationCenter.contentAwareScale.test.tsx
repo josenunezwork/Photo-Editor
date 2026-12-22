@@ -69,10 +69,9 @@ describe('Content-Aware Scale notifications', () => {
     const onDismiss = vi.fn();
     render(center(notices.filter((notice) => notice.id !== 702), notices, onDismiss));
 
-    const polite = screen.getByRole('status');
-    expect(within(polite).getByText(contentAwareScaleSuccessMessage(1600, 1200))).toBeTruthy();
-
-    expect(screen.getByRole('alert').textContent).toContain(contentAwareScalePublicationFailedMessage);
+    const region = (live: string) => document.querySelector<HTMLElement>(`[data-notification-announcer] [aria-live="${live}"]`)!;
+    await waitFor(() => expect(within(region('polite')).getByText(contentAwareScaleSuccessMessage(1600, 1200))).toBeTruthy());
+    expect(region('assertive').textContent).toBe(contentAwareScalePublicationFailedMessage);
 
     const bell = screen.getByRole('button', { name: 'Recent notifications, 3 total, 1 error' });
     await user.click(bell);

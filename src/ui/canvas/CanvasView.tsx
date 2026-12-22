@@ -79,7 +79,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -5937,9 +5937,8 @@ export function CanvasView() {
       return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
-    if (status === 'committed') showDocumentEditSuccess(showToast, textEditUpdatedMessage(layer.name), beforeEdit);
     return { kind: 'settled', status };
-  }, [setInlineTextEdit, showToast, showInlineTextToast]);
+  }, [setInlineTextEdit, showInlineTextToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
@@ -10551,8 +10550,6 @@ export function CanvasView() {
           label: OPEN_PROJECTS_FOR_STORAGE,
           run: openProjectsForStorage,
         });
-      } else if (result.added > 0 && result.skipped.length === 0) {
-        showToast(`Imported “${importedName}”.`, 'success');
       }
     } catch {
       showToast(EDITOR_ERROR.importArchive, 'error');

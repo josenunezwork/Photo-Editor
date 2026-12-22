@@ -123,6 +123,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
+      { action: 'Go to the notification on screen, and back', shortcut: 'F8' },
     ],
   },
   {

@@ -286,8 +286,7 @@ coverage and white is empty**, and the PNG's own alpha channel further limits co
 larger than **512 px** on its long edge is downscaled to fit; anything larger than **4096 px** on
 either edge is rejected with *"Brush tip images must be 4096 × 4096 pixels or smaller."* The library
 holds at most **24** custom tips, and the imported name is taken from the filename (without `.png`),
-trimmed to 80 characters. On success you get *"Imported brush tip “<name>”."* and the new tip becomes
-active.
+trimmed to 80 characters. The new tip joins the list and becomes active.
 
 ### Angle and rotation
 

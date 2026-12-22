@@ -48,8 +48,7 @@ Preferences shows the first sentence for the chosen workspace and, on its own li
 that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
 carries that line as its accessible description.
 
-Picking the other workspace switches immediately and raises a success notification of the form
-*Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
+Picking the other workspace switches immediately. The choice is stored on this
 device and applied on the next boot.
 
 This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
@@ -315,30 +314,34 @@ section each:
 
 ## The notification centre
 
-Every message the app shows you — a success confirmation, an informational hint, an error — is a
-*notification*. It appears briefly over the canvas, and it is kept in a short local history you can
+A message about something you cannot see on screen — an export, a refusal, an error — is a
+*notification*. When the result is already in front of you, it is its own confirmation. A notification appears briefly over the canvas, and it is kept in a short local history you can
 re-open from the bell.
 
 ### Toasts
 
 Notifications appear stacked at the top-centre of the canvas area. There are three tones, and the
-tone decides both the styling and how long it stays:
+tone decides both the styling and the least time it stays:
 
-| Tone | Auto-dismiss | Announced as |
+| Tone | Stays at least | Announced |
 | --- | --- | --- |
-| **Error** | Never — it stays until you dismiss it | An assertive alert |
-| **Success** | ~4.2 seconds | A polite status message |
-| **Info** | ~5.2 seconds | A polite status message |
+| **Error** | 8 seconds | At once |
+| **Success** | ~4.2 seconds | When the screen reader is free |
+| **Info** | ~5.2 seconds | When the screen reader is free |
 
-At most three notifications are shown over the canvas at once. When more arrive the newest are
-shown — an error is never displaced by a later success or informational message, because an error
-never dismisses itself — and a line under the stack counts the rest, for example **2 more in Recent
-notifications**. Nothing is lost: every notification is in the bell's history either way. The stack
+A long message stays long enough to read, and one with a button or details stays at least 10 seconds. The
+clock stops while the pointer or keyboard focus is on a notification and while the page is hidden. A
+message about a lasting condition, such as lost crash protection, stays until the condition ends. Each
+message is announced once.
+
+At most two notifications are shown at once: errors first, then those with a button, then the newest.
+The bell counts the rest. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
 also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
-Again**. Pressing the action both dismisses the toast and runs the action.
+Again**. Pressing the action both dismisses the toast and runs the action. Press **F8** to move keyboard
+focus to the notification, and **F8** or **Esc** to go back.
 
 ### The bell
 

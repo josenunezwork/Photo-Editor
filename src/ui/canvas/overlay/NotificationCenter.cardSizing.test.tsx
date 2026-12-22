@@ -35,8 +35,8 @@ it('renders simultaneous notices in chrome and keeps their actions reachable the
 
   render(<Editor />);
   const notices = within(screen.getByTestId('notice-seat'));
-  expect(notices.getByRole('status').textContent).toContain(active[0]!.message);
-  expect(notices.getByRole('alert').textContent).toContain(active[1]!.message);
+  expect(notices.getByRole('group', { name: active[0]!.message })).toBeTruthy();
+  expect(notices.getByRole('group', { name: active[1]!.message })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Canvas workspace' }).children).toHaveLength(0);
   fireEvent.click(notices.getByRole('button', { name: 'Retry' }));
   fireEvent.click(notices.getByRole('button', { name: 'Dismiss notification: ' + active[0]!.message }));

@@ -278,11 +278,6 @@ export function historySnapshotRenamedToast(name: string): string {
   return `Renamed history bookmark to “${name}”.`;
 }
 
-/** Toast after the timeline jumps to the state a bookmark marks. */
-export function historySnapshotJumpedToast(name: string): string {
-  return `Jumped to history bookmark “${name}”.`;
-}
-
 /** Toast after a bookmark is removed. The state itself is untouched. */
 export function historySnapshotDeletedToast(name: string): string {
   return `Deleted history bookmark “${name}”.`;

@@ -15,10 +15,6 @@ export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus,
   return 'The text edit could not be applied. The draft is still open.';
 }
 
-export function textEditUpdatedMessage(layerName: string): string {
-  return 'Updated “' + layerName + '”.';
-}
-
 export const textPlacementCopy = {
   newTextDefaults: 'Placeholder text',
   placeOnCanvas: 'Place text on canvas',

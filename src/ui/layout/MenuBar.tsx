@@ -108,7 +108,6 @@ import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCo
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
-  experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
@@ -1993,22 +1992,19 @@ export function MenuBar() {
       state.setBackgroundColor(meta.color);
     }
 
-    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
   }, [actions]);
   const setReadableForeground = useCallback(() => {
     const state = useEditorStore.getState();
     const suggestion = readableForegroundSuggestionMeta(state.backgroundColor);
 
     state.setForegroundColor(suggestion.color);
-    actions?.showToast('Set foreground to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
-  }, [actions]);
+  }, []);
   const setReadableBackground = useCallback(() => {
     const state = useEditorStore.getState();
     const suggestion = readableBackgroundSuggestionMeta(state.foregroundColor);
 
     state.setBackgroundColor(suggestion.color);
-    actions?.showToast('Set background to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
-  }, [actions]);
+  }, []);
   const copyContrastSummary = useCallback(() => {
     const state = useEditorStore.getState();
     const contrast = colorContrastSummary(state.foregroundColor, state.backgroundColor);
@@ -2516,9 +2512,7 @@ export function MenuBar() {
     }
 
     setExperienceMode(mode);
-    const option = experienceModeOption(mode);
-    actions?.showToast(option.label + ' workspace on', 'success');
-  }, [actions, experienceMode, setExperienceMode]);
+  }, [experienceMode, setExperienceMode]);
 
   const openAutomationPanel = useCallback((focus: boolean): void => {
     const state = useEditorStore.getState();
@@ -4775,7 +4769,6 @@ export function MenuBar() {
 
   const submitNewGuide = (position: number): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.invalidPosition, 'error');
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
     }
 
@@ -4784,7 +4777,6 @@ export function MenuBar() {
     ));
 
     if (duplicate) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.duplicate, 'error');
       return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
@@ -4792,12 +4784,12 @@ export function MenuBar() {
     const guideId = addGuide(newGuideOrientation, position);
 
     if (!guideId) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.addFailed, 'error');
       return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
     setNewGuideDialogOpen(false);
-    showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
+    // A visible guide is its own confirmation.
+    if (!before.showGuides) showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
   };
 
   // Nine triggers need more label width than a 375 px row has, and the row's own

@@ -46,7 +46,6 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -5730,13 +5729,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
       : style.stroke;
 
-    const before = useEditorStore.getState();
-    before.addShapeLayer(
+    useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
       { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
-    showDocumentEditSuccess(showToast, 'Shape layer added', before);
   }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
@@ -5757,11 +5754,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? style.stroke
       : { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) };
 
-    const before = useEditorStore.getState();
-    before.addPathLayer(path, { fill: style.fill, stroke });
+    useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
     setInteraction(null);
-    showDocumentEditSuccess(showToast, 'Path layer added', before);
-  }, [setInteraction, showToast, vectorStyleFromToolOptions]);
+  }, [setInteraction, vectorStyleFromToolOptions]);
 
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.

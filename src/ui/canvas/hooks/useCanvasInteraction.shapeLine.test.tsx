@@ -16,6 +16,8 @@ import {
 // The Shape tool's drag box is the geometry both the rubber band
 // (`CanvasView` calls `shapePathFromRect(kind, interaction.rect)`) and the
 // commit read, so the box is published on the element for the test to see.
+const showToast = vi.fn();
+
 function Canvas() {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
@@ -27,7 +29,7 @@ function Canvas() {
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
     showRulers: false, showGuides: false, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
     zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
@@ -98,6 +100,7 @@ function line(from: Point, to: Point) {
 
 describe('Shape tool line direction', () => {
   beforeEach(() => {
+    showToast.mockClear();
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Line direction'));
     useEditorStore.setState({
       activeTool: 'move', experienceMode: 'pro', hubOpen: false,
@@ -127,6 +130,7 @@ describe('Shape tool line direction', () => {
     const after = useEditorStore.getState();
     expect(after.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
     expect(after.history.undoStack.at(-1)?.label).toBe('Add shape layer');
+    expect(showToast, 'the drawn shape is its own confirmation').not.toHaveBeenCalled();
 
     act(() => after.undo());
     expect(useEditorStore.getState().document).toEqual(before.document);

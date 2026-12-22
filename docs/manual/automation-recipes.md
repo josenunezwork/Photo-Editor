@@ -971,7 +971,7 @@ Buttons:
 | Button | Effect |
 | --- | --- |
 | **Example** | Loads the built-in example brief (a "Northstar launch creative queue") |
-| **Plan** | Validates and plans; toast *Planned creative brief into 4 jobs* |
+| **Plan** | Validates and plans; the summary and job sheet appear below |
 | **Copy Sheet** | Copies the planned job sheet JSON |
 | **Download** | Saves a `.automation-job-sheet.json` file named from the sheet title (falling back to `automation-job-sheet.json`) |
 | **Load First Job Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |

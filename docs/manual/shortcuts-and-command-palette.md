@@ -322,6 +322,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
+| Go to the notification on screen, and back | F8 |
 
 In the editor a bare **/** opens Ask too. The sheet prints a second key beside the first: **?** / **F1**, and
 the two Redo chords.

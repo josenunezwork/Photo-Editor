@@ -107,8 +107,8 @@ describe('Inspector 3D LUT import', () => {
     await waitFor(() => {
       expect(activeEffects().map((node) => node.type)).toEqual(['3d-lut']);
       expect(useEditorStore.getState().selectedEffectId).toBe(activeEffects()[0]?.id);
-      expect(showToast.mock.calls[0]?.slice(0, 2)).toEqual(['Imported 3D LUT.', 'success']);
     });
+    expect(showToast, 'the new effect row is the confirmation').not.toHaveBeenCalled();
   });
 
   it('closes the Add popover and selects the newly imported 3D LUT node on success', async () => {
