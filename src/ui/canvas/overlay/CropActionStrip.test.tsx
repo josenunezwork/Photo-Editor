@@ -5,6 +5,8 @@ import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useEditorStore } from '@/state/editorStore';
+import { useCropSession } from '@/tools/cropSession';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { cropActionStripCopy } from './cropActionStripCopy';
@@ -162,6 +164,32 @@ describe('CropActionStrip live guidance', () => {
     expect(statusText()).toMatch(/Enter/);
     expect(statusText()).toMatch(/Esc/);
     expect(statusText()).toMatch(/arrow/i);
+  });
+
+  it('says which ratio the box is locked to, the way round it is', () => {
+    useEditorStore.getState().updateToolOptions({ cropAspectRatio: '4:5' });
+    try {
+      renderStrip();
+      expect(statusText()).toBe(`${cropActionStripCopy.locked('4:5')} · ${cropActionStripCopy.liveHint}`);
+      act(() => useCropSession.setState({ flipped: true }));
+      expect(statusText()).toContain(cropActionStripCopy.locked('5:4'));
+      act(() => useCropSession.setState({ custom: true, flipped: false, width: 7, height: 2.5 }));
+      expect(statusText()).toContain(cropActionStripCopy.locked('7:2.5'));
+    } finally {
+      useCropSession.setState({ custom: false, width: 3, height: 2, flipped: false });
+      useEditorStore.getState().updateToolOptions({ cropAspectRatio: 'free' });
+    }
+  });
+
+  it('tells the canvas while the straighten slider is held, for the finer grid', () => {
+    const onTurning = vi.fn();
+    render(<TooltipProvider><CropActionStrip canvasFocusRef={createRef<HTMLDivElement>()} documentSize={{ width: 200, height: 160 }}
+      onAngleChange={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} onRectChange={vi.fn()} onTurning={onTurning} rect={rect} /></TooltipProvider>);
+    const holder = screen.getByRole('slider', { name: cropActionStripCopy.straighten }).closest('.min-w-12')!;
+    fireEvent.pointerDown(holder);
+    expect(onTurning).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerUp(holder);
+    expect(onTurning).toHaveBeenLastCalledWith(false);
   });
 
   it('shows one pixel unit beside the size fields and names them in pixels', () => {

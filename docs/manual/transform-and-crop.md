@@ -304,8 +304,11 @@ Both require an unlocked raster layer.
 `3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
-strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
+The strip's bottom line names the ratio the box is locked to.
+
+**Straighten** in the crop strip turns the crop up to 45° either way. Dragging just outside a corner of the box, or
+anywhere off the photo, turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
+strong verticals on this device, **Draw horizon** lets you draw along one (the photo turns when you let go), and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
 
@@ -331,7 +334,7 @@ before choosing **Apply crop**; starting a preset changes no document pixels or 
   shape. A chosen ratio always holds: Shift does not break it.
 - **Alt** while drawing or dragging a handle works from the centre outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
-- **Enter** on the Canvas applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
+- **Enter** on the Canvas, or a double-click inside the box, applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
 **The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
@@ -372,10 +375,9 @@ A crop box that exactly matches the current document is a no-op, preserving its 
 **Menu:** Image ▸ Crop to Selection. Requires an active selection.
 
 This crops the canvas to the selection's **bounding box** — not to its shape. A confirmation dialog
-titled **Crop to Selection** appears first, stating the before and after dimensions, the crop origin,
-how many raster layers and raster masks the document contains, and that layer pixels and masks stay
-intact while layer positions, guides and selection coverage shift into the cropped canvas. The confirm
-button is labelled **Crop to Selection**.
+titled **Crop to Selection** appears first, stating the before and after dimensions, that layer pixels
+and masks stay intact, and that one Undo brings the canvas back. Layer positions, guides and selection
+coverage shift into the cropped canvas. The confirm button is labelled **Crop to Selection**.
 
 Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no
 selection, it reports **No active selection to crop.** and does nothing.

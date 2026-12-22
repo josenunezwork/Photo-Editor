@@ -14,6 +14,16 @@ export function sessionCropRatio(preset: CropAspectRatioPreset, document: { widt
   return ratio && session.flipped ? 1 / ratio : ratio;
 }
 
+/** The ratio the box is locked to, the way round it is now ("5:4"), or null in Free. */
+export function lockedCropRatioName(
+  session: { custom: boolean; width: number; height: number; flipped: boolean }, preset: CropAspectRatioPreset,
+): string | null {
+  if (!session.custom && preset === 'free') return null;
+  if (!session.custom && preset === 'original') return session.flipped ? 'the original ratio, turned' : 'the original ratio';
+  const sides = session.custom ? [session.width, session.height].map(side => String(Math.round(side * 100) / 100)) : preset.split(':');
+  return (session.flipped ? sides.reverse() : sides).join(':');
+}
+
 export function sessionCropRect(preset: CropAspectRatioPreset, document: { width: number; height: number }) {
   return centeredRectForRatio(sessionCropRatio(preset, document), document);
 }

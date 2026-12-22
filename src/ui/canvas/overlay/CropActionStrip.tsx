@@ -1,6 +1,8 @@
 import { forwardRef, useId, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
 
 import type { RectShape } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { lockedCropRatioName, useCropSession } from '@/tools/cropSession';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -128,6 +130,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   /** The id of the line that says why, while this field holds a refused number. */
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
+  const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
   const angleText = rotationAngleText(angle);
   const straightened = angleText !== rotationAngleText(0);
   const resetAngle = () => {
@@ -139,7 +142,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : refusal ? refusal : clampNote ? clampNote
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
-        : autoMessage || cropActionStripCopy.liveHint;
+        : autoMessage || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
 
   return (
     <div
