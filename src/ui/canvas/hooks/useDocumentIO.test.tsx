@@ -40,6 +40,7 @@ import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumen
 import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
+import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
@@ -1296,6 +1297,56 @@ describe('useDocumentLifecycle close ordering', () => {
     } finally {
       stop();
     }
+  });
+
+  // An engine request on a set photo is read from this visit. Staying on the project page may change only what is on screen.
+  it.each(['whole photo', 'marked area'] as const)('reads the same engine capture whether or not the project page stays in view (%s)', async kind => {
+    const opened = createBlankDocument(24, 16, 'Set photo');
+    const areaMask = Float32Array.from({ length: 24 * 16 }, (_, i) => i % 24 > 5 && i % 24 < 15 && i > 72 && i < 260 ? 1 : 0);
+    useEditorStore.setState({ resourceBridge: { disposeLayer: vi.fn(), disposeLayers: vi.fn(), disposeDocument: vi.fn() } as unknown as LayerResourceBridge });
+    const visit = async (preserveHubOnOpen: boolean) => {
+      const source = createBlankDocument(8, 8, 'Source');
+      useEditorStore.getState().setDocument(source, { dirty: false });
+      useEditorStore.getState().setHubOpen(true);
+      useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+      const pixelsOf = (width: number, height: number, x0 = 0, y0 = 0) => ({ width, height,
+        data: Uint8Array.from({ length: width * height * 4 }, (_, i) => {
+          const x = x0 + (i >> 2) % width, y = y0 + Math.floor((i >> 2) / width);
+          return i % 4 === 3 ? 255 : (x * 7 + y * 13 + (i % 4) * 31) & 255;
+        }) });
+      const witness = Object.freeze({});
+      const compositor = {
+        caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+        readCompositePixelsSrgb: vi.fn((doc: { width: number; height: number }) => pixelsOf(doc.width, doc.height)),
+        readCompositeRegionPixelsSrgb: vi.fn((_doc: unknown, r: { x: number; y: number; w: number; h: number }) => pixelsOf(r.w, r.h, r.x, r.y)),
+        captureDocumentResourceWitness: () => witness, documentResourceWitnessMatches: () => true,
+        captureLayerResourceWitness: () => witness, layerResourceWitnessMatches: () => true,
+      };
+      const ports = lifecyclePorts(source);
+      ports.compositorRef.current = compositor as never;
+      vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: null });
+      const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
+      const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+      let left = false;
+      const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) left = true; });
+      try {
+        const captured = await result.current.withTransientImageDocument(new File(['image'], 'photo.png', { type: 'image/png' }),
+          () => canvas.capture(new AbortController().signal, kind === 'whole photo'
+            ? { selection: 'ignore', areaEdit: false } : { selection: 'ignore', areaEdit: true, areaMask }),
+          preserveHubOnOpen ? { preserveHubOnOpen: true } : {});
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+        return { left, captured };
+      } finally { stop(); unmount(); }
+    };
+    const before = await visit(false);
+    const behind = await visit(true);
+    expect([before.left, behind.left]).toEqual([true, false]);
+    expect(before.captured?.asset).toMatchObject({ name: 'Set photo', role: 'source' });
+    expect(before.captured!.asset.rgbaBase64.length).toBeGreaterThan(100);
+    expect(Boolean(before.captured!.areaEdit)).toBe(kind === 'marked area');
+    // Every field: pixels, size, name, area and mask, binding.
+    expect(behind.captured).toEqual(before.captured);
+    useEditorStore.setState({ resourceBridge: null });
   });
 
   it.each([false, true])('flushes the image-loader Recent token and warning after publication (reduced size: %s)', async (resized) => {
