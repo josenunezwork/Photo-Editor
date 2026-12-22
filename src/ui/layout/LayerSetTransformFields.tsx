@@ -10,7 +10,7 @@ import { commitLayerSetMap, flipLayerSet, rotateLayerSet } from '@/state/layerSe
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
-import { INSPECTOR_PAIR_CLASS, KEEP_PROPORTIONS, normalizedDegrees, transformEditBlocked } from './LayerTransformFields';
+import { INLINE_NOTE_CLASS, INSPECTOR_PAIR_CLASS, KEEP_PROPORTIONS, normalizedDegrees, transformEditBlocked } from './LayerTransformFields';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
 const EMPTY_FRAME = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] as const;
@@ -130,7 +130,7 @@ export function LayerSetTransformFields({ target, inline = false }: { target: La
   );
   const note = refusal.reason || disabledReason || skipped;
   const noteLine = (
-    <p aria-atomic="true" className={`text-[11px] ${refusal.reason ? 'text-ai-error-raised' : 'text-secondary'}${inline ? ' whitespace-nowrap' : ''}`} id={noteId} role="status">
+    <p aria-atomic="true" className={`text-[11px] ${refusal.reason ? 'text-ai-error-raised' : 'text-secondary'}${inline ? refusal.reason ? INLINE_NOTE_CLASS : ' whitespace-nowrap' : ''}`} id={noteId} role="status">
       {note}
     </p>
   );
