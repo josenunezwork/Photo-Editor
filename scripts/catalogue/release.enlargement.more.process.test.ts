@@ -171,7 +171,7 @@ describe('a product past the enlargement limit, in the less common releases', ()
   }, 180_000);
 
   it.each([
-    ['--baseline', { baseline: 0.9 }, undefined], ['--baseline and a keep-size Look', { baseline: 0.9 }, { whenTooSmall: 'keep-size' }],
+    ['--baseline', { baseline: 0.9 }, undefined], ['--baseline and a keep-size Look', { baseline: 0.9 }, { whenTooSmall: 'keep-size', keepSizeMinFill: '0.5' }],
     ['--no-smaller and a keep-size Look', { noSmaller: true as const }, { whenTooSmall: 'keep-size', keepSizeMinFill: '0.5' }],
   ])('marks a product Method leaves at native size after another hold, with %s', async (_name, options, look) => {
     const { row, forReview, sheet } = await releaseAndReview(patched(560), options, look);
