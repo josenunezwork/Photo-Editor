@@ -5,11 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 
 import { useEditorStore } from './editorStore';
-import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from './effectPreviewDocument';
+import {
+  sameDocumentExceptEffectPreview, sameDocumentExceptLayerOpacity, useDocumentExceptEffectPreview, useLiveLayerOpacity,
+} from './effectPreviewDocument';
 
 const store = () => useEditorStore.getState();
 afterEach(() => {
   cleanup();
+  const opacity = store().opacityDraft;
+  if (opacity) store().cancelLayerOpacityChange(opacity.token);
   const draft = store().effectDraft;
   if (draft?.phase === 'conflict') store().keepEffectDraftCurrentState(draft.token);
   else if (draft) store().cancelEffectParamChange(draft.token);
@@ -115,5 +119,62 @@ describe('slider drags do not fan out to layer-list and menu subscribers', () =>
     expect(sameDocumentExceptEffectPreview(held, null)).toBe(false);
     expect(sameDocumentExceptEffectPreview(null, null)).toBe(true);
     store().cancelEffectParamChange(token);
+  });
+});
+
+describe('a layer opacity drag does not fan out either', () => {
+  function beginOpacity(layerId: string) {
+    const draft = store().beginLayerOpacityChange(layerId);
+    if (draft.status !== 'started') throw new Error('Expected draft');
+    return draft.token;
+  }
+
+  it('holds the document through the ticks while the live value reaches its own readers, then renders once on commit', () => {
+    const { layerId } = openWithBlur();
+    let renders = 0;
+    const { result } = renderHook(() => { renders += 1; return useDocumentExceptEffectPreview(); });
+    const live = renderHook(() => useLiveLayerOpacity(layerId));
+    const before = store().document;
+    const undoSteps = store().history.undoStack.length;
+    const rendersAtStart = renders;
+    expect(live.result.current).toBeNull();
+
+    const token = beginOpacity(layerId);
+    for (let tick = 1; tick <= 20; tick += 1) act(() => { store().previewLayerOpacity(token, 1 - tick / 40); });
+    expect(store().document!.layers[0]!.opacity).toBe(0.5);
+    expect(live.result.current).toBe(0.5);
+    expect(result.current).toBe(before);
+    expect(renders - rendersAtStart).toBe(0);
+
+    act(() => { store().commitLayerOpacityChange(token); });
+    expect(result.current).toBe(store().document);
+    expect(result.current!.layers[0]!.opacity).toBe(0.5);
+    expect(live.result.current).toBeNull();
+    expect(renders - rendersAtStart).toBe(1);
+    expect(store().history.undoStack.length - undoSteps).toBe(1);
+  });
+
+  it('hands back the restored document after a cancelled drag', () => {
+    const { layerId } = openWithBlur();
+    const { result } = renderHook(() => useDocumentExceptEffectPreview());
+    const token = beginOpacity(layerId);
+    act(() => { store().previewLayerOpacity(token, 0.3); });
+    act(() => { store().cancelLayerOpacityChange(token); });
+    expect(result.current).toBe(store().document);
+    expect(result.current!.layers[0]!.opacity).toBe(1);
+  });
+
+  it('holds only for a change to the dragged layers\' opacity', () => {
+    const { layerId } = openWithBlur();
+    const held = store().document!;
+    const token = beginOpacity(layerId);
+    store().previewLayerOpacity(token, 0.3);
+    const tick = store().document!;
+    const layer = tick.layers[0]!;
+    expect(sameDocumentExceptLayerOpacity(held, tick, [layerId])).toBe(true);
+    expect(sameDocumentExceptLayerOpacity(held, tick, ['another'])).toBe(false);
+    expect(sameDocumentExceptLayerOpacity(held, { ...tick, name: 'Renamed' }, [layerId])).toBe(false);
+    expect(sameDocumentExceptLayerOpacity(held, { ...tick, layers: [{ ...layer, visible: false }] }, [layerId])).toBe(false);
+    expect(sameDocumentExceptLayerOpacity(held, null, [layerId])).toBe(false);
   });
 });

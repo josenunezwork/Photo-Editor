@@ -94,7 +94,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
-import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useDocumentExceptEffectPreview, useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -3709,7 +3709,7 @@ const LayerRow = memo(function LayerRow({
   forceExpanded,
   groupChildCount,
   handlers,
-  layer,
+  layer: settledLayer,
   matchedSearch,
   renaming,
   selected,
@@ -3719,6 +3719,8 @@ const LayerRow = memo(function LayerRow({
   maskActive,
   pixelActive,
 }: LayerRowProps) {
+  const liveOpacity = useLiveLayerOpacity(settledLayer.id);
+  const layer = liveOpacity === null ? settledLayer : { ...settledLayer, opacity: liveOpacity };
   const shownVisible = eyePreview ?? layer.visible;
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   const lockMeta = layerPanelLockActionMeta(layer);

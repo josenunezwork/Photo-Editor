@@ -5,6 +5,7 @@ import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
+import { useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
@@ -24,7 +25,11 @@ interface LayerOpacityControlProps {
   onNotice?: (text: string) => void;
 }
 
-export function LayerOpacityControl({ layerId, value, mixed, label, tooltip, onNotice }: LayerOpacityControlProps) {
+export function LayerOpacityControl({ layerId, value: settledValue, mixed: settledMixed, label, tooltip, onNotice }: LayerOpacityControlProps) {
+  // The panel holds its document during the drag; one value covers every layer the drag changes.
+  const live = useLiveLayerOpacity(layerId);
+  const value = live === null ? settledValue : Math.round(live * 100);
+  const mixed = live === null && settledMixed;
   const createGesture = useLayerOpacityGesture(layerId);
   const gesture = useRef<{ handle: LayerOpacityGesture | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean; generation: number;
     scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(

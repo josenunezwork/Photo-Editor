@@ -31,7 +31,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
-import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
+import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -4101,6 +4101,13 @@ export function CanvasView() {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
                 resetInteractiveEffectPreview();
                 compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+              } else if (dragPreview?.preview === renderDocument
+                && isCompositeChannelView(latest.channelView)
+                && useMaskViewStore.getState().mode === null
+                && usesGeometryDragPreview(dragPreview)
+                && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize)) {
+                resetInteractiveEffectPreview();
+                compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
               } else {
                 const canPreviewEffect = !historyScrubPreviewRef.current
                   && !layerBlendPreviewRef.current
@@ -5368,6 +5375,8 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  // An opacity drag publishes ordinary revisions, and no thumbnail shows a layer's opacity.
+  const layerOpacityDragging = useEditorStore((state) => state.opacityDraft?.phase === 'active');
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
@@ -5396,6 +5405,7 @@ export function CanvasView() {
     if (isTransientRenderRevision(thumbnailDocumentRevision)) {
       return undefined;
     }
+    if (layerOpacityDragging) return undefined;
 
     const controller = new AbortController();
     let frame = 0;
@@ -5492,7 +5502,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.

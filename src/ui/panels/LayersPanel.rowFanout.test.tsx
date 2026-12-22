@@ -48,6 +48,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  const draft = useEditorStore.getState().opacityDraft;
+  if (draft) useEditorStore.getState().cancelLayerOpacityChange(draft.token);
   useEditorStore.setState({ document: null, activeLayerId: null, selectedLayerIds: [], layerThumbnails: {} });
   vi.restoreAllMocks();
 });
@@ -69,6 +71,29 @@ it.each([3, 60])('hiding a layer re-renders that row only, and its eye flips (%i
 
   expect(nameRenders).toEqual(['Layer 1']);
   expect(screen.getByRole('button', { name: /^Show layer Layer 1\./ })).toBeTruthy();
+});
+
+it.each([3, 60])('an opacity drag re-renders the dragged row only, and the panel once on release (%i layers)', (count) => {
+  openStack(count);
+  const store = () => useEditorStore.getState();
+  let token!: Parameters<ReturnType<typeof store>['previewLayerOpacity']>[0];
+  act(() => {
+    const begun = store().beginLayerOpacityChange('layer-0');
+    if (begun.status !== 'started') throw new Error('Expected draft');
+    token = begun.token;
+  });
+  nameRenders.length = 0;
+  panelRenders.count = 0;
+
+  for (const value of [0.8, 0.6, 0.4]) act(() => { store().previewLayerOpacity(token, value); });
+  expect(nameRenders).toEqual(['Layer 0', 'Layer 0', 'Layer 0']);
+  expect(panelRenders.count).toBe(0);
+  expect(row('Layer 0').textContent).toContain('40%');
+
+  act(() => { store().commitLayerOpacityChange(token); });
+  expect(panelRenders.count).toBeGreaterThan(0);
+  expect(row('Layer 0').textContent).toContain('40%');
+  expect(row('Layer 1').textContent).not.toContain('40%');
 });
 
 it('a rename and a new thumbnail reach their own row, and no other row', () => {
