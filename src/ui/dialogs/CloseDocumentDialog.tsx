@@ -21,6 +21,8 @@ export interface CloseDocumentRequest {
   canSaveCopy?: boolean;
   copyRequired?: boolean;
   saveToProject?: string;
+  /** The opened file Save and Close writes, when `canSave`. */
+  saveFileName?: string;
   leavingEditor?: boolean;
   feedback?: string;
   storagePressure?: boolean;
@@ -47,7 +49,8 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     // Once a copy has gone out, its own status line says what is left to do.
     : request?.canSave === false && request.feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested
-    ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
+    ? [CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
+    : request?.canSave && request.saveFileName ? [CLOSE_DOCUMENT_DIALOG_COPY.savesToFile(request.saveFileName)]
     : [];
   const description = (
     <>
@@ -115,7 +118,9 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         ) : null}
         {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
           <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
-            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
+            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy
+              : request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy
+                : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {savePrimary ? null : discardButton}

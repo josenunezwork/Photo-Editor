@@ -2519,6 +2519,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         canSwitchToSave: !copyRequired && Boolean(switchSaveDocument && switchSaveHandle),
         canSaveCopy: Boolean(saveDocument || switchSaveDocument),
         saveToProject: link ? projectName || 'Project' : undefined,
+        saveFileName: saveDocument && saveHandle ? projectSavePresentationText(saveHandle.name, 256) : undefined,
         leavingEditor,
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
