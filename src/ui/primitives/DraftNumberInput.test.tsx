@@ -13,6 +13,20 @@ afterEach(() => {
 });
 
 describe('DraftNumberInput', () => {
+  it('shows mixed values as a dash and commits any number typed over them, the first value included', () => {
+    const onCommit = vi.fn();
+    render(<TooltipProvider><DraftNumberInput label="Size" math mixed onCommit={onCommit} value={24} /></TooltipProvider>);
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Size' });
+    expect([field.value, field.placeholder, field.getAttribute('aria-valuetext')]).toEqual(['', '—', 'Mixed']);
+    fireEvent.blur(field);
+    fireEvent.change(field, { target: { value: '*2' } });
+    fireEvent.blur(field);
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: '24' } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(24);
+  });
+
   describe('canonical text when a draft ends', () => {
     function StatefulField({ max, onCommit, start }: { max?: number; onCommit: (value: number) => void; start: number }) {
       const [value, setValue] = useState(start);

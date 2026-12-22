@@ -31,6 +31,24 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' }).value).toBe('#336699');
   });
 
+  it('shows mixed colors as a dash, and a pick over them counts even when it is the first of them', () => {
+    const onClose = vi.fn();
+    render(<ColorSwatch hideLabel label="Text color" mixed onChange={() => undefined} onClose={onClose} value="#336699" />);
+    const swatch = screen.getByRole('button', { name: 'Text color' });
+    expect(swatch.textContent).toBe('—');
+    expect(screen.getByText('Mixed colors')).toBeTruthy();
+    fireEvent.click(swatch);
+    fireEvent.click(swatch);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(swatch);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#33669' } });
+    fireEvent.change(hex, { target: { value: '#336699' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    fireEvent.click(swatch);
+    expect(onClose).toHaveBeenCalledExactlyOnceWith('#336699');
+  });
+
   it('calls onClose once with the final colour, and only when the colour changed', () => {
     const onClose = vi.fn();
     function Closing() {
@@ -173,6 +191,9 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     const ids = swatch.getAttribute('aria-describedby')!.split(' ');
     expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain('Turn the stroke on first.');
+    // The reason, never the mixed-colors text, is what hovering says.
+    act(() => swatch.focus());
+    expect(screen.getByRole('tooltip').textContent).toBe('Turn the stroke on first.');
   });
 
   it('shows the opacity strip and emits #rrggbbaa with alpha', () => {

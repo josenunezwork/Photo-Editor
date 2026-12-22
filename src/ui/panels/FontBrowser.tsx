@@ -26,6 +26,8 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 interface FontBrowserProps {
   align?: 'start' | 'end';
   disabled?: boolean;
+  /** The letters this sets use different fonts: the trigger shows "—" and no font is marked as chosen. */
+  mixed?: boolean;
   onChange: (fontFamily: string) => void;
   triggerClassName?: string;
   value: string;
@@ -105,7 +107,7 @@ function fontRowDetail(
   return 'Built in';
 }
 
-export function FontBrowser({ align = 'end', disabled = false, onChange, triggerClassName, value }: FontBrowserProps) {
+export function FontBrowser({ align = 'end', disabled = false, mixed = false, onChange, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
   // The popover mounts its content after `open` commits, so the list itself says when it is there. It opens with the
@@ -139,14 +141,14 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
   // Roving tabindex: exactly one option is a tab stop. Prefer the last focused
   // option, then the selected family, then the first row — but always fall back
   // to a live option so filtering can never leave the list with no tab stop.
-  const selectedOptionId = filteredCatalog.find((entry) => entry.value === value)?.id ?? null;
+  const selectedOptionId = mixed ? null : filteredCatalog.find((entry) => entry.value === value)?.id ?? null;
   const rovingOptionId =
     (activeOptionId !== null && optionIds.includes(activeOptionId) ? activeOptionId : null)
     ?? selectedOptionId
     ?? optionIds[0]
     ?? null;
   const selectedEntry = catalog.find((entry) => entry.value === value);
-  const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
+  const selectedLabel = mixed ? '—' : selectedEntry?.label ?? primaryFontFamily(value);
   const canRequestLocalFonts = canLoadSessionLocalFonts(discovery.status);
   const installedFamilies = useMemo(
     () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))),
@@ -155,7 +157,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
   const localFamilyCount = installedFamilies.size;
   // A document font is only called missing once the browser has shared a real
   // installed list; idle, denied or an empty share would make it a false alarm.
-  const missingFallback = discovery.status === 'loaded' && localFamilyCount > 0 && selectedEntry?.source === 'current' && !selectedEntry.availableLocally
+  const missingFallback = !mixed && discovery.status === 'loaded' && localFamilyCount > 0 && selectedEntry?.source === 'current' && !selectedEntry.availableLocally
     ? fallbackInUse(value, installedFamilies)
     : null;
 
@@ -273,7 +275,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
     <Popover.Root onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger asChild>
         <button
-          aria-label={'Font: ' + selectedLabel}
+          aria-label={'Font: ' + (mixed ? 'Mixed' : selectedLabel)}
           className={clsx(
             'btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover',
             triggerClassName,
@@ -405,7 +407,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                   </div>
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {
-                      const selected = entry.value === value;
+                      const selected = !mixed && entry.value === value;
                       const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
 
                       return (

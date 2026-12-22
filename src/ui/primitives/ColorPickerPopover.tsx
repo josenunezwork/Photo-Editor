@@ -202,6 +202,8 @@ interface ColorPickerPanelProps {
   onChange: (value: string) => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
   alpha?: boolean;
+  /** `value` is only one of several colors, so picking that same one is still a change. */
+  mixed?: boolean;
   /** Notifies a popover host while the screen eyedropper is active so focus loss does not dismiss it. */
   onEyedroppingChange?: (active: boolean) => void;
 }
@@ -211,10 +213,11 @@ interface ColorPickerPanelProps {
  * an optional opacity strip, a hex field and this tab's recent colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
+  const unpickedOverMixed = useRef(mixed);
   const [hexDraft, setHexDraft] = useState<string | null>(null);
   // Set by Enter on a draft that is not a colour yet; the next keystroke clears it.
   const [hexTried, setHexTried] = useState(false);
@@ -234,8 +237,9 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
   const commit = useCallback((next: Hsva) => {
     setHsva(next);
     const hex = hsvaToHex(next, alpha);
-    if (hex !== lastEmitted.current) {
+    if (hex !== lastEmitted.current || unpickedOverMixed.current) {
       lastEmitted.current = hex;
+      unpickedOverMixed.current = false;
       onChange(hex);
     }
   }, [alpha, onChange]);
