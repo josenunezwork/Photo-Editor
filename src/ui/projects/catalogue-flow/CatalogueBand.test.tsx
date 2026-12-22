@@ -150,17 +150,17 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
 
   it('blocks export actions while the page is busy, but never Stop', () => {
     const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
     rerender(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: true, stopping: false, label: 'x', problem: false } })}
       details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('names the reason on the held export button and leaves a live one plain', () => {
     const view = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
     view.rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps import refusals and the export receipt in Details', async () => {
@@ -245,7 +245,7 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.stopKeep }));
     expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
     view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabledReason={BUSY} />);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepReady(8)} — ${BUSY}` }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepReady(8)} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
   });
 });
 

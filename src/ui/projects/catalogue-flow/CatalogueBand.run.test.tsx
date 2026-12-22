@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
@@ -48,10 +48,29 @@ describe('CatalogueBand: the running screen', () => {
     expect(spy.onOpenWaiting).not.toHaveBeenCalled();
   });
 
-  it('holds Stop and says so once the stop was asked for', () => {
-    render(<CatalogueBand model={model(40, 31, 6, true)} details={{}} handlers={handlers({ onStopRun: vi.fn() })} />);
-    expect(screen.getByText(COPY.stoppingRun)).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.stopRun }).disabled).toBe(true);
+  it('refuses a second Stop once the stop was asked for, and leaves the keyboard on it', () => {
+    const spy = handlers({ onStopRun: vi.fn() });
+    const { rerender } = render(<CatalogueBand model={model(40, 31, 6)} details={{}} handlers={spy} />);
+    const stop = screen.getByRole('button', { name: COPY.stopRun });
+    stop.focus();
+    rerender(<CatalogueBand model={model(40, 31, 6, true)} details={{}} handlers={spy} />);
+    expect(within(document.querySelector<HTMLElement>('[data-catalogue-band]')!).getByText(COPY.stoppingRun)).toBeTruthy();
+    expect(stop.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(stop);
+    fireEvent.click(stop);
+    expect(spy.onStopRun).not.toHaveBeenCalled();
+  });
+
+  it('speaks a run that starts while no band is shown, from the region that was already there', () => {
+    const idle = catalogueStage({ ...base, photoCount: 0 });
+    const { rerender } = render(<CatalogueBand model={idle} details={{}} handlers={handlers({ onStopRun: vi.fn() })} />);
+    expect(document.querySelector('[data-catalogue-band]')).toBeNull();
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
+    const running = model(40, 31, 6);
+    rerender(<CatalogueBand model={running} details={{}} handlers={handlers({ onStopRun: vi.fn() })} />);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toContain(running.headline);
   });
 
   it('keeps the old View button on a page that wires no stop', () => {
@@ -105,13 +124,13 @@ describe('CatalogueBand: the running screen', () => {
     expect(grow(container)).toEqual({ ready: 31, held: 6, settled: 3, todo: 80 });
   });
 
-  it('shows a quiet Pause button beside Stop when onPauseRun is wired and disables it as Pausing… while pending', () => {
+  it('shows a quiet Pause button beside Stop when onPauseRun is wired and refuses it as Pausing… while pending', () => {
     const onPauseRun = vi.fn();
     const { rerender } = render(
       <CatalogueBand model={model(40, 31, 6)} details={{}} handlers={handlers({ onStopRun: vi.fn(), onPauseRun })} />,
     );
     const pause = screen.getByRole<HTMLButtonElement>('button', { name: COPY.pauseRun });
-    expect(pause.disabled).toBe(false);
+    expect(pause.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(pause);
     expect(onPauseRun).toHaveBeenCalledWith('run-1', pause);
 
@@ -119,6 +138,8 @@ describe('CatalogueBand: the running screen', () => {
     rerender(<CatalogueBand model={pausingModel} details={{}} handlers={handlers({ onStopRun: vi.fn(), onPauseRun })} />);
     const pausing = document.querySelector<HTMLButtonElement>('[data-catalogue-band-pause-run]')!;
     expect(pausing.textContent).toBe(COPY.pausingRun);
-    expect(pausing.disabled).toBe(true);
+    expect(pausing.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(pausing);
+    expect(onPauseRun).toHaveBeenCalledTimes(1);
   });
 });
