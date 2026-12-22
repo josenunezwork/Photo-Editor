@@ -16,4 +16,4 @@ export const ASK_CHIP_CLASS = 'btn btn-quiet focus-ring inline-flex h-6 items-ce
 export const ASK_TOOL_ON_CLASS = 'bg-[color-mix(in_srgb,var(--ask)_18%,transparent)] text-primary [&_svg]:text-ask';
 
 /** The picture in a row or tile that offers one: hover or keyboard focus on the `group` lifts it a pixel off the panel, a press sets it down. Under reduced motion only the shadow answers. */
-export const ASK_LIFT_CLASS = 'transition-[transform,box-shadow] duration-150 ease-pro group-hover:-translate-y-px group-hover:shadow-[0_3px_8px_var(--shadow-floating)] group-focus-visible:-translate-y-px group-focus-visible:shadow-[0_3px_8px_var(--shadow-floating)] group-active:translate-y-0 group-active:shadow-none motion-reduce:transform-none motion-reduce:transition-none';
+export const ASK_LIFT_CLASS = 'transition-[transform,box-shadow] duration-150 ease-pro group-hover:-translate-y-px group-hover:shadow-raised group-focus-visible:-translate-y-px group-focus-visible:shadow-raised group-active:translate-y-0 group-active:shadow-none motion-reduce:transform-none motion-reduce:transition-none';

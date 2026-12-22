@@ -4339,7 +4339,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : null}
       {project.documents.length === 0 ? (
         <div
-          className={`relative mt-3 flex flex-col items-center rounded-panel border-2 border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-strong bg-panel'}`}
+          className={`relative mt-3 flex flex-col items-center rounded-panel border border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-control bg-panel'}`}
           data-project-documents-empty="true"
           data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >

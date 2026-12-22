@@ -66,7 +66,7 @@ const EXCEPTIONS: readonly Exception[] = [
       'automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['bg-black/70', 'bg-white', 'border-white', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.65)', 'rgba(0,0,0,0.75)', 'white'],
       'automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx': ['rgb(18 18 24 / .85)', 'text-white', 'white'],
-      'canvas/CanvasView.tsx': ['#ffffff', 'bg-black/50', 'bg-white/90', 'border-white/60', 'rgba(0,0,0,0.7)', 'rgba(14,14,16,0.9)', 'rgba(236,236,240,0.55)', 'rgba(236,236,240,0.95)', 'rgba(239,68,68,0.55)', 'rgba(239,68,68,0.95)'],
+      'canvas/CanvasView.tsx': ['#ffffff', 'bg-black/60', 'bg-white', 'rgba(0,0,0,0.7)', 'rgba(14,14,16,0.9)', 'rgba(236,236,240,0.55)', 'rgba(236,236,240,0.95)', 'rgba(239,68,68,0.55)', 'rgba(239,68,68,0.95)'],
       'canvas/overlay/ResultSplitCompare.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'canvas/overlay/overlayPainters.tsx': ['#8b8b90', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)'],
       'canvas/segmentation-lazy/SamSelectionHost.tsx': ['#181818', '#34d399', '#ef4444', '#fbbf24'],

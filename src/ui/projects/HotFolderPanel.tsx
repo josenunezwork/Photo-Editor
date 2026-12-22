@@ -2,7 +2,6 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, TriangleAlert, X } from 'lucide-react';
-import { Sparkles } from '@/ui/icons/startupIcons';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   HOT_FOLDER_DEFAULT_OUTPUT,

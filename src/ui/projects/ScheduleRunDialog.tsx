@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import * as Popover from '@radix-ui/react-popover';
 import { Calendar, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
 import { CalendarClock } from '@/ui/icons/moreIcons';
-import { Sparkles } from '@/ui/icons/startupIcons';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,

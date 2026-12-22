@@ -213,7 +213,7 @@ export function RecentsSection({
                 <button
                   aria-describedby={`${descriptionId}-${index.toString()}-when${note ? ` ${descriptionId}-${index.toString()}-note` : ''}`}
                   aria-label={action}
-                  className="focus-ring flex w-full flex-col rounded-floating text-left"
+                  className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
                   data-recent-card={entry.id}
                   onClick={() => onOpenRecent(entry)}
                   onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}

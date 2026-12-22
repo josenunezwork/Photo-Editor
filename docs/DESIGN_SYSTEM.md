@@ -60,6 +60,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --action-border:         #d1d1d6;
 --on-action:             #1c1c1e;
 --canvas-ink:            #54a7ff;                    /* marks over the photo (handles, region boxes) stay blue */
+--canvas-ink-casing:     rgba(14, 14, 16, 0.6);     /* the opposite tone on both sides of a mark */
 --danger:                #ff453a;
 --danger-action:         #bd3028;
 --danger-action-hover:   #c43128;
@@ -192,6 +193,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --action-border: #2c2c2e;
   --on-action: #ffffff;
   --canvas-ink: #1d4ed8;
+  --canvas-ink-casing: rgba(255, 255, 255, 0.6);
   --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;

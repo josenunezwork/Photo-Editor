@@ -378,7 +378,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           <Tooltip content={colorPickerCopy.eyedropper} side="top">
             <button
               aria-label={colorPickerCopy.eyedropper}
-              className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary"
+              className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
               data-color-picker-eyedropper=""
               aria-disabled={eyedropping ? 'true' : undefined}
               onClick={() => void runEyedropper()}
@@ -435,8 +435,8 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'focus-ring-within numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
-            !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
+            'focus-ring-within numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
+            !draftValid && 'ring-1 ring-inset ring-danger',
           )}
           data-color-picker-hex=""
           // draftInput.ts DRAFT_ACTIVE_ATTRIBUTE: tells ColorSwatch's popover that Escape belongs to this draft.

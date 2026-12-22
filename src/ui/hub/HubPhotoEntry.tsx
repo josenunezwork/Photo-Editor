@@ -160,7 +160,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     <div className="py-8 [@media(max-height:760px)]:py-5" data-hub-photo-entry="welcome">
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
-      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
+      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-control px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
         <Spot name="photoDrop" size={96} />
         <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>

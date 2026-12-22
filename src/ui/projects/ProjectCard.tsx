@@ -572,7 +572,7 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring flex w-full flex-col rounded-floating text-left"
+        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}

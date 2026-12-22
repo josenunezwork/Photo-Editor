@@ -1076,6 +1076,11 @@
     background-color: var(--bg-app);
   }
 
+  /* Two rounded cards that touch leave a dark notch at each side of the seam, so stacked panels keep a gap. */
+  .graphite-panel + .graphite-panel {
+    margin-top: 4px;
+  }
+
   :root:not([data-theme='light']) .graphite-top.graphite-top {
     --control-fill: var(--bg-panel-raised);
     --control-track-fill: #323234;

@@ -150,7 +150,7 @@ describe('Dropdown danger tone', () => {
     const menu = await openMenu([{ label: 'Rename' }, { label: 'Clear all…', tone: 'danger', onSelect }]);
     const plain = within(menu).getByRole('menuitem', { name: 'Rename' });
     const danger = within(menu).getByRole('menuitem', { name: 'Clear all…' });
-    const shared = (el: HTMLElement) => el.className.split(' ').filter((c) => !/text-secondary|ai-error-raised|bg-hover|danger-surface|text-primary/.test(c)).join(' ');
+    const shared = (el: HTMLElement) => el.className.split(' ').filter((c) => !/text-secondary|ai-error-raised|bg-control-fill-hover|danger-surface|text-primary/.test(c)).join(' ');
 
     expect(shared(danger)).toBe(shared(plain));
     await userEvent.setup().click(danger);
