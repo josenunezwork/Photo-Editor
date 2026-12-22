@@ -274,7 +274,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
                   <input id={`size-${index}-${field}`} className={`${input} ${field === 'name' ? '' : 'text-right tabular-nums'}`} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
                     aria-invalid={!!error} aria-describedby={error ? `error-${index}-${field}` : undefined}
                     onChange={e => editTarget(index, { [field]: e.target.value })} />
-                  {error ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[error]}</span> : null}
+                  {error ? <span id={`error-${index}-${field}`} className="mt-1 block text-ai-error-raised">{COPY.targetErrors[error]}</span> : null}
                 </label>; })}
               </div>
               {targets.length > 1 ? <Tooltip content={COPY.removeSize(index)} side="left"><button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => removeSize(index)}><X aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip> : null}

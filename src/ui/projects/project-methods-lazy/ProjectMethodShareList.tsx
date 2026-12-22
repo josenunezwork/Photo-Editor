@@ -50,7 +50,7 @@ export function ProjectMethodOtherProjectsView({
                   <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input">
                     {look.samplePreviewDataUrl
                       ? <img alt={COPY.otherLookSampleAlt(look.name, look.projectName)} className="max-h-full max-w-full object-contain" src={look.samplePreviewDataUrl} />
-                      : <img alt={COPY.otherLookPlaceholderAlt(look.name, look.projectName)} className="h-full w-full object-contain" data-project-method-other-placeholder="true" src={placeholderTileDataUrl(look.name)} />}
+                      : <img alt={COPY.otherLookPlaceholderAlt(look.name, look.projectName)} className="h-full w-full object-contain [:root[data-theme=light]_&]:brightness-50" data-project-method-other-placeholder="true" src={placeholderTileDataUrl(look.name)} />}
                   </span>
                   <div className="grid min-w-0 gap-0.5" id={itemId}>
                     <p className="truncate text-[13px] font-medium text-primary">{look.name}</p>

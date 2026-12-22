@@ -93,7 +93,7 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
 
 const GRIP_SIZE_PX = 28;
 const GRIP_GROW = { idle: 1, hover: 1.2, drag: 1.3 } as const;
-const GRIP_EASING = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+const GRIP_EASING = 'var(--ease-out)';
 const PILL_INSET_PX = 4;
 const PILL_FADE_PX = 28;
 const SWIPE_KEYS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
@@ -177,7 +177,7 @@ function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLa
   };
   const pills = swipePillOpacity(value / 100, width, candidateLabel, sourceLabel);
   const state = dragging ? 'drag' : hovering ? 'hover' : 'idle';
-  const fade = still || dragging ? undefined : `opacity 120ms ${GRIP_EASING}`;
+  const fade = still || dragging ? undefined : `opacity var(--mo-exit) ${GRIP_EASING}`;
   const pill = 'pointer-events-none absolute top-1 select-none whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium leading-4 text-white';
   return <div ref={area} data-comparison-grip-area="true" className="pointer-events-none absolute inset-0">
     <span aria-hidden="true" data-comparison-pill="candidate" className={`${pill} left-1`} style={{ opacity: pills.candidate, transition: fade }}>
@@ -195,7 +195,7 @@ function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLa
         className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
         style={{ background: dragging || hovering ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
           transform: still ? undefined : `scale(${String(GRIP_GROW[state])})`,
-          transition: still ? undefined : `transform 160ms ${GRIP_EASING}, background-color 160ms ${GRIP_EASING}` }}>
+          transition: still ? undefined : `transform var(--mo-swap) ${GRIP_EASING}, background-color var(--mo-swap) ${GRIP_EASING}` }}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5.5 5 2.5 8l3 3" /><path d="M8 4v8" /><path d="M10.5 5 13.5 8l-3 3" />
         </svg>

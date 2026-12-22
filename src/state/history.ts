@@ -1,5 +1,6 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { clockTimeText } from '@/lib/shell/timeFormat';
 import { readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -141,6 +142,7 @@ const ADJUSTMENT_LABEL_TERMS = [
   'hue',
   'desaturate',
   'retinex',
+  'lighting',
   'equalize',
   'denoise',
   'canny',
@@ -149,12 +151,16 @@ const ADJUSTMENT_LABEL_TERMS = [
   'low poly',
   'pixel art',
   'median',
+  'specks',
   'normal map',
   'superpixel',
+  'mosaic',
   'quantize',
+  'reduce colors',
   'pixel sort',
   'kuwahara',
   'diffusion',
+  'edge-preserving',
   '3d lut',
   'filter',
   'tone',
@@ -200,6 +206,8 @@ const PAINT_LABEL_TERMS = [
   'sharpen stroke',
   'delete selected pixels',
 ] as const;
+// Image → Artistic → Painterly is a filter; PAINT's bare 'paint' would otherwise claim it.
+const PAINTERLY_LABEL = /^painterly\b/;
 // Dragging a selection outline: checked before TRANSFORM, whose 'move' would otherwise claim it.
 const MOVE_SELECTION_LABEL = /\bmove selection\b/;
 const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border', 'deselect', 'marquee', 'lasso', 'wand', 'subject', 'sky'] as const;
@@ -963,7 +971,7 @@ export function stampHistoryCommands(entries: readonly { command: Command | null
 export function historyStepTimeLabel(command: Command | null): string | null {
   const at = command ? historyCommandSeenAt.get(command) : undefined;
   if (at === undefined) return null;
-  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return clockTimeText(at, { seconds: true });
 }
 
 /** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */
@@ -990,6 +998,10 @@ export function historyIconForCommand(command: Command | null): HistoryIcon {
 
   if (labelHasAny(label, MASK_LABEL_TERMS)) {
     return 'mask';
+  }
+
+  if (PAINTERLY_LABEL.test(label)) {
+    return 'adjustment';
   }
 
   if (labelHasAny(label, PAINT_LABEL_TERMS)) {

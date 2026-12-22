@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_OVERLAY_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
@@ -119,7 +120,7 @@ export function LayerMaskReviewDialogHost() {
         <div className={DIALOG_HEADER_CLASS}><DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{title}</DialogPrimitive.Title></div>
         <div className={DIALOG_BODY_CLASS}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">
-            {operation === 'apply' ? COPY.applyConfirmation(facts.layerName) : COPY.deleteMeaning}
+            {operation === 'apply' ? COPY.applyConfirmation(facts.layerName) : COPY.deleteConfirmation(facts.layerName, facts.enabled)}
           </DialogPrimitive.Description>
           <form className="mt-2 space-y-2 break-words text-[12px] leading-5 text-secondary" onSubmit={(event) => {
             event.preventDefault();
@@ -130,7 +131,7 @@ export function LayerMaskReviewDialogHost() {
               <ul className="mt-1 list-inside list-disc space-y-0.5">
                 {facts.effects > 0 ? <li>{COPY.effects(facts.effects)}</li> : null}
                 {facts.styles > 0 ? <li>{COPY.styles(facts.styles)}</li> : null}
-                {facts.effects > 0 ? <li>{operation === 'apply' ? COPY.effectsApply : COPY.effectsDelete}</li> : null}
+                {facts.effects > 0 && (operation === 'apply' || facts.enabled) ? <li>{operation === 'apply' ? COPY.effectsApply : COPY.effectsDelete}</li> : null}
                 {facts.kind === 'group' ? <li>{COPY.group}</li> : null}
                 {facts.passThrough && facts.enabled ? <li>{COPY.passThrough}</li> : null}
                 {facts.base ? <li>{COPY.base(facts.base)}</li> : null}
@@ -140,7 +141,7 @@ export function LayerMaskReviewDialogHost() {
             {review.message ? <p aria-atomic="true" className="text-primary" role="status">{review.message}</p> : <p aria-atomic="true" className="sr-only" role="status" />}
             <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
               <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} ref={cancelRef} onClick={() => close()}>{phase === 'review' ? COPY.cancel : COPY.close}</button>
-              {phase === 'review' ? <button type="submit" className={DIALOG_SUBMIT_BUTTON_CLASS} ref={actionRef}>{operation === 'apply' ? COPY.apply : COPY.delete}</button>
+              {phase === 'review' ? <button type="submit" className={operation === 'apply' ? DIALOG_SUBMIT_BUTTON_CLASS : CONFIRM_DANGER_BUTTON_CLASS} ref={actionRef}>{operation === 'apply' ? COPY.apply : COPY.delete}</button>
                 : phase === 'retired' ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} ref={actionRef} onClick={() => reviewCurrentLayerMask(review.visit)}>{COPY.reviewCurrent}</button>
                   : phase !== 'dispatching' ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} ref={actionRef} onClick={() => close(true)}>{COPY.inspect}</button> : null}
             </div>

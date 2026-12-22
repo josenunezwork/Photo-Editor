@@ -66,8 +66,8 @@ it('still honours the minimum when the expression lands below it', () => {
 
 it('prints the unit as a quiet suffix that is never part of the value', () => {
   const units = [...document.querySelectorAll('[data-number-unit]')].map((node) => node.textContent);
-  expect(units).toEqual(['px', 'px', 'deg', 'px', 'px']);
-  for (const name of [copy.width, copy.height, copy.x, copy.y, copy.angle]) {
+  expect(units).toEqual(['px', 'px', 'px', 'px', '°', '%']);
+  for (const name of [copy.width, copy.height, copy.x, copy.y, copy.angle, copy.scalePercent]) {
     const input = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
     expect(input.value).toMatch(/^-?[\d.]+$/);
   }

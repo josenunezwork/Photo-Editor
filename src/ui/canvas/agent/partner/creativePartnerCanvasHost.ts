@@ -2441,6 +2441,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             && askStarterPhotoContentKey(now.document, now.renderer) === contentKey;
         },
         onPlain: job.onPlain,
+        onFacts: job.onFacts,
         onLook: job.onLook,
         onRanked: job.onRanked,
         onSubjectStatus: job.onSubjectStatus,

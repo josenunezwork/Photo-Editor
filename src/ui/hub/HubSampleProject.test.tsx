@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { existingSampleProject } from './hubSampleExisting';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { HubSampleProject } from './HubSampleProject';
 
@@ -13,13 +16,34 @@ const { requestDropProject, createSampleProductFiles, showToast } = vi.hoisted((
   showToast: vi.fn(),
 }));
 vi.mock('./hubDropProject', () => ({ requestDropProject }));
-vi.mock('./hubSampleProducts', () => ({ SAMPLE_PRODUCT_FOLDER_NAME: 'Sample products', createSampleProductFiles }));
+vi.mock('./hubSampleProducts', async original => ({ ...(await original<typeof import('./hubSampleProducts')>()), createSampleProductFiles }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => ({ showToast, openFileList: vi.fn() }) }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); useLibraryStore.setState({ projects: [], hubProjectId: null }); });
 afterEach(cleanup);
 
+const sampleProject = (change: Partial<LibraryProject> = {}, titles = ['Ceramic mug', 'Honey jar.jpg']) => ({
+  id: 'sample', name: 'Sample products', createdAt: 1, updatedAt: 1, documents: titles.map((title, index) => ({ id: `d${index}`, title })), ...change,
+}) as unknown as LibraryProject;
+
 describe('Try a sample project', () => {
+  it('opens the sample project this device already has instead of making a second one', async () => {
+    useLibraryStore.setState({ projects: [sampleProject()] });
+    const beforeRequest = vi.fn();
+    render(<TooltipProvider><HubSampleProject beforeRequest={beforeRequest} variant="tile" /></TooltipProvider>);
+    await userEvent.setup().click(screen.getByRole('button', { name: FIRST_RUN_COPY.sampleProject }));
+    expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'projects', hubProjectId: 'sample' });
+    expect(createSampleProductFiles).not.toHaveBeenCalled();
+    expect(requestDropProject).not.toHaveBeenCalled();
+    for (const hint of [FIRST_RUN_COPY.trySamplesHint, FIRST_RUN_COPY.trySamplesOpenHint]) expect(hint).toContain('drawn on this device');
+  });
+
+  it('does not take a person’s own, renamed, deleted or archived project for the sample', () => {
+    expect(existingSampleProject([sampleProject()])?.id).toBe('sample');
+    for (const other of [sampleProject({ name: 'Spring' }), sampleProject({ deletedAt: 2 }), sampleProject({ archivedAt: 2 }),
+      sampleProject({}, []), sampleProject({}, ['Ceramic mug', 'My photo'])]) expect(existingSampleProject([other])).toBeNull();
+  });
+
   it('shows the same words as its accessible name', () => {
     render(<TooltipProvider><HubSampleProject beforeRequest={vi.fn()} /></TooltipProvider>);
     const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });

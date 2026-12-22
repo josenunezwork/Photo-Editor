@@ -29,6 +29,7 @@ import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
 import { projectWaitingDotClass, ProjectWaitingReviewMenu } from './ProjectWaitingNotice';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
 // keep resolving the swatch map from here; the canonical copy lives in
@@ -552,6 +553,7 @@ export function ProjectCard({
       data-ingest-phase={shownIngestPhase ?? undefined}
       data-project-card-wrap={project.id}
       ref={wrap}
+      role="listitem"
       onDragEnter={onCardDragEnter}
       onDragLeave={onCardDragLeave}
       onDragOver={onCardDragOver}
@@ -662,11 +664,10 @@ export function ProjectCard({
               </p>
             </div>
           ) : (
-            <p className="min-w-0 flex-1 text-[11px] text-secondary" role="status">
-              {shownIngestPhase === 'stopping'
+            <ProgressStatus className="min-w-0 flex-1 text-[11px] text-secondary" phase={shownIngestPhase}
+              text={shownIngestPhase === 'stopping'
                 ? PROJECT_CARD_COPY.importStopping
-                : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}
-            </p>
+                : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing} />
           )}
           {onStopIngest ? (
             <button

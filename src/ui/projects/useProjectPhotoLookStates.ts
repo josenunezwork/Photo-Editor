@@ -18,6 +18,7 @@ import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { projectGridHoldReason, type ProjectGridHoldReason } from './projectGridCopy';
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
 import { loadHoldsWithAsides, subscribeHolds } from './projectMethodReviewHolds';
+import { useSameContents } from './useSameContents';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 const NO_FIXED_PHOTOS: ReadonlySet<string> = new Set();
@@ -63,13 +64,13 @@ export function useProjectFixedPhotoIds(
 ): ReadonlySet<string> {
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribeFixes(() => setRevision(value => value + 1)), []);
-  return useMemo(() => {
+  return useSameContents(useMemo(() => {
     void revision; // A saved fix changes only the ledger, so the revision alone triggers the re-read.
     const loaded = loadFixes(project);
     if (!loaded.ok || !loaded.fixes.length) return NO_FIXED_PHOTOS;
     const fixed = validFixedPhotoIds(project.documents, loaded.fixes, kinds);
     return fixed.size ? fixed : NO_FIXED_PHOTOS;
-  }, [kinds, project, revision]);
+  }, [kinds, project, revision]));
 }
 
 /**
@@ -79,16 +80,19 @@ export function useProjectFixedPhotoIds(
 export function useProjectFixKinds(project: LibraryProject): ReadonlyMap<string, ProjectMethodFixKind> {
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribeFixes(() => setRevision(value => value + 1)), []);
-  return useMemo(() => {
+  return useSameContents(useMemo(() => {
     void revision; // Same trigger as the fixed-photo ids: a saved fix changes only the ledger.
     const loaded = loadFixes(project);
     if (!loaded.ok || !loaded.fixes.length) return NO_FIX_KINDS;
     const kinds = new Map<string, ProjectMethodFixKind>();
+    const refs = new Map(project.documents.map(ref => [ref.id, ref]));
     for (const fix of [...loaded.fixes].sort((left, right) => left.decidedAt - right.decidedAt)) {
-      if (validFixedPhotoIds(project.documents, [fix]).size) kinds.set(fix.documentRefId, fix.kind);
+      // Only the fix's own photo: handing over the whole project costs fixes times photos on every rating.
+      const ref = refs.get(fix.documentRefId);
+      if (ref && validFixedPhotoIds([ref], [fix]).size) kinds.set(fix.documentRefId, fix.kind);
     }
     return kinds.size ? kinds : NO_FIX_KINDS;
-  }, [project, revision]);
+  }, [project, revision]));
 }
 
 /** Tracks each photo's highest-settled look state from saved job ledgers without reading pixel bytes. */
@@ -168,7 +172,7 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   }, [jobRevision, project.id, project.createdAt, headSignature]);
   // Keep settled badges across head updates while the background ledger read refreshes, so tile pills do not flash empty.
   const sameProject = snapshot?.projectId === project.id && snapshot.projectCreatedAt === project.createdAt;
-  const states = jobRevision !== '[]' && sameProject ? snapshot.states ?? EMPTY_LOOK_STATES : EMPTY_LOOK_STATES;
+  const states = useSameContents(jobRevision !== '[]' && sameProject ? snapshot.states ?? EMPTY_LOOK_STATES : EMPTY_LOOK_STATES);
   const current = sameProject && snapshot.headSignature === headSignature && snapshot.jobRevision === jobRevision;
   const status = hydration === 'error' ? 'unavailable'
     : hydration !== 'ready' || (jobRevision !== '[]' && !current) ? 'loading'
@@ -176,12 +180,12 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   const [holdRevision, setHoldRevision] = useState(0);
   const hasJobs = jobRevision !== '[]';
   useEffect(() => hasJobs ? subscribeHolds(() => setHoldRevision(value => value + 1)) : undefined, [hasJobs]);
-  const heldPhotoIds = useMemo(() => {
+  const heldPhotoIds = useSameContents(useMemo(() => {
     void holdRevision; // A saved Hold changes only device storage, so the revision alone triggers the re-read.
     if (!hasJobs) return NO_HELD_PHOTOS;
     return projectHeldPhotoIds(projectRef.current, projectMethodJobs(useAutomationJobsStore.getState().jobs, projectRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs, and project.id/createdAt identify the project.
-  }, [hasJobs, holdRevision, jobRevision, project.id, project.createdAt]);
+  }, [hasJobs, holdRevision, jobRevision, project.id, project.createdAt]));
   const resolvedStates = useMemo(
     () => resolveHeldLookStates(resolveFixedLookStates(states, fixedPhotoIds), heldPhotoIds),
     [states, fixedPhotoIds, heldPhotoIds],

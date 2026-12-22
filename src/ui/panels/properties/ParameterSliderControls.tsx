@@ -140,7 +140,9 @@ export interface EffectLabelScrub { min: number; max: number; step: number }
  * and dragging sideways changes the value like the readout does: Shift x10, Alt x0.1, Escape restores the start value,
  * and release commits once. A press that never travels is a plain click and opens no gesture.
  */
-export function EffectParameterLabel({ createGesture, defaultValue, label, scrub, value }: {
+export function EffectParameterLabel({ accessibleLabel, createGesture, defaultValue, label, scrub, value }: {
+  /** What Reset names when the visible label alone is ambiguous (two shadows, each with a Size). */
+  accessibleLabel?: string;
   createGesture: EffectGestureFactory<number>;
   defaultValue: number | undefined;
   label: string;
@@ -170,7 +172,7 @@ export function EffectParameterLabel({ createGesture, defaultValue, label, scrub
   const scrubs = scrub !== undefined;
   // A name off its default reads brighter, so a glance down the panel shows what has been changed.
   const edited = !inert && value !== defaultValue;
-  return <button aria-label={COPY.resetLabel(label)}
+  return <button aria-label={COPY.resetLabel(accessibleLabel ?? label)}
     aria-disabled={inert && scrubs ? 'true' : undefined}
     className={'focus-ring rounded text-left' + (scrubs ? ' cursor-ew-resize touch-none select-none' + (scrubbing || edited ? '' : ' hover:text-secondary') : '') + (scrubbing ? ' text-accent' : edited ? ' text-primary' : '')}
     data-edited={edited ? '' : undefined}

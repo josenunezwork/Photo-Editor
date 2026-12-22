@@ -104,7 +104,7 @@ describe('Project Hub Continue ownership', () => {
       const view = renderHub(async () => false);
       expect(view.queryByRole('button', { name: 'Open File' })).toBeNull();
       expect(view.queryByRole('button', { name: 'Import folder' })).toBeNull();
-      expect(view.queryByRole('button', { name: /new document setup/i })).toBeNull();
+      expect(view.queryByRole('button', { name: /new canvas setup/i })).toBeNull();
       view.unmount();
     }
   });

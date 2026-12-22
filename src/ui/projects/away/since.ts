@@ -2,14 +2,13 @@ import { useLayoutEffect, useState } from 'react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { SINCE_COPY } from './sinceCopy';
+import { calendarDaysBetween, shortDateText, weekdayText } from '@/lib/shell/timeFormat';
 
 /** Shorter than this is a glance at another app or another screen, and makes no "since". */
 export const AWAY_MIN_MS = 10 * 60_000;
 
 const KEY_PREFIX = 'gimpshop.projectLeftAt.v1:';
-const DAY_MS = 86_400_000;
 /** A date this many days back or more is written with its year, so "3 Dec" is never read as the coming one. */
-const YEAR_SHOWN_AFTER_DAYS = 180;
 
 /**
  * One stretch away from a project on this device: when the person left it, and when they were back. A photo is
@@ -216,20 +215,6 @@ export function splitAwayGrid(
   return grid;
 }
 
-const dayStart = (at: number) => {
-  const date = new Date(at);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-};
-/** Whole calendar days from one moment to a later one, in this device's time zone; a clock change does not shift it. */
-const daysBetween = (from: number, to: number) => Math.round((dayStart(to) - dayStart(from)) / DAY_MS);
-
-/** "3 Dec" as the locale writes it, with the year once the date is more than half a year back. */
-export function dateWords(at: number, now: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, {
-    day: 'numeric', month: 'short', ...(daysBetween(at, now) > YEAR_SHOWN_AFTER_DAYS ? { year: 'numeric' } : {}),
-  }).format(at);
-}
-
 /**
  * "9:40" as the locale writes it. A twelve-hour clock keeps its morning or afternoon mark only when the time is in
  * the other half of the day from now; within the same half the bare time names one moment.
@@ -245,9 +230,9 @@ function clockWords(at: number, now: number, locale?: string): string {
  * six days back "since Tuesday", older "since 3 Dec". A moment, never a length of time.
  */
 export function sinceWords(since: number, now: number, locale?: string): string {
-  const days = daysBetween(since, now);
+  const days = calendarDaysBetween(since, now);
   if (days <= 0) return SINCE_COPY.since(clockWords(since, now, locale));
   if (days === 1) return SINCE_COPY.since(SINCE_COPY.yesterday);
-  if (days <= 6) return SINCE_COPY.since(new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(since));
-  return SINCE_COPY.since(dateWords(since, now, locale));
+  if (days <= 6) return SINCE_COPY.since(weekdayText(since, locale));
+  return SINCE_COPY.since(shortDateText(since, now, locale));
 }

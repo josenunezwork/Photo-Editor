@@ -1,4 +1,5 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
@@ -2555,7 +2556,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
-    showNoImage: () => showToast('Clipboard does not contain an image.', 'info'),
+    showNoImage: () => showToast(CLIPBOARD_COPY.noImage, 'info'),
   }), [containerRef, interactionRef, openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 

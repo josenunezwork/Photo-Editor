@@ -20,8 +20,10 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   entry: 'Image Engine…',
   headline: Object.freeze({
     checking: 'Checking the engine…',
-    /** Also the headline for an engine never connected, so it names what to do rather than a state the person never saw. */
+    /** For a browser that has never connected, so it names what to do rather than a state the person never saw. */
     off: 'Turn on the image engine',
+    /** For a browser that has connected before. */
+    offAgain: 'Image Engine off',
     found: 'Image Engine found',
     fix: 'Image Engine needs a fix',
     signIn: 'Image Engine needs a sign-in',
@@ -38,11 +40,19 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   }),
   sentence: Object.freeze({
     checking: 'Looking for the image engine on this computer.',
-    offDesktop: 'The image engine is off.',
-    offBrowser: 'The image engine runs on this computer. Start it once, and it connects by itself.',
+    offDesktop: 'Turn it on when you need a bigger edit.',
+    /** The engine pairs only through the link it prints, so no wording may promise that it connects by itself. */
+    offBrowser: 'Run the start command in Terminal, then open the link it shows.',
+    /** The engine went away after this tab was connected to it. */
+    lostOffDesktop: lostSentence('Turn it on'),
+    lostOffBrowser: 'The connection to the image engine was lost. Your photo is unchanged. Start it again, then open the link it shows in Terminal.',
     found: 'The image engine is running on this computer. Connect to use it here.',
     pageRefusedBrowser: 'The image engine doesn’t accept this page yet. Restart it with this page’s address.',
-    linkRequiredBrowser: 'The image engine needs a fresh start to connect to this page.',
+    linkRequiredBrowser: 'The image engine is running. Open the link it shows in Terminal to connect, or restart it for a new link.',
+    lostLinkRequiredBrowser: 'Your photo is unchanged. The image engine is running. Open the link it shows in Terminal to connect, or restart it for a new link.',
+    wrongVersion: 'The image engine is a different version from this page. Restart it to match.',
+    /** A restarted engine takes a browser back only through its new link, and discovery cannot tell that it restarted. */
+    wrongVersionBrowser: 'The image engine is a different version from this page. Restart it to match, then open the link it shows in Terminal.',
     restartDesktop: 'Restart the image engine to connect it to this window again.',
     restartApp: 'The image engine isn’t running. Restart GIMPshop to start it.',
     signIn: 'The image engine is running and needs a model sign-in.',
@@ -83,6 +93,11 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Image Engine Address',
+  /**
+   * What the engine is, what leaves this computer and what it costs, for a browser that has never connected to one.
+   * Every planner is a hosted service, so "runs on this computer" may never stand without saying what is sent out.
+   */
+  about: 'The image engine runs on this computer and uses an online AI service for bigger edits, such as removing an object. Sending an edit sends your words there. It can send your photo too, and you choose that before you send. Turning it on is free; an edit can cost money, and you set the spending limit.',
   /** Below a rule while the engine is not on: what Ask does without the engine. */
   withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
   close: 'Close',

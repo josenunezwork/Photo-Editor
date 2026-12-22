@@ -13,6 +13,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { motionStill } from '@/ui/primitives/motion';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -488,7 +489,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const goTo = (key: RecordedRailKeyV1) => {
     const section = document.getElementById(sectionIds[key]);
     if (!section) return;
-    section.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    section.scrollIntoView?.({ block: 'nearest', behavior: motionStill() ? 'auto' : 'smooth' });
     section.querySelector<HTMLElement>('textarea, input, select, button:not([disabled])')?.focus({ preventScroll: true });
   };
   const ruleCount = steer.chips.length + steer.kept.length + steer.unmapped.length + (steer.removedChips?.length ?? 0);

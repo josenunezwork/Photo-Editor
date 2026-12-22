@@ -14,6 +14,7 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { inProjectTurn, newestProjectChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { undoProjectGridChange } from './projectGridUndo';
+import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
@@ -411,6 +412,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const focusPhotos = () => {
     if (!isCurrentView()) return;
     const pane = document.querySelector('[data-project-detail]');
+    // Of a photo drawn twice, the copy the person selected.
+    const spot = [...ids].map(id => lastProjectTileSpot(pane, id)).find(found => found !== null);
+    const own = pane && spot ? projectTileTarget(pane, spot.id, spot.region) : null;
+    if (own) { own.focus(); return; }
     const selected = [...pane?.querySelectorAll<HTMLElement>('[data-project-photo-target]') ?? []]
       .filter(target => ids.has(target.dataset.projectPhotoTarget ?? ''));
     (selected.find(target => target.tabIndex === 0) ?? selected[0] ?? gridFocusTarget(pane))?.focus();

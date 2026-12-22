@@ -192,7 +192,7 @@ describe('CommandPalette chip tooltips and consistent wording', () => {
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
 
-    expect(screen.getByText('No commands match “zzz”')).toBeTruthy();
+    expect(screen.getByText('No commands match “zzz”.')).toBeTruthy();
     const body = screen.getByText('Try a shorter word, such as “blur” or “export”.');
     expect(body.textContent).not.toMatch(/\bactions?\b/i);
     expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
@@ -267,7 +267,7 @@ describe('CommandPalette words with a query', () => {
     const star = (id: string) => document.querySelector<HTMLElement>(`[data-command-palette-favorite-toggle="${id}"]`)!;
     const active = screen.getAllByRole('option').find((row) => row.getAttribute('data-active') === 'true')!;
     expect(active.textContent).toContain('Export As');
-    expect(star(exportCmd.id).className).toContain('opacity-55');
+    expect(star(exportCmd.id).className).toContain('opacity-70');
     expect(star(exportCmd.id).className).not.toContain(' opacity-0');
     expect(star(third.id).className).toContain(' opacity-0');
     expect(star(third.id).className).toContain('hover:opacity-100');

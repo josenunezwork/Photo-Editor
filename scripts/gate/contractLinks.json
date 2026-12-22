@@ -1,6 +1,20 @@
 {
   "links": [
     {
+      "test": "src/theme/hardCodedColors.contract.test.ts",
+      "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
+      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/theme/motionFocusScan.contract.test.ts",
+      "reason": "Scans UI sources and stylesheets for one-off motion, motion with no reduced form, and hidden focus outlines with no ring.",
+      "include": ["^src/ui/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],

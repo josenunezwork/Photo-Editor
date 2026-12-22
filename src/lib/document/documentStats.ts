@@ -2,7 +2,8 @@ import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { byteSizeText } from '@/lib/shell/byteFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
 /**
@@ -30,10 +31,6 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   return bytes + history.estimatedMemoryBytes - Math.min(sharedSelectionBytes, history.estimatedMemoryBytes);
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
-}
-
 export function documentStructureStatusText(document: Document | null): string {
   if (!document) {
     return 'No document';
@@ -47,14 +44,14 @@ export function documentStructureStatusText(document: Document | null): string {
   const maskCount = document.layers.filter((layer) => layer.hasMask).length;
   const effectCount = document.layers.reduce((total, layer) => total + layer.effects.length, 0);
   const styleCount = document.layers.reduce((total, layer) => total + layer.styles.length, 0);
-  const parts = [countLabel(layerCount, 'layer')];
+  const parts = [countNoun(layerCount, 'layer')];
 
   if (groupCount > 0) {
-    parts.push(countLabel(groupCount, 'group'));
+    parts.push(countNoun(groupCount, 'group'));
   }
 
   if (collapsedGroupCount > 0) {
-    parts.push(countLabel(collapsedGroupCount, 'collapsed group'));
+    parts.push(countNoun(collapsedGroupCount, 'collapsed group'));
   }
 
   if (layerCount > 0) {
@@ -62,19 +59,19 @@ export function documentStructureStatusText(document: Document | null): string {
   }
 
   if (hiddenCount > 0) {
-    parts.push(countLabel(hiddenCount, 'hidden'));
+    parts.push(countNoun(hiddenCount, 'hidden', 'hidden'));
   }
 
   if (maskCount > 0) {
-    parts.push(countLabel(maskCount, 'mask', 'masks'));
+    parts.push(countNoun(maskCount, 'mask', 'masks'));
   }
 
   if (effectCount > 0) {
-    parts.push(countLabel(effectCount, 'effect'));
+    parts.push(countNoun(effectCount, 'effect'));
   }
 
   if (styleCount > 0) {
-    parts.push(countLabel(styleCount, 'style'));
+    parts.push(countNoun(styleCount, 'style'));
   }
 
   return parts.join(' · ');
@@ -145,7 +142,7 @@ export function documentStatusCopyText(
     'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
-    'Memory: ' + formatBytes(estimateDocumentMemoryBytes(document, history)),
+    'Memory: ' + byteSizeText(estimateDocumentMemoryBytes(document, history)),
   ].join('\n');
 }
 
@@ -213,7 +210,7 @@ export function documentStructureStatusMeta(document: Document | null): Document
 }
 
 export function documentMemoryStatusMeta(document: Document | null, history?: HistoryState): DocumentStatusMeta {
-  const label = formatBytes(estimateDocumentMemoryBytes(document, history));
+  const label = byteSizeText(estimateDocumentMemoryBytes(document, history));
 
   if (!document) {
     return {
@@ -236,20 +233,5 @@ export function formatDpi(dpi: number): string {
   return Math.abs(dpi - rounded) < 0.05 ? rounded.toString() : dpi.toFixed(1);
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes <= 0) {
-    return '0 B';
-  }
-
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-
-  // Round before choosing the unit so 1,048,500 bytes reads "1.0 MB", never "1024 KB".
-  while (Math.round(value) >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-
-  return `${value >= 10 || unitIndex === 0 ? Math.round(value).toString() : value.toFixed(1)} ${units[unitIndex]}`;
-}
+/** Stored sizes and memory: 1 KB = 1,024 bytes (`byteFormat.ts`). */
+export { byteSizeText as formatBytes };

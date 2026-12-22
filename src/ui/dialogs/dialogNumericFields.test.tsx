@@ -320,10 +320,10 @@ describe('Enter and Escape in a dialog number field', () => {
     expect(document.activeElement).toBe(width);
   });
 
-  it('lines the New Document DPI field up with Fill on one label column', () => {
+  it('lines the New Canvas DPI field up with Fill on one label column', () => {
     renderDialog(<DocumentSizeDialog actionLabel="Create" dpi={72} fill="white" height={768} includeDpi onFillChange={vi.fn()}
       onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn()} onWidthChange={vi.fn()} open
-      setDpi={vi.fn()} title="New Document" width={1024} />);
+      setDpi={vi.fn()} title="New Canvas" width={1024} />);
     const dpiRow = field('DPI').closest('[data-document-size-row="dpi"]');
     const fillRow = document.querySelector('[data-document-size-row="fill"]');
 
@@ -332,7 +332,7 @@ describe('Enter and Escape in a dialog number field', () => {
     expect(dpiRow?.firstElementChild?.textContent).toBe('DPI');
   });
 
-  it('applies New Document from its DPI field', async () => {
+  it('applies New Canvas from its DPI field', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     function NewDocumentHost() {
@@ -340,7 +340,7 @@ describe('Enter and Escape in a dialog number field', () => {
       return (
         <DocumentSizeDialog actionLabel="Create" dpi={dpi} fill="white" height={768} includeDpi onFillChange={vi.fn()}
           onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={() => onSubmit(dpi)} onWidthChange={vi.fn()} open
-          setDpi={setDpi} title="New Document" width={1024} />
+          setDpi={setDpi} title="New Canvas" width={1024} />
       );
     }
     renderDialog(<NewDocumentHost />);
@@ -350,7 +350,7 @@ describe('Enter and Escape in a dialog number field', () => {
     await user.type(dpi, '300{Enter}');
 
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(300);
-    expect(focusInsideDialog('New Document')).toBe(true);
+    expect(focusInsideDialog('New Canvas')).toBe(true);
   });
 
   it('applies Color Range from its Threshold field, and refuses while Select is unavailable', async () => {

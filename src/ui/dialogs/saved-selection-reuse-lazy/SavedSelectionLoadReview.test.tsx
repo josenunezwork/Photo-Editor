@@ -124,7 +124,7 @@ describe('SavedSelectionLoadReview', () => {
       const details = screen.getByText(COPY.detailsSummary).closest('details')!;
       expect(details.open).toBe(false);
       expect(within(details).getByText('Slot 1')).toBeTruthy();
-      expect(within(details).getByText(/518 × 540 · RLE · 1 KB/u)).toBeTruthy();
+      expect(within(details).getByText(/518 × 540 · RLE · 2 B/u)).toBeTruthy();
       expect(within(details).getByText('960 × 720 px at (0, 0)')).toBeTruthy();
       expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
       expect(within(details).getByText(SAVED_SELECTION_DIALOG_COPY.continuingLoadDescription)).toBeTruthy();

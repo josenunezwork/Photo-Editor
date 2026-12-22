@@ -1,73 +1,21 @@
 /**
  * Pure view helpers for the Home dashboard recents card grid (IMP6). Kept in a
  * dedicated module — separate from the React `HomeDashboard` component — so the
- * relative-time and thumbnail-selection logic is unit-testable in the Node
- * vitest env. Mirrors the `notificationAgeLabel` style from `notifications.ts`.
+ * thumbnail-selection logic is unit-testable in the Node
+ * vitest env.
  */
 
 import type { RecentFileEntry } from '@/lib/recent/recent';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 import type { LibraryDocumentFolderSource, LibraryDocumentRef, LibraryProject, RecentAsset } from './types';
 
-/**
- * A short, human-friendly "time since" label for a recent entry's timestamp,
- * e.g. "Just now", "5 minutes ago", "3 hours ago", "2 days ago". Falls back to
- * an em dash for non-finite input. `now` is injectable for deterministic tests.
- */
-export function formatRecentRelativeTime(timestamp: number, now: number = Date.now()): string {
-  if (!Number.isFinite(timestamp)) {
-    return '—';
-  }
-
-  const ageMs = Math.max(0, now - timestamp);
-
-  if (ageMs < 60_000) {
-    return 'Just now';
-  }
-
-  const minutes = Math.floor(ageMs / 60_000);
-
-  if (minutes < 60) {
-    return `${minutes.toString()} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
-  }
-
-  const hours = Math.floor(minutes / 60);
-
-  if (hours < 24) {
-    return `${hours.toString()} ${hours === 1 ? 'hour' : 'hours'} ago`;
-  }
-
-  const days = Math.floor(hours / 24);
-
-  if (days < 7) {
-    return `${days.toString()} ${days === 1 ? 'day' : 'days'} ago`;
-  }
-
-  const weeks = Math.floor(days / 7);
-  return `${weeks.toString()} ${weeks === 1 ? 'week' : 'weeks'} ago`;
-}
-
-const RELATIVE_LIMIT_MS = 28 * 24 * 60 * 60_000;
-
-/** A stored timestamp is only checked to be a number, and Intl throws on one outside the Date range. */
-function recentDate(timestamp: number): Date | null {
-  const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-/** When a recent file was last used: relative for four weeks, then the date ("Nov 3", with the year once it differs). */
-export function formatRecentWhen(timestamp: number, now: number = Date.now()): string {
-  const date = recentDate(timestamp);
-  if (!date) return '—';
-  if (now - timestamp < RELATIVE_LIMIT_MS) return formatRecentRelativeTime(timestamp, now);
-  const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(date);
-}
+/** How long ago a recent file, project or export was, for every hub surface: the app's one rule (`timeFormat.ts`). */
+export { whenText as formatRecentRelativeTime, whenText as formatRecentWhen } from '@/lib/shell/timeFormat';
 
 /** The exact date and time behind {@link formatRecentWhen}, or null when there is none to show. */
 export function formatRecentExactTime(timestamp: number): string | null {
-  const date = recentDate(timestamp);
-  return date ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date) : null;
+  return exactTimeTitle(timestamp) ?? null;
 }
 
 /**

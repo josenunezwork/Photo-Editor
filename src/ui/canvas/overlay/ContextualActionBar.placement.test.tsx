@@ -244,7 +244,7 @@ describe('contextual action bar on a narrow canvas', () => {
 
     expect(chips.map((chip) => chip.dataset['contextualAction'])).toEqual(['editor.test.0', 'editor.test.1']);
     expect(chips.some((chip) => chip.className.includes('min-w-0'))).toBe(false);
-    expect(document.querySelector('[aria-label^="Open command palette"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label^="Open Search Commands"]')).not.toBeNull();
     expect(document.querySelector('[aria-label="Hide contextual actions"]')).not.toBeNull();
   });
 
@@ -290,7 +290,7 @@ describe('contextual action bar on a narrow canvas', () => {
     const chips = renderSqueezed(CHIP_PX / 2);
 
     expect(chips).toHaveLength(0);
-    expect(document.querySelector('[aria-label^="Open command palette"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label^="Open Search Commands"]')).not.toBeNull();
     expect(document.querySelector('[aria-label="Hide contextual actions"]')).not.toBeNull();
   });
 });

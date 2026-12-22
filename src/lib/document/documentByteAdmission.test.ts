@@ -85,8 +85,8 @@ describe('admitDocumentByteGrowth', () => {
     expect(refusal.code).toBe('document-bytes-over-ceiling');
     expect(refusal.predictedBytes).toBe(16384 * 16384 * 8);
     expect(refusal.ceilingBytes).toBe(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES);
-    expect(refusal.message).toContain('2048 MB');
-    expect(refusal.message).toContain('1024 MB');
+    expect(refusal.message).toContain('2.0 GB');
+    expect(refusal.message).toContain('1.0 GB');
     expect(refusal.message).toContain('in-session safety limit');
   });
 

@@ -67,9 +67,11 @@ export function useSetAside<T extends { readonly id: string }>(input: {
   })), [holds, targetIds, ownStates]);
   const refs = useMemo(() => [...ids].flatMap(id => { const ref = photoOf(id); return ref ? [ref] : []; }), [ids, photoOf]);
 
+  const targets = useMemo(() => new Set(targetIds), [targetIds]);
+  // Asked once per tile on every page render, so it looks the photo up instead of searching the run.
   const offered = useCallback((photoId: string) => jobId !== null && readable && !ids.has(photoId)
-    && states.get(photoId) === 'ready' && ownStates.get(photoId) === 'ready' && targetIds.includes(photoId),
-  [jobId, readable, ids, states, ownStates, targetIds]);
+    && states.get(photoId) === 'ready' && ownStates.get(photoId) === 'ready' && targets.has(photoId),
+  [jobId, readable, ids, states, ownStates, targets]);
 
   const setAside = useCallback((photo: T) => {
     if (!jobId || !offered(photo.id)) return false;

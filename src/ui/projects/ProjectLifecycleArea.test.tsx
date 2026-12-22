@@ -107,3 +107,12 @@ it('Dismiss closes the Undo bar without touching the project, and moves focus on
   fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
   expect(archive).not.toHaveBeenCalled();
 });
+
+it('says which project each row’s Restore and Delete Permanently act on', () => {
+  useLibraryStore.setState({ projects: [project, { ...project, id: 'other', name: 'Spring line' }] });
+  render(<ProjectLifecycleList view="deleted" />);
+  const described = (name: string) => screen.getAllByRole('button', { name })
+    .map(button => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).sort();
+  expect(described(COPY.restore)).toEqual(['Campaign', 'Spring line']);
+  expect(described(COPY.permanent)).toEqual(['Campaign', 'Spring line']);
+});

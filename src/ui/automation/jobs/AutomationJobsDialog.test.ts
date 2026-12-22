@@ -289,7 +289,7 @@ describe('automationJobCancelCopy', () => {
       ),
     ).toMatchObject({
       title: 'Cancel Queued Run?',
-      body: 'This queued run will not start. No target work or browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+      body: 'This queued run will not start. No photos have been worked on and no browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
       cancelLabel: 'Keep Queued',
     });
   });
@@ -335,6 +335,11 @@ describe('automationJobCancelCopy', () => {
         status,
       });
 
+      expect(copy).toMatchObject({
+        title: { running: 'Cancel This Run?', paused: 'Cancel Paused Run?', interrupted: 'Cancel Interrupted Run?' }[status],
+        confirmLabel: 'Cancel Run',
+      });
+      expect(copy?.body).not.toMatch(/\b(batch|targets?)\b/i);
       expect(copy?.body).toContain(
         'Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
       );

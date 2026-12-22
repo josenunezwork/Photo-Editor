@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { whenText } from '@/lib/shell/timeFormat';
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -63,7 +64,7 @@ describe('ProjectCard cover', () => {
       unmount();
       return text;
     };
-    expect(line('created')).toBe('No photos yet · Created 3 days ago');
+    expect(line('created')).toBe(`No photos yet · Created ${whenText(Date.now() - 3 * 86_400_000)}`);
     expect(line('size')).toMatch(/^No photos yet · \d/);
     // A snapshot with no recorded size is unknown, never zero.
     expect(line('size', [photo(0)])).toBe('1 photo · Size unknown');

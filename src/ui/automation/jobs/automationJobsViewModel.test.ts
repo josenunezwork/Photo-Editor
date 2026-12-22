@@ -416,7 +416,7 @@ describe('automation jobs view model', () => {
 
     expect(automationJobSelectedTargetCount(source)).toBe(2);
     expect(automationJobOutcomeSummary(source)).toEqual({
-      text: 'Project batch running for 2 selected targets.',
+      text: 'This run is running for 2 selected photos.',
       hasMetrics: false,
     });
   });
@@ -987,7 +987,7 @@ describe('automation jobs view model', () => {
         ),
         recipeSummary: expect.stringContaining('photo action, export'),
         replaySummary: expect.stringContaining(
-          'does not ask the planner again per target',
+          'does not ask the planner again per photo',
         ),
         safetyNotice:
           'Hidden reasoning and raw provider output are not recorded or shown.',
@@ -1031,7 +1031,7 @@ describe('automation jobs view model', () => {
         'Planner: Planning finished once before this run was queued. Reported planner: Fast Plan · Gemini · gemini-3.5-flash-lite.',
         'Activity: Route budget: minimal thinking · 3 max rounds · 2048 output tokens per provider round; actual usage unavailable. Observed round 1/3; final validated stage: plan validated.',
         'Recipe: Frozen recipe: 1 reviewed step (photo action).',
-        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
+        'Replay and safety: The reviewed recipe replays locally for each photo; this run does not ask the planner again per photo. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     const handoff = automationJobModelActivityHandoffText(source)!;
@@ -1078,7 +1078,7 @@ describe('automation jobs view model', () => {
         'Planner: Planning finished once before this run was queued. Reported planner: Detailed Plan · Gemini · gemini-3.6-flash.',
         'Activity: Route budget: medium thinking · 6 max rounds · 8192 output tokens per provider round; actual usage unavailable. Observed round 2/6; final validated stage: plan validated.',
         'Recipe: Frozen recipe: 1 reviewed step (photo action).',
-        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
+        'Replay and safety: The reviewed recipe replays locally for each photo; this run does not ask the planner again per photo. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     expect(handoff.split('\n')).toHaveLength(4);
@@ -1105,7 +1105,7 @@ describe('automation jobs view model', () => {
         'Planner: Planner metadata is unverified. No observed local-companion planning receipt is available.',
         'Activity: No observed bounded planning activity is available for this record.',
         'Recipe: Frozen recipe: no executable recipe steps.',
-        'Replay and safety: The reviewed recipe replays locally for each target; this run does not ask the planner again per target. This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
+        'Replay and safety: The reviewed recipe replays locally for each photo; this run does not ask the planner again per photo. This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown. This local brief is descriptive only; it does not approve, queue, rerun, or change the run.',
       ].join('\n'),
     );
     expect(automationJobModelActivityHandoffText(job('queued'))).toBeNull();
@@ -1220,10 +1220,10 @@ describe('automation jobs view model', () => {
       resumeSafety: 'safe',
     };
     expect(automationJobOutcomeSummary(running)?.text).toBe(
-      'Project batch running for 0 selected targets.',
+      'This run is running for 0 selected photos.',
     );
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 2 of 5 targets settled: 2 processed targets · 0 skipped targets. Active target 3.',
+      'Running. 2 of 5 photos settled: 2 processed · 0 skipped. Working on photo 3.',
     );
     running.batchSummary = {
       ...running.batchSummary,
@@ -1234,7 +1234,7 @@ describe('automation jobs view model', () => {
       activeOrdinal: 3,
     };
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 3 of 5 targets settled: 3 processed targets · 0 skipped targets. Active target 4.',
+      'Running. 3 of 5 photos settled: 3 processed · 0 skipped. Working on photo 4.',
     );
   });
 });
@@ -1257,20 +1257,20 @@ describe('a cancel request the runner outran', () => {
 
   it('says a settled batch finished before the cancel applied', () => {
     expect(automationJobLateCancelNotice(withLateCancel('succeeded'))).toBe(
-      AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished,
+      AUTOMATION_JOB_LATE_CANCEL_COPY.finished,
     );
     expect(automationJobLateCancelNotice(withLateCancel('failed'))).toBe(
-      AUTOMATION_JOB_LATE_CANCEL_COPY.batchStopped,
+      AUTOMATION_JOB_LATE_CANCEL_COPY.stopped,
     );
   });
 
   it('names a generic job as a job rather than a batch', () => {
     expect(
       automationJobLateCancelNotice(withLateCancel('succeeded', 'generic-v1')),
-    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.jobFinished);
+    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.finished);
     expect(
       automationJobLateCancelNotice(withLateCancel('failed', 'generic-v1')),
-    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.jobStopped);
+    ).toBe(AUTOMATION_JOB_LATE_CANCEL_COPY.stopped);
   });
 
   it('never reports a live request, or an applied cancellation, as outrun', () => {

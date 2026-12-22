@@ -2587,10 +2587,11 @@ it.each(['offered', 'connected'] as const)('offers the engine for a subject limi
 
 // r21 engine-open-label: the engine button's name comes from the same hand-off decision its press makes, so each route
 // is pressed here and the engine panel it opened is read: started at once (express, no Send card) or the Send card.
+// Words that name the engine go there on Send itself, so no second button stands under a request already on its way.
 it.each([
   ['blur the background', ASK_OFFER_COPY.sendToEngine, { express: 'true', reviewBeforeSend: 'false' }],
-  ['use the image engine to blur the background', ASK_OFFER_COPY.reviewInEngine, { express: 'false', reviewBeforeSend: 'true' }],
-] as const)('a remembered setup and "%s": the engine button reads %s and its press goes there', async (words, label, landed) => {
+  ['use the image engine to blur the background', null, { express: 'false', reviewBeforeSend: 'true' }],
+] as const)('a remembered setup and "%s": the engine button reads %s and the request goes there', async (words, label, landed) => {
   const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
   const { session } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
   Object.defineProperty(session, 'subjectBackground', { value: { getFailure: () => SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject'] } });
@@ -2604,7 +2605,11 @@ it.each([
     fireEvent.click(sendAs('steer'));
     expect(screen.queryByTestId('engine-task')).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    if (label) fireEvent.click(screen.getByRole('button', { name: label }));
+    else {
+      for (const name of [ASK_OFFER_COPY.reviewInEngine, ASK_OFFER_COPY.sendToEngine]) expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('This one is for the image engine.');
+    }
     const task = await screen.findByTestId('engine-task');
     expect(task.textContent).toContain(words);
     expect(task.dataset.express).toBe(landed.express);

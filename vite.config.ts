@@ -1041,6 +1041,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // 1,500 kB closure ceiling). Their own chunk, beside Job history, keeps each side's closure free of the other.
   { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/interactiveRunCheckpointReview.ts' },
   { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/interactiveRunCheckpointReviewCopy.ts' },
+  // The frame both review folders share. Unpinned it would emit as a precached `assets/` orphan of two first-use chunks;
+  // Jobs always loads this chunk first, so the results review pays nothing for it.
+  { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/RunReviewDialog.tsx' },
   // Install-precache trim: modules whose own chunks only first-use chunks imported (statically or through import()),
   // so precaching them bought nothing offline. Each joins a first-use chunk its importers already load.
   ...([

@@ -51,6 +51,8 @@ export interface EngineDoorInput {
   readonly devCheckout?: boolean;
   /** The desktop host can show its Accounts dialog. */
   readonly accounts?: boolean;
+  /** This browser has never connected to an engine: the door then says what the engine is and what it costs. */
+  readonly firstTime?: boolean;
   /** A live pairing was lost and only the person's Reconnect press pairs again. */
   readonly needsReconnect?: boolean;
   readonly reconnecting?: boolean;
@@ -72,6 +74,8 @@ export interface EngineDoorView {
   readonly state: EngineConnectionState;
   readonly tone: 'ready' | 'action' | 'checking';
   readonly headline: string;
+  /** What the engine is and costs, above the sentence, until this browser first connects; null otherwise. */
+  readonly about: string | null;
   readonly sentence: string;
   readonly action: EngineDoorAction;
   /** The engine is on: the door lists its details and the quiet links (Spending Limits, Accounts, Disconnect). */
@@ -128,14 +132,16 @@ function desktopRestart(input: EngineDoorInput, sentence: string): Readonly<{ se
 }
 
 
-const UNSUPERVISED_FIX_STATES: ReadonlySet<EngineConnectionState> = new Set(['absent', 'origin-refused', 'proof-required', 'interrupted', 'capacity']);
+const UNSUPERVISED_FIX_STATES: ReadonlySet<EngineConnectionState> = new Set(['absent', 'origin-refused', 'proof-required', 'wrong-version', 'interrupted', 'capacity']);
 const RECONNECT_STATES: ReadonlySet<EngineConnectionState> = new Set(['checking', 'connected', 'interrupted', 'found', 'working']);
 
 export function engineDoorView(input: EngineDoorInput): EngineDoorView {
   const desktop = input.surface === 'desktop';
-  const view = (tone: EngineDoorView['tone'], headline: string, sentence: string, action: EngineDoorAction, extra: Partial<Pick<EngineDoorView, 'on' | 'details' | 'fix'>> = {}): EngineDoorView =>
-    ({ state: input.state, tone, headline, sentence, action, on: false, details: [], fix: false, ...extra });
-  const fix = (headline: string, sentence: string, action: EngineDoorAction) => view('action', headline, sentence, action, { fix: true });
+  const about = input.firstTime && !input.needsReconnect ? COPY.about : null;
+  const offHeadline = input.needsReconnect ? COPY.headline.lost : input.firstTime ? COPY.headline.off : COPY.headline.offAgain;
+  const view = (tone: EngineDoorView['tone'], headline: string, sentence: string, action: EngineDoorAction, extra: Partial<Pick<EngineDoorView, 'on' | 'details' | 'fix' | 'about'>> = {}): EngineDoorView =>
+    ({ state: input.state, tone, headline, sentence, action, on: false, details: [], fix: false, about: null, ...extra });
+  const fix = (headline: string, sentence: string, action: EngineDoorAction, aboutLine: string | null = null) => view('action', headline, sentence, action, { fix: true, about: aboutLine });
 
   // A pairing this window lost comes back only through the person's own Reconnect press, whatever the probe says now.
   // A reconnect in flight shows as checking; it stays the Reconnect the person pressed, drawn busy.
@@ -150,7 +156,8 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
   }
   // An app whose shell does not supervise the engine can only be restarted as a whole; it never shows a command.
   if (desktop && input.supervised === false && UNSUPERVISED_FIX_STATES.has(input.state)) {
-    return fix(input.state === 'absent' ? COPY.headline.off : COPY.headline.fix, COPY.sentence.restartApp, { kind: 'check-again', label: COPY.action.checkAgain, busy: false });
+    return fix(input.state === 'absent' ? offHeadline : COPY.headline.fix, COPY.sentence.restartApp, { kind: 'check-again', label: COPY.action.checkAgain, busy: false },
+      input.state === 'absent' ? about : null);
   }
   switch (input.state) {
     case 'checking':
@@ -158,9 +165,11 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     case 'absent': {
       if (desktop) {
         const start = desktopStart(input);
-        return fix(COPY.headline.off, start.sentence, start.action);
+        // A start under way, or one that failed, says so; only a plain "off" gives way to what the engine is or what was lost.
+        const sentence = start.sentence !== COPY.sentence.offDesktop ? start.sentence : input.needsReconnect ? COPY.sentence.lostOffDesktop : about ?? start.sentence;
+        return fix(offHeadline, sentence, start.action);
       }
-      return fix(COPY.headline.off, COPY.sentence.offBrowser, command(input.startCommand, 'start', COPY.action.copyStart));
+      return fix(offHeadline, input.needsReconnect ? COPY.sentence.lostOffBrowser : COPY.sentence.offBrowser, command(input.startCommand, 'start', COPY.action.copyStart), about);
     }
     case 'origin-refused':
     case 'proof-required': {
@@ -169,11 +178,18 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
         return fix(COPY.headline.fix, restart.sentence, restart.action);
       }
       if (input.hostMismatch) return fix(COPY.headline.fix, input.hostMismatch.sentence, { kind: 'open-page', label: input.hostMismatch.linkText, href: input.hostMismatch.href, busy: false });
-      return fix(COPY.headline.fix, input.state === 'origin-refused' ? COPY.sentence.pageRefusedBrowser : COPY.sentence.linkRequiredBrowser,
-        command(input.startCommand, 'restart', COPY.action.copyRestart));
+      const restart = command(input.startCommand, 'restart', COPY.action.copyRestart);
+      if (input.state === 'origin-refused') return fix(COPY.headline.fix, COPY.sentence.pageRefusedBrowser, restart);
+      // Nothing is broken: a running engine always asks for the link it printed.
+      return input.needsReconnect ? fix(COPY.headline.lost, COPY.sentence.lostLinkRequiredBrowser, restart)
+        : fix(COPY.headline.found, COPY.sentence.linkRequiredBrowser, restart, about);
+    }
+    case 'wrong-version': {
+      if (desktop) { const restart = desktopRestart(input, COPY.sentence.wrongVersion); return fix(COPY.headline.fix, restart.sentence, restart.action); }
+      return fix(COPY.headline.fix, COPY.sentence.wrongVersionBrowser, command(input.startCommand, 'restart', COPY.action.copyRestart));
     }
     case 'found':
-      return fix(COPY.headline.found, COPY.sentence.found, { kind: 'connect', label: COPY.action.connect, busy: false });
+      return fix(COPY.headline.found, COPY.sentence.found, { kind: 'connect', label: COPY.action.connect, busy: false }, about);
     case 'model-missing':
       return fix(COPY.headline.signIn, COPY.sentence.signIn, desktop && input.accounts
         ? { kind: 'open-accounts', label: COPY.action.accounts, busy: false }
@@ -222,5 +238,5 @@ function onDetails(on: EngineDoorOnDetails | undefined): readonly string[] {
 
 /** Every engine state, in the order the connection copy declares them; the tests walk this list. */
 export const ENGINE_DOOR_STATES: readonly EngineConnectionState[] = Object.freeze([
-  'checking', 'absent', 'origin-refused', 'proof-required', 'found', 'model-missing', 'provider-limited', 'runtime-unavailable', 'connected', 'working', 'interrupted', 'capacity', 'replay',
+  'checking', 'absent', 'origin-refused', 'proof-required', 'wrong-version', 'found', 'model-missing', 'provider-limited', 'runtime-unavailable', 'connected', 'working', 'interrupted', 'capacity', 'replay',
 ]);

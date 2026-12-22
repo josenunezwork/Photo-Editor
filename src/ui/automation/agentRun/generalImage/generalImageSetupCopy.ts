@@ -3,12 +3,13 @@ import { generalImageMoney, generalImageMoney as generalImageModelMoney } from '
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Request Setup',
-  stepConnect: 'Connect the Engine',
+  stepConnect: 'Connect Image Engine',
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
   /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */
@@ -114,11 +115,8 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   } satisfies Record<GeneralImageLiveStage, string>),
   /** The step rail: the canvas pill carries the one running clock; the rail shows finished steps' times and, past 10 s, the quiet seconds of the one call now running, which restart with each call. */
   rail: 'Steps',
-  stepDuration: (ms: number) => {
-    // m:ss like every other elapsed figure on the turn: '0:34', '1:05'.
-    const seconds = Math.max(1, Math.round(ms / 1000));
-    return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-  },
+  /** A finished step's time is settled, so it is words ("34 s"); only a clock still running reads m:ss. */
+  stepDuration: (ms: number) => durationText(Math.max(1000, ms)),
   stepDone: (step: string, duration: string | null) => duration ? `${step}, done in ${duration}` : `${step}, done`,
   stepLive: (step: string) => `${step}, running now`,
   stepTodo: (step: string) => `${step}, still to come`,
@@ -309,10 +307,7 @@ export function generalImageAllowanceCopy(reservedMicros: number, allowanceMicro
 }
 
 export function formatSeconds(value: number): string {
-  const seconds = Math.max(0, Math.floor(value));
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${String(minutes)}:${String(remainder).padStart(2, '0')}`;
+  return runningClockText(value * 1000);
 }
 
 function formatMoney(value: number): string {

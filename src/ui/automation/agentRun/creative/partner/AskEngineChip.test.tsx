@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { AskEngineChip } from './AskEngineChip';
 import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './askEngineChipCopy';
 
@@ -41,6 +42,7 @@ function reduceMotion(reduce: boolean) {
 
 afterEach(() => {
   cleanup();
+  usePaidImageGenerationPreference.setState({ choice: null });
   store.setProbing(false);
   vi.unstubAllGlobals();
   for (const fn of Object.values(store.connection)) if (vi.isMockFunction(fn)) fn.mockClear();
@@ -75,6 +77,14 @@ describe('AskEngineChip', () => {
     const on = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
     expect(on.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
     expect(on.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('images');
+  });
+
+  it('says paid images are off once the person turned them off, though the engine has an image service', () => {
+    const { button } = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) });
+    expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
+    act(() => { usePaidImageGenerationPreference.setState({ choice: false }); });
+    expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images off');
+    expect(button()!.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('model');
   });
 
   it('names the replay stand-in as "Stand-in engine" in its tip and name, through a check, and a real engine still as "Engine on"', () => {

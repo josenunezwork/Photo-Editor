@@ -1,4 +1,5 @@
 import { retainedBufferBytes as sharedRetainedBufferBytes } from '@/lib/retainedBufferBytes';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import {
   clamp01,
   createSelectionFromNormalizedMask,
@@ -236,11 +237,10 @@ function ownedCoverage(data: Uint8Array): Uint8Array {
 
 /** Human-readable coverage line for the dialog list ("1024 × 768 · RLE · 12 KB"). */
 export function savedSelectionSummary(record: SavedSelection): string {
-  const kilobytes = Math.max(1, Math.round(record.data.byteLength / 1024));
   return record.bounds.w.toString()
     + ' × ' + record.bounds.h.toString()
     + ' · ' + (record.encoding === 'rle8' ? 'RLE' : 'raw')
-    + ' · ' + kilobytes.toString() + ' KB';
+    + ' · ' + byteSizeText(record.data.byteLength);
 }
 
 interface EncodedCoverage {

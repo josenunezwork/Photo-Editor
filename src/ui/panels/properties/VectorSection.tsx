@@ -265,7 +265,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   <span className={multiShape ? 'min-w-0 flex-1' : undefined}>
                     {vectorAnchorRowLabel(ref, index, multiShape)}
                   </span>
-                  <span className="numeric shrink-0 text-[10px] text-muted">
+                  <span className="numeric shrink-0 text-[11px] text-muted">
                     {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}
                   </span>
                 </button>

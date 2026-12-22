@@ -13,7 +13,6 @@ export const SELECTION_REFINEMENT_COPY = {
   retired: 'The selection changed. Review it before making another change.',
   uncertain: 'Could not confirm the change. Check History, then try again.',
   unchanged: 'Nothing changed. Review the selection, then try again.',
-  published: 'Done. Check the edge before the next change.',
   publishedWithError: 'Done, but cleanup did not finish. Check the selection and History.',
   applying: 'Applying adjustment…',
   saveFailed: 'Could not open Save Selection. Check for an open review, then try again.',
@@ -33,12 +32,15 @@ export const SELECTION_REFINEMENT_COPY = {
   zeroRadius: 'Enter a radius above 0 px.',
   edgeZeroRadius: 'Nothing to refine: raise Radius or change a setting.',
   edgeMenu: 'Refine Edge…',
+  edgeArea: 'Edge area',
+  entireEdge: 'Entire edge',
   markArea: 'Mark Area',
-  clearArea: 'Refine Entire Edge',
-  areaInstructions: 'Drag a box around the edge to refine. Arrow keys move it, Shift with arrows resizes it, Enter uses it.',
+  clearArea: 'Use Entire Edge',
+  areaInstructions: 'Drag a box over the edge to refine. Arrow keys move it, Shift-arrows resize it, Enter uses it, Esc cancels.',
   operation: 'Adjustment',
   apply: 'Apply to Selection',
-  previewAgain: 'Preview Again',
+  repeat: 'Repeat',
+  repeatHint: 'Preview the same adjustment once more',
   save: 'Save Selection…',
   saveReview: 'Review the current selection before saving it.',
   saveEmpty: 'No selection to save. Make or restore one first.',
@@ -53,9 +55,10 @@ export function refinementApplyBlockedReason(kind: RefinementKind, radius: numbe
   return kind === 'edge' ? SELECTION_REFINEMENT_COPY.edgeZeroRadius : SELECTION_REFINEMENT_COPY.zeroRadius;
 }
 
-export function refinementApplyOutcomeText(sequence: number, kind: RefinementKind, radius: number,
+export function refinementApplyOutcomeText(kind: RefinementKind, radius: number,
   outcome: 'published' | 'publishedWithError' | 'retired' | 'unchanged' | 'uncertain'): string {
-  return `Apply ${sequence}: ${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px. ${SELECTION_REFINEMENT_COPY[outcome]}`;
+  const change = `${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px`;
+  return outcome === 'published' ? `${change} applied.` : `${change}: ${SELECTION_REFINEMENT_COPY[outcome]}`;
 }
 
 export function refinementSelectionText(bounds: SelectionBounds | null, feather: number, hasSelection: boolean): string {

@@ -49,6 +49,8 @@ export const HISTORY_TIMELINE_RETURN_REFUSED =
   'The requested step was not reached. Review the current timeline before trying again.';
 export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
   'The adjustment preview prevented Redo. Finish or cancel the preview before returning to a later step.';
+export const HISTORY_JUMP_WOULD_CLEAR_REDO =
+  'You have an unfinished change, and going back now would clear Redo. Cancel it to keep Redo, or finish it, then try again.';
 export const HISTORY_TIMELINE_RETURN_STALE =
   'The document or timeline changed before this return. Choose a step from the current timeline.';
 export const HISTORY_TIMELINE_RETURN_UNCERTAIN =

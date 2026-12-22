@@ -178,7 +178,7 @@ describe('SavedSelectionDialog slot ordinals', () => {
     const details = screen.getByText('Details for support').closest('details')!;
     expect(details.open).toBe(false);
     expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
-    expect(within(details).getByText(/2 × 1 · raw · 1 KB/u)).toBeTruthy();
+    expect(within(details).getByText(/2 × 1 · raw · 2 B/u)).toBeTruthy();
   });
 });
 
@@ -329,7 +329,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     const details = screen.getByText('Details for support').closest('details')!;
     expect(details.open).toBe(false);
     expect(within(details).getByText('Slot 1')).toBeTruthy();
-    expect(within(details).getByText(/2 × 1 · raw · 1 KB/u)).toBeTruthy();
+    expect(within(details).getByText(/2 × 1 · raw · 2 B/u)).toBeTruthy();
     expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
 
     const deleteButton = screen.getByRole('button', { name: 'Delete Selection' });

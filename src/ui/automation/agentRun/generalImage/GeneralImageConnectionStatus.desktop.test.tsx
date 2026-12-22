@@ -87,7 +87,7 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
   it('offers Start instead of Terminal commands, and a click starts, pairs and rechecks', async () => {
     const fake = fakeEngine('stopped');
     const view = await mountDesktop(fake);
-    expect(screen.getByText(DOOR.sentence.offDesktop)).toBeTruthy();
+    expect(screen.getByText(DOOR.about)).toBeTruthy();
     expect(document.querySelector('[data-engine-command]')).toBeNull();
     expect(fake.engine.start).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });

@@ -1,25 +1,39 @@
 import { useEffect, useState } from 'react';
 
+/** What a drag shows before the drop: how many items, and the type when there is only one. */
+export interface WindowFileDrag { readonly count: number; readonly type: string }
+
+/** A browser that hides the items during the drag still counts as one of unknown type. */
+function describeDrag(event: DragEvent): WindowFileDrag {
+  const items = Array.from(event.dataTransfer?.items ?? []).filter((item) => item.kind === 'file');
+  return { count: Math.max(1, items.length), type: items.length === 1 ? items[0]!.type.toLowerCase() : '' };
+}
+
 /** Window fallback lets panels keep their own drop actions without opening a file twice. */
-export function useWindowFileDrop(onDrop: (event: DragEvent) => void): boolean {
-  const [active, setActive] = useState(false);
+export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFileDrag | null {
+  const [active, setActive] = useState<WindowFileDrag | null>(null);
   useEffect(() => {
     let depth = 0;
-    const reset = () => { depth = 0; setActive(false); };
+    const reset = () => { depth = 0; setActive(null); };
+    // dragover fires many times a second: an unchanged drag must keep the same object, or the whole canvas re-renders.
+    const show = (event: DragEvent) => {
+      const next = event.defaultPrevented ? null : describeDrag(event);
+      setActive((shown) => (shown && next && shown.count === next.count && shown.type === next.type ? shown : next));
+    };
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
     const enter = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       depth += 1;
-      setActive(!event.defaultPrevented);
+      show(event);
     };
     const over = (event: DragEvent) => {
       if (!hasFiles(event)) return;
-      setActive(!event.defaultPrevented);
+      show(event);
       event.preventDefault();
     };
     const leave = () => {
       depth = Math.max(0, depth - 1);
-      if (depth === 0) setActive(false);
+      if (depth === 0) setActive(null);
     };
     const drop = (event: DragEvent) => {
       if (!hasFiles(event) || event.defaultPrevented) return;

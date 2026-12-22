@@ -109,7 +109,7 @@ describe('ProjectMethodCapabilitySteps', () => {
 
     // Proven counts & relative timestamp / version fallback
     expect(document.querySelector('[data-project-method-step-meta="hold-sheets-and-kits"]')?.textContent).toBe(
-      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 minutes ago')}`,
+      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 min ago')}`,
     );
     expect(document.querySelector('[data-project-method-step-meta="clear-top-heading"]')?.textContent).toBe(
       COPY.stepProvenCounts(3, 4),
@@ -194,7 +194,7 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(track.className).toContain('h-4');
     const knob = track.querySelector('[data-project-method-switch-knob]') as HTMLElement;
     expect(knob.style.transform).toBe('translateX(12px)');
-    expect(knob.style.transition).toContain('160ms');
+    expect(knob.style.transition).toContain('transform var(--motion-base) var(--ease-switch)');
   });
 
   it('keeps the switch and every glyph decorative and still under reduced motion', () => {

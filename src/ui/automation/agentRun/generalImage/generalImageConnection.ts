@@ -4,10 +4,11 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 /**
- * `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing.
+ * `interrupted` = a live transport failed (polling confirms recovery); `capacity` = the engine refused a new pairing;
+ * `wrong-version` = a paired engine answered in an older protocol, so its link or Connect cannot help until it restarts.
  * `seen` = this browser has been connected to an engine before (kept in local storage); absent reads as never.
  */
-export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean; seen?: boolean }>;
+export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'wrong-version' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean; seen?: boolean }>;
 /** Set on this browser's first `connected`; lets opening Ask check the engine on later visits without an offer. */
 export const ENGINE_SEEN_STORAGE_KEY = 'gimpshop.engine.seen.v1';
 let askOpenProbed = false;
@@ -18,13 +19,15 @@ export function engineSeen(): boolean {
 let current: EngineConnection = { phase: 'checking', worker: null, seen: engineSeen() };
 let challenge: string | null = null;
 let pairedAddress: string | null = null;
+/** The engine last paired here speaks another version. Discovery cannot tell, so this outlives the dropped pairing. */
+let wrongVersion = false;
 let lastOffer: string | null = generalImageSessionSetup.getOffer();
 // A fresh offer supersedes an earlier in-memory pairing (for example, a desktop restart or hash link in the same tab).
 generalImageSessionSetup.subscribe(() => {
   const nextOffer = generalImageSessionSetup.getOffer();
   if (nextOffer === lastOffer) return;
   lastOffer = nextOffer;
-  if (nextOffer !== null) { pairedAddress = null; challenge = null; }
+  if (nextOffer !== null) { pairedAddress = null; challenge = null; wrongVersion = false; }
 });
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -61,7 +64,9 @@ async function probe(): Promise<void> {
           if (current.phase === 'connected') return;
           throw Error();
         }
+        if (result?.kind === 'wrong-version') wrongVersion = true;
         if (result?.kind !== 'status') throw Error();
+        wrongVersion = false;
         publish({ phase: 'connected', worker: result.worker }); return;
       } catch {
         if (generalImageSessionAddress() !== address) return probe();
@@ -72,13 +77,14 @@ async function probe(): Promise<void> {
     }
     const response = await probeEngineConnection({ kind: 'discover' });
     if (response?.kind !== 'response') throw Error();
-    if (response.status === 403) { challenge = null; publish({ phase: 'origin-refused', worker: null }); return; }
+    if (response.status === 403) { challenge = null; wrongVersion = false; publish({ phase: 'origin-refused', worker: null }); return; }
     const value = response.value as { version?: unknown; challenge?: unknown; proofRequired?: unknown };
     if (!response.ok || value.version !== 'engine-connect-v1' || !validSecret(value.challenge)) throw Error();
+    if (wrongVersion) { challenge = null; publish({ phase: 'wrong-version', worker: null }); return; }
     if (value.proofRequired === true) { challenge = null; publish({ phase: 'proof-required', worker: null }); return; }
     challenge = value.challenge;
     publish({ phase: 'found', worker: null });
-  } catch { challenge = null; publish({ phase: 'absent', worker: null }); }
+  } catch { challenge = null; wrongVersion = false; publish({ phase: 'absent', worker: null }); }
 }
 
 export const generalImageConnection = {

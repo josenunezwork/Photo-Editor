@@ -10,7 +10,7 @@ export const ASK_ENGINE_CHIP_KINDS: readonly AskEngineChipKind[] = Object.freeze
 
 /**
  * Folds an engine state, and whether this browser has connected to an engine before, into the chip's kind. The switch
- * is exhaustive with no default, so a fourteenth state fails typecheck here instead of falling silently into a look.
+ * is exhaustive with no default, so a new state fails typecheck here instead of falling silently into a look.
  * `checking` is never a look of its own: the component keeps what it showed before while a check runs.
  */
 export function askEngineChipKind(state: EngineConnectionState, seen: boolean): AskEngineChipKind {
@@ -22,6 +22,6 @@ export function askEngineChipKind(state: EngineConnectionState, seen: boolean): 
     case 'working': return 'working';
     // Found or asking for its link: an engine is running and needs a click to pair, which the door offers.
     case 'found': case 'proof-required':
-    case 'origin-refused': case 'model-missing': case 'provider-limited': case 'runtime-unavailable': case 'interrupted': case 'capacity': return 'attention';
+    case 'origin-refused': case 'wrong-version': case 'model-missing': case 'provider-limited': case 'runtime-unavailable': case 'interrupted': case 'capacity': return 'attention';
   }
 }

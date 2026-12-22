@@ -231,7 +231,7 @@ function recordedReasonGlyph(reasons: readonly string[], textStep = false): read
 function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepIds: ReadonlySet<string>) {
   // Lines are keyed by the sentence shown, so no sentence is ever on two lines (a missing font gets one line per family).
   const sentenceOf = (hold: Readonly<{ reason: RecordedHoldReasonKeyV1; font?: string }>) =>
-    // The recorded sentence says "open the photo"; here the button beside it says Open in editor.
+    // The recorded sentence says "open the photo"; here the button beside it says Open in Editor.
     hold.reason === 'needs-the-app' ? RUN_COPY.heldNeedsEditor
       : hold.reason === 'font-missing' && hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason];
   const groups = new Map<string, { reason: RecordedHoldReasonKeyV1; photoIds: string[] }>();
@@ -635,7 +635,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {onOpenInEditor && firstPhoto ? <div><button className={BUTTON} type="button"
         onClick={event => onOpenInEditor(firstPhoto, event.currentTarget)}>{RUN_COPY.openInEditor}</button></div> : null}
     </section>;
-    // After a stop the finished rows stay; Continue runs only the photos without one (Start over, under More, redoes all).
+    // After a stop the finished rows stay; Continue runs only the photos without one (Start Over, under More, redoes all).
     const resume = !running && recipeRows.length > 0 && recipeLeft > 0;
     const runRecipe = (fresh: boolean) => perform(async signal => {
       const targetIds = new Set(recipeTargets.map(photo => photo.id));

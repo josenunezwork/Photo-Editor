@@ -16,3 +16,20 @@ it('keeps the menu footnote and the number-field unit at 11 px, the smallest siz
   expect(source('NumberInput.tsx')).toContain('select-none text-[11px] text-muted" data-number-unit');
   for (const name of ['Select.tsx', 'Dropdown.tsx', 'NumberInput.tsx']) expect(source(name), name).not.toContain('text-[10px]');
 });
+
+it.each([
+  'automationRuntime/AutomationWorkspaceHost.tsx',
+  'ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx',
+  'ui/automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx',
+  'ui/automation/jobs/AutomationCurrentRun.tsx',
+  'ui/automation/jobs/AutomationJobsDialog.tsx',
+  'ui/automation/projectMission/ProjectAutomationWorkspace.tsx',
+  'ui/automation/shared/BatchTreatmentJourney.tsx',
+  'ui/canvas/overlay/PixelProvenanceInspector.tsx',
+  'ui/panels/color-comparison-lazy/CapturedColorComparison.tsx',
+  'ui/panels/properties/VectorSection.tsx',
+  'ui/panels/properties/custom/ChannelMixerMatrix.tsx',
+  'ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
+])('sets no text below 11 px in %s', file => {
+  expect(readFileSync(resolve(process.cwd(), 'src', file), 'utf8')).not.toMatch(/text-\[(?:\d|10)(?:\.\d+)?px\]/);
+});

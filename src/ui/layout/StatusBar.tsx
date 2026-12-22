@@ -24,7 +24,7 @@ import {
   type PickerStatusBarMeta,
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
-import { toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
@@ -329,6 +329,7 @@ export function StatusBar() {
     lassoMode: toolOptions.lassoMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
+    maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
     hasSelection,
     quickMaskActive,

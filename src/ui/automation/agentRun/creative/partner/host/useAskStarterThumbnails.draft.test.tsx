@@ -67,6 +67,7 @@ describe('starter thumbnails across an edit to the same photo', () => {
     await act(async () => {
       jobs[0]!.onPlain?.('data:plain');
       jobs[0]!.onRanked?.(ranked);
+      jobs[0]!.onFacts?.({ transparent: false, backdrop: 'white' });
       jobs[0]!.onLook?.('vintage', 'data:vintage');
       await Promise.resolve();
     });
@@ -79,6 +80,7 @@ describe('starter thumbnails across an edit to the same photo', () => {
     // A fresh batch for the edited photo, but the grid still has an order: no unlabelled placeholders, nothing moves.
     expect(view.ranked).toEqual(ranked);
     expect(view.plainUrl).toBe('data:plain');
+    expect(view.facts).toEqual({ transparent: false, backdrop: 'white' });
     expect(view.looks).toEqual({});
   });
 });

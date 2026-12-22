@@ -405,3 +405,70 @@ it('leaves a locked layer alone when its turn buttons are pressed', () => {
   fireEvent.click(rotate);
   expect(useEditorStore.getState().document).toBe(before);
 });
+
+it('takes a figure typed with its own unit, and says why any other text is refused', () => {
+  fields();
+  enter(copy.width, '200px');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 200, h: 160 });
+  enter(copy.angle, '45°');
+  expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(Math.PI / 4);
+  enter(copy.scalePercent, '50%');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 50, h: 40 });
+  expectRefused(copy.width, '50%', copy.notNumber);
+  expectRefused(copy.x, 'left', copy.notNumber);
+  expect(screen.getByRole('spinbutton', { name: copy.x }).getAttribute('aria-invalid')).toBe('true');
+});
+
+it('steps by a tenth with Alt, like every other number field', () => {
+  fields();
+  const x = screen.getByRole('spinbutton', { name: copy.x }) as HTMLInputElement;
+  x.focus();
+  fireEvent.keyDown(x, { key: 'ArrowUp', altKey: true });
+  expect(x.value).toBe('0.1');
+});
+
+it('double-clicking a name resets that figure in one History step, and the name is bright only while off its default', () => {
+  fields();
+  const name = (text: string) => [...document.querySelectorAll<HTMLElement>('[data-scrub-label]')].find((node) => node.textContent === text)!;
+  expect(document.querySelectorAll('[data-scrub-label][data-edited]')).toHaveLength(0);
+  enter(copy.angle, '30');
+  enter(copy.width, '200');
+  expect(name('Angle').hasAttribute('data-edited')).toBe(true);
+  const depth = useEditorStore.getState().history.undoStack.length;
+  fireEvent.doubleClick(name('Angle'));
+  expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(0);
+  expect(name('Angle').hasAttribute('data-edited')).toBe(false);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+  // Keeping proportions, W back at its source width brings H with it.
+  fireEvent.doubleClick(name('W'));
+  expect(activeLayerOf(useEditorStore.getState().document)?.size).toEqual({ w: 100, h: 80 });
+  fireEvent.doubleClick(name('W'));
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 2);
+});
+
+it('takes a new figure in the field a reset left focused', () => {
+  fields();
+  enter(copy.width, '200');
+  const width = screen.getByRole('spinbutton', { name: copy.width });
+  width.focus();
+  fireEvent.doubleClick([...document.querySelectorAll('[data-scrub-label]')].find((node) => node.textContent === 'W')!);
+  fireEvent.change(width, { target: { value: '150' } });
+  fireEvent.keyDown(width, { key: 'Enter' });
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(150);
+  expect(status()).toBe('');
+});
+
+it('says a locked group is why its layer refuses, instead of dropping the figure', () => {
+  const state = useEditorStore.getState();
+  act(() => state.groupActiveLayer());
+  const grouped = useEditorStore.getState().document!;
+  const child = grouped.layers.find((layer) => layer.type === 'raster' && layer.parentId)!;
+  act(() => useEditorStore.getState().previewDocument({
+    ...grouped,
+    activeLayerId: child.id,
+    layers: grouped.layers.map((layer) => layer.id === child.parentId ? { ...layer, locked: true } : layer),
+  }));
+  fields();
+  expect(screen.getByText(copy.groupLockedReason)).toBeTruthy();
+  expect(screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) }).getAttribute('aria-disabled')).toBe('true');
+});

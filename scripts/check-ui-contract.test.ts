@@ -908,11 +908,11 @@ describe('prose on an elevated surface (rule 13)', () => {
     expect(prose(source)).toEqual([]);
   });
 
-  it('admits every Graphite raised text pair while retaining active-surface restrictions', () => {
+  it('admits every Graphite text pair on raised and active surfaces', () => {
     vi.restoreAllMocks();
     expect(inadmissibleProseTokens('bg-panel-raised')).toEqual([]);
     expect(CARRIES_PROSE.dark['bg-panel-raised']['text-muted']).toBe(true);
-    expect(inadmissibleProseTokens('bg-active')).toEqual(['text-secondary', 'text-muted']);
+    expect(inadmissibleProseTokens('bg-active')).toEqual([]);
     expect(prose('<div className="bg-panel-raised text-muted">readable</div>')).toEqual([]);
   });
 

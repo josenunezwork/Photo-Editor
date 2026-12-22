@@ -4,6 +4,7 @@ import {
 } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useSameContents } from '@/ui/projects/useSameContents';
 
 /**
  * Where one photo stands in the project's live look run: `waiting` for its turn, `working` while it is being
@@ -16,15 +17,21 @@ export type ProjectRunTileState = 'none' | 'waiting' | 'working' | 'settled';
 
 const ordinalsByJob = new WeakMap<AutomationJobRecord['plan'], Map<string, number>>();
 
-/** The photo's place in the run's target list, cached per plan so a grid of tiles does not rebuild the map. */
-export function projectRunOrdinal(job: AutomationJobRecord, photoId: string): number | undefined {
+const NO_ORDINALS: ReadonlyMap<string, number> = new Map();
+
+/** Each photo's place in the run's target list, cached per plan so a grid of tiles does not rebuild the map. */
+function projectRunOrdinals(job: AutomationJobRecord): ReadonlyMap<string, number> {
   let ordinals = ordinalsByJob.get(job.plan);
   if (!ordinals) {
     ordinals = new Map();
     for (const [ordinal, target] of (job.plan.projectMethod?.targets ?? []).entries()) ordinals.set(target.documentRefId, ordinal);
     ordinalsByJob.set(job.plan, ordinals);
   }
-  return ordinals.get(photoId);
+  return ordinals;
+}
+
+export function projectRunOrdinal(job: AutomationJobRecord, photoId: string): number | undefined {
+  return projectRunOrdinals(job).get(photoId);
 }
 
 /** Pure read of the job list and the in-flight photos; the hook below subscribes to both. */
@@ -70,10 +77,12 @@ export function projectResultRun(jobs: readonly AutomationJobRecord[], projectId
   return newest;
 }
 
-/** Each photo's place in the newest run's target list, for the result grid's run order; re-reads only when that run changes. */
+/** Each photo's place in the newest run's target list, for the result grid's run order; the same function until that list changes. */
 export function useProjectResultRunOrdinal(projectId: string): (photoId: string) => number | undefined {
   const job = useSyncExternalStore(useAutomationJobsStore.subscribe,
     () => projectResultRun(useAutomationJobsStore.getState().jobs, projectId),
     () => projectResultRun(useAutomationJobsStore.getState().jobs, projectId));
-  return useCallback((photoId: string) => job ? projectRunOrdinal(job, photoId) : undefined, [job]);
+  // A run's record, plan included, is a new object on every step; its target list is not a new list.
+  const ordinals = useSameContents(job ? projectRunOrdinals(job) : NO_ORDINALS);
+  return useCallback((photoId: string) => ordinals.get(photoId), [ordinals]);
 }

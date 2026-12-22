@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { durationText } from '@/lib/shell/timeFormat';
 import type { GeneralImageJournalEntry, GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import { formatSeconds, generalImageModelMoney } from './generalImageSetupCopy';
 
@@ -13,7 +14,7 @@ export const GENERAL_IMAGE_PERFORMANCE_COPY = Object.freeze({
   /** The closed row that holds each long explanation beside the numbers it explains. */
   aboutNumbers: 'About these numbers',
   noStages: 'No activity stage entries recorded yet.',
-  held: (ms: number, count: number) => `Completed recorded holds: ${formatSeconds(ms / 1_000)} across ${countNoun(count, 'interval')}`,
+  held: (ms: number, count: number) => `Completed recorded holds: ${durationText(ms)} across ${countNoun(count, 'interval')}`,
   openHold: 'An unmatched hold is excluded from completed hold time.',
   receiptMeaning: 'Model receipts cover this request and its follow-ups. Missing or unfinished calls may have no receipt. Usage estimates and conservative reservations are separate; neither is a provider invoice.',
   noReceipts: 'No model usage receipts recorded yet.',

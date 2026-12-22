@@ -2,7 +2,7 @@ import { recentFileKindLabel } from '@/lib/recent/recent';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */
-const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Photos', recent: 'Recent' });
+const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Photos', recent: 'Recent', notes: 'Notes' });
 
 export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   ariaLabel: 'Search projects, photos, and recent files',
@@ -11,6 +11,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindProject: KIND_WORDS.project,
   kindDocument: KIND_WORDS.document,
   kindRecent: KIND_WORDS.recent,
+  kindNotes: KIND_WORDS.notes,
   clearLabel: 'Clear Search',
   /** The field is 280 px wide and drops its clear-button padding while empty (placeholder-shown:pr-2), so this fits; the accessible name carries what it searches. */
   placeholder: 'Search projects and photos',
@@ -25,7 +26,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   noMatches: (query: string) => `No projects or photos match “${query}”.`,
   /** A kind chip hid every match while other kinds still have some; row and announcement share it. The chip word "Recent" alone reads "No recent match", so that kind says "recent files". */
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
-    `No ${kind === 'recent' ? 'recent files' : KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
+    `No ${kind === 'recent' ? 'recent files' : kind === 'notes' ? 'project notes' : KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
   /** Clears the kind filter; the count is the All chip's total. */
   showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${count.toString()} results`),
   /** The uncut case: every match is on screen, so the count is the truth. */

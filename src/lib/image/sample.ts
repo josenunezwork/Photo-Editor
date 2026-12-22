@@ -170,7 +170,7 @@ export function createSampleDocumentModel(): SampleDocumentModel {
 
   return {
     document: createDocument({
-      name: 'Layered sample project',
+      name: 'Sample document',
       width: SAMPLE_WIDTH,
       height: SAMPLE_HEIGHT,
       layers: [background, group, blooms, heroCard, headlineText, markers, grade],

@@ -53,6 +53,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   sortLabel: 'Sort',
   sortUpdated: 'Last edited',
   sortName: 'Name',
+  projectGridName: 'Projects',
   sortCreated: 'Date created',
   sortSize: 'Stored size',
   statusFilterGroup: 'Filter projects by status',

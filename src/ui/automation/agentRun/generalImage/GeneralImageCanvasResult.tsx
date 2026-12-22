@@ -39,7 +39,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
-import { MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -310,7 +310,7 @@ function DrawnOutline({ order, reducedMotion }: Readonly<{ order: number; reduce
     const element = group.current;
     if (reducedMotion || !element) return undefined;
     const duration = motionMs('--motion-slow', 240) * 1.5;
-    const easing = motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)');
+    const easing = motionToken('--ease-out', MOTION_EASE.out);
     const animations = [...element.querySelectorAll('rect')].flatMap(rect => typeof rect.animate === 'function'
       ? [rect.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration, delay: order * 60, easing, fill: 'backwards' })] : []);
     return () => { for (const animation of animations) animation.cancel(); };
@@ -574,7 +574,7 @@ export function GeneralImageCanvasProgress({
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute" style={region.frame}>
         <DrawnOutline order={region.number - 1} reducedMotion={reducedMotion} />
-        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
+        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[11px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
     </div> : null}
     {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>

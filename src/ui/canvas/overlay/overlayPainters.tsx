@@ -26,7 +26,7 @@ import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkAlpha, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { gridText } from '@/lib/shell/copyFormat';
 
@@ -136,8 +136,10 @@ export function drawPenAnchors(
   toScreen: (point: LocalPoint) => LocalPoint,
   anchors: readonly PenDraftAnchor[],
   cursor: LocalPoint | null,
-  { ink }: CanvasInk,
+  canvasInk: CanvasInk,
 ): void {
+  const { ink } = canvasInk;
+  const handleFill = inkHandleFill(canvasInk);
   const first = anchors[0];
   // Screen pixels per document pixel, read off the projection itself.
   const origin = first ? toScreen(first) : null;
@@ -171,7 +173,7 @@ export function drawPenAnchors(
   anchors.forEach((anchor, index) => {
     const screen = toScreen(anchor);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? ink : '#1f1f22';
+    context.fillStyle = isClosingTarget ? ink : handleFill;
     context.strokeStyle = ink;
     drawAnchorSquare(context, screen, isClosingTarget);
   });
@@ -219,8 +221,10 @@ export function drawVectorEditAnchors(
   toScreen: (point: LocalPoint) => LocalPoint,
   anchors: readonly VectorEditAnchor[],
   selected: VectorAnchorRef | null,
-  { ink }: CanvasInk,
+  canvasInk: CanvasInk,
 ): void {
+  const { ink } = canvasInk;
+  const handleFill = inkHandleFill(canvasInk);
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
 
@@ -247,7 +251,7 @@ export function drawVectorEditAnchors(
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
     const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? ink : '#1f1f22';
+    context.fillStyle = isSelected ? ink : handleFill;
     context.strokeStyle = isSelected ? '#ffffff' : ink;
     drawAnchorSquare(context, screen, isSelected);
   }

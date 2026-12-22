@@ -11,7 +11,7 @@ export const SCHEDULED_RUN_NOTICE_COPY = {
   startedTitle: 'Scheduled run started',
   startedBody: 'Return to GIMPshop to follow it.',
   notStartedTitle: 'A scheduled run did not start',
-  notStartedBody: 'The saved Look changed or another run was running. Open the project to start it.',
+  notStartedBody: 'The saved look changed or another run was running. Open the project to start it.',
   missedTitle: 'A scheduled run was missed',
   missedBody: 'The app was closed at that time.',
 } as const;

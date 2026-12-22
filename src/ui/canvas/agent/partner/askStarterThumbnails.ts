@@ -1,6 +1,7 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
+import { fillsClearPixels, readAskPhotoFacts, type AskPhotoFacts } from './askPhotoFacts';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
@@ -76,6 +77,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly signal: AbortSignal;
   readonly encodePixels?: (pixels: ReadbackPixels) => string | null | Promise<string | null>;
   readonly onPlain?: (plainUrl: string) => void;
+  readonly onFacts?: (facts: AskPhotoFacts) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
   readonly onSubjectStatus?: (status: 'ready' | 'no-subject' | 'unavailable') => void;
@@ -871,7 +873,8 @@ async function sampleBackgroundStarterLooks(
     }
     if (!lookPixels || !stillCurrent()) return sampled;
     // The crop only admits a visible change; the tile shows the look on the whole photo.
-    const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? await encode(lookPixels) : null;
+    const visible = chooseAskStarterCrop(plainPixels, lookPixels) !== null || fillsClearPixels(plainPixels.data, lookPixels.data);
+    const lookUrl = visible ? await encode(lookPixels) : null;
     if (!stillCurrent()) return sampled;
     if (lookUrl) {
       sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels, bgMask), url: lookUrl });
@@ -944,6 +947,7 @@ export async function renderAskStarterThumbnailsBatchV1(
     const plainUrl = await encode(plainPixels);
     if (!plainUrl || !stillCurrent()) return;
     input.onPlain?.(plainUrl);
+    input.onFacts?.(readAskPhotoFacts(plainPixels));
     if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
 
     let statistics = input.peekPhotoStatistics?.() ?? null;
@@ -1065,8 +1069,10 @@ export async function renderAskStarterThumbnailsBatchV1(
   }
   if (!stillCurrent()) return;
   if (!cutout) {
-    const rawStatus = cutoutFailed ? 'unavailable' : (input.getSubjectStatus?.() ?? null);
-    const status = rawStatus === 'unavailable' || cutoutFailed ? 'unavailable' : 'no-subject';
+    // Only a finished search may say there is no subject. A photo that was never searched (another route, too large, a
+    // layer it cannot read) is unknown, and a job that needs a subject stays on offer for it.
+    const rawStatus = input.getSubjectStatus ? input.getSubjectStatus() : 'no-subject';
+    const status = !cutoutFailed && (rawStatus === 'no-subject' || rawStatus === 'translucent') ? 'no-subject' : 'unavailable';
     input.onSubjectStatus?.(status);
     for (const starter of subjectStarters) onNullLook(starter.text);
     return;

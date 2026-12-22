@@ -15,7 +15,7 @@ import { BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
  * fetch, or the network dropped mid-navigation. A Suspense fallback does not
  * cover that — the import promise rejects, the throw escapes to the top-level
  * `AppErrorBoundary`, and the user sees the whole editor replaced by
- * "Something went wrong", which is both alarming and wrong about what to do.
+ * its "stopped working" screen, which is both alarming and wrong about what to do.
  *
  * This boundary claims exactly that failure class and nothing else. Anything it
  * catches that is not a module-load failure is re-thrown during render so the
@@ -58,8 +58,8 @@ const RELOAD_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press min-h-8 rou
  * offered back. The heading is byte-identical to what shipped.
  */
 export const LAZY_BOUNDARY_COPY = {
-  body: 'A piece of the editor failed to download. This usually means a new version was published while this tab was open, or the connection dropped. Reloading fetches the current version and offers to restore the crash-recovery checkpoint for each edited tab.',
-  offlineBody: 'This device is offline, so part of GIMPshop Web couldn’t download. Reconnect to the internet, then reload. Reloading offers to restore your crash-recovery copy for edited tabs.',
+  body: 'Part of the editor couldn’t download, usually because a new version came out or the connection dropped. Your saved files are unchanged. Reload to get the current version, which offers to restore each edited tab from its crash-recovery copy.',
+  offlineBody: 'You’re offline, so part of the editor couldn’t download. Your saved files are unchanged. Reconnect to the internet, then reload, which offers to restore each edited tab from its crash-recovery copy.',
   heading: 'Part of GIMPshop Web Could Not Load',
 } as const;
 

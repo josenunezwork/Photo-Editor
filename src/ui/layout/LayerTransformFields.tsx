@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { FlipHorizontal, FlipVertical, Link2, RotateCcw, RotateCw, Unlink2 } from 'lucide-react';
 
 import { layerQuadFromCorners, layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
-import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { layerDocumentCorners, layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -16,6 +16,9 @@ import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
 /** Shown beside the link toggle between W and H. */
 const KEEP_PROPORTIONS = 'Keep proportions';
+
+/** The Inspector's rows: X Y, W H and Angle Scale share two columns, with the proportions link in the gap between them. */
+const INSPECTOR_PAIR_CLASS = 'grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-x-1 gap-y-2';
 
 /** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
 export function normalizedDegrees(degrees: number): number {
@@ -43,7 +46,9 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const refuse = (field: string | null, reason: string) => { setInvalidField(field); setRefusal(reason); };
   const invalid = (field: string) => invalidField === field && refusal
     ? { 'aria-invalid': true as const, 'aria-describedby': reasonId } : {};
-  const disabledReason = layer.locked ? copy.lockedReason : layer.type !== 'raster' ? copy.notPixelReason(layer.type) : null;
+  // The store refuses a layer inside a locked group; without this the typed figure would vanish with no reason.
+  const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
+  const disabledReason = layer.locked ? copy.lockedReason : groupLocked ? copy.groupLockedReason : layer.type !== 'raster' ? copy.notPixelReason(layer.type) : null;
   const disabled = disabledReason !== null;
   // A refused value keeps the old one; the status line says why instead of letting it vanish.
   const guard = (apply: () => void) => {
@@ -68,7 +73,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     const other = axis === 'w' ? 'h' : 'w';
     return size[other] > 0 ? Math.max(1, size[axis] / size[other]) : 1;
   };
-  const resize = (axis: 'w' | 'h', value: number) => guard(() => {
+  const applySize = (axis: 'w' | 'h', value: number) => {
     const other = axis === 'w' ? 'h' : 'w';
     const min = axisMin(axis);
     if (value < min) {
@@ -81,10 +86,21 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       w: axis === 'w' ? value : companion,
       h: axis === 'h' ? value : companion,
     });
-  });
+  };
+  const setPosition = (axis: 'x' | 'y', value: number) => useEditorStore.getState().setLayerPosition(layer.id, axis, value);
+  const setRotation = (degrees: number) => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(degrees) * Math.PI / 180);
+  const setScale = (percent: number) => {
+    const ratio = percent * original.w / (100 * size.w);
+    useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
+  };
   const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };
   const common = { disabled, disabledTooltip: disabledReason ?? undefined, onFocus: focus };
+  const text = (field: string) => ({ ...invalid(field), onRefuseText: () => refuse(field, copy.notNumber) });
+  // The Inspector's names reset like an adjustment row's. The double-click leaves its field focused, so the document is
+  // read again after the reset; otherwise the next figure typed there would be refused as a stale edit.
+  const resetTo = (value: number, apply: () => void) => inline ? undefined
+    : { value, help: copy.resetHelp, onReset: () => { focus(); guard(apply); focus(); } };
   // A press does not always focus a button first (Safari), so each turn reads the live document itself before the guard.
   const turn = (apply: () => void) => () => { focus(); guard(apply); };
   const turns = [
@@ -105,7 +121,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
               return (
                 <LayerTransformNumberInput
                   {...common}
-                  {...invalid(cornerField)}
+                  {...text(cornerField)}
                   aria-label={copy.corners[index] + ' ' + axis.toUpperCase()}
                   key={axis}
                   label={axis.toUpperCase()}
@@ -132,26 +148,22 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   return (
     <div className={inline ? 'flex shrink-0 items-center gap-2' : 'space-y-2'}>
       {disabledReason && !inline ? <p className="text-[11px] text-secondary">{disabledReason}</p> : null}
-      {showPosition ? <div className="grid grid-cols-3 gap-2">
-        {(['x', 'y'] as const).map((axis) => <LayerTransformNumberInput
-          {...common}
-          aria-label={axis === 'x' ? copy.x : copy.y}
-          key={axis}
-          label={axis.toUpperCase()}
-          math
-          unit="px"
-          onCommit={(value) => guard(() => useEditorStore.getState().setLayerPosition(layer.id, axis, value))}
-          value={position[axis]}
-        />)}
-        <LayerTransformNumberInput
-          {...common}
-          aria-label={copy.angle}
-          label="Rot"
-          math
-          unit="deg"
-          onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(value) * Math.PI / 180))}
-          value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
-        />
+      {showPosition ? <div className={INSPECTOR_PAIR_CLASS}>
+        {(['x', 'y'] as const).map((axis) => [
+          axis === 'y' ? <span aria-hidden="true" key="gap" /> : null,
+          <LayerTransformNumberInput
+            {...common}
+            {...text(axis)}
+            aria-label={axis === 'x' ? copy.x : copy.y}
+            key={axis}
+            label={axis.toUpperCase()}
+            math
+            unit="px"
+            onCommit={(value) => guard(() => setPosition(axis, value))}
+            reset={resetTo(0, () => setPosition(axis, 0))}
+            value={position[axis]}
+          />,
+        ])}
       </div> : null}
       {inline ? <div aria-label={copy.turnGroup} className="flex items-center" role="group">
         {turns.map(({ label, tooltip, Icon, run }) => (
@@ -160,7 +172,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           </TooltipIconButton>
         ))}
       </div> : null}
-      <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1.3fr_24px_1.3fr_0.9fr] items-center gap-1'}>
+      <div className={inline ? 'flex w-[320px] items-center gap-2' : INSPECTOR_PAIR_CLASS}>
         {(['w', 'h'] as const).map((axis) => {
           const min = axisMin(axis);
           return [
@@ -181,14 +193,15 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
             ) : null,
             <LayerTransformNumberInput
               {...common}
-              {...invalid(axis)}
+              {...text(axis)}
               aria-label={axis === 'w' ? copy.width : copy.height}
               key={axis}
               label={axis === 'w' ? 'W' : 'H'}
               math
-              // Keep DOM min at integer 1 so label scrubbing stays on whole pixels; resize() enforces the linked companion floor.
+              // Keep DOM min at integer 1 so label scrubbing stays on whole pixels; applySize() enforces the linked companion floor.
               min={1}
-              onCommit={(value) => resize(axis, value)}
+              onCommit={(value) => guard(() => applySize(axis, value))}
+              reset={resetTo(original[axis], () => applySize(axis, original[axis]))}
               onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, Math.ceil(min * 10) / 10, 'px'))}
               tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
               unit="px"
@@ -196,19 +209,32 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
             />,
           ];
         })}
+        {inline ? null : <>
+          <LayerTransformNumberInput
+            {...common}
+            {...text('angle')}
+            aria-label={copy.angle}
+            label="Angle"
+            math
+            onCommit={(value) => guard(() => setRotation(value))}
+            reset={resetTo(0, () => setRotation(0))}
+            unit="°"
+            value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
+          />
+          <span aria-hidden="true" />
+        </>}
         <LayerTransformNumberInput
           {...common}
-          {...invalid('scale')}
+          {...text('scale')}
           aria-label={copy.scalePercent}
-          label="%"
+          label={inline ? '%' : copy.scale}
           math
           min={scaleMin}
           onRefuseMin={() => refuse('scale', copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
-          onCommit={(value) => guard(() => {
-            const ratio = value * original.w / (100 * size.w);
-            useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
-          })}
+          onCommit={(value) => guard(() => setScale(value))}
+          reset={resetTo(100, () => setScale(100))}
           tooltip={copy.scalePercentHint}
+          unit={inline ? undefined : '%'}
           value={size.w / original.w * 100}
         />
       </div>

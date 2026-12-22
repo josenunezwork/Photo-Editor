@@ -71,7 +71,7 @@ describe('automationJobCriticDigestV1', () => {
     expect(digest!.notFullyMeasured + digest!.withFindings + digest!.noFindings).toBe(digest!.processed);
     expect(digest).toMatchObject({ notFullyMeasured: 1, withFindings: 1, noFindings: 2, clear: false });
     expect(digest!.summary).toBe(
-      'Pixel-check summary: 1 of 4 processed targets lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.',
+      'Pixel-check summary: 1 of 4 processed photos lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.',
     );
   });
 
@@ -81,7 +81,7 @@ describe('automationJobCriticDigestV1', () => {
       terminal: false,
     });
     expect(digest!.summary).toBe(
-      'Pixel-check summary so far: 1 of 2 processed targets lacked one or more checks · 0 had measured findings · 1 had none of these measured findings.',
+      'Pixel-check summary so far: 1 of 2 processed photos lacked one or more checks · 0 had measured findings · 1 had none of these measured findings.',
     );
   });
 
@@ -90,17 +90,17 @@ describe('automationJobCriticDigestV1', () => {
     const digest = automationJobCriticDigestV1({ items: clean, terminal: true });
     expect(digest).toMatchObject({ clear: true, rows: [] });
     expect(digest!.summary).toBe(
-      'Pixel-check summary: all 2 processed targets completed the eight local checks · none of those checks reported a finding.',
+      'Pixel-check summary: all 2 processed photos completed the eight local checks · none of those checks reported a finding.',
     );
     // A corrupt ledger row is enough to withdraw the claim.
     const withCorruption = automationJobCriticDigestV1({ items: clean, terminal: true, corruptRecords: 1 });
     expect(withCorruption!.clear).toBe(false);
-    expect(withCorruption!.summary).toContain('0 of 2 processed targets lacked one or more checks');
+    expect(withCorruption!.summary).toContain('0 of 2 processed photos lacked one or more checks');
     expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.corruption(1)).toBe(
-      '1 target record could not be read; this batch is not described as clear.',
+      '1 photo record could not be read; this run is not described as clear.',
     );
     expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.corruption(3)).toBe(
-      '3 target records could not be read; this batch is not described as clear.',
+      '3 photo records could not be read; this run is not described as clear.',
     );
   });
 
@@ -114,7 +114,7 @@ describe('automationJobCriticDigestV1', () => {
       { ordinal: 0, category: 'not-fully-measured', findings: [], notMeasured: [], legacy: true },
     ]);
     expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.legacyRow).toBe(
-      'Pixel-check summary: this target was not measured by this version.',
+      'Pixel-check summary: this photo was not measured by this version.',
     );
   });
 
@@ -177,7 +177,7 @@ describe('automationJobCriticDigestV1', () => {
     const digest = automationJobCriticDigestV1({ items, terminal: true });
     expect(digest!.rows).toHaveLength(AUTOMATION_JOB_CRITIC_DIGEST_MAX_ROWS);
     expect(digest!.hiddenRows).toBe(4);
-    expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.overflow(4)).toBe('4 more reviewed targets are not shown.');
+    expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.overflow(4)).toBe('4 more reviewed photos are not shown.');
     // Targets with nothing to report are never rows.
     expect(automationJobCriticDigestV1({
       items: Array.from({ length: 12 }, (_unused, ordinal) => item(ordinal, 'succeeded', receipt())),
@@ -198,7 +198,7 @@ describe('automationJobCriticDigestV1', () => {
 
   it('carries the standing advisory sentence and no per-target narration', () => {
     expect(AUTOMATION_JOB_CRITIC_DIGEST_COPY.authority).toBe(
-      'Advisory only. These checks never kept or put back a target.',
+      'Advisory only. These checks never kept or put back a photo.',
     );
     const digest = automationJobCriticDigestV1({
       items: [item(0, 'succeeded', receipt([['white-balance-drifted', 300]]))],

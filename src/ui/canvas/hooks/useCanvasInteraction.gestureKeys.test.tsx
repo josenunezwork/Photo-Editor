@@ -398,7 +398,7 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     useEditorStore.setState({ activeTool: 'move', hubOpen: false });
     render(<Canvas showToast={showToast} />);
     paste({ text: 'just some words' });
-    expect(showToast).toHaveBeenCalledWith('Clipboard does not contain an image.', 'info');
+    expect(showToast).toHaveBeenCalledWith('There is no image on the clipboard. Copy an image, then paste again.', 'info');
   });
 
   it('opens a pasted image without the notice', () => {

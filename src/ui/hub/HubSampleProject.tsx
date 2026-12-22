@@ -4,7 +4,10 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
+import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestDropProject } from './hubDropProject';
+import { existingSampleProject } from './hubSampleExisting';
 import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles, sampleProductAspect, type SampleProductKind } from './hubSampleProducts';
 
 export interface HubSampleProjectProps {
@@ -55,14 +58,18 @@ const ACCENT_BAND: Readonly<Record<SampleProductKind, readonly [number, number]>
 
 /**
  * The sample project: draws a few product photos on this device and hands them to the same
- * queue a dropped folder uses, so the sample project is an ordinary project in every way.
+ * queue a dropped folder uses, so the sample project is an ordinary project in every way. A device
+ * that already has it opens that one, so pressing the sample again never makes "Sample products (2)".
  */
 export function HubSampleProject({ beforeRequest, variant = 'button', blocked = false, onBusyChange }: HubSampleProjectProps) {
   const actions = useOptionalCanvasActions();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const existingId = useLibraryStore(state => existingSampleProject(state.projects)?.id ?? null);
+  const hint = existingId === null ? FIRST_RUN_COPY.trySamplesHint : FIRST_RUN_COPY.trySamplesOpenHint;
   const start = async () => {
     if (busyRef.current || blocked) return;
+    if (existingId !== null) { openProjectHub({ section: 'projects', projectId: existingId }); return; }
     busyRef.current = true;
     setBusy(true);
     onBusyChange?.(true);
@@ -85,7 +92,7 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
   };
   if (variant === 'tile') {
     return (
-      <HubSampleTile blocked={blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={FIRST_RUN_COPY.trySamplesHint}
+      <HubSampleTile blocked={blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={hint}
         kind="project" label={FIRST_RUN_COPY.sampleProject}
         button={{ 'data-start-try-samples': 'true', onClick: () => void start() }}
         picture={(
@@ -104,7 +111,7 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
     );
   }
   return (
-    <Tooltip content={FIRST_RUN_COPY.trySamplesHint} side="bottom">
+    <Tooltip content={hint} side="bottom">
       <button aria-busy={busy || undefined} aria-label={FIRST_RUN_COPY.trySamples}
         className={GHOST}
         data-start-try-samples="true" onClick={() => void start()} type="button">

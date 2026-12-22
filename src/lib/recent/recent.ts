@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export type RecentFileKind = 'image' | 'project' | 'export';
 
 export interface RecentFileEntry {
@@ -163,7 +165,7 @@ export function recentFilesOverviewMeta(entries: RecentFileEntry[]): RecentFiles
 
   const { kindParts } = recentFileKindCounts(entries);
   const newest = entries.reduce((latest, entry) => (entry.timestamp > latest.timestamp ? entry : latest), entries[0]);
-  const countText = countLabel(entries.length, 'recent item');
+  const countText = countNoun(entries.length, 'recent item');
   const kindBreakdown = formatList(kindParts);
   const newestText = 'Newest: ' + newest.name;
   const tooltip = countText + ' remembered' + (kindBreakdown ? ' (' + kindBreakdown + ')' : '') + '. ' + newestText + '.';
@@ -207,10 +209,6 @@ export function recentFilesEmptyState({
   return null;
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
-}
-
 /** Per-kind counts plus their non-zero labels, in image, project, export order. */
 function recentFileKindCounts(entries: readonly RecentFileEntry[]): {
   exportCount: number;
@@ -222,9 +220,9 @@ function recentFileKindCounts(entries: readonly RecentFileEntry[]): {
   const projectCount = entries.filter((entry) => entry.kind === 'project').length;
   const exportCount = entries.filter((entry) => entry.kind === 'export').length;
   const kindParts = [
-    imageCount > 0 ? countLabel(imageCount, 'image') : null,
-    projectCount > 0 ? countLabel(projectCount, 'project') : null,
-    exportCount > 0 ? countLabel(exportCount, 'export') : null,
+    imageCount > 0 ? countNoun(imageCount, 'image') : null,
+    projectCount > 0 ? countNoun(projectCount, 'project') : null,
+    exportCount > 0 ? countNoun(exportCount, 'export') : null,
   ].filter((part): part is string => part !== null);
 
   return { exportCount, imageCount, kindParts, projectCount };
@@ -257,7 +255,7 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
   return {
     body:
       'Clear ' +
-      countLabel(entries.length, 'recent item') +
+      countNoun(entries.length, 'recent item') +
       kindSentence +
       '? This only removes the Open Recent list; it does not delete files from disk or change the current document.',
     confirmLabel: 'Clear Recent',

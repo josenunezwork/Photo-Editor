@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import './askStage.css';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
-// Motion grammar tokens this file uses; a later lane swaps this const for the shared motion module.
-const MO = { enter: 240 } as const;
+const MO = { enter: MOTION_MS.enter } as const;
 
 export type AskStage = 'rest' | 'typing' | 'folding';
 

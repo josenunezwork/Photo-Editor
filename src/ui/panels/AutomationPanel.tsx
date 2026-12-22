@@ -1234,7 +1234,7 @@ export function AutomationPanel() {
 
     if (command.command === 'get-prompt') {
       setAgentCommandResult(automationLlmPrompt());
-      actions?.showToast('Loaded LLM prompt for Agent Command', 'success');
+      actions?.showToast('Loaded AI prompt for Agent Command', 'success');
       return;
     }
 
@@ -1835,8 +1835,8 @@ export function AutomationPanel() {
 
   const copyLlmPrompt = () => {
     void copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2))
-      .then(() => actions?.showToast('Copied LLM automation prompt', 'success'))
-      .catch((error: unknown) => actions?.showToast(clipboardErrorMessage(error, 'Could not copy LLM automation prompt.'), 'error'));
+      .then(() => actions?.showToast('Copied AI prompt', 'success'))
+      .catch((error: unknown) => actions?.showToast(clipboardErrorMessage(error, 'Could not copy AI prompt.'), 'error'));
   };
 
   const copyAgentPlaybook = () => {
@@ -2649,7 +2649,7 @@ export function AutomationPanel() {
             className={[
               'numeric inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[12px] font-medium',
               bridgeHealth.status === 'offline'
-                ? 'bg-danger-surface text-danger'
+                ? 'bg-danger-surface text-ai-error-raised'
                 : 'bg-accent-surface text-primary',
             ].join(' ')}
           >
@@ -2992,7 +2992,7 @@ export function AutomationPanel() {
           type="button"
         >
           <Bot aria-hidden="true" className="h-3.5 w-3.5" />
-          <span className="truncate">Copy LLM Prompt</span>
+          <span className="truncate">Copy AI Prompt</span>
         </button>
         <button
           className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"

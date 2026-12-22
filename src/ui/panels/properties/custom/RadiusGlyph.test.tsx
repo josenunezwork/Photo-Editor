@@ -180,7 +180,7 @@ describe('RadiusGlyph', () => {
     const eased = harness();
     expect(eased.glyph().getAttribute('data-motion')).toBe('eased');
     expect(eased.glyph().className).toContain('duration-150');
-    expect(eased.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transition).toContain('180ms');
+    expect(eased.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transition).toContain('transform var(--motion-base) var(--ease-out)');
     cleanup();
     stubMotion(true);
     const still = harness();

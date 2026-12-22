@@ -9,6 +9,7 @@
  */
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { NO_TIME, exactTimeTitle, shortDateText } from '@/lib/shell/timeFormat';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { formatProjectBytes } from '@/lib/library/projectStats';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
@@ -134,8 +135,10 @@ export function flagBadge(ref: LibraryDocumentRef): 'Pick' | 'Reject' | null {
 
 /** A document tile's EXIF capture facts, already formatted for display. */
 export interface CaptureLine {
-  /** Short local capture date, e.g. “5/17/2024”. */
+  /** Short local capture date, e.g. “May 17, 2024”. */
   value: string;
+  /** The date and time, for the tooltip behind `value`. */
+  exact: string | undefined;
   /** The capturing camera, or `null` when neither make nor model was readable. */
   camera: string | null;
 }
@@ -160,7 +163,8 @@ export function captureLine(ref: LibraryDocumentRef): CaptureLine | null {
   }
 
   return {
-    value: new Date(capturedAt).toLocaleDateString(),
+    value: shortDateText(capturedAt),
+    exact: exactTimeTitle(capturedAt),
     camera: documentCamera(ref),
   };
 }
@@ -342,12 +346,13 @@ export function relativeAbsoluteTime(
   timestamp: number | null | undefined,
   now: number = Date.now(),
 ): RelativeAbsoluteTime {
-  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
-    return { relative: '—', absolute: '' };
+  const absolute = exactTimeTitle(timestamp);
+  if (typeof timestamp !== 'number' || absolute === undefined) {
+    return { relative: NO_TIME, absolute: '' };
   }
   return {
     relative: formatRecentRelativeTime(timestamp, now),
-    absolute: new Date(timestamp).toLocaleString(),
+    absolute,
   };
 }
 

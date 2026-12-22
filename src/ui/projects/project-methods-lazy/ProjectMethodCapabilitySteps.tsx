@@ -14,6 +14,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -100,22 +101,20 @@ function StepConnector({ bridged }: { readonly bridged: boolean }) {
   );
 }
 
-const SWITCH_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
-
-/** 28x16 switch visual; the knob springs 160ms, the track fills with the action hue. */
+/** 28x16 switch visual; the knob springs like the shared Switch, the track fills with the action hue. */
 function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
   const still = prefersReducedMotion();
   const track: CSSProperties = {
-    transition: still ? 'none' : 'background-color 160ms ease-out',
+    transition: still ? 'none' : 'background-color var(--motion-fast) var(--ease-out)',
   };
   const knob: CSSProperties = {
     transform: `translateX(${enabled ? 12 : 0}px)`,
-    transition: still ? 'none' : `transform 160ms ${SWITCH_EASE}`,
+    transition: still ? 'none' : 'transform var(--motion-base) var(--ease-switch)',
   };
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-control-track'}`}
+      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-[var(--control-edge)]'}`}
       data-project-method-switch-track={enabled ? 'on' : 'off'}
       style={track}
     >
@@ -277,7 +276,7 @@ export function ProjectMethodCapabilitySteps({
                   </div>
                   <p className="text-[12px] text-secondary">{binding.sentence}</p>
                   {metaLine ? (
-                    <p className="text-[11px] text-muted tabular-nums" data-project-method-step-meta={binding.capabilityId}>
+                    <p className="text-[11px] text-muted tabular-nums" data-project-method-step-meta={binding.capabilityId} title={exactTimeTitle(updatedAt)}>
                       {metaLine}
                     </p>
                   ) : null}

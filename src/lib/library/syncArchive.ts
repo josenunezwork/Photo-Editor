@@ -17,7 +17,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
-import { checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
@@ -29,6 +29,7 @@ import { readOpenRasterPngInfo } from '@/lib/project/openRaster';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 
 /**
  * Per-object cloud storage cap: the Supabase Storage bucket's `file_size_limit`.
@@ -272,8 +273,8 @@ function checkedSelectionWorkingSet(width: number, height: number): number {
 
   if (!Number.isSafeInteger(workingBytes) || workingBytes > MAX_SYNC_SELECTION_WORKING_BYTES) {
     throw new Error(
-      `Selection asset dimensions (${dimensionText(width, height, '')}) require ${formatBytes(workingBytes)} `
-      + `of decoded selection memory. Maximum supported is ${formatBytes(MAX_SYNC_SELECTION_WORKING_BYTES)}.`,
+      `Selection asset dimensions (${dimensionText(width, height, '')}) require ${byteSizeText(workingBytes)} `
+      + `of decoded selection memory. Maximum supported is ${byteSizeText(MAX_SYNC_SELECTION_WORKING_BYTES)}.`,
     );
   }
 

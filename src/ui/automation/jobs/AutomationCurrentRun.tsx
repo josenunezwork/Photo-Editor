@@ -263,7 +263,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             `border-current` is the same intent in a form that compiles — the
             frame follows the label colour `categoryClass` sets.
           */}
-          <span className="rounded border border-current px-2 py-1 text-[10px] font-medium">
+          <span className="rounded border border-current px-2 py-1 text-[11px] font-medium">
             {presentation.statusLabel}
           </span>
         </div>

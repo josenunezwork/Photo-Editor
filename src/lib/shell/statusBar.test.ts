@@ -208,7 +208,7 @@ describe('statusBarTargetMeta', () => {
     expect(statusBarTargetMeta(layer, true, false)).toEqual({
       ariaLabel: 'Editing disabled layer mask for Portrait',
       label: 'Mask off',
-      tooltip: 'Editing disabled layer mask for Portrait · enable the mask to affect compositing',
+      tooltip: 'Editing disabled layer mask for Portrait · enable the mask to see it',
     });
   });
 

@@ -103,7 +103,7 @@ it('titles the results review in photos while the CSV keeps its column headings'
   const { AUTOMATION_JOB_TARGET_RESULTS_COPY: csv } = await import('./automationJobTargetResultsCopy');
   expect([screen.title, screen.ordinal, screen.name, screen.downloads]).toEqual(['Results', '#', 'Photo', 'Downloads requested']);
   expect(automationJobTargetResultsPageSummary(0, 1, 9)).toBe('Page 1 of 1 · 9 photos');
-  expect([csv.ordinal, csv.name, csv.status, csv.downloads, csv.reason, csv.evidence])
+  expect([csv.ordinal, csv.exportedName, csv.status, csv.downloads, csv.reason, csv.evidence])
     .toEqual(['Ordinal', 'Target Name', 'Status', 'Download Requests', 'Reason', 'Evidence']);
   expect(screen.description).toContain('download requests do not confirm that files saved');
 });

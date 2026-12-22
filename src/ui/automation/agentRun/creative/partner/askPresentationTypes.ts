@@ -10,6 +10,8 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, Creat
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskReferenceRoute } from './askReferenceAttachmentState';
 import type { AskEngineOpenTarget } from './askEngineOpenRoute';
+import type { AskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
+import type { AskStarterFit } from './askStarterFit';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -41,6 +43,12 @@ export interface AskMessage {
   readonly label?: string;
   /** This page's record of the area and image the request carried (`askTurnInputs`). The stored thread never keeps it. */
   readonly inputsKey?: number;
+  /**
+   * This turn's words were handed to the engine's panel: `on` is where the panel runs them. `routed`: the host sent them
+   * straight there, so Ask's session never answered and nothing it holds (a refusal, a draft, a Keep) is this turn's
+   * answer. In memory only; the stored thread keeps the turn's words and reply, never this.
+   */
+  readonly engine?: Readonly<{ on: 'engine' | 'device'; routed: boolean }>;
   /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
   readonly replaced?: boolean;
 }
@@ -110,6 +118,8 @@ export interface AskStarterThumbnailsView {
   readonly looks: Readonly<Record<string, string | null>>;
   /** Outcome of background cutout preparation for the current photo. */
   readonly subjectStatus?: AskStarterSubjectStatus;
+  /** Read from the plain thumbnail; absent until it arrives. */
+  readonly facts?: AskPhotoFacts;
 }
 
 /**
@@ -123,6 +133,8 @@ export interface AskPhotoPorts {
   readonly measuredEnhance?: CreativeAssignmentGraphV1 | null;
   /** Live local look thumbnails for the open photo; absent when no photo is open or rendering is unavailable. */
   readonly starterThumbnails?: AskStarterThumbnailsView | null;
+  /** Which jobs suit the open photo, chosen on this device. */
+  readonly starterFit?: AskStarterFit | null;
   /** Signals when More Moods opens so its extra looks render on demand. */
   readonly onMoreMoodsOpenChange?: (open: boolean) => void;
   /** Ends any audition, restoring a draft it displaced. */
@@ -309,9 +321,9 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
   discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
-  /** Where Send would take the box's words (the host's route line), so an attached image says whether it leaves. */
+  /** Where Send would take an attached image, from the host's own send decision; null whenever that is not known. */
   sendRoute?: AskReferenceRoute;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
-  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;

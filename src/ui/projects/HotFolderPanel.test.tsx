@@ -266,7 +266,7 @@ describe('HotFolderPanel', () => {
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).toContain('3 new photos are in the project. The Look hasn’t started on them by itself.');
+    expect(text).toContain('3 new photos are in the project. The look hasn’t started on them by itself.');
     expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });
@@ -283,7 +283,7 @@ describe('HotFolderPanel', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.chooseFolder }));
   });
 
-  it('shows one empty state instead of a disabled form when no Looks are saved and focuses Done', async () => {
+  it('shows one empty state instead of a disabled form when no Looks are saved and focuses Close', async () => {
     fake.read.mockResolvedValueOnce({ methods: [] });
     await openPanel();
     expect(screen.getByText(COPY.noLooks)).toBeTruthy();
@@ -291,7 +291,7 @@ describe('HotFolderPanel', () => {
     expect(screen.queryByLabelText(COPY.outputFolder)).toBeNull();
     const closeButton = screen.getByRole('button', { name: 'Close watch folder dialog' });
     expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
   });
 
   it('retries reading saved Looks from the read-error empty state', async () => {

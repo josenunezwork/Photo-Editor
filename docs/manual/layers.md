@@ -34,7 +34,7 @@ To reach the panel from the keyboard or the menus:
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
   Essentials tab, including when Layers is already selected. On narrow screens it opens the drawer.
-- Command palette (**Cmd/Ctrl+K**): search `layers panel`.
+- Search Commands (**Cmd/Ctrl+K**): search `layers panel`.
 
 Layers composite bottom to top. The panel draws the stack top-down, so the row at the top of the
 list is the layer painted last.
@@ -338,7 +338,7 @@ stack, which is then composited into the document as a unit. Quick switches:
 - **Set Group Pass-through** and **Set Group Normal** under **Groups** in a group row's context
   menu. They disable themselves when the group already uses that mode ("Group already uses
   Pass-through") and when the row is not a group ("Select a group layer first").
-- Command palette: search `passthrough group` or `isolated group mode`.
+- Search Commands: search `passthrough group` or `isolated group mode`.
 
 A pass-through group is **automatically isolated** when it carries an aggregate modifier that cannot
 be applied to pass-through output. The six modifiers are: opacity below 100%, an enabled mask, enabled
@@ -554,8 +554,8 @@ The mask thumbnail in the row is the edit target switch:
   **Mask**, with the tooltip "Editing layer mask for <name>".
 - **Click the layer thumbnail** to go back to painting the layer's pixels.
 - **Shift-click** the mask thumbnail to enable or disable the mask. A disabled mask still exists and
-  is still editable, but stops affecting compositing; the status target reads **Mask off** with the
-  tooltip "Editing disabled layer mask for <name> - enable the mask to affect compositing".
+  is still editable, but stops affecting the picture; the status target reads **Mask off** with the
+  tooltip "Editing disabled layer mask for <name> · enable the mask to see it".
 
 **Alt/Option-click** the mask thumbnail to inspect it alone in greyscale; repeat to return.
 With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
@@ -564,6 +564,7 @@ are inspection only and write no History.
 
 The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
+**View** switches the canvas between the photo, the mask alone and the red overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
 uses the full mask.
@@ -638,9 +639,9 @@ for full style stacks." — with three one-click starters: **Drop Shadow**, **St
 
 Each style in the stack is a card with its label, a live parameter summary (for example
 `55% · 8 px distance · 8 px blur`), and six controls: **Move up**, **Move down**, **Reset … to
-defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate**, and **Delete**.
+defaults** (disabled when already at defaults), **Hide/Show**, **Duplicate**, and **Delete**.
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
-enables or disables the whole stack at once.
+hides or shows the whole stack at once.
 
 On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
 Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
@@ -648,8 +649,10 @@ parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
 commits a single History entry named for the style and the parameter (for example *Drop Shadow
-Opacity*) and Undo returns to the look you had before you started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to
-reset it, each commit their own separate entry.
+Opacity*) and Undo returns to the look you had before you started. Each number appears once: drag it or its name, or click it to
+type. The name reads brighter while the value is off its default, and double-clicking the name resets
+it. A typed value and a reset each commit their own separate entry; Escape during a drag restores
+the starting value.
 
 Parameter ranges, exactly as shipped:
 
@@ -737,7 +740,7 @@ Boundaries worth knowing:
 
 ## Smart Objects
 
-**Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Command Palette in Essentials) protects a raster layer's pixels. Once marked,
+**Layer ▸ Specialist Tools ▸ Smart Object ▸ Convert to Smart Object** (Pro menu; Search Commands in Essentials) protects a raster layer's pixels. Once marked,
 Brush, Pencil, Eraser, Bucket Fill, Gradient, Clone, Healing Brush, Dodge / Burn, Sponge,
 Blur / Sharpen, Smudge, and Liquify all refuse the layer and say why. **Rasterize Smart Object**
 removes the marker when you do want to paint. Both are single undo steps, and neither touches a
@@ -946,7 +949,7 @@ collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 
-The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
+The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Search Commands in Essentials), or Cmd+K searches such as
 `layer stack handoff` or `copy layer hierarchy`.
 
 The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
@@ -1020,7 +1023,7 @@ shows the current target as **Pixels**, **Mask**, or **Mask off**; click the lay
 row to switch back to pixels.
 
 **Mask edits have no visible effect.** The mask is disabled. The status target reads **Mask off**
-and the tooltip says "enable the mask to affect compositing". Shift-click the mask thumbnail, or use
+and the tooltip says "enable the mask to see it". Shift-click the mask thumbnail, or use
 **Layer ▸ Masks ▸ Enable Layer Mask**.
 
 **Apply Layer Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
@@ -1082,7 +1085,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
-| Command palette | **Cmd/Ctrl+K** |
+| Search Commands | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,
 `isolated group mode`, `collapse all groups`, `stamp visible`, `merge down`, `add white layer mask`,

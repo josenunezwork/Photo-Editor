@@ -316,3 +316,17 @@ it('does not hold idle prep off while the card waits on the person to choose a s
   await act(async () => { await Promise.resolve(); });
   expect(onTrying).not.toHaveBeenCalledWith(true);
 });
+
+it('takes Use This Look away when the model download fails, so a press cannot wait on a save that never comes', async () => {
+  const { result, rerender } = renderHook(({ modelReady }) => useCatalogueLookProposal({ project, onStarted: vi.fn(), modelReady }),
+    { initialProps: { modelReady: true } });
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  authoring({ trialProgress: 0 }); rerender({ modelReady: true });
+  authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender({ modelReady: true });
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  rerender({ modelReady: false });
+  expect(result.current.ready).toBe(false);
+  expect(result.current.canAdjust).toBe(false);
+  await act(async () => { await result.current.applyToAll(); });
+  expect(mocks.authoring.acceptSamples).not.toHaveBeenCalled();
+});

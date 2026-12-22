@@ -53,7 +53,7 @@ export function folderScanLimitNotice(
   // Projects hold photos; a folder opened as tabs is editor documents, so that sentence keeps "image".
   return kind === 'ingest'
     ? `The folder scan reached the limit of ${countNoun(cap, 'photo')}.`
-    : `Opened the first ${countNoun(cap, 'image')} from that folder.`;
+    : `Read the first ${countNoun(cap, 'image')} in that folder.`;
 }
 
 export function folderScanDepthNotice(skipped: number, maxDepth: number): string {

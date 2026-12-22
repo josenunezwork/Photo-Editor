@@ -241,7 +241,7 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
             ) : null}
           </svg>
           <div
-            className={clsx('pointer-events-none absolute inset-0', eased && 'transition-transform duration-[180ms] ease-pro')}
+            className={clsx('pointer-events-none absolute inset-0', eased && 'transition-transform duration-[var(--motion-base)] ease-pro')}
             data-needle=""
             style={{ transform: 'rotate(' + -sweepState.display + 'deg)' }}
           >

@@ -24,7 +24,16 @@ export const transformGeometryCopy = {
   widthName: 'Width',
   heightName: 'Height',
   scaleName: 'Scale',
-  lockedReason: 'Unlock the layer to change its size.',
+  lockedReason: 'Unlock the layer to move, size or turn it.',
+  groupLockedReason: 'Unlock the group this layer is in first.',
+  notNumber: 'Type a number, or a sum like 120+15.',
+  resetHelp: 'Drag to change · double-click to reset',
+  resetAll: 'Reset position, size and rotation',
+  resetAllDone: 'Already at its original position and size',
+  /** In place of the Inspector's fields: these layers have nothing for them to act on. */
+  noTransform: (type: 'group' | 'adjustment') => type === 'group'
+    ? 'Select a layer inside this group to move, size or turn it.'
+    : 'An adjustment layer has nothing to move, size or turn.',
   notPixelReason: (type: 'group' | 'adjustment') => 'This is ' + (type === 'group' ? 'a group layer' : 'an adjustment layer') + '. These fields work on pixel layers.',
   belowMin: (name: string, min: number, unit: 'px' | '%') => name + ' must be at least ' + min + (unit === 'px' ? ' px' : '%') + '.',
   invalidCorner: 'Corners must form a valid four-sided shape.',

@@ -62,22 +62,22 @@ function MaskPropertyPreview({
 
   const headline = density
     ? value === 100
-      ? 'Full mask strength'
+      ? 'Full strength'
       : value === 0
-        ? 'Mask fully transparent'
-        : `${value}% mask strength`
+        ? 'Hides nothing'
+        : `${value}% strength`
     : value === 0
-      ? 'Sharp mask edge'
+      ? 'Sharp edge'
       : `${value} px soft edge`;
 
   const comparison = value !== initialValue
     ? `${initialValue} ${unit} → ${value} ${unit}`
-    : `Current ${initialValue} ${unit} · No change yet`;
+    : 'No change yet';
 
   const metaParts = [
     density ? `Feather ${currentFeather} px` : `Density ${currentDensity}%`,
     ...(layer.maskProperties?.inverted ? ['Inverted'] : []),
-    ...(!layer.maskEnabled ? ['Mask disabled'] : []),
+    ...(!layer.maskEnabled ? ['Mask off'] : []),
   ];
 
   return (
@@ -93,7 +93,7 @@ function MaskPropertyPreview({
         {maskThumb ? (
           <img
             alt=""
-            className="h-full w-full object-cover transition-[filter,opacity] duration-150 ease-pro"
+            className="h-full w-full object-cover transition-[filter,opacity] duration-150 ease-pro motion-reduce:transition-none"
             draggable={false}
             src={maskThumb}
             style={{
@@ -216,7 +216,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
       : inRange ? null : density ? COPY.densityRange : COPY.featherRange;
   const title = dialogTitleFromCommand(request.kind === 'copyTo' ? COPY.copyTo : density ? COPY.density : COPY.feather);
   const layerName = layer.name.trim() || 'Untitled layer';
-  const maskState = layer.maskEnabled ? 'Layer mask' : 'Mask disabled';
+  const maskState = layer.maskEnabled ? 'Layer mask' : 'Mask off';
   const subtitle = request.kind === 'copyTo' ? `From ${layerName} · ${maskState}` : `${layerName} · ${maskState}`;
   const action = request.kind === 'copyTo' ? COPY.copyMask : density ? COPY.setDensity : COPY.setFeather;
   const label = density ? COPY.densityLabel : COPY.featherLabel;

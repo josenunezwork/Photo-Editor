@@ -196,12 +196,8 @@ function scanFrom(normalizedQuery: string, lower: string, start: number): FuzzyM
   return { score, ranges: mergeRanges(matched) };
 }
 
-function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return countNoun(count, singular, plural);
-}
-
 export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string, _mode: ExperienceMode = 'pro'): PaletteLauncherMeta {
   const count = Math.max(0, Math.floor(Number.isFinite(totalCommands) ? totalCommands : 0));
-  const countLabel = count > 0 ? pluralize(count, 'command') : 'commands';
+  const countLabel = count > 0 ? countNoun(count, 'command') : 'commands';
   return { ...commandSearchLauncherCopy(countLabel, shortcut), shortcut };
 }

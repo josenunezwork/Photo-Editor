@@ -2,8 +2,9 @@ import { createContext, useContext, useRef, type KeyboardEvent, type ReactNode }
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_MENU_ROW_CLASS } from './askCopy';
 import { AskStopGlyph } from './askOptionGlyphs';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-const MO = { exit: 120 } as const;
+const MO = { exit: MOTION_MS.exit } as const;
 
 /**
  * More Options' own close, for an option that starts something outside the disclosure — in the conversation or the
@@ -66,5 +67,5 @@ export function playAskOptionsEntry(options: HTMLDetailsElement): void {
   const view = options.ownerDocument.defaultView;
   if (typeof view?.matchMedia === 'function' && view.matchMedia(REDUCED_MOTION_QUERY).matches) return;
   popover.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }],
-    { duration: MO.exit, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    { duration: MO.exit, easing: MOTION_EASE.out });
 }

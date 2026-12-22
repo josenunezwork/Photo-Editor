@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import { SeriesMemoryPanel } from './SeriesMemoryPanel';
 import { CREATIVE_REFERENCE_COPY as copy } from './referenceCopy';
 
@@ -15,7 +16,7 @@ describe('saved project example presentation', () => {
     expect(screen.getByText(copy.support(2))).toBeTruthy();
     expect(screen.getByText(copy.contradiction(1))).toBeTruthy();
     expect(onUse).not.toHaveBeenCalled();
-    const identity = copy.savedExample(1, new Date(example.createdAt).toLocaleString(), copy.recordedTemperature(0.18));
+    const identity = copy.savedExample(1, exactTimeText(example.createdAt), copy.recordedTemperature(0.18));
     expect(screen.getByText(identity)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: copy.useSavedExample(identity) }));
     expect(onUse).toHaveBeenCalledExactlyOnceWith('example');

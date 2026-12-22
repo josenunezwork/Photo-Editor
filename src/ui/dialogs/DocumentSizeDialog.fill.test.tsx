@@ -13,7 +13,7 @@ afterEach(cleanup);
 function renderNewDocument(onFillChange = vi.fn()) {
   render(<TooltipProvider><DocumentSizeDialog actionLabel="Create" dpi={72} fill="white" height={768} includeDpi
     onFillChange={onFillChange} onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn()} onWidthChange={vi.fn()}
-    open setDpi={vi.fn()} title="New Document" width={1024} /></TooltipProvider>);
+    open setDpi={vi.fn()} title="New Canvas" width={1024} /></TooltipProvider>);
 }
 
 it('offers the document fill as the same segmented control as New Layer, not a dropdown', () => {

@@ -124,13 +124,13 @@ describe('the button system', () => {
       }
     });
 
-    it(`${name}: a refused button is flat and dim, yet its words stay readable (2:1 or more)`, () => {
+    it(`${name}: a refused button is flat and dim, yet its words stay readable (3:1 or more)`, () => {
       for (const surface of SURFACES) {
         const host = hex(token(surface));
         const fill = over(token('button-disabled-fill'), host);
         const words = contrast(hex(token('button-disabled-text')), fill);
         expect(contrast(fill, host), `${surface} disabled fill`).toBeLessThan(contrast(over(token('button-fill'), host), host));
-        expect(words, `${surface} disabled words`).toBeGreaterThanOrEqual(2);
+        expect(words, `${surface} disabled words`).toBeGreaterThanOrEqual(3);
         expect(words, `${surface} disabled words`).toBeLessThan(contrast(hex(token('text-secondary')), host));
       }
     });

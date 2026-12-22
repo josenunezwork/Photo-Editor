@@ -824,10 +824,20 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     useEditorStore.setState({ document, activeTool: 'brush', maskForegroundWhite: false,
       activeEditTarget: { kind: 'mask', layerId: document.activeLayerId! } });
     render(<TooltipProvider><ToolOptionsBar /></TooltipProvider>);
-    fireEvent.click(screen.getByRole('button', { name: toolOptionsBarCopy.maskHide }));
-    expect(screen.getByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeTruthy();
+    const chosen = () => within(screen.getByRole('radiogroup', { name: toolOptionsBarCopy.maskPaint }))
+      .getAllByRole('radio').filter((item) => item.getAttribute('aria-checked') === 'true').map((item) => item.textContent);
+    expect(chosen()).toEqual([toolOptionsBarCopy.maskHide]);
+    fireEvent.click(screen.getByRole('radio', { name: toolOptionsBarCopy.maskReveal }));
+    expect(chosen()).toEqual([toolOptionsBarCopy.maskReveal]);
+    expect(useEditorStore.getState().maskForegroundWhite).toBe(true);
+    // Choosing the pressed side again changes nothing.
+    fireEvent.click(screen.getByRole('radio', { name: toolOptionsBarCopy.maskReveal }));
+    expect(useEditorStore.getState().maskForegroundWhite).toBe(true);
+    // On an inverted mask the same white paint hides.
+    act(() => useEditorStore.getState().setLayerMaskProperties(document.activeLayerId!, { inverted: true }));
+    expect(chosen()).toEqual([toolOptionsBarCopy.maskHide]);
     act(() => useEditorStore.getState().setActiveTool('eraser'));
-    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: toolOptionsBarCopy.maskPaint })).toBeNull();
   });
 
   it('names selection-mask painting before brush settings and removes settings that do not apply to a mask stroke', () => {

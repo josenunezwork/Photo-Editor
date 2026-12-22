@@ -43,7 +43,10 @@ it('keeps a layer style number field to its value, its label printed once in the
   const fields = screen.getAllByRole('spinbutton', { name: /^Stroke (Opacity|Width)$/ });
   expect(fields).toHaveLength(2);
   // A visible "Stroke Opacity" beside the field overflowed its 68 px cell and scrolled the Inspector sideways.
-  for (const field of fields) expect(field.closest('.grid')?.children[1]?.textContent).toBe('');
+  for (const field of fields) {
+    expect(field.closest('label')?.textContent ?? '').toBe('');
+    expect(field.closest('[data-layer-style-param]')?.textContent).toMatch(/^(Opacity%|Widthpx)$/);
+  }
 });
 
 it('ends a hover preview once the layout moves its chip out from under a still pointer', () => {

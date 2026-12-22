@@ -7,7 +7,7 @@ describe('createSampleDocumentModel', () => {
   it('builds a layered demo instead of a flat sample image', () => {
     const { document, maskLayers, rasterLayers } = createSampleDocumentModel();
 
-    expect(document.name).toBe('Layered sample project');
+    expect(document.name).toBe('Sample document');
     expect(document.width).toBe(SAMPLE_WIDTH);
     expect(document.height).toBe(SAMPLE_HEIGHT);
     expect(document.layers.map((layer) => layer.name)).toEqual([

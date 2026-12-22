@@ -57,7 +57,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
+import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -136,7 +136,7 @@ import {
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
-import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
@@ -189,6 +189,7 @@ import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/p
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -303,6 +304,7 @@ import { extractedSwatchesToast } from './paletteExtractCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
@@ -441,7 +443,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine, FRAME_CASING } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -624,7 +626,7 @@ interface CircleItReviewMountProps {
   readonly featherRadius: number;
 }
 
-const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'inline');
+const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'corner');
 
 function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
   const { region } = props;
@@ -662,15 +664,16 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
-const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
+const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
 const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
 const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title);
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
+const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
-const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
-const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'inline');
-const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
+const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
+const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
+const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'corner');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -680,7 +683,7 @@ const NotificationCenterLazy = retryableSurface(async () => ({ default: (await i
  * retained AND a committed history target exists. The eager cost in this file
  * is the loader plus one hook read; everything the Guard is lives behind it.
  */
-const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'inline');
+const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'corner');
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
@@ -1897,9 +1900,6 @@ export function CanvasView() {
   const [perfHud, setPerfHud] = useState<OptionalCanvasSurface | null>(null);
   const [perfHudUnavailable, setPerfHudUnavailable] = useState(false);
   const [perfHudAttempt, setPerfHudAttempt] = useState(0);
-  const [cullMode, setCullMode] = useState<OptionalCanvasSurface | null>(null);
-  const [cullModeUnavailable, setCullModeUnavailable] = useState(false);
-  const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
   const previousViewportRef = useRef<ContextViewportSample | null>(null);
@@ -2195,7 +2195,9 @@ export function CanvasView() {
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
   const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || displayedOverlayPreview?.bounds));
-  const busyLabel = workBusyLabel ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
+  const openingLabel = useOpeningDocumentLabel();
+  // The Hub shows its own opening photo.
+  const busyLabel = workBusyLabel ?? (hubOpen ? null : openingLabel) ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
     leaseToken: string;
@@ -2307,15 +2309,6 @@ export function CanvasView() {
     );
     return () => { active = false; };
   }, [perfHud, perfHudAttempt, perfHudUnavailable, showPerfHud]);
-  useEffect(() => {
-    if (!hubOpen || !cullRequest || cullMode || cullModeUnavailable) return;
-    let active = true;
-    void import('@/ui/projects/CullMode').then(
-      (module) => { if (active) setCullMode(() => module.CullMode); },
-      () => { if (active) setCullModeUnavailable(true); },
-    );
-    return () => { active = false; };
-  }, [cullMode, cullModeAttempt, cullModeUnavailable, cullRequest, hubOpen]);
   const inlineTextEditRef = useRef<InlineTextEditState | null>(null);
   const inlineTextVisibilityTargetRef = useRef<InlineTextVisibilityTarget | null>(null);
   const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {
@@ -4408,7 +4401,7 @@ export function CanvasView() {
         [a.x + w / 2, a.y + h],
         [a.x + w, a.y + h],
       ] as const) {
-        context.fillStyle = '#1f1f22';
+        context.fillStyle = inkHandleFill(canvasInk);
         context.strokeStyle = accent;
         context.fillRect(handle[0] - 4, handle[1] - 4, 8, 8);
         context.strokeRect(handle[0] - 4, handle[1] - 4, 8, 8);
@@ -4479,7 +4472,7 @@ export function CanvasView() {
     const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
       const accent = canvasInk.ink;
       const handleFill = (kind: 'corner' | 'edge', index: number) => (
-        drag?.mode === kind && drag.handleIndex === index ? accent : '#1f1f22'
+        drag?.mode === kind && drag.handleIndex === index ? accent : inkHandleFill(canvasInk)
       );
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
@@ -4502,7 +4495,7 @@ export function CanvasView() {
       }
 
       context.closePath();
-      context.strokeStyle = FRAME_CASING;
+      context.strokeStyle = inkCasing(canvasInk, 0.6);
       context.lineWidth = outlineWidth + 2;
       context.stroke();
       context.strokeStyle = accent;
@@ -5804,7 +5797,7 @@ export function CanvasView() {
     const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
 
     if (!command?.enabled) {
-      showToast('New Document setup is still starting. Use File → New to continue.', 'info');
+      showToast('New Canvas setup is still starting. Use File → New Canvas to continue.', 'info');
       return;
     }
 
@@ -9304,7 +9297,7 @@ export function CanvasView() {
       const file = await readImageFileFromClipboard();
 
       if (!file) {
-        showToast('Clipboard does not contain an image.', 'info');
+        showToast(CLIPBOARD_COPY.noImage, 'info');
         return;
       }
 
@@ -10663,7 +10656,7 @@ export function CanvasView() {
       .map(item => getHandleFromDataTransferItem(item));
     void handleCanvasDrop(files, handles);
   }, [handleCanvasDrop]);
-  const dragActive = useWindowFileDrop(handleWindowDrop);
+  const fileDrag = useWindowFileDrop(handleWindowDrop);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
@@ -11244,7 +11237,7 @@ export function CanvasView() {
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
-  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen);
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen, fileDrag);
   const inlineTextLayer = inlineTextEdit
     ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
@@ -11318,7 +11311,6 @@ export function CanvasView() {
     : null;
   const PixelProvenanceInspector = pixelProvenanceInspector;
   const PerfHud = perfHud;
-  const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
   // The strip is an in-flow row above the canvas, and a view that still follows
   // its box re-fits when that box changes. Seating the row with the Crop tool,
@@ -11437,7 +11429,7 @@ export function CanvasView() {
         )
       ) : null}
       {/* On the Hub, its own whole-window overlay says what a drop does. */}
-      {dragActive && !hubOpen ? (
+      {fileDrag && !hubOpen ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
           className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}
@@ -11666,6 +11658,8 @@ export function CanvasView() {
           onTextChange={updateAnnotationText}
           openAnnotationId={openAnnotationId}
           viewport={viewport}
+          // Its own onClose only folds the open note, which would leave a broken overlay in place.
+          onLoadClose={() => useEditorStore.getState().toggleAnnotations()}
         /></Suspense>
       ) : null}
       {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
@@ -12321,9 +12315,16 @@ export function CanvasView() {
           </div>
         </div>
       </Dialog>
+      {fileDrag && !hubOpen ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-3 z-20 rounded-lg border-2 border-dashed border-accent motion-safe:animate-fade-in"
+          data-canvas-drop-outline="true"
+        />
+      ) : null}
     </section>
     {hubOpen ? (
-      <ProjectHub
+      <LazySurfaceBoundary catches="defects" name="Projects" presentation="page"><ProjectHub
         activeTabId={activeDocumentTabId}
         continueTabs={documentTabSummaries}
         documentTabsBusy={documentTabsBusy}
@@ -12353,19 +12354,13 @@ export function CanvasView() {
         recentPreview={recentPreview}
         sampleMeta={emptySampleMeta}
         sampleTourItems={sampleTourItems}
-      />
+      /></LazySurfaceBoundary>
     ) : null}
     {/* Cull shares the Hub's stage and reads its target from the store. */}
     {hubOpen && cullRequest ? (
-      cullModeUnavailable ? (
-        <div className="absolute inset-0 z-40 grid place-items-center bg-canvas p-4" role="status">
-          <div className="max-w-sm rounded border border-warn-border bg-warn-surface p-4 text-[12px] leading-5 text-primary shadow-2xl shadow-black/50">
-            Cull is unavailable offline until it has been opened once.
-            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => { setCullModeUnavailable(false); setCullModeAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
-            <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
-          </div>
-        </div>
-      ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
+      <Suspense fallback={<div aria-live="polite" className="sr-only">Loading Cull…</div>}>
+        <CullMode onLoadClose={() => useLibraryStore.getState().closeCull()} />
+      </Suspense>
     ) : null}
   </>;
 }

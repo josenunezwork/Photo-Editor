@@ -27,7 +27,7 @@ import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } fr
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
-import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
@@ -194,6 +194,7 @@ export function ToolOptionsBar() {
     transformMode: options.transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
+    maskState: maskHintState(activeLayer),
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
@@ -429,12 +430,7 @@ export function ToolOptionsBar() {
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <Tooltip content={toolOptionsBarCopy.maskSwap} letterKeys side="bottom">
-          <button className={GHOST_OPTION_BUTTON_CLASS}
-            onClick={() => useEditorStore.getState().swapColors()} type="button">
-            {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
-          </button>
-        </Tooltip>
+        <MaskPaintToggle black={foregroundColor === '#000000'} inverted={activeLayer?.maskProperties?.inverted === true} />
       ) : null}
 
       {isSelectionTool ? (
@@ -2426,6 +2422,29 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
         {text}
       </div>
     </Tooltip>
+  );
+}
+
+/** Black hides and white reveals, unless the mask is inverted: then the same colours do the opposite. */
+function MaskPaintToggle({ black, inverted }: { black: boolean; inverted: boolean }) {
+  const swatch = (isBlack: boolean) => (
+    <span
+      aria-hidden="true"
+      className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
+    />
+  );
+  return (
+    <div className="shrink-0">
+      <ToggleGroup
+        items={[
+          { icon: swatch(!inverted), label: toolOptionsBarCopy.maskHide, tooltip: toolOptionsBarCopy.maskPaintTooltip('Hide', !inverted), value: 'hide' },
+          { icon: swatch(inverted), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', inverted), value: 'reveal' },
+        ]}
+        label={toolOptionsBarCopy.maskPaint}
+        onValueChange={() => useEditorStore.getState().swapColors()}
+        value={black !== inverted ? 'hide' : 'reveal'}
+      />
+    </div>
   );
 }
 

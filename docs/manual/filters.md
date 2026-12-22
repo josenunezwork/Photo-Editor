@@ -31,18 +31,18 @@ assets; that backup is separate from running the filter.
 | Surface | What it contains |
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
-| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in the Command Palette so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in the Command Palette in Essentials): they produce a map rather than a treatment. |
+| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus (**Dither (Floyd–Steinberg)** stays in Search Commands so **Filter ▸ Stylize ▸ Dither** is the one Dither menu row). **Match Color to Reference…** and **Match Color to Layer Below** sit in **Repair & Detail**, between **Dehaze…** and **Surface Blur…**. **Canny Edges…** and **Normal Map…** close the Pro menu as top-level rows (and stay in Search Commands in Essentials): they produce a map rather than a treatment. |
 | **Edit** menu | **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
 | Adjust → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
-| Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
+| Search Commands (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
 The Filter menu's six category submenus and the Image menu's **Tone** and **Color** submenus are
 generated from the operation registry after deliberately excluding 3D LUT, so their combined 61
 labels match the searchable subset. **Import 3D LUT…** is the only UI path for choosing a new LUT
 asset; saved or duplicated LUT nodes retain their existing document-owned reference. The photo
 actions in the Image menu are a fixed hand-written list, grouped into **Repair & Detail** and
-**Artistic** (with plain-English menu labels, while the Command Palette keeps the algorithm names
+**Artistic** (with plain-English menu labels, and Search Commands keeps the algorithm names
 searchable). Filter-menu items have no keyboard shortcuts; six **Image ▸ Tone / Color** adjustments
 do (**Levels** `Cmd/Ctrl+L`, **Curves** `Cmd/Ctrl+M`, **Invert** `Cmd/Ctrl+I`, **Desaturate**
 `Shift+Cmd/Ctrl+U`, **Hue-Saturation** `Cmd/Ctrl+U`, **Color Balance** `Cmd/Ctrl+B`), and the
@@ -65,7 +65,7 @@ Any of these work:
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
   new **adjustment layer** instead of attaching it to the current layer. If nothing matches you get
   *No matching operations* with a **Clear Search** button.
-- For one of the 61 menu/search operations, use the **Command palette** (`Cmd/Ctrl+K`) and search the
+- For one of the 61 menu/search operations, use **Search Commands** (`Cmd/Ctrl+K`) and search the
   operation name or a synonym. There is no 3D LUT palette command because choosing that asset
   requires the local picker. The palette knows a lot of aliases that the titles do not contain —
   `grayscale` finds **Black & White** and
@@ -298,7 +298,7 @@ Practical consequences:
   was decided.
 - **It runs off the main thread, and you can cancel it.** A centred spinner appears over the
   canvas reading the action's name followed by an ellipsis — for example
-  `Non-local means denoise…` — with a **Cancel** button beside it. The pixel computation happens on
+  `Denoise…` — with a **Cancel** button beside it. The pixel computation happens on
   a background thread, so the tab keeps responding while it runs: the spinner animates, the window
   scrolls, and Cancel takes effect immediately rather than after the work finishes. Cancelling
   leaves the layer exactly as it was and adds nothing to History. Long-running actions are still
@@ -335,7 +335,7 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
 | Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
 | Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
-| Command Palette: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
+| Search Commands: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
 
 ### Analysis and technical
 
@@ -397,7 +397,7 @@ Several names appear in both halves of the catalog. They are different implement
 | --- | --- | --- |
 | A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
 | Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone…** — four rotated process-ink screens with rosette |
-| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Command Palette) — error diffusion onto a 16-colour adaptive palette |
+| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-colour adaptive palette |
 | Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges…** — thinned, connected, hysteresis-linked single-pixel contours |
 | Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-colour palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
 | Contrast lift | (**Image ▸ Auto Levels** / **Auto Contrast**, which append an editable Levels node) | **Image ▸ Repair & Detail ▸ Equalize** — global CDF remap; **Image ▸ Repair & Detail ▸ Local Contrast…** — per-tile, contrast-limited |
@@ -538,8 +538,8 @@ photo action never reports success it has not proven.
 Two more things worth knowing:
 
 - **Success toasts are specific.** Each action confirms with its own wording — `Dehaze applied`,
-  `Denoise applied`, `Retinex (MSRCR) applied`, `Painterly (anisotropic Kuwahara) applied`,
-  `Adaptive contrast applied`, `Histogram equalization applied`, `Quantized to a 16-color palette`,
+  `Denoise applied`, `Lighting evened out`, `Painterly applied`,
+  `Local contrast applied`, `Histogram equalization applied`, `Colors reduced`,
   `Content-aware fill applied`, and so on. If you did not see a toast, the action did not run.
 - **The spinner is not a stalled tab.** The busy overlay is `aria-live="polite"` and announces the
   running action's name, and its **Cancel** button stops the work rather than waiting for it. The

@@ -4,9 +4,9 @@ import { dialogCloseMeta } from './dialogMeta';
 
 describe('dialogCloseMeta', () => {
   it('names the dialog being closed', () => {
-    expect(dialogCloseMeta('New Document')).toEqual({
-      ariaLabel: 'Close New Document dialog',
-      tooltip: 'Close New Document (Esc)',
+    expect(dialogCloseMeta('New Canvas')).toEqual({
+      ariaLabel: 'Close New Canvas dialog',
+      tooltip: 'Close New Canvas (Esc)',
     });
   });
 

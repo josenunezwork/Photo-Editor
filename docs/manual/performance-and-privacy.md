@@ -79,10 +79,10 @@ Committing a stroke bumps the document revision, so there is one full recomposit
 
 ## The Performance HUD
 
-**View ▸ Performance HUD** (Pro menu; Command Palette in Essentials) is a checkable toggle that
+**View ▸ Performance HUD** (Pro menu; Search Commands in Essentials) is a checkable toggle that
 opens an opt-in overlay in the top-left of the canvas. There is no keyboard shortcut for it.
 
-From the command palette (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
+From Search Commands (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the query
 `benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
 `profiler`, and `overlay`.
 
@@ -142,7 +142,7 @@ measured in Chrome on a recent MacBook. That is one machine. Run it on yours.
 - **Pro status bar** shows `Mem` with the estimated document memory, but only on very wide windows
   (1760 px and up). Its tooltip reads "Approximate document memory … including layer pixels,
   masks, selections, and undo history".
-- **Window ▸ Copy Workspace Summary** (Pro menu; Command Palette in Essentials) includes a `Performance HUD:` line with its visibility.
+- **Window ▸ Copy Workspace Summary** (Pro menu; Search Commands in Essentials) includes a `Performance HUD:` line with its visibility.
 - **Reset Workspace** turns the HUD off again, along with restoring the rest of the layout state.
 
 ---
@@ -194,7 +194,7 @@ same numbers.
 
 Gestures that grow a document's durable GPU footprint are checked *before* their first GPU
 allocation, not after. The guarded entry points are **Scale Image**, **Content-Aware Scale**,
-**Canvas Size**, **New Document**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
+**Canvas Size**, **New Canvas**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
 placing an image into an open document.
 
 If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
@@ -368,7 +368,7 @@ and Pro) and stays until protection returns:
 
 | Badge | Tooltip |
 | --- | --- |
-| **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
+| **Not protected** | This browser is blocking storage, often because the window is private, so work can’t be restored after a crash — save the project to keep your work |
 | **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
 | **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
@@ -456,7 +456,7 @@ The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed wo
 of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
 against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
 
-> A new version of GIMPshop Web is available.  **[Reload]** **[Later]**
+> A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.  **[Reload]** **[Later]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button.
 **Later** puts the notice away for the rest of this browser session without reloading — the update
@@ -674,7 +674,7 @@ Library snapshot." It never does this silently.
 
 | Task | Where |
 | --- | --- |
-| Show/hide the performance overlay | **View ▸ Performance HUD** (Pro menu; Command Palette in Essentials; no shortcut) |
+| Show/hide the performance overlay | **View ▸ Performance HUD** (Pro menu; Search Commands in Essentials; no shortcut) |
 | Find it from the palette | `Cmd/Ctrl+K` → **Benchmark** chip, or type `fps`, `frame timing`, `profiler` |
 | Measure true composite throughput | HUD ▸ **Run benchmark (60×)** |
 | Copy a benchmark for a report | The copy icon beside the result |

@@ -6,7 +6,7 @@ export const PROJECT_METHOD_GROUP_DECISION_COPY = {
   original: (count: number) => `Use the Originals (${count})`,
   omit: (count: number) => `Leave Out (${count})`,
   originalEffect: (count: number) => `Keep ${photos(count)} unedited. ${count === 1
-    ? 'This photo was flagged' : 'These photos were flagged'} by the Look’s checks.`,
+    ? 'This photo was flagged' : 'These photos were flagged'} by the look’s checks.`,
   omitEffect: (count: number) => `Leave ${photos(count)} out of the result. They stay in the project.`,
   saving: 'Saving…',
   savingStatus: (count: number) => `Saving the decision for ${photos(count)}…`,
@@ -16,7 +16,7 @@ export const PROJECT_METHOD_GROUP_DECISION_COPY = {
   resolved: (count: number) => `Resolved (${count})`,
   unedited: 'Unedited original',
   leftOut: 'Left out',
-  notCurrent: (count: number) => `${photos(count)} still ${count === 1 ? 'needs' : 'need'} a check. These photos could not be checked against the Look.`,
+  notCurrent: (count: number) => `${photos(count)} still ${count === 1 ? 'needs' : 'need'} a check. These photos could not be checked against the look.`,
   stale: 'The photos in this group changed. Close this confirmation and review the group again.',
   storage: 'The decision could not be saved on this device. Try again.',
   unreadable: 'Saved decisions could not be read on this device.',

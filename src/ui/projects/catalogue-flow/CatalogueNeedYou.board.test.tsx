@@ -70,6 +70,6 @@ it('with no live group, says what the record holds about the run\'s last send, r
   mount();
   await waitFor(() => expect(board()).not.toBeNull());
   expect(board()!.dataset.groupEngineBoard).toBe('last-send');
-  expect(board()!.textContent).toBe(GROUP_ENGINE_BOARD_COPY.lastSend(3, groupEngineSendDate(lastSend.value.at), 240_000));
+  expect(board()!.querySelector('[role="status"]')?.textContent).toBe(GROUP_ENGINE_BOARD_COPY.lastSend(3, groupEngineSendDate(lastSend.value.at), 240_000));
   expect(lastSend.calls[0]).toEqual([project, JOB]);
 });

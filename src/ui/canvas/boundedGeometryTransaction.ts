@@ -15,7 +15,8 @@ import {
 } from '@/engine/documentGeometryResources';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
-import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -79,7 +80,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     + (host.plan.selectionPlan?.outputBytes ?? 0) + host.plan.outputSize.w * host.plan.outputSize.h * 16;
   const budget = geometryDeviceBudgetBytes();
   if (!Number.isSafeInteger(predicted) || predicted > budget) {
-    host.toast(geometryEditMemoryMessage(formatBytes(predicted), formatBytes(budget)), 'error'); return;
+    host.toast(geometryEditMemoryMessage(...byteSizeAndLimit(predicted, budget)), 'error'); return;
   }
   const adapter = await host.runtime.prepareBoundedDocumentGeometry();
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()

@@ -224,7 +224,7 @@ const LayeredExportDialog = retryableSurface(async () => ({ default: (await impo
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
-const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Command Palette');
+const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands');
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch');
 const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator');
 
@@ -257,7 +257,7 @@ const prefetchMenuBarDialogs = (): void => {
     window.setTimeout(warm, 300);
   }
 };
-const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Document');
+const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas');
 const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer');
 const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group');
 const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
@@ -2193,12 +2193,12 @@ export function MenuBar() {
       .then(() => {
         if (generation !== handoffCopyGenerationRef.current) return;
         setHandoffFallbackText(null);
-        actions?.showToast('Copied editor handoff pack.', 'success');
+        actions?.showToast('Copied the full editor report.', 'success');
       })
       .catch((error: unknown) => {
         if (generation !== handoffCopyGenerationRef.current) return;
         setHandoffFallbackText(text);
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy editor handoff pack.'), 'error');
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy the full editor report.'), 'error');
       });
   }, [actions]);
   const saveEditorHandoffText = useCallback((text: string) => {
@@ -2208,7 +2208,7 @@ export function MenuBar() {
 
     const state = useEditorStore.getState();
     saveTextFile(editorHandoffDownloadFilename(state.document?.name ?? null), text);
-    actions?.showToast('Saved editor handoff text file', 'success');
+    actions?.showToast('Saved the full editor report', 'success');
   }, [actions]);
   const copyEditorHandoffPack = useCallback(() => {
     const state = useEditorStore.getState();
@@ -2253,25 +2253,25 @@ export function MenuBar() {
   const copyAutomationRecipePack = useCallback(() => {
     void automationRecipePackText()
       .then((text) => copyTextToClipboard(text))
-      .then(() => actions?.showToast('Copied automation recipe pack', 'success'))
+      .then(() => actions?.showToast('Copied recipes', 'success'))
       .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy automation recipe pack.'), 'error');
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy recipes.'), 'error');
       });
   }, [actions, automationRecipePackText]);
   const copyLlmAutomationPrompt = useCallback(() => {
     void importAutomationRecipes()
       .then(({ AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt }) =>
         copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2)))
-      .then(() => actions?.showToast('Copied LLM automation prompt', 'success'))
+      .then(() => actions?.showToast('Copied AI prompt', 'success'))
       .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy LLM automation prompt.'), 'error');
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy AI prompt.'), 'error');
       });
   }, [actions]);
   const downloadAutomationRecipePack = useCallback(() => {
     void automationRecipePackText()
       .then((text) => {
         saveTextFile('gimpshop-automation-recipes.json', text);
-        actions?.showToast('Downloaded automation recipe pack', 'success');
+        actions?.showToast('Downloaded recipes', 'success');
       })
       .catch(() => {
         actions?.showToast(EDITOR_ERROR.downloadRecipes, 'error');
@@ -4955,7 +4955,7 @@ export function MenuBar() {
             onWidthChange={setNewWidth}
             open={newDialogOpen}
             setDpi={setNewDpi}
-            title="New Document"
+            title="New Canvas"
             width={newWidth}
             dpi={newDpi}
           />
@@ -5156,6 +5156,7 @@ export function MenuBar() {
               actions && ownsSaveAsDestination() ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
             open={saveAsVisitIsCurrent}
             projectCopy={projectLinked || !!detachedProjectName}
+            replacesOpenedFile={hasOpenedProjectFile}
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />

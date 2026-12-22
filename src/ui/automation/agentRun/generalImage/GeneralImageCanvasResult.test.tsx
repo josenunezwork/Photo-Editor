@@ -1055,7 +1055,7 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(COPY.pillTiming(42_000, COPY.expectedMinutes(2)).replaceAll('\u00a0', ' ')).toBe('0:42 of about 2 min');
     expect(COPY.pillTiming(34_000, COPY.expectedSeconds(40)).replaceAll('\u00a0', ' ')).toBe('0:34 of about 40 s');
     expect(COPY.pillTiming(42_000, 'usually a few minutes')).toBe('0:42 · usually a few minutes');
-    expect(COPY.stageTiming({ preparation: 34_000, checking: 65_000, waiting: 0 })).toBe('Planning + editing 0:34 · Checking 1:05');
+    expect(COPY.stageTiming({ preparation: 34_000, checking: 65_000, waiting: 0 })).toBe('Planning + editing 34 s · Checking 1 min 5 s');
     expect(Object.values(COPY.photoStep)).toEqual(['Reading', 'Planning', 'Drafting', 'Checking']);
     expect(COPY.photoStepRefining).toBe('Refining');
   });

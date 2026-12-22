@@ -47,8 +47,8 @@ describe('layerStylePresetButtonMeta', () => {
     }
 
     expect(layerStylePresetButtonMeta(preset)).toEqual({
-      ariaLabel: 'Apply Soft Shadow layer effects preset, 1 editable layer effect',
-      tooltip: 'Apply Soft Shadow - appends 1 editable layer effect to the active layer',
+      ariaLabel: 'Apply Soft Shadow style preset, 1 layer style',
+      tooltip: 'Add 1 layer style to this layer',
     });
   });
 
@@ -59,8 +59,8 @@ describe('layerStylePresetButtonMeta', () => {
     }
 
     expect(layerStylePresetButtonMeta(preset)).toEqual({
-      ariaLabel: 'Apply Frosted Glass layer effects preset, 3 editable layer effects',
-      tooltip: 'Apply Frosted Glass - appends 3 editable layer effects to the active layer',
+      ariaLabel: 'Apply Frosted Glass style preset, 3 layer styles',
+      tooltip: 'Add 3 layer styles to this layer',
     });
   });
 
@@ -135,8 +135,8 @@ describe('layer style add option helpers', () => {
     expect(layerStyleSearchEmptyState('   ')).toBeNull();
     expect(layerStyleSearchEmptyState('  chrome  ')).toEqual({
       actionLabel: 'Clear Search',
-      body: 'No layer effects match “chrome”. Clear Search to show every style effect.',
-      title: 'No matching effects',
+      body: 'No layer styles match “chrome”. Clear Search to show them all.',
+      title: 'No matching layer styles',
     });
   });
 
@@ -191,29 +191,29 @@ describe('layerStyleMetaText', () => {
     expect(layerStyleMetaText(gradientOverlay)).toBe('85% · -35°');
   });
 
-  it('makes disabled styles explicit', () => {
+  it('calls a hidden style Hidden, as the Adjust rows do', () => {
     const style = createLayerStyle('outer-glow');
     style.enabled = false;
     style.params.size = 18;
 
-    expect(layerStyleMetaText(style)).toBe('60% · 18 px size · Disabled');
+    expect(layerStyleMetaText(style)).toBe('60% · 18 px size · Hidden');
   });
 });
 
 describe('layerStylePresetSaveMeta', () => {
   it('explains why empty layer-effect stacks cannot be saved', () => {
     expect(layerStylePresetSaveMeta(0)).toEqual({
-      ariaLabel: 'Add a layer effect before saving an FX preset',
+      ariaLabel: 'Add a layer style before saving a style preset',
       disabled: true,
-      tooltip: 'Add a layer effect before saving a reusable FX preset',
+      tooltip: 'Add a layer style before saving a style preset',
     });
   });
 
   it('describes saving a populated layer-effect stack', () => {
     expect(layerStylePresetSaveMeta(2)).toEqual({
-      ariaLabel: 'Save 2 layer effects as an FX preset',
+      ariaLabel: 'Save 2 layer styles as a style preset',
       disabled: false,
-      tooltip: 'Save 2 layer effects from this layer as a reusable FX preset',
+      tooltip: 'Save 2 layer styles as a style preset',
     });
   });
 });
@@ -256,8 +256,8 @@ describe('filterLayerStylePresets', () => {
     expect(layerStylePresetSearchEmptyState('   ')).toBeNull();
     expect(layerStylePresetSearchEmptyState('  pearl  ')).toEqual({
       actionLabel: 'Clear Search',
-      body: 'No layer effects presets match “pearl”. Clear Search to show every FX preset.',
-      title: 'No matching FX presets',
+      body: 'No style presets match “pearl”. Clear Search to show them all.',
+      title: 'No matching style presets',
     });
   });
 });
@@ -266,36 +266,36 @@ describe('layerStyleStackToggleMeta', () => {
   it('explains the disabled no-layer-effects state', () => {
     expect(layerStyleStackToggleMeta('Card', 0, 0)).toEqual({
       active: false,
-      ariaLabel: 'No layer effects to bypass on Card',
+      ariaLabel: 'No layer styles to hide on Card',
       nextEnabled: true,
-      tooltip: 'No layer effects to bypass on Card',
+      tooltip: 'No layer styles to hide on Card',
     });
   });
 
-  it('describes bypassing all enabled layer effects', () => {
+  it('offers to hide a fully shown stack', () => {
     expect(layerStyleStackToggleMeta('Card', 3, 3)).toEqual({
       active: false,
-      ariaLabel: 'Bypass 3 layer effects on Card',
+      ariaLabel: 'Hide 3 layer styles on Card',
       nextEnabled: false,
-      tooltip: 'Bypass all 3 layer effects on Card',
+      tooltip: 'Hide all 3 layer styles on Card',
     });
   });
 
-  it('describes enabling a fully bypassed layer-effect stack', () => {
+  it('offers to show a fully hidden stack', () => {
     expect(layerStyleStackToggleMeta('Card', 1, 0)).toEqual({
       active: true,
-      ariaLabel: 'Enable 1 layer effect on Card',
+      ariaLabel: 'Show 1 layer style on Card',
       nextEnabled: true,
-      tooltip: 'Enable all 1 layer effect on Card',
+      tooltip: 'Show 1 layer style on Card',
     });
   });
 
-  it('describes enabling only disabled layer effects in a mixed stack', () => {
+  it('offers to show only the hidden styles in a mixed stack', () => {
     expect(layerStyleStackToggleMeta('Card', 5, 2)).toEqual({
       active: true,
-      ariaLabel: 'Enable 3 layer effects on Card',
+      ariaLabel: 'Show 3 layer styles on Card',
       nextEnabled: true,
-      tooltip: 'Enable 3 layer effects on Card',
+      tooltip: 'Show 3 layer styles on Card',
     });
   });
 });

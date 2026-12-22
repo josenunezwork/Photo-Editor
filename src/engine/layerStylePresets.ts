@@ -12,7 +12,7 @@ export interface LayerStylePresetButtonMeta {
 }
 
 function styleCountLabel(count: number): string {
-  return count.toString() + ' editable layer ' + (count === 1 ? 'effect' : 'effects');
+  return count.toString() + ' layer ' + (count === 1 ? 'style' : 'styles');
 }
 
 export function layerStylePresetButtonMeta(
@@ -21,8 +21,8 @@ export function layerStylePresetButtonMeta(
   const count = styleCountLabel(preset.styles.length);
 
   return {
-    ariaLabel: 'Apply ' + preset.label + ' layer effects preset, ' + count,
-    tooltip: 'Apply ' + preset.label + ' - appends ' + count + ' to the active layer',
+    ariaLabel: 'Apply ' + preset.label + ' style preset, ' + count,
+    tooltip: 'Add ' + count + ' to this layer',
   };
 }
 

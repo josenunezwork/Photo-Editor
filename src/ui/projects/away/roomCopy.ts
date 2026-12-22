@@ -1,5 +1,4 @@
-const MIB = 1024 ** 2;
-const GIB = 1024 ** 3;
+import { byteSizeText } from '@/lib/shell/byteFormat';
 
 function formatCount(count: number): string {
   const safe = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -11,12 +10,9 @@ function counted(count: number, singular: string, plural: string): string {
   return `${formatCount(safe)} ${safe === 1 ? singular : plural}`;
 }
 
-/** Binary GB with one decimal (or MB below 0.1 GB), matching projectMethodCopy.ts. */
+/** The same units as the storage-limit reason and the Free button, so the three agree on a size. */
 export function formatRoomBytes(bytes: number): string {
-  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-  if (safe === 0) return '0 MB';
-  const gigabytes = safe / GIB;
-  return gigabytes >= 0.1 ? `${gigabytes.toFixed(1)} GB` : `${Math.max(1, Math.round(safe / MIB))} MB`;
+  return byteSizeText(bytes);
 }
 
 /**

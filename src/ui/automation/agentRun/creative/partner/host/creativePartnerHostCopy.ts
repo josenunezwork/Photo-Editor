@@ -16,7 +16,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   model: 'Use a Model',
   provider: 'Model Provider',
   providerModel: (provider: string, model: string) => `${provider} · ${model}`,
-  modelUnavailable: 'Models need the desktop app or the local engine.',
+  modelUnavailable: 'Models need the desktop app or the image engine.',
   modelReviewFirst: 'Review the photo, words, and provider before starting model work.',
   sharingPreparing: 'Preparing the sharing review on this device…',
   originalImage: 'Original photo',

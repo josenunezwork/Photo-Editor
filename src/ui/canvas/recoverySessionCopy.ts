@@ -4,6 +4,7 @@
  * promise recovery copy cleanup. See sessionRecovery's conditional deletion.
  */
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { NO_TIME } from '@/lib/shell/timeFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
 
 /** `1 recovery copy` / `2 recovery copies`: the one noun a person reads for this thing. */
@@ -177,7 +178,7 @@ const RESTORE_NOTE = 'Restore opens it in the editor; undo history starts empty.
 
 export const RECOVERY_STARTUP_NOTICE_COPY = {
   waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
-  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}. ${RESTORE_NOTE}`
+  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age === NO_TIME ? 'an earlier session' : age}. ${RESTORE_NOTE}`
     + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
   /**
    * The sentence the single-copy message ends with. The Hub's banner shows the message without it

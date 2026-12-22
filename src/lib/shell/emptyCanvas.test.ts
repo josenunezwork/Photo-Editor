@@ -16,7 +16,7 @@ const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };
 describe('emptyCanvasActionMeta', () => {
   it('routes the primary new-canvas card through full document setup', () => {
     expect(emptyCanvasActionMeta('new')).toEqual({
-      ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
+      ariaLabel: 'Open New Canvas setup to choose canvas size, DPI, and fill',
       label: 'New Canvas…',
       subtitle: 'Choose size, DPI, and fill',
       tooltip: 'Choose the size, DPI and fill',
@@ -31,10 +31,10 @@ describe('emptyCanvasActionMeta', () => {
       tooltip: 'Pick an image or .gimpshop project from disk',
     });
     expect(emptyCanvasActionMeta('paste')).toEqual({
-      ariaLabel: 'Paste an image from the clipboard',
-      label: 'Paste Image',
-      subtitle: 'Clipboard image',
-      tooltip: 'Open the image on your clipboard',
+      ariaLabel: 'Paste Photo from the clipboard',
+      label: 'Paste Photo',
+      subtitle: 'Clipboard photo',
+      tooltip: 'Open the photo on your clipboard',
     });
   });
 
@@ -115,6 +115,15 @@ describe('emptyCanvasDropOverlayMeta', () => {
       label: FILE_DROP_OVERLAY_LABELS.place,
     });
     expect(meta.label).toBe('Drop image to place as layer, project to open');
+  });
+
+  it('says the one thing this drop will do when the held files show it', () => {
+    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/png' }).label).toBe('Drop to place as a layer');
+    expect(emptyCanvasDropOverlayMeta(true, { count: 3, type: '' }).label).toBe('Drop to open 3 files in tabs');
+    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/png' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
+    // A folder or project shows no type, and a Photoshop file is never one layer.
+    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
+    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/vnd.adobe.photoshop' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
   });
 });
 

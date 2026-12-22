@@ -7,6 +7,7 @@ import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
@@ -132,8 +133,9 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {(progress && !exportProgressShown) || (!compact && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
-      className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'}>{statusLine}</p> : null}
+    {(progress && !exportProgressShown) || (!compact && (progress || result)) ? <ProgressStatus
+      className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'} phase={progress ? 'working' : null} text={statusLine ?? ''}
+      done={progress?.done} total={progress?.total} /> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div aria-live="polite" aria-atomic="true" className="min-w-0">
@@ -214,7 +216,8 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
         <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind === 'folder' ? 'handle' : target.sourceKind]}</>} />
       </details> : null}
-      <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
+      <ProgressStatus className="mt-2 text-[11px] text-secondary" phase={progress ? 'removing' : null}
+        text={progress ? COPY.progress(progress.done, progress.total) : ''} done={progress?.done} total={progress?.total} />
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         {busy && onStop ? (
           <button

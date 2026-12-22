@@ -36,6 +36,7 @@ import type { AskAgainOutcome } from '@/ui/projects/remember/rememberCopy';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
 import { useLastGroupSend } from '@/ui/projects/group-engine/useLastGroupSend';
 import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 /** How long "All checked" stays for an Undo before the strip goes. */
@@ -53,7 +54,7 @@ const reducedMotion = () => {
 /** One short, direct-action motion on an element: nothing under reduced motion or where animations are missing. */
 export function playCheckMotion(element: Element | null, keyframes: Keyframe[], duration: number): boolean {
   if (!element || typeof element.animate !== 'function' || reducedMotion()) return false;
-  element.animate(keyframes, { duration, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  element.animate(keyframes, { duration, easing: MOTION_EASE.out });
   return true;
 }
 /** How the next photo arrives: Use the original slides in from the right (the last one went left), Leave out lifts up, anything else fades. */
@@ -88,7 +89,7 @@ export function playCardDeparture(card: HTMLElement | null, host: HTMLElement | 
   Object.assign(ghost.style, { position: 'absolute', left: '0px', top: '0px', width: `${String(at.width)}px`, height: `${String(at.height)}px`, pointerEvents: 'none' });
   host.append(ghost);
   const remove = () => { ghost.remove(); };
-  const run = ghost.animate(CARD_DEPARTURE_KEYFRAMES[kind], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+  const run = ghost.animate(CARD_DEPARTURE_KEYFRAMES[kind], { duration: MOTION_MS.swap, easing: MOTION_EASE.in, fill: 'forwards' });
   run?.addEventListener?.('finish', remove);
   run?.addEventListener?.('cancel', remove);
   window.setTimeout(remove, 600);
@@ -107,7 +108,7 @@ export const FlagGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph=
 /** "n of N" as a pager: a dot per photo with the current one a pill, or a mini bar past twelve photos. Decoration only. */
 export function CheckPager({ index, total }: { readonly index: number; readonly total: number }) {
   if (total < 2) return null;
-  const ease = { transition: 'width 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms' };
+  const ease = { transition: 'width var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out)' };
   if (total > PAGER_MAX_DOTS) {
     return <span aria-hidden="true" className="relative h-1 w-20 shrink-0 overflow-hidden rounded-full text-secondary" data-catalogue-check-pager="bar">
       <span className="absolute inset-0 bg-current opacity-30" />
