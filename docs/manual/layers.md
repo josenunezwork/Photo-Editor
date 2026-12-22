@@ -270,6 +270,9 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
   the row's height.
 - In the space under the last row — the layer drops at the bottom of the stack.
 
+**Hold Alt/Option** as you drop to leave the layer where it is and put a copy at the line instead; the
+line then carries a plus. The copy, or copies of the whole selection, is one History step.
+
 A drag can also end on three footer buttons, which light up under it and do what a click does:
 **Duplicate**, the folder (**Group**), and the trash, which asks before it deletes.
 
@@ -1113,6 +1116,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
+| Duplicate a layer where you drop it | **Alt/Option-drag** its row |
 | Search Commands | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,

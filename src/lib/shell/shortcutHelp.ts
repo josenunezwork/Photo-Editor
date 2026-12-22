@@ -222,6 +222,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
       { action: 'Layer alpha to selection (replace / add / subtract / intersect)', shortcut: LAYER_ALPHA_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
     ],
   },
   {

@@ -54,9 +54,10 @@ function pointer(type: 'pointerdown' | 'pointermove' | 'pointerup', target: Wind
   fireEvent(target, event);
 }
 
-function drag(type: 'dragOver' | 'drop', target: HTMLElement, dataTransfer: DataTransfer, clientY = 0) {
+function drag(type: 'dragOver' | 'drop', target: HTMLElement, dataTransfer: DataTransfer, clientY = 0, altKey = false) {
   const event = createEvent[type](target, { dataTransfer });
   Object.defineProperty(event, 'clientY', { value: clientY });
+  Object.defineProperty(event, 'altKey', { value: altKey });
   fireEvent(target, event);
 }
 
@@ -122,6 +123,45 @@ it('drops below the last row at the bottom of the stack', () => {
   expect(row('A').querySelector('[data-layer-drop-indicator="below"]')).not.toBeNull();
   drag('drop', panel, data, 3 * ROW + 12);
   expect(names()).toEqual(['C', 'A', 'B']);
+});
+
+it('Alt puts a copy where the row is dropped, in one History step, and marks the line with a plus', () => {
+  openStack([raster('A'), raster('B'), raster('C')], 'C');
+  const data = transfer();
+  fireEvent.dragStart(row('C'), { dataTransfer: data });
+  expect(data.effectAllowed).toBe('copyMove');
+  const plus = () => document.querySelector('[data-layer-drop-copy]');
+  drag('dragOver', row('A'), data, 3 * ROW - 2);
+  expect(plus()).toBeNull();
+  drag('dragOver', row('A'), data, 3 * ROW - 2, true);
+  expect(row('A').contains(plus())).toBe(true);
+  expect(data.dropEffect).toBe('copy');
+  drag('drop', row('A'), data, 3 * ROW - 2, true);
+  expect(names()).toEqual(['C copy', 'A', 'B', 'C']);
+  expect(undoLabels()).toHaveLength(1);
+  expect(layer('C copy').id).toBe(useEditorStore.getState().activeLayerId);
+  act(() => useEditorStore.getState().undo());
+  expect(names()).toEqual(['A', 'B', 'C']);
+});
+
+it('Alt copies a group with its layers beside its own row, and into another group', () => {
+  const groups = ['G1', 'G2'].map((name) => createGroupLayer({ height: 32, id: name, name, width: 32 }));
+  openStack([raster('A', { parentId: 'G1' }), groups[0]!, groups[1]!], 'G1');
+  const altDrop = (target: string, clientY: number) => {
+    const data = transfer();
+    fireEvent.dragStart(row('G1'), { dataTransfer: data });
+    drag('dragOver', row(target), data, clientY, true);
+    drag('drop', row(target), data, clientY, true);
+  };
+  // Rows: G2, G1, A. The middle of a group's own row is above or below it, never inside it.
+  altDrop('G1', ROW + 18);
+  const copy = layer('G1 copy');
+  expect(copy.parentId).toBeNull();
+  expect(names().filter((name) => name === 'A')).toHaveLength(2);
+  expect(useEditorStore.getState().document!.layers.some((entry) => entry.name === 'A' && entry.parentId === copy.id)).toBe(true);
+  act(() => useEditorStore.getState().undo());
+  altDrop('G2', 20);
+  expect(layer('G1 copy').parentId).toBe('G2');
 });
 
 it('duplicates or groups layers dropped on those footer buttons, and asks before deleting', async () => {

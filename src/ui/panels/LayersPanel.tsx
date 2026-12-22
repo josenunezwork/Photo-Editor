@@ -1364,10 +1364,10 @@ export function LayersPanel() {
     moveNoticeWitnessRef.current = notice === null ? null : captureLayerMoveNoticeWitness(useEditorStore.getState());
     setMoveNotice(notice);
   }, []);
-  const { draggingLayerIds, dropIndicator, dragFeedback, dropAction, startLayerDrag, overLayerDrag, dropLayerDrag,
+  const { draggingLayerIds, dropIndicator, dropCopies, dragFeedback, dropAction, startLayerDrag, overLayerDrag, dropLayerDrag,
     overLayerListEnd, dropLayerListEnd, overLayerDropAction, dropOnLayerAction, retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
     document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
-    publishLayerDragNotice, reorderLayer,
+    publishLayerDragNotice, reorderLayer, (targetId, position) => useEditorStore.getState().duplicateActiveLayer({ dropAt: { targetId, position } }),
   );
   const dropLineRowId = dropIndicator
     ? layerDropLineRowId(layers, layerTreeIndex, dropIndicator.layerId, dropIndicator.position) : null;
@@ -2657,7 +2657,7 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   const hoverText = dragFeedback || clipLine?.text || '';
-  const quietNotice = !hoverText && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled);
+  const quietNotice = !hoverText && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated);
   const showTopStripAdjustmentScope = activeLayer?.type === 'adjustment' && selectedLayerIds.length === 1;
 
   return (
@@ -2963,6 +2963,7 @@ export function LayersPanel() {
                   clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
                   depth={layerRowDepth(layerTreeIndex, layer.id)}
                   dragging={draggingLayerIds.includes(layer.id)}
+                  dropCopies={dropLineRowId === layer.id && dropCopies}
                   dropDepth={dropLineRowId === layer.id && dropIndicator ? layerRowDepth(layerTreeIndex, dropIndicator.layerId) : 0}
                   dropIndicator={dropLineRowId === layer.id && dropIndicator ? dropIndicator.position : clipLine?.layerId === layer.id ? 'below' : null}
                   focusable={layer.id === focusableLayerId}
@@ -3625,6 +3626,8 @@ interface LayerRowProps {
   dragging: boolean;
   /** Depth the dropped layer will have, for the line's start; 0 while no line is drawn here. */
   dropDepth: number;
+  /** The drop makes a copy (Alt), so the line or ring carries a plus. */
+  dropCopies: boolean;
   dropIndicator: LayerDropPosition | null;
   /** The visibility an eye being dragged across this row will give it, else null. */
   eyePreview: boolean | null;
@@ -3680,6 +3683,7 @@ const LayerRow = memo(function LayerRow({
   clippingBaseName,
   depth,
   dragging,
+  dropCopies,
   dropDepth,
   dropIndicator,
   eyePreview,
@@ -3823,7 +3827,13 @@ const LayerRow = memo(function LayerRow({
               )}
               // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
               style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
-            />
+            >
+              {dropCopies ? (
+                <span className="absolute right-2 top-1/2 z-20 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full bg-accent text-on-accent" data-layer-drop-copy="">
+                  <Plus aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
+                </span>
+              ) : null}
+            </span>
           ) : null}
           <span className="grid place-items-center" role="gridcell">
             <Tooltip content={batchVisibilityMeta.tooltip} side="left">

@@ -106,6 +106,8 @@ export interface DuplicateLayerOptions {
   name?: string;
   /** Layer via Copy: with a selection on one raster layer, copy only the selected pixels. */
   fromSelection?: boolean;
+  /** Put the copies here, as a drop would, instead of above their sources. */
+  dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
 }
 
 export interface PickedColorReadout {
