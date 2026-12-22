@@ -1511,6 +1511,34 @@ export function rectMeasurementPlacement(
   };
 }
 
+/** Clear space around a rotate handle that the size chip may not enter. */
+const HANDLE_CLEARANCE = 8;
+
+/** `rectMeasurementPlacement`, moved to the middle of an edge when the corner seat would sit on a rotate handle. */
+export function transformMeasurementPlacement(
+  anchor: { readonly x: number; readonly y: number },
+  size: RectMeasurementBox,
+  box: RectMeasurementBox,
+  canvasSize: RectMeasurementBox,
+  handles: readonly LocalPoint[],
+): { x: number; y: number } {
+  const corner = rectMeasurementPlacement(anchor, size, box, canvasSize);
+  const middle = anchor.x + (size.width - box.width) / 2;
+  const seats = [
+    corner,
+    { x: middle, y: anchor.y + size.height + 12 },
+    { x: middle, y: anchor.y - box.height - 12 },
+    { x: middle, y: anchor.y + size.height - box.height - 12 },
+  ];
+  return seats.find(({ x, y }) => (
+    x >= 8 && y >= 8 && x + box.width <= canvasSize.width - 8 && y + box.height <= canvasSize.height - 8
+    && !handles.some((handle) => (
+      handle.x > x - HANDLE_CLEARANCE && handle.x < x + box.width + HANDLE_CLEARANCE
+      && handle.y > y - HANDLE_CLEARANCE && handle.y < y + box.height + HANDLE_CLEARANCE
+    ))
+  )) ?? corner;
+}
+
 /**
  * The Free Transform "W x H" chip for a quad: it reads the quad's own side
  * lengths (what the Transform fields show) and is seated off the bounding box
@@ -4409,7 +4437,7 @@ export function CanvasView() {
       }
     };
 
-    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect) => {
+    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect, quad: TransformCorners | null = null) => {
       if (size.w < 1 || size.h < 1) {
         return;
       }
@@ -4425,7 +4453,10 @@ export function CanvasView() {
       context.textBaseline = 'middle';
 
       const width = Math.ceil(context.measureText(label).width) + padX * 2;
-      const { x, y } = rectMeasurementPlacement(a, { height: h, width: w }, { height, width }, canvasSize);
+      const { x, y } = transformMeasurementPlacement(
+        a, { height: h, width: w }, { height, width }, canvasSize,
+        quad ? transformRotateHandles(quad, viewport.zoom).map(toScreen) : [],
+      );
 
       context.setLineDash([]);
       context.fillStyle = 'rgba(31,31,34,0.94)';
@@ -5164,13 +5195,14 @@ export function CanvasView() {
 
         // Live quad drags carry their corners; a legacy box-scale or rotate drag
         // is described by its rect plus the scalar angle.
-        drawTransformQuad(corners ?? transformCorners({
+        const quad = corners ?? transformCorners({
           offset: { x: interaction.rect.x, y: interaction.rect.y },
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), interaction);
+        });
+        drawTransformQuad(quad, interaction);
         const measured = corners ? transformMeasurement(corners) : null;
-        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
+        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size, quad);
 
         if (interaction.mode === 'rotate') {
           drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
@@ -5179,9 +5211,10 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer));
-          const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
-          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
+          const quad = transformCorners(layer);
+          drawTransformQuad(quad);
+          const measured = layer.quad ? transformMeasurement(quad) : null;
+          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size, quad);
         }
       }
 
