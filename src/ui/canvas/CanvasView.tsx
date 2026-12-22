@@ -5019,12 +5019,14 @@ export function CanvasView() {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          lightInk: lightHandleInk,
         });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          lightInk: lightHandleInk,
         });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
@@ -12018,14 +12020,11 @@ export function CanvasView() {
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="flex min-h-7 min-w-[min(12rem,100%)] flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
+          <div className={`flex min-h-7 ${selectionBounds ? '' : 'min-w-[min(12rem,100%)]'} flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]`}>
             <span className="shrink-0 text-muted">Selection</span>
             <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
               {selectionBounds
-                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, {
-                    height: document.height,
-                    width: document.width,
-                  })
+                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0)
                 : selectionHudEmptySummary()}
             </span>
           </div>

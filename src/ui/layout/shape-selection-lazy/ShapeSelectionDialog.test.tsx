@@ -10,7 +10,7 @@ import { ShapeSelectionDialog } from './ShapeSelectionDialog';
 afterEach(cleanup);
 
 describe('ShapeSelectionDialog mode radios', () => {
-  it('uses the tool bar labels and tooltips for every combine mode', () => {
+  it('uses the tool bar labels for every combine mode, without its key hints', () => {
     const visit = { token: 'v', retired: false, consumed: false, busy: false } as unknown as ShapeSelectionVisit;
     const source: ShapeSelectionSource = {
       name: 'a', width: 100, height: 80, fromBounds: false,
@@ -22,9 +22,22 @@ describe('ShapeSelectionDialog mode radios', () => {
     for (const item of items) {
       const radio = screen.getByRole('radio', { name: item.label }) as HTMLInputElement;
       expect(radio.value).toBe(item.value);
-      expect(radio.closest('label')?.getAttribute('title')).toBe(item.tooltip);
+      expect(radio.closest('label')?.hasAttribute('title')).toBe(false);
     }
     expect(screen.queryByRole('radio', { name: 'Replace' })).toBeNull();
+  });
+});
+
+describe('ShapeSelectionDialog wording', () => {
+  it('names itself after its button, states the photo once, and does not echo the fields back', () => {
+    const visit = { token: 'v', retired: false, consumed: false, busy: false } as unknown as ShapeSelectionVisit;
+    const draft = { shape: 'ellipse', mode: 'add', x: '7', y: '9', w: '10', h: '10', feather: '0' } as const;
+    render(<ShapeSelectionDialog visit={visit} source={{ name: 'photo', width: 100, height: 80, fromBounds: true, draft }} message=""
+      present={() => true} close={vi.fn()} apply={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Exact Size Selection', description: 'photo · 100 × 80 px' });
+    expect(dialog.textContent).toContain('Filled in from your current selection.');
+    expect(dialog.textContent).not.toContain('Your selection');
+    expect(dialog.textContent).not.toContain('X 7');
   });
 });
 

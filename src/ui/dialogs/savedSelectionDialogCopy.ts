@@ -19,7 +19,7 @@ export const SAVED_SELECTION_DIALOG_COPY = {
   empty: 'No selections are stored for this document yet. Make a selection, then use Select → Save Selection….',
   continuingLoadDescription: 'Each Apply is its own Undo step, and Done keeps the changes.',
   combineItems: [
-    { ariaLabel: 'Replace the selection with the stored selection', label: 'Replace', value: 'replace' },
+    { ariaLabel: 'Replace the selection with the stored selection', label: 'New', value: 'replace' },
     { ariaLabel: 'Add the stored selection to the selection', label: 'Add', value: 'add' },
     { ariaLabel: 'Subtract the stored selection from the selection', label: 'Subtract', value: 'subtract' },
     { ariaLabel: 'Intersect the stored selection with the selection', label: 'Intersect', value: 'intersect' },

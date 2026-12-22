@@ -41,15 +41,10 @@ export function selectionBoundsFootprintPercent(
 export function selectionHudSummary(
   bounds: SelectionBounds,
   feather: number,
-  dimensions?: SelectionCanvasDimensions,
 ): string {
   const size = dimensionText(bounds.w, bounds.h);
-  // `box`, because the figure is the bounding box's share of the canvas, not the
-  // selection's. A wand pick or lasso can cover far less than the box; Copy
-  // Selection Status in Edit → Handoff & Status reports weighted coverage.
-  const footprint = dimensions ? ' · box ' + selectionBoundsFootprintPercent(bounds, dimensions) + ' of canvas' : '';
   const featherLabel = feather > 0 ? ' · feather ' + Math.round(feather).toString() + ' px' : '';
-  return size + footprint + featherLabel;
+  return size + featherLabel;
 }
 
 /** Explains the distinct, edit-blocking all-zero selection state and how to exit it. */

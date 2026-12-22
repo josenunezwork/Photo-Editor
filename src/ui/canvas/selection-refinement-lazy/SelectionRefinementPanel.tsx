@@ -4,13 +4,13 @@ import { Select } from '@/ui/primitives/Select';
 import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
 import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
-import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
+import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementCopy';
 
 const RADIUS_GLYPH_SPAN = 50;
 
@@ -58,7 +58,8 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
     workflow.apply(view.token, view.decision);
   };
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
-  const previewStatus = view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed;
+  // A ready preview speaks for itself; an unready visit is explained by view.message.
+  const previewStatus = !view.ready ? null : view.previewBusy ? COPY.previewBusy : view.preview ? null : COPY.previewFailed;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SelectionRefinementPreview workflow={workflow} view={view} />
@@ -95,16 +96,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           <Select className="w-40" label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
             options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
         </div>
-        <p id={previewStatusId} className="text-[11px] text-secondary">{previewStatus}</p>
-        {view.ready && blocked ? <p id={reasonId} className="text-[11px] text-secondary">{blocked}</p> : null}
+        {/* Always one line tall, so "Updating preview…" never moves the controls while a radius is dragged. */}
+        <div className="min-h-4 text-[11px] leading-4 text-secondary">
+          {view.ready && blocked ? <p id={reasonId}>{blocked}</p> : previewStatus ? <p id={previewStatusId}>{previewStatus}</p> : null}
+        </div>
         {saveReason ? <p id={saveReasonId} className="text-[11px] text-secondary">{saveReason}</p> : null}
         {view.message ? <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary">{view.message}</p> : null}
-        <DialogDetails summary={COPY.current}>
-          <div className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
-            <p className="numeric break-words text-primary">{refinementSelectionText(view.bounds, view.feather, view.hasSelection)}</p>
-            <p className="text-muted">{COPY.retained}</p>
-          </div>
-        </DialogDetails>
       </div>
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-dialog-footer px-3.5 py-2.5">
         <button

@@ -437,16 +437,6 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
             value={options.selectionMode}
           />
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
-            {(['subject', 'background'] as const).map(target => (
-              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
-                  {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
-                </button>
-              </Tooltip>
-            ))}
-          </div>
           {activeTool === 'marquee' ? (
             <ToggleGroup
               items={marqueeShapeToggleItems()}
@@ -581,6 +571,18 @@ export function ToolOptionsBar() {
               />)}
             </>
           ) : null}
+          {/* Last: these start their own selection, so they stay clear of the tool's own settings. */}
+          <Separator orientation="vertical" />
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
+            {(['subject', 'background'] as const).map(target => (
+              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
+                  {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
+                </button>
+              </Tooltip>
+            ))}
+          </div>
         </>
       ) : null}
 

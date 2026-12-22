@@ -24,7 +24,7 @@ const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
 };
 
 const COMPACT_SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-elevated aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =

@@ -5,7 +5,6 @@ export const COLOR_RANGE_DOCUMENT_CHANGED_ERROR = 'The photo changed. Choose Sel
 /** Every visible string in Select ▸ Color Range. */
 export const COLOR_RANGE_COPY = {
   title: 'Color Range',
-  description: 'Selects every pixel close to the reference color, across all visible layers.',
   reference: 'Reference',
   referenceAria: 'Color range reference color',
   selectBy: 'Select by',

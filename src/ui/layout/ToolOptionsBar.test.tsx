@@ -1407,6 +1407,11 @@ describe('paint controls', () => {
     const shape = screen.getByRole('button', { name: 'Exact size selection…' });
     expect(shape.textContent).toBe('Exact size…');
     expect(screen.queryByText('Create Shape Selection…')).toBeNull();
+    // The tool's own settings come first; Subject and Background start a different selection, so they close the row.
+    for (const setting of [shape, screen.getByRole('spinbutton', { name: 'Selection feather radius' })]) {
+      expect(setting.compareDocumentPosition(subject) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(shape.className).toBe(subject.className);
   });
 
   // The guide pills that repeated the controls beside them are gone: Liquify, Text and Color Picker.

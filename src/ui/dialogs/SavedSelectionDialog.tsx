@@ -45,6 +45,7 @@ import {
   savedSelectionSavesAsLine,
   savedSelectionSlotAddressLine,
 } from './savedSelectionDialogCopy';
+import { selectionPreviewInk } from './selectionPreviewInk';
 
 const COMBINE_ITEMS = SAVED_SELECTION_DIALOG_COPY.combineItems;
 
@@ -105,6 +106,7 @@ function renderCoverageDataUrl(
   const image = context.createImageData(PREVIEW_W, PREVIEW_H);
   const data = image.data;
   const alphaGrid = new Uint8Array(rect.w * rect.h);
+  const [red, green, blue] = selectionPreviewInk();
 
   for (let py = 0; py < rect.h; py += 1) {
     const sy = Math.min(sourceH - 1, Math.floor(((py + 0.5) * sourceH) / rect.h));
@@ -115,9 +117,9 @@ function renderCoverageDataUrl(
       alphaGrid[py * rect.w + px] = cov >= 0.5 ? 1 : 0;
       if (cov <= 0.01) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      data[offset] = 59;
-      data[offset + 1] = 130;
-      data[offset + 2] = 246;
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
       data[offset + 3] = Math.round(cov * 145);
     }
   }
@@ -137,9 +139,9 @@ function renderCoverageDataUrl(
         || alphaGrid[idx + rect.w] === 0;
       if (!onEdge) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      data[offset] = 37;
-      data[offset + 1] = 99;
-      data[offset + 2] = 235;
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
       data[offset + 3] = 235;
     }
   }
