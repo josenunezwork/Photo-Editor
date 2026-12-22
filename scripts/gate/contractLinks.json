@@ -15,6 +15,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/theme/motionLanguage.contract.test.ts",
+      "reason": "Scans UI sources for animated layout properties, one-off animation times, bounces and disclosures that skip the shared fold.",
+      "include": ["^src/ui/.*\\.tsx?$", "^src/main\\.tsx$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],

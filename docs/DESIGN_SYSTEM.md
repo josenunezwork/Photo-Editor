@@ -377,7 +377,7 @@ slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and
 | Press | `--mo-press` 90 ms | `--ease-out` |
 | Hover, menus, popovers, tooltips; every exit | `--motion-fast` = `duration-150` = `--mo-exit` 120 ms | in `--ease-out`, exits `--ease-in` |
 | Swap in place, cross-fade, a new list row | `--mo-swap` 160 ms | `--ease-out` |
-| Move: dialog in, fold, reorder, progress, switch | `--motion-base` 180 ms | `--ease-out` |
+| Move: dialog in, fold, reorder, progress, switch | `--mo-move` = `--motion-base` 180 ms | `--ease-out` |
 | Enter from an edge: notice, sheet, selection bar | `--mo-enter` 240 ms | `--ease-out` |
 
 - **Dialogs** grow from the control that was clicked (`motionInput.ts` sets their origin) and leave the same way.
@@ -386,7 +386,7 @@ slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and
 - **Notices and the selection bar** rise 6 px and fade; on leaving, `leaveGhost` fades a copy, so the real node is gone at once.
 - **Folds** open and close by height while the content fades in: every `<details>` by stylesheet, a button-driven fold with
   `FoldMotion`. A menu-like `<details>` opts out with `data-fold="none"`.
-- **Lists** (`ListMotion`): rows slide to a new place, a new row fades in, a removed row is gone at once and the rest close up.
+- **Lists** (`ListMotion`): rows slide to a new place, a new row (or one carried past several others) fades in, a removed row is gone at once and the rest close up.
   A list with no row in common with the last one, or over 80 rows, does not move.
 - **Drag**: the picked-up item dims at hover speed; on drop the list settles as any reorder does.
 - **Tabs and segments** glide their mark (`useGlidingMark`); the content under them cross-fades or swaps.
