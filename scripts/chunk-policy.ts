@@ -15,6 +15,17 @@
 // hand-built graphs. Rollup's `ModuleInfo` satisfies `ChunkPolicyModuleInfo`
 // structurally, so vite.config.ts passes its `getModuleInfo` straight in.
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Module Lookup Types            — The injected graph lookup every rule reads.
+//   2. Shared and Boot Source Lists   — Sources pinned to the runtime, first-use and editor boot chunks.
+//   3. On-Demand Chunk Names          — Fail-closed names (and a few source lists) of chunks loaded on first use.
+//   4. Chunk Name to Output Root      — Which folder each on-demand chunk and worker file is emitted to.
+//   5. Startup Reachability           — Which modules and icons start-up code reaches by static import, then the later roots.
+// Search for "── N." to jump.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Module Lookup Types ───────────────────────────────────────────────────
+
 export interface ChunkPolicyModuleInfo {
   readonly isEntry: boolean;
   /** Modules that STATICALLY import this one — the edges the walk follows. */
@@ -26,6 +37,8 @@ export interface ChunkPolicyModuleInfo {
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
+
+// ── 2. Shared and Boot Source Lists ──────────────────────────────────────────
 
 /**
  * The automation host loads these shared modules at startup. Keeping its
@@ -433,6 +446,8 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/projects/folderScanCopy.ts',
   'src/ui/projects/projectImportResultModel.ts',
 ] as const);
+
+// ── 3. On-Demand Chunk Names ─────────────────────────────────────────────────
 
 /**
  * Stable, fail-closed names for chunks that are truly owned by Agent Run's
@@ -1024,6 +1039,8 @@ export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-
 export const AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-provider'] as const);
 
 
+// ── 4. Chunk Name to Output Root ─────────────────────────────────────────────
+
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
@@ -1302,6 +1319,8 @@ export function workerEntryFileName(chunk: { readonly name: string }): string {
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
 }
+
+// ── 5. Startup Reachability ──────────────────────────────────────────────────
 
 const ICON_REEXPORT = /export \{([^}]*)\} from ['"]\.\/icons\/([\w-]+)\.js['"]/gu;
 const ICON_IMPORT = /import\s*([^'";]*?)\s*from\s*['"]lucide-react['"]/gu;
