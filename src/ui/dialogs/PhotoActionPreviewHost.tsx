@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { Eye } from 'lucide-react';
 
@@ -16,8 +16,11 @@ import { Tooltip } from '@/ui/primitives';
 import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
+import { LOUPE_FILTERS, LOUPE_HEIGHT, LOUPE_WIDTH, loupeRegion, mostDetailedPoint, type PixelSize } from './photoActionLoupePlan';
+import { PhotoActionLoupe } from './PhotoActionLoupe';
 import {
   downsamplePreviewRgba,
+  paintPreviewPixels,
   scalePhotoActionPreviewParams,
 } from './photoActionPreviewParams';
 
@@ -55,26 +58,82 @@ function defaultCreateWorkerHost(): Promise<WholeLayerFilterWorkerHost> {
     .then((mod) => mod.createWholeLayerFilterWorkerHost());
 }
 
-function paintPreviewPixels(
-  canvas: HTMLCanvasElement | null,
-  width: number,
-  height: number,
-  bytes: Uint8ClampedArray | Uint8Array,
-): void {
-  if (!canvas || typeof ImageData !== 'function') return;
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  let context: CanvasRenderingContext2D | null = null;
-  try {
-    context = canvas.getContext('2d');
-  } catch {
-    context = null;
-  }
-  if (!context) return;
-  const clamped = bytes instanceof Uint8ClampedArray && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-    ? bytes
-    : new Uint8ClampedArray(bytes);
-  context.putImageData(new ImageData(new Uint8ClampedArray(clamped.buffer as ArrayBuffer, clamped.byteOffset, clamped.byteLength), width, height), 0, 0);
+interface LoupeAim {
+  readonly center: { readonly x: number; readonly y: number };
+  readonly photo: PixelSize;
+}
+
+/** How a photo action limits itself to the selection on the full-size layer, as Apply works it out. */
+function fullSizeCoverage(method: string, photo: PixelSize): WholeLayerFilterCoverage {
+  const current = useEditorStore.getState().document;
+  const layer = activeLayerOf(current);
+  return layer?.type === 'raster' ? wholeLayerFilterCoverage(method, 'selection', layer, photo, current?.selection ?? null) : 'whole';
+}
+
+const AIM_KEYS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1],
+};
+
+/** Lies over the small preview's picture: click, drag or arrow keys choose the area shown at 100%. */
+function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAim: (center: LoupeAim['center']) => void }) {
+  const { center, photo } = aim;
+  const dragging = useRef<number | null>(null);
+  const region = loupeRegion(center, photo);
+  const ratio = photo.width / photo.height;
+  /** Aims at the middle of the area really shown, so a step back from an edge moves at once. */
+  const aimAt = (x: number, y: number) => {
+    const next = loupeRegion({ x, y }, photo);
+    if (next.x !== region.x || next.y !== region.y) onAim({ x: next.x + next.w / 2, y: next.y + next.h / 2 });
+  };
+  const aimAtPointer = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return;
+    aimAt(((event.clientX - box.left) / box.width) * photo.width, ((event.clientY - box.top) / box.height) * photo.height);
+  };
+  const release = (event: PointerEvent<HTMLElement>) => { if (dragging.current === event.pointerId) dragging.current = null; };
+  const nudge = (event: KeyboardEvent<HTMLElement>) => {
+    const step = AIM_KEYS[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const share = event.shiftKey ? 1 : 0.25;
+    aimAt(region.x + region.w / 2 + step[0] * region.w * share, region.y + region.h / 2 + step[1] * region.h * share);
+  };
+  return (
+    // The canvas letterboxes its picture; this box has the picture's own shape, so a point in it is a point in the photo.
+    <div className="absolute inset-0 flex items-center justify-center" style={{ containerType: 'size' }}>
+      <div
+        aria-label="Area shown at 100%. Click, drag or use the arrow keys to move it."
+        className="focus-ring relative cursor-crosshair touch-none"
+        data-photo-action-loupe-picker="true"
+        onKeyDown={nudge}
+        onLostPointerCapture={release}
+        onPointerCancel={release}
+        onPointerDown={(event) => {
+          if (event.button > 0 || dragging.current !== null) return;
+          dragging.current = event.pointerId;
+          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture. */ }
+          aimAtPointer(event);
+        }}
+        onPointerMove={(event) => { if (dragging.current === event.pointerId) aimAtPointer(event); }}
+        onPointerUp={release}
+        role="application"
+        style={{ aspectRatio: ratio, width: `min(100cqw, ${String(100 * ratio)}cqh)` }}
+        tabIndex={0}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute min-h-2.5 min-w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+          data-photo-action-loupe-marker="true"
+          style={{
+            height: `${String((region.h / photo.height) * 100)}%`,
+            left: `${String(((region.x + region.w / 2) / photo.width) * 100)}%`,
+            top: `${String(((region.y + region.h / 2) / photo.height) * 100)}%`,
+            width: `${String((region.w / photo.width) * 100)}%`,
+          }}
+        />
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -83,6 +142,9 @@ function paintPreviewPixels(
  * Captures one bounded GPU-downsampled sRGB sample of the active raster layer
  * on open, streams 256 px draft worker updates while controls move, and refines
  * at 640 px once input pauses — mutating neither document state nor History.
+ *
+ * A filter a crop can reproduce exactly also gets a 1:1 view beside it, because the small copy hides what a detail
+ * filter does. The small preview then picks the area; one Before button switches both.
  */
 export function PhotoActionPreviewHost({
   createWorkerHost = defaultCreateWorkerHost,
@@ -115,6 +177,7 @@ export function PhotoActionPreviewHost({
   const latestValuesRef = useRef(values);
 
   const [hasSample, setHasSample] = useState(false);
+  const [loupe, setLoupe] = useState<LoupeAim | null>(null);
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{
@@ -285,6 +348,7 @@ export function PhotoActionPreviewHost({
     if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
       buffersRef.current = null;
       setHasSample(false);
+      setLoupe(null);
       return;
     }
     const refined = {
@@ -315,6 +379,14 @@ export function PhotoActionPreviewHost({
       refinedCoverage: coverageForTier(refined),
     };
     setHasSample(true);
+    const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
+    // A photo that fits the loupe whole gains nothing from a second view.
+    const wantsLoupe = LOUPE_FILTERS[method] !== undefined && actionsRef.current?.readActiveLayerPixels !== undefined
+      && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > LOUPE_HEIGHT);
+    const covered = buffersRef.current.refinedCoverage;
+    setLoupe(wantsLoupe
+      ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), photo }
+      : null);
     setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
     if (!readyRef.current) {
       paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
@@ -399,21 +471,23 @@ export function PhotoActionPreviewHost({
 
   if (!hasSample) return null;
 
-  return (
+  const main = (
     <div
       aria-busy={behind || undefined}
-      className="checkerboard relative overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
+      className="checkerboard relative min-w-0 flex-1 overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
       <canvas
         aria-label={`${label} live preview`}
-        className="block h-[clamp(176px,30vh,272px)] w-full object-contain"
+        className={`block w-full object-contain ${loupe ? '' : 'h-[clamp(176px,30vh,272px)]'}`}
         data-photo-action-preview="true"
         data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
         data-photo-action-preview-seq={previewState.seq.toString()}
         data-photo-action-preview-tier={previewState.tier}
         ref={canvasRef}
+        style={loupe ? { height: LOUPE_HEIGHT } : undefined}
       />
+      {loupe ? <LoupeAreaPicker aim={loupe} onAim={(center) => setLoupe({ center, photo: loupe.photo })} /> : null}
       {comparingOriginal ? <BeforePill className="left-2 top-2" /> : null}
       {previewError ? (
         <p
@@ -451,6 +525,25 @@ export function PhotoActionPreviewHost({
           <span>{BEFORE_COPY.before}</span>
         </button></Tooltip>
       ) : null}
+    </div>
+  );
+
+  const read = actions?.readActiveLayerPixels;
+  if (!loupe || !read) return main;
+  return (
+    <div className="flex gap-2">
+      {main}
+      <PhotoActionLoupe
+        before={comparingOriginal}
+        center={loupe.center}
+        coverage={() => fullSizeCoverage(method, loupe.photo)}
+        createWorkerHost={createWorkerHost}
+        label={label}
+        method={method}
+        photo={loupe.photo}
+        read={read}
+        values={values}
+      />
     </div>
   );
 }
