@@ -1,15 +1,20 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
 
 import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
+import { MenuCheck, MenuKeys, MenuReasonTip } from './menuParts';
+import {
+  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
+  REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
+} from './menuStyles';
+import { useSubmenu } from './useSubmenu';
 
 export interface DropdownItem {
   label: string;
@@ -86,23 +91,10 @@ export interface DropdownItem {
   onSelect?: () => unknown | Promise<unknown>;
 }
 
-const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] min-w-[220px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded-floating border border-border bg-[color-mix(in_srgb,var(--bg-panel-raised)_97%,transparent)] p-1 text-[12px] backdrop-blur-[20px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
-// `group` plus the per-span `group-data-[disabled]` dimming below, rather than
-// one `data-[disabled]:opacity-55` on the row: dimming the whole row composited
-// the unavailable-reason chip down to about 2.74 against the surface behind it,
-// making the explanation of why a command is unavailable the least legible thing
-// in the menu. The label and the chord dim; the explanation does not.
-const MENU_ITEM_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-// The same row with the danger hue. The label uses `--ai-error-raised`, the text-grade danger (4.71:1
-// on the dark raised menu, 6.2:1 on light; plain `--danger` is 3.4:1 on dark), over a
-// `--danger-surface` highlight that keeps 5.12:1 (dark) and 4.74:1 (light).
-const MENU_ITEM_DANGER_CLASS = MENU_ITEM_CLASS
-  .replace('text-secondary', 'text-[var(--ai-error-raised)]')
-  .replace('data-[highlighted]:bg-hover', 'data-[highlighted]:bg-danger-surface')
-  .replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-[var(--ai-error-raised)]');
+const MENU_CONTENT_CLASS = 'min-w-[220px] ' + MENU_SURFACE_CLASS;
 
 function dropdownItemClass(item: DropdownItem): string {
-  return item.tone === 'danger' ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS;
+  return item.tone === 'danger' ? MENU_ROW_DANGER_CLASS : MENU_ROW_CLASS;
 }
 
 /**
@@ -119,45 +111,36 @@ function dropdownItemRole(item: DropdownItem): 'menuitem' | 'menuitemcheckbox' |
 }
 
 /**
- * The reveal for a disabled command's reason: a tooltip on hover. The same
- * sentence is already in the item's aria-label, so nothing here is the only
- * route to it. Radix skips disabled items in keyboard navigation, so the pointer
- * is the one way to reach this; the label still reads aloud. The local provider
- * keeps the menu usable wherever it is mounted without an app-level one.
+ * A row that has a reason stays in the arrow keys and type-ahead, so the reason (its tooltip and its name) can be
+ * reached without a pointer. A row with nothing to say is skipped, as Radix does.
  */
-function DisabledReasonTip({ item, children }: { item: DropdownItem; children: ReactNode }) {
-  const reason = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).reasonLabel;
-
-  if (!reason) {
-    return <>{children}</>;
-  }
-
-  return (
-    <Tooltip content={reason} side="right">{children}</Tooltip>
-  );
+function dropdownItemRefusal(item: DropdownItem) {
+  const meta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
+  const refused = meta.reasonLabel !== null;
+  return {
+    reason: meta.reasonLabel,
+    refused,
+    rowProps: { 'aria-label': meta.ariaLabel, disabled: item.disabled && !refused, ...(refused ? REFUSED_ROW_PROPS : {}) },
+  };
 }
 
-function DropdownItemContent({ item, previewing = false }: { item: DropdownItem; previewing?: boolean }) {
+function DropdownItemContent({ item, previewing = false, ticks }: { item: DropdownItem; previewing?: boolean; ticks: boolean }) {
   return (
     <>
       {/*
         One row per item. A disabled command's reason used to be a chip on a second
         line, which made the Image menu 410 px wide for 20-character labels; it now
-        lives in the tooltip `DisabledReasonTip` puts around the row, and in the
+        lives in the tooltip `MenuReasonTip` puts around the row, and in the
         item's aria-label, so the row is the same height whether or not it is
         available. Only the label and the chord dim, so the menu stays readable.
       */}
       <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-55">
-        {typeof item.checked === 'boolean' ? (
-          <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
-            {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
-          </span>
-        ) : null}
+        {ticks ? <MenuCheck on={item.checked === true} /> : null}
         <span className="min-w-0 truncate">{item.label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
-        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{shortcutGlyphLabel(item.shortcut)}</span> : null}
+        {item.shortcut ? <MenuKeys keys={item.shortcut} /> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
     </>
@@ -171,14 +154,22 @@ interface DropdownItemsProps {
   onManagedFocusSelect: () => void;
 }
 
+interface DropdownRowProps extends Omit<DropdownItemsProps, 'items'> {
+  item: DropdownItem;
+  /** Whether this menu keeps a tick column. */
+  ticks: boolean;
+}
+
 function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownItemsProps) {
+  // One checkable row gives every row of its menu the tick column, so the labels line up.
+  const ticks = items.some((item) => typeof item.checked === 'boolean');
   return items.map((item, index) => {
     if (item.label === '-') {
       return (
         <Fragment key={`separator-${index}`}>
-          {index > 0 || !item.groupLabel ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+          {index > 0 || !item.groupLabel ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
           {item.groupLabel ? (
-            <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>
               {item.groupLabel}
             </DropdownMenu.Label>
           ) : null}
@@ -186,40 +177,49 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
       );
     }
 
-    const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
-
     if (item.children?.length) {
-      return (
-        <DropdownMenu.Sub key={`${item.label}-${index}`}>
-          <DisabledReasonTip item={item}>
-            <DropdownMenu.SubTrigger
-              aria-label={disabledMeta.ariaLabel}
-              className={dropdownItemClass(item)}
-              data-tone={item.tone}
-              disabled={item.disabled}
-            >
-              <DropdownItemContent item={item} />
-            </DropdownMenu.SubTrigger>
-          </DisabledReasonTip>
-          <DropdownMenu.Portal>
-            <DropdownMenu.SubContent
-              alignOffset={-4}
-              className={MENU_CONTENT_CLASS}
-              data-gimpshop-focus-layer="true"
-              sideOffset={2}
-            >
-              <DropdownItems beforeSelect={beforeSelect} items={item.children} onManagedFocusSelect={onManagedFocusSelect} />
-            </DropdownMenu.SubContent>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Sub>
-      );
+      return <DropdownSubmenu beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} ticks={ticks} />;
     }
 
-    return <PreviewableDropdownItem beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} />;
+    return <PreviewableDropdownItem beforeSelect={beforeSelect} item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} ticks={ticks} />;
   });
 }
 
-function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: Omit<DropdownItemsProps, 'items'> & { item: DropdownItem }) {
+function DropdownSubmenu({ item, beforeSelect, onManagedFocusSelect, ticks }: DropdownRowProps) {
+  const submenu = useSubmenu();
+  const { reason, refused, rowProps } = dropdownItemRefusal(item);
+
+  if (refused) {
+    // An Item, not a SubTrigger: a SubTrigger that is not `disabled` would open on hover.
+    return (
+      <MenuReasonTip reason={reason}>
+        <DropdownMenu.Item {...rowProps} aria-haspopup="menu" className={dropdownItemClass(item)} data-tone={item.tone} onSelect={(event) => event.preventDefault()}>
+          <DropdownItemContent item={item} ticks={ticks} />
+        </DropdownMenu.Item>
+      </MenuReasonTip>
+    );
+  }
+
+  return (
+    <DropdownMenu.Sub {...submenu.rootProps}>
+      <DropdownMenu.SubTrigger {...rowProps} className={dropdownItemClass(item)} data-tone={item.tone}>
+        <DropdownItemContent item={item} ticks={ticks} />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          {...SUBMENU_PLACEMENT}
+          {...submenu.contentProps}
+          className={MENU_CONTENT_CLASS}
+          data-gimpshop-focus-layer="true"
+        >
+          <DropdownItems beforeSelect={beforeSelect} items={item.children ?? []} onManagedFocusSelect={onManagedFocusSelect} />
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+
+function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect, ticks }: DropdownRowProps) {
   const [previewing, setPreviewing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const idle = useRef<number>();
@@ -265,19 +265,20 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
       end();
     };
   }, [end]);
+  const { reason, refused, rowProps } = dropdownItemRefusal(item);
   return (
-    <DisabledReasonTip item={item}>
+    <MenuReasonTip reason={reason}>
     <DropdownMenu.Item
+      {...rowProps}
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
-      aria-label={dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).ariaLabel}
       className={dropdownItemClass(item)}
       data-tone={item.tone}
-      disabled={item.disabled}
       onBlur={end}
       onFocus={schedule}
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') schedule(); }}
       onPointerLeave={end}
-      onSelect={() => {
+      onSelect={(event) => {
+        if (refused) { event.preventDefault(); return; }
         end();
         if (beforeSelect?.(item) === false) return;
         if (item.managesFocusOnClose) onManagedFocusSelect();
@@ -285,9 +286,9 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
       }}
       role={dropdownItemRole(item)}
     >
-      <DropdownItemContent item={item} previewing={previewing} />
+      <DropdownItemContent item={item} previewing={previewing} ticks={ticks} />
     </DropdownMenu.Item>
-    </DisabledReasonTip>
+    </MenuReasonTip>
   );
 }
 
@@ -413,7 +414,7 @@ const DropdownShell = memo(function DropdownShell({
         <DropdownMenu.Content
           align={align}
           className={MENU_CONTENT_CLASS}
-          collisionPadding={8}
+          {...MENU_PLACEMENT}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             const switchingMenus = Boolean(onHorizontalExit)
@@ -442,7 +443,7 @@ const DropdownShell = memo(function DropdownShell({
               return;
             }
             if (event.key === 'ArrowRight') {
-              if (target instanceof Element && target.closest('[aria-haspopup="menu"]')) {
+              if (target instanceof Element && target.closest('[aria-haspopup="menu"]:not([aria-disabled="true"])')) {
                 return;
               }
               event.preventDefault();

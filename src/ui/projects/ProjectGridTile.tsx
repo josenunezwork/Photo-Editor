@@ -525,7 +525,8 @@ function ProjectGridTileView({
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}
             onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}
             data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)}
-            className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded-floating bg-elevated p-3 [box-shadow:var(--shadow-dialog)]">
+            collisionPadding={8}
+            className="z-40 max-h-[min(65vh,var(--radix-popover-content-available-height))] w-72 overflow-y-auto rounded-floating bg-elevated p-3 [box-shadow:var(--shadow-dialog)]">
             {details}
           </Popover.Content></Popover.Portal> : null}
         </Popover.Root>

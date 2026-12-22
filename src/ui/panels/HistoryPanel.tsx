@@ -102,6 +102,10 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_ICON_CLASS, MENU_ROW_STACKED_CLASS,
+  MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
+} from '@/ui/primitives/menuStyles';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const ClearHistoryDialog = retryableSurface(async () => ({
@@ -241,15 +245,8 @@ export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
 
 const HISTORY_SMALL_ACTION_CLASS =
   'focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95';
-const HISTORY_MENU_CONTENT_CLASS =
-  'z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[200px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
-const HISTORY_MENU_ITEM_BASE_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MORE_MENU_ITEM_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MENU_PLAIN_CLASS = 'text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-const HISTORY_MENU_ITEM_CLASS = `${HISTORY_MENU_ITEM_BASE_CLASS} ${HISTORY_MENU_PLAIN_CLASS}`;
-const HISTORY_MENU_DANGER_CLASS = 'text-ai-error-raised data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
+const HISTORY_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS}`;
+const HISTORY_MORE_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -1303,8 +1300,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className={clsx(HISTORY_MENU_CONTENT_CLASS, 'min-w-[230px]')}
-                collisionPadding={8}
+                {...MENU_PLACEMENT}
+                className={'min-w-[230px] ' + MENU_SURFACE_CLASS}
                 data-gimpshop-focus-layer="true"
                 onCloseAutoFocus={(event) => {
                   const pending = recipeSelectionPendingRef.current;
@@ -1325,11 +1322,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 {/* The refused item stays focusable and names its reason, as the refused button did:
                     Radix's `disabled` would skip it in keyboard navigation. */}
                 <DropdownMenu.Item
-                  aria-disabled={recipeRecorderDisabled || undefined}
+                  {...(recipeRecorderDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={recipeRecorderDisabled
                     ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
                     : RECIPE_RECORDER_LABEL}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                  className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (recipeRecorderDisabled) {
@@ -1339,13 +1336,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'recipe';
                   }}
                 >
-                  <span className={clsx(recipeRecorderDisabled && 'opacity-55')}>{RECIPE_RECORDER_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{RECIPE_RECORDER_LABEL}</span>
                   <span className="text-[11px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
-                  aria-disabled={copySummaryDisabled || undefined}
+                  {...(copySummaryDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={copyMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                  className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (copySummaryDisabled) {
@@ -1355,13 +1352,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     void copyHistorySummary();
                   }}
                 >
-                  <span className={clsx(copySummaryDisabled && 'opacity-55')}>{HISTORY_COPY_SUMMARY_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{HISTORY_COPY_SUMMARY_LABEL}</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
                 <DropdownMenu.Item
-                  aria-disabled={clearDisabled || undefined}
+                  {...(clearDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={clearMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled ? clsx(HISTORY_MENU_PLAIN_CLASS, 'cursor-not-allowed') : HISTORY_MENU_DANGER_CLASS)}
+                  className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_STACKED_CLASS}`}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (clearDisabled) {
@@ -1371,7 +1368,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'clear';
                   }}
                 >
-                  <span className={clsx(clearDisabled && 'opacity-55')}>{HISTORY_CLEAR_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{HISTORY_CLEAR_LABEL}</span>
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -1851,8 +1848,8 @@ export function HistoryBookmarkRow({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="end"
-            className={HISTORY_MENU_CONTENT_CLASS}
-            collisionPadding={8}
+            {...MENU_PLACEMENT}
+            className={'min-w-[200px] ' + MENU_SURFACE_CLASS}
             data-gimpshop-focus-layer="true"
             onCloseAutoFocus={(event) => {
               const pending = pendingActionRef.current;
@@ -1912,10 +1909,10 @@ export function HistoryBookmarkRow({
               <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               <span>Rename…</span>
             </DropdownMenu.Item>
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <DropdownMenu.Item
               aria-label={historyBookmarkDeleteLabel(bookmark.name)}
-              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, HISTORY_MENU_DANGER_CLASS)}
+              className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_ICON_CLASS}`}
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'delete'; }}
             >

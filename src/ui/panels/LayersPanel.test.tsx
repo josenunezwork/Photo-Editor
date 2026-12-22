@@ -800,8 +800,8 @@ describe('LayersPanel document and row presentation', () => {
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemradio', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemradio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();
@@ -817,7 +817,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('menuitem', { name: 'Blue' })).toBeTruthy();
 
     // The tick would claim a state for three layers on the evidence of one.
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(screen.queryAllByRole('menuitemradio')).toEqual([]);
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
@@ -863,12 +863,12 @@ describe('LayersPanel document and row presentation', () => {
 
     // Radix publishes the available height on Content and SubContent alike;
     // 100vh is the wrong reference for a menu anchored mid-column.
-    expect(menu.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
+    expect(menu.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
     expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
 
     await openContextSubmenu('Masks');
     const submenu = screen.getAllByRole('menu')[1];
-    expect(submenu?.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
+    expect(submenu?.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
   });
 
   it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
@@ -1829,7 +1829,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Background Plate');
     const merge = screen.getByRole('menuitem', { name: 'Merge Down, unavailable: No same-level layer below' });
     expect(merge.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('No same-level layer below')).toBeTruthy();
+    // The reason is the row's tooltip, not a chip that squeezes the label; focus shows it without a pointer.
+    act(() => merge.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('No same-level layer below');
   });
 
   it('targets an inactive right-click row before dispatching Duplicate', async () => {
@@ -1990,8 +1992,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     for (const gone of ['Disable Layer Mask', 'Apply Layer Mask', 'Delete Layer Mask', 'Invert Mask', 'Copy Mask']) {
       expect(screen.queryByRole('menuitem', { name: new RegExp('^' + gone) })).toBeNull();
     }
-    expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
-    expect(screen.queryAllByText('Add a layer mask first')).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: /, unavailable: Make a selection first$/ })).toHaveLength(3);
+    expect(screen.queryAllByRole('menuitem', { name: /Add a layer mask first/ })).toHaveLength(0);
   });
 
   it('explains how to enable Apply in the context submenu for a locked layer', async () => {
@@ -2025,7 +2027,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextSubmenu('Vector');
 
     expect(screen.getByRole('menuitem', { name: 'Rasterize Vector Layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Unlock the active vector layer first')).toBeTruthy();
 
     cleanup();
     installDocument(createDocument({ activeLayerId: vector.id, id: 'vector-document-2', layers: [base, vector], name: 'Vector', width: 100, height: 80 }));

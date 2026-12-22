@@ -6,6 +6,10 @@ import { Archive, ArrowRight, CalendarClock, ChevronRight, Copy, Download, FileP
 import type { ProjectColorTag } from '@/lib/library/types';
 
 import { Tooltip } from '@/ui/primitives';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
+  MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
+} from '@/ui/primitives/menuStyles';
 
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
@@ -43,8 +47,8 @@ interface ProjectOptionsMenuProps {
 }
 
 /** 28 px rows, as on the hub card's menu. */
-const ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
-const DANGER_ITEM = ITEM.replace('text-primary', 'text-ai-error-raised');
+const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+const DANGER_ITEM = `${MENU_ROW_DANGER_CLASS} ${MENU_ROW_ICON_CLASS}`;
 const ICON = 'h-3.5 w-3.5 shrink-0';
 
 /** The 14 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
@@ -76,7 +80,6 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
   const renderAction = (action: ProjectOptionsAction) => {
     const item = (
       <DropdownMenu.Item
-        aria-disabled={action.refused ? true : undefined}
         // The name is the label alone, as it was on the button; the description is announced after it.
         aria-describedby={action.detail ? detailIdPrefix + action.key : undefined}
         aria-label={action.ariaLabel ?? action.label}
@@ -90,6 +93,7 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
           if (action.runsAfterClose) afterCloseRef.current = action;
           else action.onSelect();
         }}
+        {...(action.refused ? REFUSED_ROW_PROPS : {})}
         {...{ [action.dataAttribute]: 'true' }}
       >
         <IconSlot icon={ACTION_ICONS[action.key]} />
@@ -100,7 +104,7 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
     // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
     const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
     return action.separatorBefore
-      ? <Fragment key={action.key}><DropdownMenu.Separator className="my-1 h-px bg-hairline" />{row}</Fragment>
+      ? <Fragment key={action.key}><DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />{row}</Fragment>
       : row;
   };
 
@@ -122,9 +126,8 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          collisionPadding={8}
-          // The longest list (desktop, a photo open, saved context) can outgrow a 720 px window, so it scrolls instead of clipping.
-          className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[240px] max-w-[320px] overflow-y-auto rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+          {...MENU_PLACEMENT}
+          className={'min-w-[240px] ' + MENU_SURFACE_CLASS}
           onCloseAutoFocus={(event) => {
             const afterClose = afterCloseRef.current;
             afterCloseRef.current = null;
@@ -137,7 +140,7 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
           sideOffset={4}
         >
           {actions.map(renderAction)}
-          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+          <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
             {PROJECT_CARD_COPY.renameAction}
@@ -157,7 +160,7 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
             </>}
             triggerClassName={ITEM}
           />
-          <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+          <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
           {archive ? renderAction(archive) : null}
           <DropdownMenu.Item
             className={DANGER_ITEM}

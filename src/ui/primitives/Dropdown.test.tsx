@@ -41,7 +41,7 @@ describe('Dropdown menu surface height', () => {
     const menu = await openMenu([{ label: 'Canvas Size…' }]);
 
     expect(menu.className).toContain(
-      'max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))]',
+      'max-h-[var(--radix-popper-available-height,calc(100vh-24px))]',
     );
     expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
     // The cap only helps if the overflow is reachable once the box is bounded.
@@ -133,7 +133,7 @@ describe('Dropdown danger tone', () => {
     const plain = within(menu).getByRole('menuitem', { name: 'Rename' });
     const danger = within(menu).getByRole('menuitem', { name: 'Clear all…' });
 
-    expect(danger.className).toContain('text-[var(--ai-error-raised)]');
+    expect(danger.className).toContain('text-ai-error-raised');
     expect(danger.className).toContain('data-[highlighted]:bg-danger-surface');
     expect(danger.className).not.toContain('text-secondary');
     expect(danger.className).not.toContain('data-[highlighted]:bg-hover');

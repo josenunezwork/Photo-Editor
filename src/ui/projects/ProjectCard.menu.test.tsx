@@ -67,6 +67,17 @@ describe('right-click on a card', () => {
     expect(viaRightClick).toEqual(viaButton);
     expect(viaRightClick).toEqual(expect.arrayContaining([PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.cardArchive]));
   });
+
+  it('gives focus back to the card when a right-click menu closes, not to the page', async () => {
+    card();
+    const button = document.querySelector('[data-project-card="a"]') as HTMLElement;
+    button.focus();
+    fireEvent.contextMenu(button, { button: 2, clientX: 30, clientY: 30 });
+    await screen.findByRole('menu');
+    await userEvent.setup().keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
 });
 
 describe('card menu words', () => {

@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
+import { MenuCheck } from '@/ui/primitives/menuParts';
+import { MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, SUBMENU_PLACEMENT } from '@/ui/primitives/menuStyles';
+import { useSubmenu } from '@/ui/primitives/useSubmenu';
+
 import { PROJECT_CARD_COPY, projectColorOptionLabel } from './projectCardCopy';
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
-
-const SUB_CONTENT = 'z-50 min-w-[152px] overflow-hidden floating-material rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 
 /**
  * The Color Label submenu shared by a project card's actions menu and the project page's Project
@@ -24,31 +25,27 @@ export function ProjectColorSubmenu({ colorTag, onColor, trigger, triggerClassNa
   itemClassName: string;
   itemAttributes: (colorTag: ProjectColorTag | null) => Record<string, string | undefined>;
 }) {
-  const indicator = (
-    <DropdownMenu.ItemIndicator className="ml-auto inline-flex items-center text-primary">
-      <Check aria-hidden="true" className="h-3.5 w-3.5" />
-    </DropdownMenu.ItemIndicator>
-  );
+  const submenu = useSubmenu();
   return (
-    <DropdownMenu.Sub>
+    <DropdownMenu.Sub {...submenu.rootProps}>
       <DropdownMenu.SubTrigger className={triggerClassName}>{trigger}</DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent className={SUB_CONTENT}>
+        <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...submenu.contentProps} className={'min-w-[160px] ' + MENU_SURFACE_CLASS}>
           <DropdownMenu.RadioGroup
             onValueChange={(value) => onColor(PROJECT_COLOR_TAGS.find((tag) => tag === value) ?? null)}
             value={colorTag ?? 'none'}
           >
             {PROJECT_COLOR_TAGS.map((tag) => (
-              <DropdownMenu.RadioItem className={itemClassName + ' gap-2'} key={tag} value={tag} {...itemAttributes(tag)}>
+              <DropdownMenu.RadioItem className={itemClassName} key={tag} value={tag} {...itemAttributes(tag)}>
+                <MenuCheck on={colorTag === tag} />
                 <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }} />
                 {projectColorOptionLabel(tag)}
-                {indicator}
               </DropdownMenu.RadioItem>
             ))}
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <DropdownMenu.RadioItem className={itemClassName} value="none" {...itemAttributes(null)}>
+              <MenuCheck on={!colorTag} />
               {PROJECT_CARD_COPY.noColorLabel}
-              {indicator}
             </DropdownMenu.RadioItem>
           </DropdownMenu.RadioGroup>
         </DropdownMenu.SubContent>

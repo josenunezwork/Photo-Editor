@@ -3002,7 +3002,7 @@ export function MenuBar() {
     const maskFinishRows: DropdownItem[] = [
       { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask || maskLockedReason !== undefined,
         ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openApplyLayerMaskDialog },
-      { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: maskEditDisabled,
+      { label: 'Delete Layer Mask', sideEffect: 'destructive', tone: 'danger', managesFocusOnClose: true, disabled: maskEditDisabled,
         ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
     ];
     const rule: DropdownItem = { label: '-' };
@@ -3146,7 +3146,7 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
-          { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
+          { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -3290,6 +3290,7 @@ export function MenuBar() {
                   {
                     label: 'Clear Recent Colors',
                     sideEffect: 'destructive',
+                    tone: 'danger',
                     disabled: recentColors.length === 0,
                     disabledReason: 'No recent colors to clear',
                     onSelect: clearRecentColorsFromMenu,
@@ -3413,7 +3414,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
-          { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
+          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           {
             label: 'Visibility & Locking',
@@ -3453,6 +3454,7 @@ export function MenuBar() {
                 commandId: 'editor.layer.delete-selected-layers',
                 label: 'Delete Selected Layers',
                 sideEffect: 'destructive',
+                tone: 'danger',
                 disabled: selectedLayerIds.length <= 1,
                 disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: openDeleteSelectedLayersDialog,
@@ -4053,6 +4055,7 @@ export function MenuBar() {
             label: 'Delete Saved Selection…',
             commandId: 'editor.select.delete-saved-selection',
             sideEffect: 'destructive',
+            tone: 'danger',
             opensDialog: true,
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
