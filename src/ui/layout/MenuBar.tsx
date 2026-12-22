@@ -9,6 +9,9 @@ import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
+import { projectChangeName } from '@/lib/library/projectChangeNames';
+import { useProjectSteps } from '@/state/projectChangeOrder';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
@@ -913,6 +916,10 @@ export function MenuBar() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
+  const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
+  const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
+  const projectUndoName = projectSteps.undo && projectChangeName(projectSteps.undo);
+  const projectRedoName = projectSteps.redo && projectChangeName(projectSteps.redo);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
@@ -3144,6 +3151,14 @@ export function MenuBar() {
       {
         label: 'Edit',
         items: [
+          // The open project page's Undo and Redo, built only while it shows. `menuOnly`: the palette and agents keep the
+          // document's own Undo under its command id, and these rows never stand in for it.
+          ...(hubOpen && projectUndoMenu ? [
+            { label: projectUndoName ? 'Undo ' + projectUndoName : 'Undo', commandTitle: 'Undo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.undo,
+              disabled: projectUndoMenu.busy || !projectUndoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToUndoInProject, onSelect: projectUndoMenu.undo },
+            { label: projectRedoName ? 'Redo ' + projectRedoName : 'Redo', commandTitle: 'Redo Project Change', humanOnly: true, menuOnly: true, shortcut: SHORTCUTS.redo,
+              disabled: projectUndoMenu.busy || !projectRedoName, disabledReason: projectUndoMenu.busy ? menuCommandsCopy.projectBusy : menuCommandsCopy.nothingToRedoInProject, onSelect: projectUndoMenu.redo },
+          ] satisfies DropdownItem[] : []),
           // CommandPalette manages its own focus return via onReturnFocus instead of
           // useDialogFocusRestore, so clear pendingDialogOpener right away.
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
@@ -4350,7 +4365,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
-    hubOpen, hubFileCommands,
+    hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so

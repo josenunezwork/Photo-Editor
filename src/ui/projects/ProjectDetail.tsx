@@ -85,6 +85,7 @@ import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from 
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
+import { publishProjectUndoMenu } from './projectUndoMenu';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
@@ -1246,11 +1247,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rate: rateGridPhoto,
     flag: flagGridPhoto,
   });
+  const undoCovered = versionInspectionBlocked || restoreTarget !== null || photoRename.open;
   useProjectGridUndo({
-    covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
-    isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
+    covered: undoCovered,
+    isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(), redoNewest: () => void selection.redoMarks(),
     onSelectAllShown: () => { if (!working) selection.selectShown(visibleDocuments); },
   });
+  const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
+  undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
+  // Edit's Undo and Redo for this page; Cull covers the page and has its own.
+  useEffect(() => culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered,
+    undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }), [culling, project.id, project.createdAt, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));
