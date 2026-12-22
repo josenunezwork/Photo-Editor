@@ -1,6 +1,6 @@
 import { normalizeMaskProperties } from '@/lib/layer/maskProperties';
 import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, parseEmbeddedSourceManifests, validateEmbeddedSourceBindings, type EmbeddedSourceManifest } from './embeddedSourceArchive';
-import { EMBEDDED_SOURCE_MAX_BYTES, isEmbeddedSourceId } from '@/model/EmbeddedSource';
+import { isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
 // shell that only needs to *recognise* a `.gimpshop` file never pulls the
@@ -30,7 +30,6 @@ import type { SelectionBounds } from '@/model/Selection';
 import {
   isSavedSelectionEncoding,
   validateSavedSelection,
-  MAX_SAVED_SELECTION_BYTES,
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   type SavedSelection,
   type SavedSelectionEncoding,
@@ -39,7 +38,7 @@ import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync, plannedEntries, zippableBytes } from '@/lib/platform/archiveLimits';
-import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import {
@@ -55,6 +54,8 @@ export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset
 
 import { DocumentFileRefusal } from './documentFileRefusal';
 import { documentFileRefusalCopy } from './documentFileRefusalCopy';
+import { booleanValue, expectRecord, nullableString, numberValue, positiveInteger, positiveNumber, projectDimension, requiredString, stringValue } from './manifestValues';
+import { ARCHIVE_LABEL, LUT_ASSET_PREFIX, MANIFEST_PATH, MAX_LUT_ARCHIVE_ENTRY_BYTES, MAX_PROJECT_MANIFEST_BYTES, projectEntryLimit, SAVED_SELECTION_ASSET_PREFIX, UNEXPECTED_EMBEDDED_SOURCE_MESSAGE } from './projectArchiveLayout';
 import { reissueRepeatedEntryIds } from './projectEntryIds';
 const PROJECT_FORMAT = 'gimpshop-web';
 
@@ -122,15 +123,9 @@ const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION, PROJECT_VERSION, RICH_TEXT_PROJECT_VERSION, PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION, ADJUSTMENT_SELECTION_PROJECT_VERSION, EMBEDDED_SOURCE_PROJECT_VERSION, DEEP_RASTER_PROJECT_VERSION,
 ]);
-const MANIFEST_PATH = 'manifest.json';
-const ARCHIVE_LABEL = '.gimpshop ZIP archive';
-const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 /** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
 export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
-const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
-const LUT_ASSET_PREFIX = 'luts/';
-const MAX_LUT_ARCHIVE_ENTRY_BYTES = DOCUMENT_LUT_MAX_SIZE ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -502,24 +497,6 @@ export async function createGimpshopArchive({
   }
 }
 
-/** What each archive entry may unpack to. The writer and the reader both use this, so neither can drift from the other. */
-function projectEntryLimit(profileAsset: string | null, sourceSizes: ReadonlyMap<string, number>): (entryName: string) => number | undefined {
-  return (entryName) => entryName === MANIFEST_PATH
-    ? MAX_PROJECT_MANIFEST_BYTES
-    : entryName === profileAsset
-      ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-      // A stored selection is bounds-cropped 8-bit by construction, so its
-      // entry gets the codec's own ceiling rather than the generic 512 MB
-      // archive-entry limit.
-      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
-        ? MAX_SAVED_SELECTION_BYTES
-        : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
-          ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
-          : entryName.startsWith(LUT_ASSET_PREFIX)
-            ? MAX_LUT_ARCHIVE_ENTRY_BYTES
-            : undefined;
-}
-
 /** Runs the reader's manifest admission on the manifest about to be written. */
 function assertManifestReopens(manifestBytes: Uint8Array, files: Zippable): void {
   try {
@@ -554,8 +531,25 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     include: (entryName) => entryName === MANIFEST_PATH,
     maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH ? MAX_PROJECT_MANIFEST_BYTES : undefined,
   });
-  const manifestBytes = manifestFiles[MANIFEST_PATH];
+  const manifest = readGimpshopManifest(manifestFiles[MANIFEST_PATH]);
+  const profileAsset = manifest.document.embeddedColorProfileAsset;
+  const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
+  const seenSourceEntries = new Set<string>();
+  const files = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
+    include: (entryName) => {
+      if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
+        if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error(UNEXPECTED_EMBEDDED_SOURCE_MESSAGE);
+        seenSourceEntries.add(entryName);
+      }
+      return true;
+    },
+    maxEntryExpandedBytes: projectEntryLimit(profileAsset, sourceSizes),
+  });
+  return assembleGimpshopProject(manifest, files);
+}
 
+/** Parses and admits `manifest.json`. */
+export function readGimpshopManifest(manifestBytes: Uint8Array | null | undefined): GimpshopManifest {
   if (!manifestBytes) {
     throw new Error('This .gimpshop file is missing manifest.json.');
   }
@@ -571,21 +565,20 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     throw new Error('This .gimpshop file has a damaged manifest.json.');
   }
 
-  const manifest = parseManifest(parsed);
+  return parseManifest(parsed);
+}
+
+/**
+ * The reader after unzipping: checks every asset the manifest names, then builds the document. The oversized reader
+ * passes only the first bytes of each picture, and `entrySize` with each entry's whole size.
+ */
+export async function assembleGimpshopProject(
+  manifest: GimpshopManifest,
+  files: Record<string, Uint8Array>,
+  entrySize?: (entryName: string) => number,
+): Promise<ParsedGimpshopProject> {
+  validateManifestAssets(manifest, files, entrySize);
   const profileAsset = manifest.document.embeddedColorProfileAsset;
-  const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
-  const seenSourceEntries = new Set<string>();
-  const files = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
-    include: (entryName) => {
-      if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
-        if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error('This .gimpshop file contains an unexpected embedded source entry.');
-        seenSourceEntries.add(entryName);
-      }
-      return true;
-    },
-    maxEntryExpandedBytes: projectEntryLimit(profileAsset, sourceSizes),
-  });
-  validateManifestAssets(manifest, files);
   const embeddedColorProfile = profileAsset ? files[profileAsset] ?? null : null;
   const colorSettings = embeddedColorProfile
     ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
@@ -1171,12 +1164,12 @@ function parseBounds(value: unknown): SelectionBounds | null {
   };
 }
 
-function validateManifestAssets(manifest: GimpshopManifest, files: Record<string, Uint8Array>): void {
+function validateManifestAssets(manifest: GimpshopManifest, files: Record<string, Uint8Array>, entrySize?: (entryName: string) => number): void {
   for (const layer of manifest.layers) {
     if (layer.rasterAsset && !files[layer.rasterAsset]) {
       throw new Error('Project asset "' + layer.rasterAsset + '" is missing.');
     }
-    validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION);
+    validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION, entrySize);
     if (layer.type === 'raster' && !layer.rasterAsset) {
       throw new Error('Project layer "' + layer.name + '" is missing its raster asset.');
     }
@@ -1470,60 +1463,4 @@ function parseLayerType(value: unknown): LayerType {
   }
 
   throw new Error('Unsupported layer type in project.');
-}
-
-function expectRecord(value: unknown, label: string): Record<string, unknown> {
-  if (!isRecord(value)) {
-    throw new Error(`Expected ${label} to be an object.`);
-  }
-
-  return value;
-}
-
-function requiredString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`Expected ${label} to be a string.`);
-  }
-
-  return value;
-}
-
-function stringValue(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback;
-}
-
-function nullableString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function booleanValue(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
-}
-
-function numberValue(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function positiveNumber(value: unknown, label: string, fallback?: number): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-
-  if (fallback !== undefined) {
-    return fallback;
-  }
-
-  throw new Error(`Expected ${label} to be a positive number.`);
-}
-
-function positiveInteger(value: unknown, label: string): number {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
-    return value;
-  }
-
-  throw new Error(`Expected ${label} to be a positive integer.`);
-}
-
-function projectDimension(value: unknown, label: string): number {
-  return validateProjectDimension(positiveInteger(value, label), label);
 }

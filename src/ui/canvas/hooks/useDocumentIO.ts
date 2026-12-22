@@ -17,6 +17,8 @@ import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
+import type { OversizedKind } from '@/lib/project/oversizedDocument';
+import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
@@ -235,8 +237,16 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
   return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
 }
 
+/** A file refused only for its size, which `openOversizedCopy` may still open in part. By name, like the one above. */
+function sizeRefusal(error: unknown): SizeRefusal | null {
+  return error instanceof Error && error.name === 'ArchiveLimitError' && (error as Error & SizeRefusal).code !== 'entry-count-limit'
+    ? error as Error & SizeRefusal
+    : null;
+}
+
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof FileOpenRefusal && error.reason) return error.reason;
+  if (sizeRefusal(error)) return 'oversized';
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
@@ -1747,6 +1757,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       failureAction?: (error: unknown) => ToastAction | undefined;
       /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
       onFailure?: (error: unknown) => void;
+      /** Returns true when the caller answers this failure itself, once the tab has been rolled back. */
+      takesFailure?: (error: unknown) => boolean;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1904,7 +1916,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && options.onFailure) {
         options.onFailure(error);
-      } else if (!storageFailure) {
+      } else if (!storageFailure && !options.takesFailure?.(error)) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(
           error,
@@ -2354,22 +2366,37 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return branchResult;
   }, [acquireTabBusy, activeDocumentTabIdRef, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  /** Offers a copy of what fits. True when the copy opened. */
+  const openWhatFits = useCallback(async (file: File, kind: OversizedKind, refusal: SizeRefusal): Promise<boolean> => {
+    try {
+      const { openOversizedCopy } = await import('./oversizedOpen');
+      return await openOversizedCopy(file, kind, refusal, {
+        compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showToast: showInstalledDocumentToast,
+      });
+    } catch (error) {
+      showToast(fileOpenFailure(error, IO_COPY.openTab, file.name), 'error');
+      return false;
+    }
+  }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showInstalledDocumentToast, showToast]);
+
   const openProjectInDocumentTab = useCallback(async (
     file: File,
     options: BatchOpenFileOptions = {},
     writableHandle?: FileSystemFileHandle,
   ): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
+    const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
       origin: { kind: 'project', name: file.name },
       allowSessionByteCeiling: true,
       onFailure: options.onOpenFailure,
+      takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });
-    if (!opened) return false;
+    if (!opened) return refused.size ? openWhatFits(file, 'project', refused.size) : false;
 
     // Bind the exact capability only after this successful transition has
     // published the new tab/session. Never infer it from a name or from an
@@ -2383,21 +2410,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
     flushOpenPublicationEffects(publicationEffects);
     return true;
-  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, openWhatFits, runAsNewDocumentTab]);
 
   const openOpenRasterInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
+    const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       origin: { kind: 'opened-file', name: file.name },
       onFailure: options.onOpenFailure,
+      takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
-    return opened;
-  }, [openOpenRaster, runAsNewDocumentTab]);
+    return refused.size ? openWhatFits(file, 'openraster', refused.size) : opened;
+  }, [openOpenRaster, openWhatFits, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];

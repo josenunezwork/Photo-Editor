@@ -42,6 +42,7 @@ import { assertGroupNestingReadable, documentFileRefusalCopy, MAX_FILE_GROUP_NES
 export const OPEN_RASTER_VERSION = '0.0.6';
 export const OPEN_RASTER_THUMBNAIL_MAX_SIZE = 256;
 
+export { MIMETYPE_PATH as OPEN_RASTER_MIMETYPE_PATH, STACK_PATH as OPEN_RASTER_STACK_PATH, ARCHIVE_LABEL as OPEN_RASTER_ARCHIVE_LABEL };
 const MIMETYPE_PATH = 'mimetype';
 const STACK_PATH = 'stack.xml';
 const MERGED_IMAGE_PATH = 'mergedimage.png';
@@ -483,14 +484,7 @@ export function parseOpenRasterArchive(
   options: ParseOpenRasterOptions = {},
 ): ParsedOpenRaster {
   const archive = archiveInput instanceof Uint8Array ? archiveInput : new Uint8Array(archiveInput);
-  const warnings: OpenRasterWarning[] = [];
-  const firstEntry = readFirstZipEntry(archive);
-
-  if (firstEntry.name !== MIMETYPE_PATH) {
-    addWarning(warnings, 'mimetype-not-first', 'The mimetype entry is not the first ZIP entry, which violates the OpenRaster baseline.', 'compatibility', firstEntry.name);
-  } else if (firstEntry.compressionMethod !== 0) {
-    addWarning(warnings, 'mimetype-compressed', 'The mimetype entry is compressed; OpenRaster requires it to be stored without compression.', 'compatibility', MIMETYPE_PATH);
-  }
+  const warnings = firstEntryWarnings(archive);
 
   let files: Record<string, Uint8Array>;
 
@@ -506,6 +500,32 @@ export function parseOpenRasterArchive(
   }
 
   return readOpenRasterFiles(files, options, warnings);
+}
+
+/**
+ * The reader for an archive that is never held whole. `head` is the start of the file. `files` holds the whole mimetype
+ * and stack.xml, and at least the first 64 bytes of every other entry (a PNG is checked by its header alone).
+ */
+export function readOpenRasterStructure(
+  head: Uint8Array,
+  files: Record<string, Uint8Array>,
+  options: ParseOpenRasterOptions = {},
+): ParsedOpenRaster {
+  return readOpenRasterFiles(files, options, firstEntryWarnings(head));
+}
+
+/** Checks the archive's first entry, which OpenRaster requires to be an uncompressed mimetype. */
+function firstEntryWarnings(head: Uint8Array): OpenRasterWarning[] {
+  const warnings: OpenRasterWarning[] = [];
+  const firstEntry = readFirstZipEntry(head);
+
+  if (firstEntry.name !== MIMETYPE_PATH) {
+    addWarning(warnings, 'mimetype-not-first', 'The mimetype entry is not the first ZIP entry, which violates the OpenRaster baseline.', 'compatibility', firstEntry.name);
+  } else if (firstEntry.compressionMethod !== 0) {
+    addWarning(warnings, 'mimetype-compressed', 'The mimetype entry is compressed; OpenRaster requires it to be stored without compression.', 'compatibility', MIMETYPE_PATH);
+  }
+
+  return warnings;
 }
 
 /** The reader after unzipping. The writers run it on the entries they are about to pack. */

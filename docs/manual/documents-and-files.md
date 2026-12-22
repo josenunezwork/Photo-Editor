@@ -438,6 +438,15 @@ Reading is bounded, and a breach is an error, not a silent truncation: **512 MB*
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a
 **16 MB** manifest.
 
+A file over one of the three size limits is not lost. **This File Is Too Large to Open** lists what a copy
+would hold, and **Open a Copy** opens it as a new, unsaved document. Layers that fit open unchanged. When
+they do not all fit, the largest are reduced to between a half and an eighth of their width and height, in
+the same place on the canvas; one that still does not fit becomes an empty layer with “(left empty)” after
+its name. Effects on a reduced layer are scaled with it; live text and shapes on one change size if edited.
+The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
+file at a time. Damaged files, files with too many entries, and small files that unpack to more than the
+limits are still refused.
+
 Structural problems fail the load with a named error:
 
 - `This .gimpshop file is missing manifest.json.`
@@ -882,6 +891,12 @@ contents are something else. A saved web page and a video are named as such.
 
 **"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
 but it could not be decoded.
+
+**"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
+a limit that a copy cannot get around.
+
+**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again."** — The
+copy was stopped rather than opened with blank layers.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 
