@@ -79,7 +79,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
               scrub
               step={1}
               tooltip={angleMeta.tooltip}
-              unit="deg"
+              unit="°"
             />
           </div>
         </div>

@@ -12,10 +12,11 @@ import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_HEADER_RICH_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_RICH_TITLE_CLASS,
-  DIALOG_SUBTITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBTITLE_CLASS,
   dialogSurfaceClass,
 } from '@/ui/primitives/dialogLayout';
 import {
@@ -136,7 +137,7 @@ export function ProjectImportResultDialog({
       open
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           className={
             dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' }) +

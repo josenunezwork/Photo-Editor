@@ -61,7 +61,7 @@ After reviewing a **Subject** selection, **Remove Background…** is available a
 
 All four selection tools share the **Selection mode** toggle and, except for the wand, share the
 **Fea** (feather) field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
-wand and Color Range expose a Smooth/Hard choice.
+wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 
 ### Marquee — rectangles and ellipses (M)
 
@@ -75,9 +75,9 @@ Modifiers while dragging:
 - **Alt/Option** draws from the centre instead of from the corner.
 
 **Ratio** presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
-**Normal** style.
+**Drag** style.
 
-**Fixed** style (the **Normal / Fixed** toggle) replaces dragging with placement: set **W** and
+**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **W** and
 **H** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
@@ -124,7 +124,7 @@ Tool options:
 
 - **Edge** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
   path more strongly.
-- **Merged / Layer** — whether edges are found in the visible merged composite (default) or in the
+- **All layers / This layer** — whether edges are found in the visible merged composite (default) or in the
   active layer alone.
 
 The dotted live segment is a preview only: nothing enters the selection or History until the
@@ -143,12 +143,12 @@ Tool options:
 | --- | --- | --- | --- |
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
 | **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
-| **Contig / All** | — | Contig | Limit to pixels connected to the click point, or match everywhere in the sampled source |
-| **4-way / 8-way** | — | 4-way | Connectivity, shown only in **Contig** mode; 8-way also treats diagonal neighbours as connected |
-| **Merged / Layer** | — | Layer | Compare against the visible merged composite, or against the active layer only |
-| **Smooth / Hard** | — | Smooth | Antialias the matched edge, or keep it hard |
+| **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
+| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
+| **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
+| **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
-| **Preview / No preview** | — | Preview | Show a provisional outline under the pointer |
+| **Preview** (pressed or not) | — | Pressed | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
 `H`, `S`, and `V` compare hue, saturation, or value; hue treats a grey pixel and a coloured pixel as
@@ -197,7 +197,7 @@ Two different softenings are in play.
 
 **Antialiasing** is edge coverage from geometry. Marquee and lasso shapes are sampled at four
 sub-positions per pixel, so a diagonal or curved edge lands on partial coverage automatically. There
-is no toggle for this. The wand and Color Range instead expose **Smooth / Hard**, because their edge
+is no toggle for this. The wand and Color Range instead expose a smooth-or-hard edge choice (the wand's **Smooth edge** button), because their edge
 comes from a colour comparison rather than from geometry.
 
 **Feather** is a Gaussian blur of the mask. The **Feather** field (0–256 px, default 0) applies it at the
@@ -317,7 +317,7 @@ visible layers."
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
 | **Feather** | 0–256 px (slider and field) | the tool options **Feather** |
-| **Edge** | Smooth / Hard | the wand's **Smooth / Hard** |
+| **Edge** | Smooth / Hard | the wand's **Smooth edge** |
 
 Opening the dialog copies those current tool settings as starting values; changing them in the
 dialog does not write back to the tool options.

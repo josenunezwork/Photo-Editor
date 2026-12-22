@@ -23,7 +23,7 @@ describe('RECENTS_SECTION_COPY', () => {
     installPlatformHost(webPlatformHost);
     expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
     expect(COPY.pickAgainAction).toBe('Choose File Again…');
-    expect(COPY.activityHeading).toBe('Recent Files');
+    expect(COPY.activityHeading).toBe('Files');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
     expect(COPY.reopenAction).toBe('Reopen file');
     expect(COPY.reopenLabel('Shop.jpg')).toBe('Reopen Shop.jpg');

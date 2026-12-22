@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, Undo2 } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -78,7 +78,7 @@ export function ProjectMethodUndoAllDialog({ phase, onConfirm, onStop, onClose, 
   // Confirming replaces Cancel with Stop; focus follows so a keyboard can stop at once.
   useEffect(() => { if (running) safeChoice.current?.focus(); }, [running]);
   return <Dialog description={running ? undefined : COPY.undoAllBody(phase.count)} initialFocusRef={safeChoice}
-    onOpenChange={open => { if (!open) onClose(); }} open returnFocusFallback={returnFocusFallback} role="alertdialog" showCloseButton={false} title={COPY.undoAllTitle}>
+    onOpenChange={open => { if (!open) onClose(); }} open returnFocusFallback={returnFocusFallback} role="alertdialog" showCloseButton={false} title={COPY.undoAllTitle} icon={Undo2} tone="warn">
     <div className="grid gap-3 pt-3" data-project-method-undo-all={phase.kind}>
       {running ? <p aria-live="polite" className="focus-ring rounded text-[12px] tabular-nums text-primary" ref={progress} role="status" tabIndex={-1}>
         {phase.stopping ? COPY.undoAllStopping : COPY.undoAllProgress(phase.done, phase.total)}</p> : null}

@@ -132,7 +132,7 @@ The view bar carries the live zoom permanently; the status bar does not repeat i
 | --- | --- |
 | Hold **Space** and drag | Works from almost any tool. The cursor becomes a grab hand. |
 | Middle-mouse drag | Same behaviour, no keyboard needed |
-| Hand tool (**H**) and drag | Dedicated tool; its status hint reads *Drag to pan the canvas; Space temporarily pans from most tools.* |
+| Hand tool (**H**) and drag | Dedicated tool; its status hint reads *Drag to pan; Space pans from most tools; double-click the Hand tool to fit.* |
 | Two-finger touch drag | Pans while pinching |
 | Navigator minimap: click or drag (Pro) | Recentres the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recentres on the nearest document edge rather than panning off the document |
 | Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recentres on the whole document |

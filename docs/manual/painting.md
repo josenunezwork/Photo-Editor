@@ -64,10 +64,10 @@ channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
 A refused paint gesture is silent — there is no error toast. The reason is always visible in two
 places instead: the tool button's tooltip and the Status Bar hint. For Brush, Pencil, and Eraser the
-wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sponge, Blur / Sharpen,
-and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
-unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
-Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
+wording is **"Select an unlocked pixel layer to paint."**; for Dodge / Burn, Sponge, Blur / Sharpen,
+and Smudge it is **"Select an unlocked pixel layer to use this brush."**; Clone says **"Select an
+unlocked pixel layer to clone."**, Healing Brush **"Select an unlocked pixel layer to heal."**, and
+Liquify **"Select an unlocked pixel layer to liquify."** When the tool *is* usable, the same hint
 tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
 paint pixels."**
 
@@ -194,7 +194,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Smooth (smoothing) | 0 | 0–100 |
 | Brush tip / Eraser tip | Round (default) | — |
 | Tip angle | 0° | 0–360 |
-| Tip rotation | Fixed | Fixed / Follow |
+| Tip rotation | Fixed angle | Fixed angle / Follows stroke |
 | Symmetry | Off | Off / Vertical / Horizontal / Both Axes / Radial |
 | Radial segments (`Seg`) | 6 | 2–16 |
 | Radial style | Rotations | Rotations / Mirrored |
@@ -208,9 +208,9 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Liquify mode, size, force | Push, 120 px, 50 | — / 10–512 / 1–100 |
 | Bucket `Thr` (threshold) | 15 | 0–255 |
 | Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
-| Bucket scope / connectivity | Contig, 4-way | — |
+| Bucket scope / connectivity | Touching, Edges | — |
 | Bucket sample source | Layer | Layer / Merged |
-| Bucket edge | Smooth (antialiased) | Smooth / Hard |
+| Bucket edge | Smooth (antialiased) | Smooth edge, pressed or not |
 | Opac (fill opacity, Bucket and Gradient) | 100% | 0–100 |
 | Gradient shape | Linear | Linear / Radial / Conical / Reflected |
 | Gradient color | FG to BG | FG to BG / FG to transparent / Custom ramp |
@@ -297,7 +297,7 @@ active.
 When any tip other than Round is selected, two extra controls appear:
 
 - **Angle** (0–360) — *Rotate the image tip around its center.*
-- **Fixed / Follow** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
+- **Fixed angle / Follows stroke** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
   stroke direction.*
 
 Brush and Eraser remember **separate** tip, angle, and rotation choices, so you can paint with a
@@ -362,7 +362,7 @@ Bucket Fill (`Shift+G`) is a click, not a drag. It fills with the **foreground c
 **Opac** (fill opacity). When the target is a mask, the fill value is the foreground color's
 luminance, so a white foreground reveals and a black foreground hides.
 
-Tool hint: *"Click to fill a similar region; threshold and sampling live in the options bar."*
+Tool hint: *"Click to fill a similar area."*
 
 **Options:**
 
@@ -370,14 +370,14 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
   receive the fill.*
 - **Fill by** — the comparison criterion: **Composite**, **R**, **G**, **B**, **A**, **H**, **S**, or
   **V**. Composite compares the largest per-channel difference.
-- **Contiguous / All** — *Limit the fill to matching pixels connected to the click point*, or *Fill
+- **Touching / Everywhere** — *Limit the fill to matching pixels connected to the click point*, or *Fill
   every matching pixel in the sampled source, even if separated*.
-- **4-way / 8-way** (shown only when Contig is on) — *Fill only pixels connected horizontally or
+- **Edges / Edges and corners** (shown only when Touching is on) — *Fill only pixels connected horizontally or
   vertically*, or *Also fill diagonally touching matching pixels*.
-- **Merged / Layer** — *Compare against the visible merged composite when finding pixels to fill*, or
+- **All layers / This layer** — *Compare against the visible merged composite when finding pixels to fill*, or
   *Compare against pixels from the active layer only when filling*.
-- **Smooth / Hard** — *Antialias the fill edge for smoother boundaries*, or *Keep the fill edge hard
-  without antialias smoothing*. Antialiasing produces partial coverage in a narrow band immediately
+- **Smooth edge** — a pressed button: *Antialias the fill edge for smoother boundaries*; release it to keep
+  the fill edge hard. Antialiasing produces partial coverage in a narrow band immediately
   past the threshold; it has no effect when the threshold is 0.
 - **Opac** — *Fill opacity controls transparency for bucket fills and gradients.*
 
@@ -463,7 +463,7 @@ the canvas or press “Set source” in Tool Options."**
 - **Fixed / Aligned** — *Each clone stroke starts from the original Alt-click source point*, or *Keep
   the clone source offset aligned as you paint across strokes*. Changing the source point with
   Alt-click always resets the aligned offset.
-- **Layer / Merged** — *Sample clone pixels from the active raster layer only*, or *Sample clone
+- **This layer / All layers** — *Sample clone pixels from the active raster layer only*, or *Sample clone
   pixels from the visible merged composite*.
 - Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
   applied to the clone result. Image brush tips and symmetry are not available.
@@ -473,7 +473,7 @@ inside its buffer, a second blue ring is drawn at the sample point, joined to yo
 leader line. This is where the next dab will read from.
 
 The guide pill reads, for example:
-`Alt-click or Set source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% ·
+`Alt-click or Set source · Fixed source · Samples this layer · 48 px · Hard 80% · Opac 100% · Flow 35% ·
 Spc 10%`.
 
 A stroke commits as **Clone stamp**.
@@ -490,16 +490,15 @@ The source follows the stroke at the offset you chose and stays available for th
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
 sizes up to 96 px. Choose **Healing Brush** for an explicit source; Alt-click or Set source switches
 to this mode. Larger brushes require an explicit source. Every source footprint and its
-Poisson boundary must be opaque. The sample-source control chooses **Layer** or **Merged**;
-Merged still reads the active layer for the destination tone.
+Poisson boundary must be opaque. The sample-source control chooses **This layer** or **All layers**;
+All layers still reads the active layer for the destination tone.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
 its **tone** into the surrounding destination pixels through a harmonic correction membrane.
 The membrane uses signed linear-light corrections while source texture stays at full resolution.
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
-The Size control, guide pill, status chip and cursor all show the actual repair diameter, up to 192 px.
-The guide starts with `Finds its own source` up to 96 px and `Alt-click or Set source` above it.
+The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
 Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
@@ -737,7 +736,7 @@ when you select a different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or
-switch the sample source between **Layer** and **Merged**.
+switch the sample source between **This layer** and **All layers**.
 
 **"Brush tip library is full. Delete a custom tip before importing another."** You are at the 24-tip
 limit.

@@ -48,7 +48,7 @@ export function SearchInput({
   'aria-describedby': describedBy,
   'aria-expanded': expanded,
   className,
-  clearLabel = 'Clear search',
+  clearLabel = 'Clear Search',
   countLabel,
   countTooltip,
   disabled = false,

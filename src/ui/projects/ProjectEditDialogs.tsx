@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Download, Save } from 'lucide-react';
 import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -41,7 +42,7 @@ export function ProjectEditSaveDialog({ project, refId, actions, onClose }: { pr
     } catch (error) { setMessage(projectLinkedFailureMessage(error)); }
     finally { setBusy(false); }
   };
-  return <Dialog open title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>
+  return <Dialog open icon={Save} title={COPY.saveTitle} description={COPY.saveMeaning} dismissable={!busy} onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <div className="grid gap-2 text-[13px]">
       <Select label={COPY.saveTitle} value={fidelity} disabled={busy} onChange={value => setFidelity(value as SnapshotFidelity)}
         options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
@@ -65,7 +66,7 @@ export function useProjectExportChoice(projectId: string) {
   return {
     showing: open,
     choose: () => new Promise<ProjectExportChoice>(resolve => { pending.current?.(null); pending.current = resolve; setOpen(true); }),
-    dialog: open ? <Dialog open title={COPY.exportTitle} description={COPY.exportMeaning} onOpenChange={shown => { if (!shown) settle(null); }}>
+    dialog: open ? <Dialog open icon={Download} title={COPY.exportTitle} description={COPY.exportMeaning} onOpenChange={shown => { if (!shown) settle(null); }}>
       <div className="flex flex-wrap gap-2 pt-3"><button type="button" className={SECONDARY} onClick={() => settle('edited')}>{COPY.exportEdited}</button>
         <button type="button" className={SECONDARY} onClick={() => settle('originals')}>{COPY.exportOriginals}</button>
         <button type="button" className={SECONDARY} onClick={() => settle(null)}>{COPY.cancel}</button></div>

@@ -106,7 +106,7 @@ describe('Inspector Add pickers', () => {
     const search = screen.getByRole('textbox', { name: 'Search adjustments' });
     expect(search.getAttribute('placeholder')).toBe('Search adjustments…');
     fireEvent.change(search, { target: { value: 'Vib' } });
-    expect(within(search.parentElement!).getByRole('button', { name: 'Clear search' })).toBeTruthy();
+    expect(within(search.parentElement!).getByRole('button', { name: 'Clear Search' })).toBeTruthy();
     const results = globalThis.document.querySelector('[data-add-picker-results="adjustments"]')!;
     const importButton = screen.getByRole('button', { name: LUT_IMPORT_ACTION_LABEL });
     expect(search.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

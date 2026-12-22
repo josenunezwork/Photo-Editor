@@ -5,7 +5,7 @@ export type ActivitySavedReadState = 'idle' | 'loading' | 'ready' | 'partial' | 
 
 export const ACTIVITY_COPY = {
   restoreMetadata: 'Earlier Version Put Back', restoreOnly: 'Only the put-back was kept; the rest of this series is no longer on record.',
-  title: 'Requests', empty: 'Nothing here yet. What you ask for shows up here.',
+  title: 'Requests', empty: 'No requests yet. What you ask for appears here.',
   emptyChecking: 'Looking for earlier work…',
   emptyPartial: 'Some earlier work couldn’t be read, so nothing is shown yet.',
   emptyUnavailable: 'Earlier work couldn’t be read on this device.',

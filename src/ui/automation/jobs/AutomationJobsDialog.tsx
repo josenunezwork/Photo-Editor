@@ -50,7 +50,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
@@ -59,6 +59,8 @@ import {
   AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
+  AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
+  AUTOMATION_JOBS_LOADING_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
@@ -75,6 +77,7 @@ import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
@@ -136,6 +139,7 @@ import {
   type AutomationJobsHealth,
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 // Captured target results and their before/after compare load when a review opens, not with Jobs (ADR 0148).
 const AutomationJobTargetResults = retryableSurface(async () => {
@@ -3122,7 +3126,7 @@ export function AutomationJobsDialog({
     <>
     <Dialog.Root onOpenChange={handleJobsOpenChange} open={open && targetResultsReview === null}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
         <Dialog.Content
           data-gimpshop-focus-layer="true"
           aria-busy={loading}
@@ -3308,34 +3312,33 @@ export function AutomationJobsDialog({
             ) : null}
 
             {loading ? (
-              <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-secondary">
-                <BusyMark size={24} />
-                <p>Loading activity…</p>
+              <div aria-busy="true" className="space-y-3 py-2">
+                <p aria-live="polite" className="sr-only">{AUTOMATION_JOBS_LOADING_COPY}</p>
+                {[0, 1, 2].map(index => (
+                  <div aria-hidden="true" className="relative h-14 overflow-hidden rounded-floating bg-control-track" key={index}>
+                    <SkeletonSheen index={index} />
+                  </div>
+                ))}
               </div>
             ) : null}
             {!loading && !error && jobCount === 0 && exportRows.length === 0 ? (
-              <section className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center">
-                <Clock3 aria-hidden="true" className="h-6 w-6 text-muted" />
-                <h2
-                  className="mt-3 text-[13px] font-semibold"
-                  id="automation-jobs-empty-heading"
-                  tabIndex={-1}
-                >
-                  {emptyPresentation.heading}
-                </h2>
-                <p className="mt-1 max-w-sm text-[12px] leading-5 text-secondary">
-                  {emptyPresentation.body}
-                </p>
-                {activeProjectId === null ? (
-                  <button
-                    className="btn btn-solid focus-ring mo-press mt-4 inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-                    onClick={handleOpenProjects}
-                    type="button"
-                  >
-                    Open Projects
-                  </button>
-                ) : null}
-              </section>
+              <div className="flex min-h-44 flex-col justify-center">
+                <DialogEmptyState
+                  action={activeProjectId === null ? (
+                    <button
+                      className="btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                      onClick={handleOpenProjects}
+                      type="button"
+                    >
+                      {AUTOMATION_JOBS_EMPTY_ACTION_LABEL}
+                    </button>
+                  ) : undefined}
+                  icon={Clock3}
+                  message={emptyPresentation.body}
+                  title={emptyPresentation.heading}
+                  titleProps={{ id: 'automation-jobs-empty-heading', tabIndex: -1 }}
+                />
+              </div>
             ) : null}
             {!loading && !error && (jobCount > 0 || exportRows.length > 0) ? (
               <>

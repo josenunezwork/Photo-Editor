@@ -12,6 +12,7 @@ import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_HEADER_RICH_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_RICH_TITLE_CLASS,
   DIALOG_SCROLL_HINT_STYLE,
   DIALOG_SPLIT_FOOTER_CLASS,
@@ -121,7 +122,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
 
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
         data-channel-mixer-review={owner.token} data-gimpshop-focus-layer="true"
         onKeyDownCapture={closeTooltip.wake}

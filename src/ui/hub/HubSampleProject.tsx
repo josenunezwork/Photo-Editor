@@ -1,8 +1,8 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { Sparkles } from 'lucide-react';
 
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { requestDropProject } from './hubDropProject';
 import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles } from './hubSampleProducts';
@@ -97,9 +97,9 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
   return (
     <Tooltip content={FIRST_RUN_COPY.trySamplesHint} side="bottom">
       <button aria-busy={busy || undefined} aria-label={FIRST_RUN_COPY.trySamples}
-        className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-[var(--control-fill)] px-3 text-[13px] font-medium text-primary transition-colors hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11"
+        className={GHOST}
         data-start-try-samples="true" onClick={() => void start()} type="button">
-        <Sparkles aria-hidden="true" className="h-4 w-4 text-accent" /><span>{busy ? FIRST_RUN_COPY.trySamplesBusy : FIRST_RUN_COPY.trySamples}</span>
+        <span>{busy ? FIRST_RUN_COPY.trySamplesBusy : FIRST_RUN_COPY.trySamples}</span>
       </button>
     </Tooltip>
   );

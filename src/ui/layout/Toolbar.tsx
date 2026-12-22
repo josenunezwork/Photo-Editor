@@ -37,7 +37,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
@@ -672,13 +672,20 @@ export function Toolbar() {
               trigger={(
                 <IconButton
                   active={document !== null && activeMoreTool !== null}
-                  className={clsx(askAreaArmed && activeMoreTool !== null && '!border-strong !bg-transparent !shadow-none')}
+                  className={clsx('relative', askAreaArmed && activeMoreTool !== null && '!border-strong !bg-transparent !shadow-none')}
                   label={moreToolsLabel}
                   onFocus={(event) => handleStopFocus(TOOLBAR_MORE_STOP_KEY, event.currentTarget)}
                   ref={registerStop(TOOLBAR_MORE_STOP_KEY)}
                   tabIndex={tabbableStopKey === TOOLBAR_MORE_STOP_KEY ? 0 : -1}
                 >
-                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                  {activeMoreTool ? (
+                    <>
+                      <activeMoreTool.icon aria-hidden="true" className="h-4 w-4" />
+                      <MoreHorizontal aria-hidden="true" className="absolute bottom-0.5 right-0.5 h-2 w-2 text-muted" />
+                    </>
+                  ) : (
+                    <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                  )}
                 </IconButton>
               )}
               triggerDisabled={document === null}
@@ -734,26 +741,26 @@ export function Toolbar() {
           drops to 2px. The coarse column keeps its 4px gap between two 44px squares.
         */}
         <div className="flex items-center gap-0.5 [@media(pointer:coarse)]:flex-col [@media(pointer:coarse)]:gap-1">
-          <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">
+          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={swapColors}
               type="button"
             >
-              <ArrowLeftRight aria-hidden="true" className="h-3 w-3" />
+              <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
-          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="right">
+          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => resetColors()}
               type="button"
             >
-              <RotateCcw aria-hidden="true" className="h-3 w-3" />
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
         </div>

@@ -15,7 +15,7 @@ import {
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
   bucketConnectivityToggleItems,
-  bucketEdgeToggleItems,
+  bucketEdgeSwitchMeta,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
   cloneAlignmentToggleItems,
@@ -51,15 +51,16 @@ import {
   textToolGuideText,
   toolSliderMeta,
   wandConnectivityToggleItems,
-  wandEdgeToggleItems,
+  wandEdgeSwitchMeta,
+  wandPreviewSwitchMeta,
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
   shapeKindToggleItems,
   shapeKindUsesSides,
   shapeToolGuideText,
   penToolGuideText,
-  vectorFillToggleItems,
-  vectorStrokeToggleItems,
+  vectorFillSwitchMeta,
+  vectorStrokeSwitchMeta,
   vectorStyleGuideText,
   vectorToolGuideText,
 } from './toolStatus';
@@ -223,13 +224,13 @@ describe('picker toggle metadata', () => {
     expect(pickerTargetToggleItems()).toEqual([
       {
         ariaLabel: 'Sample into foreground swatch',
-        label: 'FG',
+        label: 'Foreground',
         tooltip: 'Click samples into the foreground swatch; ' + altKey + ' samples the background swatch',
         value: 'foreground',
       },
       {
         ariaLabel: 'Sample into background swatch',
-        label: 'BG',
+        label: 'Background',
         tooltip: 'Click samples into the background swatch; ' + altKey + ' samples the foreground swatch',
         value: 'background',
       },
@@ -240,13 +241,13 @@ describe('picker toggle metadata', () => {
     expect(pickerSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample merged composite color',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Sample the visible merged composite at the pointer',
         value: 'merged',
       },
       {
         ariaLabel: 'Sample active layer color',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Sample only the active raster layer at the pointer',
         value: 'layer',
       },
@@ -328,13 +329,13 @@ describe('selection toggle metadata', () => {
     expect(marqueeStyleToggleItems()).toEqual([
       {
         ariaLabel: 'Normal marquee style',
-        label: 'Normal',
+        label: 'Drag',
         tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
         value: 'normal',
       },
       {
         ariaLabel: 'Fixed size marquee style',
-        label: 'Fixed',
+        label: 'Fixed size',
         tooltip: 'Click to place a selection with the Width and Height set in this bar',
         value: 'fixed-size',
       },
@@ -371,13 +372,13 @@ describe('wand toggle metadata', () => {
     expect(wandScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Select only contiguous matching pixels',
-        label: 'Contiguous',
+        label: 'Touching',
         tooltip: 'Limit the wand to matching pixels connected to the click point',
         value: 'on',
       },
       {
         ariaLabel: 'Select all matching pixels',
-        label: 'All',
+        label: 'Everywhere',
         tooltip: 'Select every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
@@ -388,13 +389,13 @@ describe('wand toggle metadata', () => {
     expect(wandConnectivityToggleItems()).toEqual([
       {
         ariaLabel: 'Use 4-way connected neighbors',
-        label: '4-way',
+        label: 'Edges',
         tooltip: 'Match only pixels connected horizontally or vertically',
         value: 'orthogonal',
       },
       {
         ariaLabel: 'Use 8-way diagonal connectivity',
-        label: '8-way',
+        label: 'Edges and corners',
         tooltip: 'Also treat diagonally touching pixels as connected',
         value: 'diagonal',
       },
@@ -405,34 +406,28 @@ describe('wand toggle metadata', () => {
     expect(wandSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample the merged visible image',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Compare against the visible merged composite when finding matching pixels',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Compare against pixels from the active layer only',
         value: 'off',
       },
     ]);
   });
 
-  it('explains smooth and hard wand edge modes', () => {
-    expect(wandEdgeToggleItems()).toEqual([
-      {
-        ariaLabel: 'Smooth magic wand selection edge',
-        label: 'Smooth',
-        tooltip: 'Antialias the wand edge for smoother selection boundaries',
-        value: 'on',
-      },
-      {
-        ariaLabel: 'Use hard magic wand selection edge',
-        label: 'Hard',
-        tooltip: 'Keep the wand edge hard without antialias smoothing',
-        value: 'off',
-      },
-    ]);
+  it('draws the wand edge and preview as one on-state button each', () => {
+    expect(wandEdgeSwitchMeta()).toEqual({
+      label: 'Smooth edge',
+      tooltip: 'Antialias the wand edge for smoother selection boundaries',
+    });
+    expect(wandPreviewSwitchMeta()).toEqual({
+      label: 'Preview',
+      tooltip: 'Show a provisional selection while the pointer is over the canvas',
+    });
   });
 });
 
@@ -441,13 +436,13 @@ describe('bucket toggle metadata', () => {
     expect(bucketScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Fill only contiguous matching pixels',
-        label: 'Contiguous',
+        label: 'Touching',
         tooltip: 'Limit the fill to matching pixels connected to the click point',
         value: 'on',
       },
       {
         ariaLabel: 'Fill all similar pixels',
-        label: 'All',
+        label: 'Everywhere',
         tooltip: 'Fill every matching pixel in the sampled source, even if separated',
         value: 'off',
       },
@@ -458,13 +453,13 @@ describe('bucket toggle metadata', () => {
     expect(bucketConnectivityToggleItems()).toEqual([
       {
         ariaLabel: 'Use 4-way connected fill neighbors',
-        label: '4-way',
+        label: 'Edges',
         tooltip: 'Fill only pixels connected horizontally or vertically',
         value: 'orthogonal',
       },
       {
         ariaLabel: 'Use 8-way diagonal fill connectivity',
-        label: '8-way',
+        label: 'Edges and corners',
         tooltip: 'Also fill diagonally touching matching pixels',
         value: 'diagonal',
       },
@@ -475,34 +470,24 @@ describe('bucket toggle metadata', () => {
     expect(bucketSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Sample the merged visible image for fill',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Compare against the visible merged composite when finding pixels to fill',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer for fill',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Compare against pixels from the active layer only when filling',
         value: 'off',
       },
     ]);
   });
 
-  it('explains smooth and hard bucket fill edge modes', () => {
-    expect(bucketEdgeToggleItems()).toEqual([
-      {
-        ariaLabel: 'Smooth bucket fill edge',
-        label: 'Smooth',
-        tooltip: 'Antialias the fill edge for smoother boundaries',
-        value: 'on',
-      },
-      {
-        ariaLabel: 'Use hard bucket fill edge',
-        label: 'Hard',
-        tooltip: 'Keep the fill edge hard without antialias smoothing',
-        value: 'off',
-      },
-    ]);
+  it('draws the bucket fill edge as one on-state button', () => {
+    expect(bucketEdgeSwitchMeta()).toEqual({
+      label: 'Smooth edge',
+      tooltip: 'Antialias the fill edge for smoother boundaries',
+    });
   });
 });
 
@@ -564,7 +549,7 @@ describe('clone toggle metadata', () => {
     expect(cloneAlignmentToggleItems()).toEqual([
       {
         ariaLabel: 'Use fixed clone source',
-        label: 'Fixed',
+        label: 'Same spot',
         tooltip: 'Each clone stroke starts from the original ' + altKey + '-click source point',
         value: 'fixed',
       },
@@ -581,13 +566,13 @@ describe('clone toggle metadata', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
         ariaLabel: 'Clone from the merged visible image',
-        label: 'Merged',
+        label: 'All layers',
         tooltip: 'Sample clone pixels from the visible merged composite',
         value: 'merged',
       },
       {
         ariaLabel: 'Clone from the active layer',
-        label: 'Layer',
+        label: 'This layer',
         tooltip: 'Sample clone pixels from the active raster layer only',
         value: 'layer',
       },
@@ -666,7 +651,7 @@ describe('paintToolStatusText', () => {
 
   it('includes clone alignment and source mode', () => {
     expect(paintToolStatusText('clone', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · All layers',
     );
   });
 
@@ -675,10 +660,10 @@ describe('paintToolStatusText', () => {
   // (never rendered there, never read by the bounded-spot path).
   it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · All layers',
     );
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
-      'Size 48 px · Hardness 80% · Opacity 100% · Layer',
+      'Size 48 px · Hardness 80% · Opacity 100% · This layer',
     );
     expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
   });
@@ -785,6 +770,7 @@ describe('healToolGuideText', () => {
 
       expect(text).not.toContain('Aligned');
       expect(text).not.toContain('Fixed');
+      expect(text).not.toContain('Same spot');
       expect(text).not.toContain('Flow');
       expect(text).not.toContain('Spc');
     }
@@ -801,10 +787,10 @@ describe('healToolGuideText', () => {
   it('derives its threshold and its diameter from heal’s own limits', () => {
     expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
     expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
-      'Finds its own source · Layer sample · Blends texture',
+      'Finds its own source · Samples this layer · Blends texture',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      altKey + '-click or Set source · Merged sample · Blends texture',
+      altKey + '-click or Set source · Samples all layers · Blends texture',
     );
   });
 });
@@ -815,7 +801,7 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: true,
       pickerSampleSize: 1,
       pickerTarget: 'foreground',
-    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · Merged composite · Point sample');
+    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · All layers · Point sample');
   });
 
   it('flips the Alt target when background is the primary picker target', () => {
@@ -823,7 +809,7 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: false,
       pickerSampleSize: 5,
       pickerTarget: 'background',
-    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · Active layer · 5×5 average');
+    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · This layer · 5×5 average');
   });
 });
 
@@ -1258,7 +1244,11 @@ describe('vector tool option toggles', () => {
   });
 
   it('gives every vector toggle a label, aria label, and tooltip', () => {
-    for (const item of [...shapeKindToggleItems(), ...vectorFillToggleItems(), ...vectorStrokeToggleItems()]) {
+    for (const meta of [vectorFillSwitchMeta(), vectorStrokeSwitchMeta()]) {
+      expect(meta.label.length).toBeGreaterThan(0);
+      expect(meta.tooltip.length).toBeGreaterThan(0);
+    }
+    for (const item of shapeKindToggleItems()) {
       expect(item.label.length, item.value).toBeGreaterThan(0);
       expect(item.ariaLabel.length, item.value).toBeGreaterThan(0);
       expect(item.tooltip.length, item.value).toBeGreaterThan(0);
@@ -1266,8 +1256,9 @@ describe('vector tool option toggles', () => {
   });
 
   it('names the fill and stroke swatch sources rather than the values', () => {
-    expect(vectorFillToggleItems()[0]?.tooltip).toContain('foreground');
-    expect(vectorStrokeToggleItems()[0]?.tooltip).toContain('background');
+    expect(vectorFillSwitchMeta().tooltip).toContain('foreground');
+    expect(vectorStrokeSwitchMeta().tooltip).toContain('background');
+    expect([vectorFillSwitchMeta().label, vectorStrokeSwitchMeta().label]).toEqual(['Fill', 'Stroke']);
   });
 });
 

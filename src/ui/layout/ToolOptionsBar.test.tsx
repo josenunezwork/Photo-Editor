@@ -196,10 +196,10 @@ const branchExpectations = {
   },
   magneticLasso: {
     present: () => screen.getByLabelText('Magnetic lasso edge source'),
-    absent: () => screen.queryByLabelText('Magic wand threshold preview'),
+    absent: () => screen.queryByRole('button', { name: 'Preview' }),
   },
   wand: {
-    present: () => screen.getByLabelText('Magic wand threshold preview'),
+    present: () => screen.getByRole('button', { name: 'Preview' }),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
   crop: {
@@ -259,7 +259,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   pen: {
-    present: () => screen.getByLabelText('Vector fill'),
+    present: () => screen.getByRole('button', { name: 'Fill' }),
     absent: () => screen.queryByLabelText('Shape kind'),
   },
   // Direct Selection used to have no branch at all and fell through to the
@@ -267,7 +267,7 @@ const branchExpectations = {
   // It now ships the single guide pill its own milestone spec listed.
   directSelect: {
     present: () => screen.getByText(/^Edit anchors/),
-    absent: () => screen.queryByLabelText('Vector fill'),
+    absent: () => screen.queryByRole('button', { name: 'Fill' }),
   },
   shape: {
     present: () => screen.getByLabelText('Shape kind'),
@@ -278,11 +278,11 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByText(/^Click to zoom in, .*-click to zoom out, drag to frame an area; Esc cancels\.$/u),
+    present: () => screen.getByText(/^Click to zoom in, .*-click out, drag to frame; double-click the Zoom tool for 100%\.$/u),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
   hand: {
-    present: () => screen.getByText('Drag to pan the canvas; Space temporarily pans from most tools.'),
+    present: () => screen.getByText('Drag to pan; Space pans from most tools; double-click the Hand tool to fit.'),
     absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
 } satisfies Record<ToolId, BranchExpectation>;
@@ -298,7 +298,7 @@ const branchFamilyMarkers = {
   picker: () => screen.queryByLabelText('Color picker target'),
   selection: () => screen.queryByLabelText('Selection mode'),
   text: () => screen.queryByRole('combobox', { name: 'Type style preset' }),
-  vector: () => screen.queryByLabelText('Vector fill'),
+  vector: () => screen.queryByRole('button', { name: 'Fill' }),
   viewport: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
 };
 
@@ -526,7 +526,7 @@ describe('ToolOptionsBar overflow into More', () => {
       expect(barGroups()).toEqual(['text-color']);
       width = 1000;
       act(() => ResizeObserverMock.notify());
-      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height']);
+      expect(barGroups()).toEqual(['text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height', 'text-style-preset']);
       expect(screen.getByRole('textbox')).not.toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
@@ -651,7 +651,7 @@ describe('ToolOptionsBar accessible names', () => {
     expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%');
   });
 
-  it('speaks the picker intent and the last pick beside their swatches', () => {
+  it('drops the picker intent pill: the target toggle carries its sentence, and the row reads Sets, Sample, Area, then the last pick', () => {
     renderReadyBar('picker');
     // Installing a document clears the last pick, so this has to land after it.
     act(() => {
@@ -660,8 +660,25 @@ describe('ToolOptionsBar accessible names', () => {
       });
     });
 
-    expectPillSentence(/^Color picker intent: Click samples into Foreground swatch /);
+    expect(screen.queryByText(/^Color picker intent:/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Sample into foreground swatch' }).textContent).toBe('Foreground');
+    expect(screen.getByRole('radio', { name: 'Sample into background swatch' }).textContent).toBe('Background');
+    const captions = ['Sets', 'Sample', 'Area'].map((word) => screen.getByText(word));
+    for (let index = 1; index < captions.length; index += 1) {
+      expect(captions[index - 1]!.compareDocumentPosition(captions[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    const lastPick = screen.getByText(/^Last color picker sample/);
+    expect(captions[2]!.compareDocumentPosition(lastPick) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3×3 average at x 4, y 5');
+  });
+
+  // The intent sentence moved onto the target segments; each segment says what choosing it does,
+  // not what the current target does, so hovering Background never reads "Click updates Foreground".
+  it('gives each picker target segment the intent sentence for its own target', async () => {
+    setOptions({ pickerTarget: 'foreground' });
+    renderReadyBar('picker');
+    act(() => screen.getByRole('radio', { name: 'Sample into background swatch' }).focus());
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^Click updates Background swatch/);
   });
 
   it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
@@ -1031,7 +1048,7 @@ describe('selection and fill controls', () => {
 
     await clickEnabled(user, 'Select only contiguous matching pixels');
     await clickEnabled(user, 'Use 8-way diagonal connectivity');
-    await clickEnabled(user, 'Hide magic wand threshold preview');
+    await clickEnabled(user, 'Preview');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       wandContiguous: true,
       wandDiagonal: true,
@@ -1046,7 +1063,7 @@ describe('selection and fill controls', () => {
 
     setOptions({ wandThreshold: 42, wandPreview: true });
     expect(threshold.value).toBe('42');
-    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps bucket and gradient opacity shared while routing their branch-specific toggles independently', async () => {
@@ -1098,13 +1115,33 @@ describe('paint controls', () => {
     expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('96');
   });
 
+  it('prints the unit in each slider readout: px for sizes, % for strengths, ° for the tip angle', () => {
+    renderReadyBar('brush');
+    setOptions({ brushSize: 48, brushHardness: 80, brushOpacity: 100, brushFlow: 35 });
+    const readout = (name: string) => document.querySelector('[data-scrub-readout="' + name + '"]')?.textContent;
+    expect(readout('Brush size')).toBe('48 px');
+    expect(readout('Brush hardness')).toBe('80%');
+    expect(readout('Brush opacity')).toBe('100%');
+    expect(readout('Brush flow')).toBe('35%');
+    cleanup();
+
+    renderReadyBar('liquify');
+    expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
+    expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
+    cleanup();
+
+    renderReadyBar('shape');
+    setOptions({ shapeKind: 'polygon', shapeSides: 7 });
+    expect(readout('Polygon sides')).toBe('7');
+  });
+
   it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {
     renderReadyBar('heal');
     setOptions({ brushSize: 512, healAutomatic: false });
     const slider = screen.getByRole('slider', { name: 'Brush size' });
     expect(slider.getAttribute('aria-valuenow')).toBe('192');
     expect(slider.getAttribute('aria-valuemax')).toBe('192');
-    expect(document.querySelector('[data-scrub-readout="Brush size"]')?.textContent).toBe('192');
+    expect(document.querySelector('[data-scrub-readout="Brush size"]')?.textContent).toBe('192 px');
     fireEvent.keyDown(slider, { key: 'ArrowDown' });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(191);
   });
@@ -1138,7 +1175,7 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
     setOptions({ brushSize: 73 });
     expect(slider.getAttribute('aria-valuenow')).toBe('73');
-    expect(readout?.textContent).toBe('73');
+    expect(readout?.textContent).toBe('73 px');
   });
 
   // The keyboard walked brush size to 512 while this control was built to 256,
@@ -1197,7 +1234,7 @@ describe('paint controls', () => {
       expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
 
       await user.keyboard('{Escape}');
-      await clickEnabled(user, 'Follow');
+      await clickEnabled(user, 'Follows stroke');
       expect(useEditorStore.getState().toolOptions.eraserTipFollowDirection).toBe(true);
       expect(useEditorStore.getState().toolOptions.brushTipFollowDirection).toBe(false);
     } finally {
@@ -1280,21 +1317,23 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // Text bar: Style, Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then the placeholder field.
-  it('orders the Text bar with the placeholder field last and names the unmatched preset "No preset"', () => {
+  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then Style and the placeholder field.
+  it('orders the Text bar with Style after Tracking, the placeholder field last, and the unmatched preset named "None"', () => {
     renderReadyBar('text');
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Text') });
     const all = Array.from(region.querySelectorAll('*'));
     const order = [
-      screen.getByRole('combobox', { name: 'Type style preset' }),
       screen.getByRole('button', { name: 'Text color' }),
       screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-line-height').ariaLabel }),
       screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-letter-spacing').ariaLabel }),
+      screen.getByText('Style'),
+      screen.getByRole('combobox', { name: 'Type style preset' }),
       screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }),
     ].map((element) => all.indexOf(element));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order.every((index) => index >= 0)).toBe(true);
-    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('No preset');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('None');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).not.toContain('No preset');
   });
 
   // Crop's five equal-weight text controls: Ratio, Custom, Flip, then one "Start from" pair in photo words.
@@ -1329,11 +1368,25 @@ describe('paint controls', () => {
     expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
   });
 
-  // One option, one name: the wand preview reads Preview / No preview and calls its number a threshold.
-  it('names the wand preview switch Preview and No preview, and the Magnetic Lasso number Contrast', () => {
+  it('captions the wand and bucket scope and connectivity rows in plain words, and every sample source Sample', () => {
+    const captions = toolOptionsBarCopy.moreGroupLabels;
+    expect([captions['wand-contiguous'], captions['bucket-contiguous']]).toEqual(['Area', 'Area']);
+    expect([captions['wand-connectivity'], captions['bucket-connectivity']]).toEqual(['Touching by', 'Touching by']);
+    expect([
+      captions['wand-sample-source'],
+      captions['magnetic-edge-source'],
+      captions['bucket-sample-source'],
+    ]).toEqual(['Sample', 'Sample', 'Sample']);
+  });
+
+  // One option, one name: the wand preview is one pressed Preview button and its number is a threshold.
+  it('draws the wand preview as one pressed Preview button, and the Magnetic Lasso number as Contrast', () => {
     renderReadyBar('wand');
-    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).textContent).toBe('Preview');
-    expect(screen.getByRole('radio', { name: 'Hide magic wand threshold preview' }).textContent).toBe('No preview');
+    const preview = screen.getByRole('button', { name: 'Preview' });
+    expect(preview.textContent).toBe('Preview');
+    expect(preview.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('No preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Smooth edge' }).getAttribute('aria-pressed')).toBe('true');
     expect(document.body.innerHTML).not.toMatch(/tolerance/iu);
     cleanup();
 
@@ -2026,8 +2079,8 @@ describe('preset and specialist controls', () => {
     fireEvent.keyDown(sides, { key: 'End' });
     expect(useEditorStore.getState().toolOptions.shapeSides).toBe(12);
 
-    await clickEnabled(user, 'Stroke new vector layers with the background color');
-    await clickEnabled(user, 'Leave new vector layers unfilled');
+    await clickEnabled(user, 'Stroke');
+    await clickEnabled(user, 'Fill');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       vectorFillEnabled: false,
       vectorStrokeEnabled: true,
@@ -2244,7 +2297,6 @@ describe('the clone and healing source have a control, not only a key', () => {
  */
 describe('sr-only hosts are containing blocks', () => {
   const HOSTS: readonly (readonly [string, string])[] = [
-    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded bg-control-fill'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],
   ];

@@ -24,6 +24,8 @@ export const PROJECT_CARD_COPY = {
   /** The card's one Meta line: "9 photos · Edited just now". */
   cardMeta: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
+  /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
+  exportedMeta: ' · Exported',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
@@ -51,10 +53,13 @@ export const PROJECT_CARD_COPY = {
     return name ? `“${name}” · ${scope}` : scope;
   },
   staleLook: (name: string) => `“${name}” was made with an earlier version of the editor`,
+  // The card's waiting line is one 12 px line about 200 px wide: these are its short forms of the two sentences that never fit.
+  staleLookCard: 'Look out of date',
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
     : `${countNoun(count, 'new photo')} without a saved look`,
+  newPhotosCard: (count: number) => countNoun(count, 'new photo'),
   photosToTry: (count: number, name?: string) =>
     `${countNoun(count, 'photo')} waiting to try ${name ? `“${name}”` : 'a saved look'}`,
   tryPhotoScope: (count: number) => `${countNoun(count, 'photo')} to try`,

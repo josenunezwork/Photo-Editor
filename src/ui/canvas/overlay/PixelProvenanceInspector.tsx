@@ -221,8 +221,8 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
       description={COPY.description}
       onOpenChange={onOpenChange}
       open
-      surfaceClassName="max-h-[min(84vh,760px)] overflow-hidden"
-      surfaceWidthClass="w-[min(94vw,900px)]"
+      surfaceClassName="overflow-hidden"
+      surfaceWidthClass="w-[min(900px,calc(100vw-24px))]"
       title={COPY.title}
     >
       {inspection ? (

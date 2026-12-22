@@ -4,7 +4,7 @@ export const RECENTS_SECTION_COPY = {
   emptyTitle: 'No recent files yet',
   emptyDescription: 'Photos and projects you open, save or export appear here.',
   startAction: 'Choose Photos…',
-  activityHeading: 'Recent Files',
+  activityHeading: 'Files',
   /** Read per use: on desktop, drop the browser file-picker explanation. */
   get activityDescription(): string | null {
     return savesGoStraightToDownloads()

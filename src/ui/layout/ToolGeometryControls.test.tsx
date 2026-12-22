@@ -182,10 +182,10 @@ it('an arrow key steps from the typed expression instead of dropping it', () => 
   expect(layer().offset.x).toBe(121);
 });
 
-it('the position fields show px and the angle shows deg', () => {
+it('the position fields show px and the angle shows °', () => {
   const { get } = geometryFields();
   const unit = (field: 'x' | 'y' | 'angle') => get(field).closest('label')?.querySelector('[data-number-unit]')?.textContent;
   expect(unit('x')).toBe('px');
   expect(unit('y')).toBe('px');
-  expect(unit('angle')).toBe('deg');
+  expect(unit('angle')).toBe('°');
 });

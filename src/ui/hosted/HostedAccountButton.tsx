@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  User,
 } from 'lucide-react';
 
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -58,6 +59,7 @@ export function HostedAccountButton() {
       <Dialog
         description={hosted.userEmail ?? 'Signed-in hosted account'}
         onOpenChange={setOpen}
+        icon={User}
         open={open}
         title="Hosted Account"
       >
@@ -107,6 +109,7 @@ export function HostedAccountButton() {
         onOpenChange={(next) => {
           if (!hosted.deleteBusy) setDeleteOpen(next);
         }}
+        icon={User}
         open={deleteOpen}
         role="alertdialog"
         showCloseButton={!hosted.deleteBusy}

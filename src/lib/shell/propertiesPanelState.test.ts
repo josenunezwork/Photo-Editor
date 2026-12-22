@@ -106,12 +106,9 @@ describe('vector path to selection gating', () => {
 });
 
 describe('propertiesPanelEmptyState', () => {
-  it('offers document-start actions before anything is open', () => {
+  it('offers no buttons before anything is open: the canvas is the one door', () => {
     expect(propertiesPanelEmptyState(false)).toEqual({
-      actions: [
-        { kind: 'open-file', label: 'Open File…' },
-        { kind: 'try-sample', label: 'Try a sample' },
-      ],
+      actions: [],
       body: COPY.propertiesPhotoBody,
       kind: 'open-document',
       title: COPY.propertiesPhotoTitle,
@@ -121,7 +118,7 @@ describe('propertiesPanelEmptyState', () => {
   it('offers layer-target actions when a document has nothing selected', () => {
     expect(propertiesPanelEmptyState(true)).toEqual({
       actions: [
-        { kind: 'add-layer', label: 'Add layer' },
+        { kind: 'add-layer', label: 'Add Layer' },
         { kind: 'add-curves', label: 'Add Curves' },
       ],
       body: COPY.propertiesLayerBody,

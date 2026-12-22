@@ -191,7 +191,9 @@ it('starts again at Updated, every colour and the top once the session bookmark 
   renderProjects();
 
   expect(document.querySelector('[data-project-sort]')?.getAttribute('data-project-sort')).toBe('updated');
-  expect(screen.getByRole('button', { name: 'Show all project colors' }).getAttribute('aria-pressed')).toBe('true');
+  // No colour is on: every dot is unpressed and there is no reset to offer.
+  screen.getAllByRole('button', { name: /^Filter by / }).forEach(dot => expect(dot.getAttribute('aria-pressed')).toBe('false'));
+  expect(document.querySelector('[data-project-status-reset]')).toBeNull();
   expect(shownIds()).toHaveLength(37);
   expect(list().scrollTop).toBe(0);
 });

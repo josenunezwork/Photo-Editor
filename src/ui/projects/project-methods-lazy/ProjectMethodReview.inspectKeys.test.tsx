@@ -379,7 +379,7 @@ it('opens Review shortcuts on ? inside the inspector, ignores text inputs, and r
   expect(await screen.findByText(/^Keys for Review/)).toBeTruthy();
 
   // Closing the shortcut sheet keeps the inspector open and returns focus to its viewport.
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByText(/^Keys for Review/)).toBeNull());
   expect(screen.getByRole('dialog', { name: INSPECT_COPY.title(title(0)) })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(viewport));

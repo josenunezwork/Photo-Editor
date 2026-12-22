@@ -16,7 +16,7 @@ export const EFFECT_WORKSPACE_COPY = {
   searchPlaceholder: 'Search adjustments…',
   clearSearch: 'Clear adjustment search',
   orderHelp: 'Runs top to bottom.',
-  reorderHelp: 'Clear search to reorder',
+  reorderHelp: 'Clear Search to reorder',
   atTop: 'This adjustment is already at the top',
   atBottom: 'This adjustment is already at the bottom',
   fullStrength: 'This adjustment is already at 100% strength',
