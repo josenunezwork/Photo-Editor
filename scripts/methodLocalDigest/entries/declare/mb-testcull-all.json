@@ -1,0 +1,9 @@
+{
+  "lane": "mb-testcull-all",
+  "files": [
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+    "src/lib/marketplace/morphology.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Comment text only: citations of deleted test files were removed. No statement changed, so no saved Look can produce different output or holds."
+}

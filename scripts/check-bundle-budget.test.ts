@@ -35,7 +35,6 @@ import {
   PRECACHE_TOTAL_RAW_CEILING_BYTES,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
-  SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   SOURCE_PATH_PINS,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
@@ -739,7 +738,7 @@ describe('evaluateBundleBudget', () => {
   });
 
   it('fails closed when a test-and-harness-only source ships or the all-chunk inventory is empty', () => {
-    const shippedSourcePrefix = SHIPPED_FORBIDDEN_SOURCE_PREFIXES[0];
+    const shippedSourcePrefix = 'src/lib/harness-only/';
     const shippedSourceBudget = {
       ...budget,
       forbiddenShippedSourcePrefixes: [shippedSourcePrefix],
