@@ -2,12 +2,17 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+});
 
 function renderNewDocument(overrides: {
   dpi?: number;
@@ -100,6 +105,39 @@ describe('DocumentSizeDialog dialog language', () => {
     // The Print card is the chosen one only at its own resolution.
     renderNewDocument({ dpi: 72, height: 3300, width: 2550 });
     expect(screen.getByRole('button', { name: /Print/u }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('turns the canvas on its side in one press, and has nothing to swap on a square', () => {
+    const { onHeightChange, onWidthChange } = renderNewDocument({ height: 1080, width: 1920 });
+    fireEvent.click(screen.getByRole('button', { name: 'Swap width and height' }));
+    expect(onWidthChange).toHaveBeenCalledExactlyOnceWith(1080);
+    expect(onHeightChange).toHaveBeenCalledExactlyOnceWith(1920);
+    cleanup();
+
+    const square = renderNewDocument({ height: 500, width: 500 });
+    const swap = screen.getByRole('button', { name: 'Swap width and height' });
+    expect(swap.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(swap);
+    expect(square.onWidthChange).not.toHaveBeenCalled();
+  });
+
+  it('offers the open document’s size only while there is one and it differs', () => {
+    renderNewDocument();
+    expect(screen.queryByRole('button', { name: 'Use Open Document’s Size' })).toBeNull();
+    cleanup();
+
+    useEditorStore.getState().setDocument({ ...createBlankDocument(800, 600, 'Photo'), dpi: 300 });
+    const setDpi = vi.fn();
+    const { onHeightChange, onWidthChange } = renderNewDocument({ setDpi });
+    fireEvent.click(screen.getByRole('button', { name: 'Use Open Document’s Size' }));
+    expect(onWidthChange).toHaveBeenCalledExactlyOnceWith(800);
+    expect(onHeightChange).toHaveBeenCalledExactlyOnceWith(600);
+    expect(setDpi).toHaveBeenCalledExactlyOnceWith(300);
+    expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
+    cleanup();
+
+    renderNewDocument({ dpi: 300, height: 600, width: 800 });
+    expect(screen.queryByRole('button', { name: 'Use Open Document’s Size' })).toBeNull();
   });
 
   it('leaves the resolution alone where the dialog has no DPI field', () => {

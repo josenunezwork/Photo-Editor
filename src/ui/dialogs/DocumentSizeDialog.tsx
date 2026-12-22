@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, FilePlus2, Monitor, Printer, Square, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Check, FilePlus2, Monitor, Printer, Square, type LucideIcon } from 'lucide-react';
 
 import {
   DOCUMENT_SIZE_PRESETS,
@@ -9,7 +9,8 @@ import {
 } from '@/lib/document/documentPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
-import { Dialog, DraftNumberInput } from '@/ui/primitives';
+import { useEditorStore } from '@/state/editorStore';
+import { Dialog, DraftNumberInput, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -21,6 +22,12 @@ const PRESET_ICONS: Record<string, LucideIcon> = {
   Print: Printer,
   Square,
 };
+
+const DOCUMENT_SIZE_COPY = {
+  swap: 'Swap width and height',
+  swapSame: 'Width and height are already the same',
+  useOpenSize: 'Use Open Document’s Size',
+} as const;
 
 function formatInches(value: number): string {
   const rounded = Math.round(value * 10) / 10;
@@ -80,6 +87,20 @@ export function DocumentSizeDialog({
       setDpiNotice(null);
     }
   }, [open]);
+
+  // Read one number at a time, so a brush stroke behind the closed dialog does not re-render it.
+  const openWidth = useEditorStore((state) => state.document?.width ?? null);
+  const openHeight = useEditorStore((state) => state.document?.height ?? null);
+  const openDpi = useEditorStore((state) => state.document?.dpi ?? null);
+  const offersOpenSize = openWidth !== null && openHeight !== null
+    && (openWidth !== width || openHeight !== height || (includeDpi && openDpi !== null && openDpi !== dpi));
+  const applySize = (next: { width: number; height: number; dpi?: number | null }) => {
+    setSizeNotice(null);
+    setDpiNotice(null);
+    onWidthChange(next.width);
+    onHeightChange(next.height);
+    if (includeDpi && next.dpi !== undefined && next.dpi !== null) setDpi(next.dpi);
+  };
 
   const subtitle = includeDpi
     ? documentSetupSummary(width, height, dpi, fill)
@@ -144,13 +165,7 @@ export function DocumentSizeDialog({
                       : 'bg-control-fill hover:bg-control-fill-hover',
                   ].join(' ')}
                   key={preset.label}
-                  onClick={() => {
-                    setSizeNotice(null);
-                    setDpiNotice(null);
-                    onWidthChange(preset.width);
-                    onHeightChange(preset.height);
-                    if (includeDpi && preset.dpi !== undefined) setDpi(preset.dpi);
-                  }}
+                  onClick={() => applySize(preset)}
                   type="button"
                 >
                   <span
@@ -182,7 +197,35 @@ export function DocumentSizeDialog({
         </div>
 
         <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
+            <div className="flex items-center gap-1">
+              {offersOpenSize ? (
+                <button
+                  className="btn btn-ghost focus-ring mo-press inline-flex h-7 items-center rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                  onClick={() => {
+                    applySize({ width: openWidth, height: openHeight, dpi: openDpi });
+                    // The button leaves once the sizes match, so focus goes to what it filled in.
+                    widthInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  {DOCUMENT_SIZE_COPY.useOpenSize}
+                </button>
+              ) : null}
+              <TooltipIconButton
+                className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                disabled={width === height}
+                label={DOCUMENT_SIZE_COPY.swap}
+                onClick={() => applySize({ width: height, height: width })}
+                side="top"
+                size="sm"
+                tooltip={width === height ? DOCUMENT_SIZE_COPY.swapSame : DOCUMENT_SIZE_COPY.swap}
+              >
+                <ArrowLeftRight aria-hidden size={14} />
+              </TooltipIconButton>
+            </div>
+          </div>
           <SizeFields
             height={height}
             notice={sizeNotice}

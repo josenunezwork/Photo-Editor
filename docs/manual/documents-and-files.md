@@ -34,7 +34,8 @@ warning (see "Opening flat images").
 **File ▸ New…** opens the **New Document** dialog. It contains:
 
 - three canvas preset buttons (see below) that fill in width and height;
-- **Width** and **Height** fields;
+- **Width** and **Height** fields, with a **Swap width and height** button and, when a document of
+  another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
 - a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
 - a **Create Document** button.
