@@ -259,6 +259,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
   /** Every area measured as the whole background of this photo, including ones a later outline replaced: an earlier draft can be shown again. */
   const backgroundRegionIds = new Set<string>();
+  const paleBackgroundRegionIds = new Set<string>();
   const subjectRecolors = new Map<string, SubjectRecolorRequest>();
   const inferredBackdropAcceptanceIds = new Set<string>();
   let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
@@ -521,7 +522,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   const keptGraph = () => native && environmentCurrent() ? native.readOnlyKeptGraph() : null;
   const blockedByBrief = (graph: CreativeAssignmentGraphV1, rules = mapProjectBriefRules(currentAskProject()?.brief)) =>
-    projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
+    projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, paleBackgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
   const isReviewedProtectionRegion = (region: CreativeAssignmentRegionV1) =>
     region.regionId !== lightBackgroundRegion?.regionId
     && region.provenance !== 'local-match'
@@ -1333,6 +1334,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
           }
           if (replacementBg) inferredBackdropAcceptanceIds.add(region.acceptanceId);
+          if (briefWhite && target.target === 'background' && target.operations.some(operation => operation.kind === 'vibrance')) {
+            const sample = await readSample();
+            if (signal.aborted) return refused('cancelled');
+            if (sample?.sample && analyseLightBackground(sample.sample)) paleBackgroundRegionIds.add(region.regionId);
+          }
           bindings.push({ target: target.target, region });
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -2371,7 +2377,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
-      subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
+      subjectBackgroundRegions.clear(); backgroundRegionIds.clear(); paleBackgroundRegionIds.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
       markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {

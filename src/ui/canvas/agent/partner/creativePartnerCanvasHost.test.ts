@@ -2193,7 +2193,7 @@ it('refuses label-colour treatments before rendering and rechecks a new project 
 
 describe('a standing project instruction against what the request does to this photo', () => {
   const WHITE = 'Keep the background white', NEVER_WHITE = 'Background must never be white', LABELS = 'Never change label colours';
-  const PHOTOS = { white: [255, 255, 255], 'near white': [238, 236, 230], teal: [40, 125, 130] } as const;
+  const PHOTOS = { white: [255, 255, 255], 'near white': [238, 236, 230], teal: [40, 125, 130], blue: [0, 0, 255] } as const;
   /** A 60 × 40 product shot with its subject at x 20..39, y 10..29, asked one thing under one instruction. */
   async function ask(instruction: string | null, photo: keyof typeof PHOTOS, text: string, then?: string) {
     const f = fixture(60, 40);
@@ -2249,7 +2249,11 @@ describe('a standing project instruction against what the request does to this p
     [WHITE, 'near white', 'White background', 'drafted'],
     [WHITE, 'white', 'White background', 'drafted'],
     [WHITE, 'teal', 'make the background pure white', 'drafted'],
-    [WHITE, 'teal', 'whiten the background', 'drafted'],
+    [WHITE, 'near white', 'whiten the background', 'drafted'],
+    [WHITE, 'blue', 'White background', 'drafted'],
+    // Less colour turns a strong backdrop dark, so on one the lift beside it is not enough.
+    [WHITE, 'blue', 'whiten the background', 'unsupported'],
+    [WHITE, 'teal', 'whiten the background', 'unsupported'],
     [WHITE, 'teal', 'brighten the background', 'drafted'],
     [WHITE, 'white', 'make it warmer', 'drafted'],
     [WHITE, 'teal', 'make the background light grey', 'unsupported'],
