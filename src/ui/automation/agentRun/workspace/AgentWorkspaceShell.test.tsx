@@ -284,6 +284,23 @@ describe('AgentWorkspaceShell opening focus', () => {
     }
   });
 
+  it('still answers the opening when the photo changes while Ask is loading', async () => {
+    askComposerInitiallyReady.value = false;
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'First') });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    try {
+      renderShell();
+      act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Second') }));
+      act(() => revealAskComposer.current?.());
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' })));
+    } finally {
+      opener.remove();
+    }
+  });
+
   it('drops a pending focus handoff when the preserved workspace becomes inactive', async () => {
     askComposerInitiallyReady.value = false;
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });

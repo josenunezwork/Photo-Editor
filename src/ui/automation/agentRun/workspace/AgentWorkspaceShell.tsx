@@ -145,7 +145,11 @@ function useAgentWorkspaceOpeningFocus(
     document.addEventListener('wheel', stop, true);
     window.addEventListener('blur', stop);
     frame = window.requestAnimationFrame(claimFocus);
-    return stop;
+    return () => {
+      // Ask was still loading, so nobody has answered this open yet: the next run is the same request, not a new photo.
+      if (pending) previousTriggerRef.current = { enabled: false, focusRequest: -1 };
+      stop();
+    };
   }, [bodyRef, documentId, enabled, focusRequest, focusSelector, rootRef]);
 }
 
