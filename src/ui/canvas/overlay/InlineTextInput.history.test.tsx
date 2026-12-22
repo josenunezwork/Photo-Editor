@@ -4,12 +4,13 @@ import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-l
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { applyTextDraftMutation, createTextDraftSession, type TextDraftSession } from '@/lib/text/textDraft';
 import { createDocument } from '@/model/Document';
 import { createTextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { InlineTextEditState } from '@/ui/canvas/hooks/interactionTypes';
-import { useInlineTextBox } from '@/ui/canvas/hooks/useInlineTextBox';
+import { useInlineTextBox, useInlineTextHistoryPublication } from '@/ui/canvas/hooks/useInlineTextBox';
 
 import { InlineTextEditor } from './InlineTextEditor';
 import { InlineTextInput } from './InlineTextInput';
@@ -35,6 +36,7 @@ function Draft({ content }: { readonly content: string }) {
   sessionRef.current ??= createTextDraftSession(edit.currentText, { direction: 'forward', end: content.length, start: 0 });
   const setEdit = (next: InlineTextEditState) => { editRef.current = next; setEditState(next); };
   const box = useInlineTextBox({ editRef, inputRef, sessionRef, setEdit });
+  useInlineTextHistoryPublication({ edit, sessionRef, stepHistory: box.stepHistory });
   live.box = box;
   live.edit = edit;
   return <InlineTextInput
@@ -155,4 +157,22 @@ it('leaves Undo to the input method while it is composing', () => {
   type('X');
   expect(press('z', { isComposing: true, metaKey: true }).defaultPrevented).toBe(false);
   expect(field().value).toBe('HelloX');
+});
+
+it('offers the same steps to Edit > Undo and the History panel, and takes the offer back when it closes', () => {
+  const offered = () => useCanvasDraftHistoryStore.getState().draft;
+  const { unmount } = render(<Draft content="Hello" />);
+  const documentHistory = useEditorStore.getState().history;
+  expect(offered()).toMatchObject({ stepLabel: 'Text edit', canUndo: false, canRedo: false });
+  placeCaret(5);
+  type('X');
+  expect(offered()).toMatchObject({ canUndo: true, canRedo: false });
+  act(() => offered()!.step('undo'));
+  expect([field().value, caret()]).toEqual(['Hello', [5, 5]]);
+  expect(offered()).toMatchObject({ canUndo: false, canRedo: true });
+  act(() => offered()!.step('redo'));
+  expect(field().value).toBe('HelloX');
+  expect(useEditorStore.getState().history).toBe(documentHistory);
+  unmount();
+  expect(offered()).toBeNull();
 });

@@ -432,9 +432,9 @@ describe('history commands', () => {
     try {
       render(<MenuBar />);
       const documentRows = rows();
-      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: false, step } }));
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: false, step } }));
       expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
-      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: true, step } }));
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: true, step } }));
       expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
       act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
       expect(step.mock.calls).toEqual([['undo'], ['redo']]);

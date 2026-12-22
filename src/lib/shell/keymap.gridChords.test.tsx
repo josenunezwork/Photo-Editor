@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasDraftHistoryStore } from './canvasDraftHistory';
 import { useGlobalKeymap } from './keymap';
 
 function makeDialogs() {
@@ -70,6 +71,7 @@ const restore = {
 afterEach(() => {
   cleanup();
   useEditorStore.setState(restore);
+  useCanvasDraftHistoryStore.setState({ draft: null });
 });
 
 describe('command chords inside the Layers treegrid', () => {
@@ -492,5 +494,31 @@ describe('audit shortcut bindings and modifier isolation', () => {
     } finally {
       useEditorStore.setState(saved);
     }
+  });
+});
+
+describe('Undo and Redo while an edit is unfinished on the canvas', () => {
+  it('step that edit from any part of the editor, and never the photo under it', () => {
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const step = vi.fn();
+    useEditorStore.setState({ hubOpen: false, redo, undo });
+    render(<Harness dialogs={makeDialogs()} />);
+    const row = screen.getByRole('option', { name: 'Current history state' });
+
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: true, canRedo: true, step } });
+    fireEvent.keyDown(row, { key: 'z', metaKey: true });
+    fireEvent.keyDown(row, { key: 'z', metaKey: true, shiftKey: true });
+    expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step } });
+    fireEvent.keyDown(row, { key: 'z', metaKey: true });
+    expect(step).toHaveBeenCalledTimes(2);
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+
+    useCanvasDraftHistoryStore.setState({ draft: null });
+    fireEvent.keyDown(row, { key: 'z', metaKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
   });
 });

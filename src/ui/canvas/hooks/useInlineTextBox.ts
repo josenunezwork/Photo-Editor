@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject 
 import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
@@ -171,6 +172,26 @@ export function useInlineTextStylePublication({ edit, inputRef, publish }: {
     };
   }, [edit, inputRef, publish]);
   useEffect(() => () => publish(null), [publish]);
+}
+
+/**
+ * Edit ▸ Undo and the History panel step the draft too. Undoing the document instead would replace the
+ * one the draft must commit against, and the words could then not be applied.
+ */
+export function useInlineTextHistoryPublication({ edit, sessionRef, stepHistory }: {
+  edit: InlineTextEditState | null;
+  sessionRef: MutableRefObject<TextDraftSession | null>;
+  stepHistory: (intent: 'undo' | 'redo') => void;
+}) {
+  // Every session change is followed by a new edit, so reading the session here is never a render behind.
+  const session = edit ? sessionRef.current : null;
+  const open = session !== null;
+  const settled = session?.composition === null;
+  const canUndo = settled && session.past.length > 0;
+  const canRedo = settled && session.future.length > 0;
+  useLayoutEffect(() => open
+    ? publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo, canRedo, step: stepHistory })
+    : undefined, [canRedo, canUndo, open, stepHistory]);
 }
 
 /**

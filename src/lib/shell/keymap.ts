@@ -12,6 +12,7 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
+import { useCanvasDraftHistoryStore } from './canvasDraftHistory';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -202,7 +203,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        if (admitEdit()) store[historyShortcut]('press');
+        // An open text edit answers the keys itself only while its box has focus. From anywhere else they still
+        // belong to it: undoing the photo underneath would leave the text with nothing it could be applied to.
+        const draft = useCanvasDraftHistoryStore.getState().draft;
+        if (draft) {
+          if (historyShortcut === 'undo' ? draft.canUndo : draft.canRedo) draft.step(historyShortcut);
+        } else if (admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }
