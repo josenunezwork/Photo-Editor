@@ -504,7 +504,7 @@ and annotation add/move/edit/delete. Set-aware actions on a multi-layer selectio
 command for the whole action, and undo restores the exact prior set.
 
 **Does not touch history:** viewport changes (zoom, pan, fit), theme and workspace changes,
-Essentials/Pro switching, showing or hiding panels and annotations, folding or opening layer groups, effect **Solo** and effect
+Essentials/Pro switching, showing or hiding panels, annotations and layers, folding or opening layer groups, effect **Solo** and effect
 **Compare** viewing modes, look-preset previews before you apply them, the pixel provenance
 inspector, and the history scrubber preview itself. Switching workspace never changes pixels or
 clears history.
