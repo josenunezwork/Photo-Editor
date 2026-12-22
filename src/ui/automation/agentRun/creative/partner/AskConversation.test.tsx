@@ -48,6 +48,23 @@ describe('Ask conversation unmet-clause card', () => {
     expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
   });
 
+  it('says an earlier refused request once on the next draft: in Not Done, and in the record again once that lets it go', async () => {
+    const view = await withUnmetClause();
+    const messages = [
+      { id: 'm1', role: 'user' as const, text: 'Please give it a vintage film look', reply: 'I can’t do that here yet.', replyDrafted: false, requestOrdinal: 1 },
+      { id: 'm2', role: 'user' as const, text: 'Add a red balloon', reply: 'I can’t do that here yet.', replyDrafted: false, requestOrdinal: 2 },
+      { id: 'm3', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer.', replyDrafted: true, unkept: true, requestOrdinal: 3 },
+    ];
+    const { container, rerender } = render(<AskConversation view={view} messages={messages} />);
+    const rows = () => [...container.querySelectorAll('[data-ask-step-stack] [data-ask-step-primary]')].map(row => row.textContent);
+    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText('Give it a vintage film look')).not.toBeNull();
+    // A refused request the list does not carry keeps its row.
+    expect(rows()).toEqual(['Add a red balloon']);
+    rerender(<AskConversation view={{ ...view, brief: { ...view.brief!, clauses: view.brief!.clauses.slice(0, -1) } }} messages={messages.filter(message => message.id !== 'm2')} />);
+    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
+    expect(rows()).toEqual(['Please give it a vintage film look']);
+  });
+
   it('keeps an unmet clause visible, with its support named for screen readers', async () => {
     const view = await withUnmetClause();
     render(<AskConversation view={view} />);

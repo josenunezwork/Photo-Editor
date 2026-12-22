@@ -120,3 +120,11 @@ it('a set on the grid stays live, so follow-up words reach it and leave the othe
   expect(askSetGridResults(tiles).keepAllTileIds).not.toContain(first!.id);
   expect(askSetGridResults(tiles).keepAllTileIds).toHaveLength(4);
 });
+
+it('after Discard the request says the drafts are gone, never that they are on the grid', async () => {
+  const { replies } = await askWarmer(true);
+  await waitFor(() => expect(replies.at(-1)).toBe('Made all 6 warmer. Check them on the grid.'));
+  act(() => { askSetGridFor('project')!.onDiscard(); });
+  expect(askSetGridFor('project')).toBeNull();
+  expect(replies.at(-1)).toBe('Drafts discarded. No photo changed.');
+});

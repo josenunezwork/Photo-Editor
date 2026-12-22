@@ -80,8 +80,8 @@ export function askKeepHistoryName(name: string): Readonly<{ label: string; full
  * The draft's name as the bar shows it once settled: one whole-photo slider by its value ("Warmer +33%"), anything else
  * by Ask's words with tight per-cents. The kept line and History take it too, so one Keep has one name.
  */
-export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined): string {
-  const state = askDraftState(graph, name);
+export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined, kept: ReadonlyMap<string, string> | null = null): string {
+  const state = askDraftState(graph, name, kept);
   return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(state.percent))
     : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
 }
@@ -254,6 +254,8 @@ export interface AskDraftSettledControl {
   readonly key?: string;
   /** Kept: the Keep is undone (from the pill, the thread or Edit > Undo), so the pill offers Keep again. */
   readonly undone?: boolean;
+  /** The judgement was already answered in this seat, and Undo or Redo remounted its pill: it fades in, with no settle. */
+  readonly returning?: boolean;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly onBringBack?: () => void;
@@ -271,6 +273,8 @@ export interface AskDraftBarProps {
    * this the bar would name and count the kept changes again ("Brighter · White background", "Keep 2 changes").
    */
   readonly keptOperations?: ReadonlySet<string> | null;
+  /** The standing Keep's operations by instance, so a slider it set is named by the way this draft moved it. */
+  readonly keptBefore?: ReadonlyMap<string, string> | null;
   /** Not drawn: Keep on the bar is always "Keep". Still accepted so the surface that mounts the bar need not change. */
   readonly keepLabel?: string;
   readonly onDiscard: () => void;
@@ -312,10 +316,10 @@ export interface AskDraftBarProps {
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, keptOperations = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
   const unkeptGraph = graph && keptOperations?.size ? { ...graph, operations: graph.operations.filter(op => !keptOperations.has(op.instanceId)) } : graph;
   const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
-  const state = askDraftState(unkeptGraph, name);
+  const state = askDraftState(unkeptGraph, name, keptBefore);
   const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
   const hasAmount = strength !== null && strength !== undefined && strength !== false;
   const look = hasAmount && strengthLook ? askLookLabel(strengthLook) : null;
@@ -353,7 +357,15 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
     if (!section || settledRef.current) return undefined;
     const rect = section.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) lastBarBoxRef.current = { width: rect.width, height: rect.height };
+    // The seat's own width lands a frame after the bar mounts, and until then the bar can wrap to two rows. The pill
+    // settles from the box the bar had when it was judged: a taller one reserves more room and re-zooms the photo.
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (settledRef.current || section.offsetWidth <= 0) return;
+      lastBarBoxRef.current = { width: section.offsetWidth, height: section.offsetHeight };
+    });
+    resize?.observe(section);
     return () => {
+      resize?.disconnect();
       if (settledRef.current) return;
       if (kept.current) leaveAskDraftBar(section, 'kept');
       else if (askDraftBarDiscarded(section)) leaveAskDraftBar(section, 'discarded');
@@ -447,6 +459,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
     key={settled.key ?? settled.kind}
     kind={settled.kind}
     undone={settled.undone}
+    returning={settled.returning}
     onUndo={settled.onUndo}
     onRedo={settled.onRedo}
     onBringBack={settled.onBringBack}

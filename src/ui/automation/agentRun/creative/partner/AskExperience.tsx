@@ -74,7 +74,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
-import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
+import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
@@ -108,6 +108,7 @@ const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['i
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
+const AskSetStarters = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStarters }), 'Set Starters', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 // A crop or straighten draft's frame and its two small choices draw only for that draft; agent-ask-surfaces, preloaded
 // with the draft's rows once Ask has painted (preloadAskOpenSurfaces).
@@ -803,7 +804,7 @@ export function AskExperience(props: AskExperienceProps) {
   // made by another route has no name here and keeps the line's usual name.
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
-  const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
+  const lastKept = useRef<Readonly<{ edits: string; name: string; operations: ReadonlyMap<string, string> }> | null>(null);
   const keepControl = useAskKeep({ view, onKeep: async review => {
     const active = document.activeElement;
     // Publishing replaces the bar and the panel action. Only move focus when one of them still owns it.
@@ -818,7 +819,7 @@ export function AskExperience(props: AskExperienceProps) {
     try {
       await onKeep(review);
       const command = useEditorStore.getState().history.undoStack.at(-1);
-      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current };
+      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current, operations: keptOperationContents(graph) };
       if (command && command !== topBefore && lineName) ASK_KEPT_LINE_NAMES.set(command, lineName);
       if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
     } finally { release?.(); }
@@ -858,6 +859,8 @@ export function AskExperience(props: AskExperienceProps) {
   // The settled pill's arming (see `settledPill`): set by a bar on the photo, spent by the answer that replaced it.
   const settleArm = useRef<{ bar: boolean; key: string | null }>({ bar: false, key: null });
   const [settledGone, setSettledGone] = useState<string | null>(null);
+  // Undo can bring a kept edit back as the draft of the same turn; keeping it again is a new answer, with its own pill.
+  useEffect(() => { if (draftOnPhoto) setSettledGone(null); }, [draftOnPhoto]);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
   // A zoom or resize drops the before picture until it is read again. If none comes back the photo shows the draft, so
@@ -902,19 +905,23 @@ export function AskExperience(props: AskExperienceProps) {
   // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
   // back by its Undo), the bar leaves its operations out of the name and the count.
   const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
-    && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
-  if (view.currentDraft !== null) {
+    ? unchangedKeptOperations(lastKept.current.operations, view.currentDraft.graph) : null;
+  const keptBefore = keptOperations ? lastKept.current?.operations ?? null : null;
+  const draftGraph = view.currentDraft && keptBefore
+    ? graphSinceKeep(keptBefore, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
+  // Once committed, the Keep holds the name it was kept under: read again here, the kept graph is no longer told apart
+  // from the earlier Keep it was built on, and its largest value would name this one.
+  if (view.currentDraft !== null && draftGraph !== null && !(view.publication === 'committed' && keptSummary.current !== null)) {
     // The kept line and History leave them out too: a slider's name read from the whole graph named the earlier Keep's
     // change ("Kept. Warmer +23%" for a contrast request), since the kept warming was still the graph's largest value.
-    const ownGraph = keptOperations ? { ...view.currentDraft.graph, operations: view.currentDraft.graph.operations.filter(op => !keptOperations.has(op.instanceId)) }
-      : view.currentDraft.graph;
+    const ownGraph = keptOperations ? { ...draftGraph, operations: draftGraph.operations.filter(op => !keptOperations.has(op.instanceId)) } : draftGraph;
     // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
     // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
     // The bar, the kept line and History give one Keep one name: the bar's (askKeepHistoryName adds History's prefix).
     const ownSummary = keptOperations ? describeCreativeAssignmentGraphSummaryV1(ownGraph, { maxItems: 4, capitalise: true }) : graphSummary;
     keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
       ? stripDraftBarTrailingPeriod(draftName.current) : ownSummary ?? draftName.current;
-    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph);
+    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph, keptBefore);
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -1323,12 +1330,15 @@ export function AskExperience(props: AskExperienceProps) {
   const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
+  // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
+  // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
+  const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
   // The note's save line and next step hand their buttons to the Next row only where that row is drawn beside them.
@@ -1370,7 +1380,7 @@ export function AskExperience(props: AskExperienceProps) {
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
   const settledKey = settledCandidate !== null && settleArm.current.key === settledCandidate && settledGone !== settledCandidate ? settledCandidate : null;
   const settledPill: AskDraftSettledControl | null = settledKey === null ? null : settledKind === 'kept' && keptUndo ? {
-    kind: 'kept', key: settledKey, undone, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
+    kind: 'kept', key: settledKey, undone, returning: undone || keptUndo.redone === true, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
   } : props.discardedDraft ? {
     kind: 'discarded', key: settledKey, onBringBack: () => {
       // The pill leaves when pressed; focus that was on it goes on to the box, never to the page.
@@ -1791,7 +1801,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
       </div> : null}
       {/* E1-3: with a conversation the newest exchange sits directly above the composer, so the bottom gap is small. */}
-      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${hasRequests ? 'px-3 pb-1 pt-3' : 'p-3'}` : 'hidden'}>
+      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${hasRequests ? 'px-3 pb-3 pt-3' : 'p-3'}` : 'hidden'}>
         {!taskWorkspaceActive ? slots?.project : null}
         <div className={hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
@@ -1808,7 +1818,7 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
-          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen ? null : props.turnRoute ?? null}
+          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
@@ -1831,7 +1841,9 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && !keptNoteFirst ? slots?.conversationNote : null}
         {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
-        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
+        {/* Stays displayed while the task is open: the task takes focus while its node is still in here, one commit before
+            the move to the Now turn, and a browser refuses focus inside anything hidden. Once moved out it is empty. */}
+        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
         {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
@@ -1893,7 +1905,7 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? 'border-t border-border px-3 pt-2' : 'contents'}>
+      {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? `${messages.length ? 'border-t border-border ' : ''}px-3 pb-1.5 pt-2` : 'contents'}>
         <AskJobList text={draft.text} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
           onClose={() => { setJobListState('closed'); inputRef.current?.focus({ preventScroll: true }); }}
           onExitUp={() => inputRef.current?.focus({ preventScroll: true })}
@@ -1905,6 +1917,8 @@ export function AskExperience(props: AskExperienceProps) {
           fit={photo?.starterFit ?? null} />
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
+      {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests && !jobListOpen ? <Suspense fallback={null}>
+        <AskSetStarters sendable={starterSendable} renderChip={starterButton} /></Suspense> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
         placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
@@ -1914,7 +1928,7 @@ export function AskExperience(props: AskExperienceProps) {
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        disabledReason={taskWorkspaceActive ? (onEngineFollowUp !== undefined ? null : props.engineStartShown ? ASK_COPY.engineIdleComposer : draft.text.trim() ? ASK_COPY.engineOpenComposer : null) : projectRequestReady ? null : disabledReason}
         reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
@@ -1929,7 +1943,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>

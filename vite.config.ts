@@ -650,6 +650,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetTiles.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetEngine.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetPreparation.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetReviewLeave.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetKeepUndo.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetInspection.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetFollowUps.ts' },
@@ -1680,6 +1681,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
     'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
+    // The set review's Escape reads whether a layer is open before any image task exists; on the generalImage/ prefix it
+    // put the image task in the set chunk's static closure.
+    'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',

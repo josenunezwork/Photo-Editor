@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
-import { askSetProgress, askSetTileRun, askSetTileRuns, countAskSetOutcomes } from './askSetProgress';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
+import { askSetPreparedCount, askSetProgress, askSetTileRun, askSetTileRuns, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 
 function view(statuses: AskSetTileView['status'][], preparing = true) {
@@ -96,4 +97,10 @@ describe('review grid runs', () => {
     expect(runs.map(run => [run.run, run.tiles.map(item => item.id)])).toEqual([['need', ['3', '5']], ['ready', ['1', '4']], ['done', ['2']]]);
     expect(askSetTileRuns([tile('1'), tile('2')]).map(run => run.run)).toEqual(['ready']);
   });
+});
+
+it('the review, the thread and the grid’s bar say one line over one count', () => {
+  const tiles = view(['ready', 'needs-engine', 'preparing']);
+  expect(askSetProgress(tiles)).toBe('Making drafts: 2 of 3…');
+  expect(ASK_SET_GRID_COPY.preparing(askSetPreparedCount(tiles.tiles), tiles.tiles.length)).toBe(askSetProgress(tiles));
 });
