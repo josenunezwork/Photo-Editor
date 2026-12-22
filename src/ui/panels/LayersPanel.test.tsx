@@ -1490,7 +1490,7 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
     expect(layerById('layer-group').collapsed).toBe(true);
-    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(row('Group Child'));
   });
 

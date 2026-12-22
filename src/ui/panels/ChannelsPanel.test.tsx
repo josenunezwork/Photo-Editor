@@ -61,7 +61,7 @@ describe('ChannelsPanel', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Red' }));
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show transparency' }));
-    expect(useEditorStore.getState().channelTarget).toEqual({ red: true, green: true, blue: true });
+    expect(useEditorStore.getState().channelTarget).toEqual({ red: true, green: true, blue: true, alpha: false });
     await user.keyboard('{Home}{ArrowDown}{Enter}');
     expect(useEditorStore.getState().channelView.red).toBe(false);
     expect([...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0)).toEqual([document.activeElement]);

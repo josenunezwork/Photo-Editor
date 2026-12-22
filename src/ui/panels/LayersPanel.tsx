@@ -1435,7 +1435,8 @@ export function LayersPanel() {
     return () => cancelAnimationFrame(frame);
   }, [activeLayerId, document?.id, layerFilterActive]);
   // Cmd/Ctrl+[ and ] move the layer without moving focus, so the new place is said, and the row kept in sight.
-  const announcedMoveRef = useRef<Document | null>(null);
+  // Starts at the document on mount: a panel that opens after a move has nothing new to say.
+  const announcedMoveRef = useRef<Document | null>(document);
   useEffect(() => {
     if (!document || !activeLayer || announcedMoveRef.current === document) return;
     if (!LAYER_KEY_MOVE_LABELS.has(commandPublishedForDocument(document)?.label ?? '')) return;
