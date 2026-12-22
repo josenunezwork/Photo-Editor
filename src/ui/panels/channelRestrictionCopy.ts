@@ -1,6 +1,6 @@
 /**
  * The Channels panel's tooltip about what a paint target restricts. Names are derived from the
- * `channel-restricted` / `channel-unrestricted` registry families (pinned by `toolRegistry.test.ts`),
+ * `channel-restricted` / `channel-unrestricted` registry families,
  * so a tool that changes paths cannot leave this sentence stale.
  */
 import { TOOL_LABELS, toolsInFamily, type ToolId } from '@/model/toolRegistry';

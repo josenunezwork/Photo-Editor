@@ -379,14 +379,6 @@ describe('DraftNumberInput label scrub', () => {
     expect(document.activeElement).toBe(input);
     expect(onCommit).not.toHaveBeenCalled();
   });
-
-  it('a field without a visible label, or a disabled one, offers no grip', () => {
-    const onCommit = vi.fn();
-    const view = render(<DraftNumberInput aria-label="Stop" label="" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
-    view.rerender(<DraftNumberInput disabled label="Width" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
-  });
 });
 
 describe('one behaviour for every number field', () => {

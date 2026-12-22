@@ -72,8 +72,8 @@ Consumes the injected CC9 port; constructs only the approved request grammar. Pr
 Consumes CC1/CC4 rather than owning their schemas. Covers correlation, stale responses, pin preservation, refusal, and preview handoff. No existing runtime/workspace edit; supply CC9 an integration patch description with exported signatures.
 
 **C — critique and evaluation, parallel after contract freeze; integrates after A/B:**
-- `src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts`
-- `src/lib/automation/agent/creativePlanner/creativePlannerCritique.test.ts`
+- `creativePlannerCritique.ts`
+- `creativePlannerCritique.test.ts`
 - `src/lib/automation/agent/creativePlanner/creativePlannerBenchmark.ts`
 - `src/lib/automation/agent/creativePlanner/creativePlannerBenchmark.test.ts`
 - `tests/fixtures/creative-planner/cc5-cases.json`

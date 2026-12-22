@@ -294,7 +294,7 @@ stops looking like a verdict.
 
 Owns: `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/engineErrorCopy.ts`,
 `src/ui/canvas/overlay/overlayPainters.tsx`,
-`src/ui/canvas/overlay/overlayPainters.test.tsx`,
+`overlayPainters.test.tsx`,
 `src/ui/canvas/recoverySessionCopy.ts`, `src/lib/shell/guides.ts` and 4 more.
 
 ### Integration order and the contradiction hunt
@@ -708,7 +708,7 @@ was resumed in place.
 ### Lane G — worktree-wf_db1865f8-10a-6 @ f0ea8eba
 
 > **DEVIATION (implementation, 2026-09-14): E8-6 required one edit outside this lane's
-> enumerated positive ownership — `src/ui/panels/memoizedPanels.test.tsx`.** That file renders
+> enumerated positive ownership — `memoizedPanels.test.tsx`.** That file renders
 > `<ChannelsPanel />` with no document open and asserts the composite row button, so swapping
 > the row list for the empty state makes it red. No lane brief lists it (checked lane F's
 > ownership and grepped every lane-*.md: it appears only in lane G's own brief and the slates),
@@ -820,7 +820,7 @@ was resumed in place.
 > React render; adding `renderHook` cases would have required changing its `@vitest-environment`
 > and its character, and it is on the spec's byte-unchanged receipts list. `brushFlush.test.tsx`
 > is about compositor upload rectangles. All nine new cases live in one new co-located jsdom
-> spec, `src/ui/canvas/hooks/useCanvasInteraction.refusalHints.test.tsx`, whose subject is
+> spec, `useCanvasInteraction.refusalHints.test.tsx`, whose subject is
 > exactly this lane's — canvas gesture refusals. `protectedLayerGesture.test.ts` was run
 > unedited after every change and its token-order pin passes.
 

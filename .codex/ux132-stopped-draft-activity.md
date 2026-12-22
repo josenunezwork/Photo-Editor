@@ -47,7 +47,7 @@ after writer ownership returns, then integrates serially into agent-engine-ux.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts
+npm test -- activityProjection.test.ts
 npm run verify:quick
 npm run gate
 ```

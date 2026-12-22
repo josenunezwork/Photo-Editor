@@ -74,8 +74,7 @@ export const ANTHROPIC_COUNCIL_ROUTES_V1: Readonly<Record<AnthropicCouncilTierV1
  * They are NOT imported from `studio/council/creativeCouncil.ts`: the provider
  * layer sits below the Studio and must not depend on it (`AGENTS.md` —
  * `src/lib/automation` is UI-neutral, and the Studio is the caller, not the
- * dependency). `anthropicDefaults.test.ts` imports both and asserts they agree,
- * so drift is caught in tests without creating the production edge.
+ * dependency). Change both lists together.
  */
 export const COUNCIL_ROLE_IDS_V1 = [
   'art-director', 'layout-type', 'image-color', 'brand-accessibility', 'production',

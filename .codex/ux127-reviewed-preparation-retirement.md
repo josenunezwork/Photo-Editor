@@ -67,7 +67,7 @@ global gesture ordering or cancel/roll back Library writes.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/hooks/useRegionPause.preRunMark.test.ts src/ui/automation/agentRun/hooks/useRegionPause.reviewedRun.test.ts src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts
+npm test -- useRegionPause.preRunMark.test.ts useRegionPause.reviewedRun.test.ts src/ui/automation/agentRun/run/AgentRunIntakeRegion.test.tsx qr1ExhaustiveDeps.behavior.test.ts
 npm run verify:quick
 npm run gate
 ```
