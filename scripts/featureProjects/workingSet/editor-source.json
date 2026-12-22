@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e84cc462bb768c1a2eb3e26bf9d07ddae85ad5c0",
-  "editorRevision": "e84cc462bb768c1a2eb3e26bf9d07ddae85ad5c0",
+  "qualifiedBase": "fd5e4818151731a12bc3ad8438d49a5449fbfe73",
+  "editorRevision": "fd5e4818151731a12bc3ad8438d49a5449fbfe73",
   "files": [
     {
       "path": "index.html",
@@ -17921,8 +17921,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "4ebf5dd26ba7db2f2655b3d973a75710309f315ca455666fdb0a16301b41ed02",
-      "bytes": 97507
+      "sha256": "289b074cff2bb318f6a9b7efc68cd3bc9ecf6d51fbb874170c28170fd41d0444",
+      "bytes": 97704
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -18576,8 +18576,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "08cd390e15da260c5925af42f60e9d4096e2afa9377b3f663c2238cb5a57b35d",
-      "bytes": 211084
+      "sha256": "0892c8f04a6bef6a3194a9cc41a0f5118283d4833b5f3143856a91eb658c4af7",
+      "bytes": 211225
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
