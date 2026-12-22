@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -154,8 +154,8 @@ describe('cropOrientationLabel', () => {
   });
 });
 
-describe('Custom toggle', () => {
-  it('does not bring back a stale out-of-range alert when Custom is turned off and on', async () => {
+describe('Custom ratio', () => {
+  it('does not bring back a stale out-of-range alert when Ratio leaves Custom and returns', async () => {
     const user = userEvent.setup();
     useCropSession.setState({ custom: true });
     render(<CropSessionOptions restart={vi.fn()} />);
@@ -165,9 +165,9 @@ describe('Custom toggle', () => {
     fireEvent.blur(width);
     expect(screen.getByRole('alert')).toBeTruthy();
 
-    const toggle = screen.getByRole('button', { name: COPY.custom });
-    await user.click(toggle);
-    await user.click(toggle);
+    act(() => { useCropSession.setState({ custom: false }); });
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    act(() => { useCropSession.setState({ custom: true }); });
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('spinbutton', { name: COPY.customWidth }).hasAttribute('aria-invalid')).toBe(false);

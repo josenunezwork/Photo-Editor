@@ -292,7 +292,7 @@ Both require an unlocked raster layer.
 3. Apply.
 
 **Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `4:5`,
-`3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+`3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
 **Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or

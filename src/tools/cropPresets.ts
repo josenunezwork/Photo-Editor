@@ -8,7 +8,7 @@ export const CROP_PRESETS = [
   { value: '3:2', label: '3:2', title: 'Crop: 3:2', id: '3-2' },
   { value: '16:9', label: '16:9', title: 'Crop: 16:9', id: '16-9' },
   { value: '9:16', label: '9:16', title: 'Crop: 9:16', id: '9-16' },
-  { value: 'original', label: 'Original Ratio', title: 'Crop: Original Ratio', id: 'original' },
+  { value: 'original', label: 'Original', title: 'Crop: Original Ratio', id: 'original' },
 ] as const satisfies readonly { value: CropAspectRatioPreset; label: string; title: string; id: string }[];
 
 export const STRAIGHTEN_TOOL_COMMAND_TITLE = 'Straighten';
