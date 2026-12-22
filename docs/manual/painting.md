@@ -36,7 +36,7 @@ that layer's mask when a mask edit target is active. The rules are:
 
 ### Connecting straight strokes
 
-With Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn or Sponge, finish a normal mouse or pen stroke to establish an endpoint.
+With Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen or Smudge, finish a normal mouse or pen stroke to establish an endpoint.
 Hold **Shift** and point inside the drawable to preview a connection, then **Shift-click** to paint
 the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
 spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
@@ -436,9 +436,8 @@ committed.
 Clone (`S`) copies pixels from one place to another.
 
 1. Set the source point, by **Alt-click** (**Option-click** on a Mac) on the canvas or by pressing **Set source** in Tool
-   Options and then pressing the canvas once. You get a **Clone source set** toast, and a blue
-   crosshair plus a small HUD panel appear at that point showing the current mode and coordinates,
-   for example `Fixed · Layer` and `x 812, y 344`.
+   Options and then pressing the canvas once. A cross marks that point and Tool Options reads
+   **Source set**.
 2. Drag anywhere to paint the sampled pixels in.
 
 **Set source** is the route for a device with no Alt key. It is a toggle: pressing it arms the next
@@ -458,12 +457,15 @@ the canvas or press “Set source” in Tool Options."**
   Alt-click always resets the aligned offset.
 - **This layer / All layers** — *Clone from the active layer only*, or *Clone from
   everything you see*.
+- **New layer** — adds an empty **Retouch** layer and switches to **All layers**, so the photo below
+  stays untouched. Undo removes the layer. The Healing Brush has the same button.
 - Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
   applied to the clone result. Image brush tips and symmetry are not available.
 
 **The source preview.** While the pointer is over a valid destination and the resolved source is
-inside its buffer, a second blue ring is drawn at the sample point, joined to your cursor by a dashed
-leader line. This is where the next dab will read from.
+inside its buffer, the brush ring is drawn again at the sample point with the cross in its middle, joined
+to your cursor by a dashed leader line. This is where the next dab will read from, and it follows the
+stroke. When the source is out of view, an arrow at the edge of the canvas points towards it.
 
 A stroke commits as **Clone stamp**.
 
@@ -472,13 +474,13 @@ A stroke commits as **Clone stamp**.
 ## Healing Brush
 
 Healing Brush (`J`) repairs continuously as you drag, with overlapping dabs spaced at 20% of the
-brush diameter. Alt-click to set an explicit source (**Heal source set**), then drag the target.
+brush diameter. Alt-click to set an explicit source, then drag the target.
 The source follows the stroke at the offset you chose and stays available for the next stroke.
 **Set source** in Tool Options arms the same source gesture for a pointer with no Alt key.
 
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
 sizes up to 96 px. Choose **Sampled** for an explicit source; Alt-click or Set source switches
-to this mode. Larger brushes require an explicit source. Every source footprint and its
+to this mode, where **Same spot / Aligned** works as it does for Clone. Larger brushes require an explicit source. Every source footprint and its
 Poisson boundary must be opaque. The sample-source control chooses **This layer** or **All layers**;
 All layers still reads the active layer for the destination tone.
 
@@ -533,8 +535,8 @@ area repeatedly within one drag does not recursively re-filter the already-filte
 and start a new stroke to compound the effect.
 
 Stroke coverage (which **Flow**, Size, Hardness, and Spacing control) is the mix amount between the
-original and the filtered pixel. The **Opacity** slider is displayed for this tool but is not applied to
-the result — use Flow to control strength.
+original and the filtered pixel, and **Opacity** caps it. Hold **Alt** (**Option** on a Mac) as you
+press to sharpen with Blur, or blur with Sharpen, for that stroke.
 
 A stroke commits as **Blur stroke** or **Sharpen stroke**. Layer pixels only.
 
@@ -716,6 +718,9 @@ and re-enter.
 **"Set the clone source first — Alt-click the canvas or press “Set source” in Tool
 Options."** No clone source is set yet.
 
+**"Nothing to copy there on this layer."** The source sits on see-through pixels, as on a new empty
+layer. **Use All layers** copies from everything you see instead.
+
 **“<name>” has live text or shape content… / “<name>” is a Smart Object, so its pixels are
 protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its text, its
 geometry or its embedded source. Each sentence is shown once for that layer and says itself again
@@ -757,9 +762,6 @@ pointer and use **Undo** instead.
 **Content-Aware Fill invents a wrong shape.** It copies texture from around the selection and does not
 know what the objects are, so a hole where several things meet can come back with odd shapes. Select
 closer to the object, fill in smaller pieces, or follow with a Clone or Healing Brush pass.
-
-**Blur / Sharpen ignores the Opacity slider.** That is expected — coverage (Flow, Size, Hardness,
-Spacing) is what mixes the filtered result in.
 
 **My brush settings reset after a reload.** Tool options are session state and are not persisted.
 Custom brush tips *are* persisted, in this browser's local storage only.
