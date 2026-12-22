@@ -444,7 +444,10 @@ export function ToolOptionsBar() {
       </Tooltip>
       <Separator orientation="vertical" />
       {quickMaskReroutesTool || quickMaskPausesTool ? (
-        <QuickMaskStatePill paused={quickMaskPausesTool} />
+        <>
+          <QuickMaskStatePill paused={quickMaskPausesTool} />
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+        </>
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
@@ -2584,14 +2587,33 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
   );
 }
 
+const maskPaintSwatch = (isBlack: boolean) => (
+  <span
+    aria-hidden="true"
+    className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
+  />
+);
+
+/** White paints the selection in and black paints it out, whatever the painting colors are. */
+function QuickMaskPaintToggle({ black }: { black: boolean }) {
+  return (
+    <div className="shrink-0">
+      <ToggleGroup
+        items={[
+          { icon: maskPaintSwatch(false), label: toolOptionsBarCopy.quickMaskSelect, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Select', false), value: 'select' },
+          { icon: maskPaintSwatch(true), label: toolOptionsBarCopy.quickMaskRemove, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Remove', true), value: 'remove' },
+        ]}
+        label={toolOptionsBarCopy.quickMaskPaint}
+        onValueChange={() => useEditorStore.getState().swapColors()}
+        value={black ? 'remove' : 'select'}
+      />
+    </div>
+  );
+}
+
 /** Black hides and white reveals, unless the mask is inverted: then the same colours do the opposite. */
 function MaskPaintToggle({ black, inverted }: { black: boolean; inverted: boolean }) {
-  const swatch = (isBlack: boolean) => (
-    <span
-      aria-hidden="true"
-      className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
-    />
-  );
+  const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
       <ToggleGroup
