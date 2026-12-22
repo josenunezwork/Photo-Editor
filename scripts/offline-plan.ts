@@ -39,6 +39,7 @@ const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a mode
 
 /** Keyed by the emitted path without its content hash (`offlineStem`). */
 export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
+  'theme.js': install('starting in the saved theme, without a flash of the other one'),
   // Work that must never be lost, and the tools a photo is edited with every day.
   'worker-lazy/codec-worker-decode.js': install('opening a photo'),
   'worker-lazy/codec-worker-pack.js': install('opening a photo'),
@@ -182,6 +183,9 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'og-image.svg': unused('nothing: link previews on other sites'),
   'litert-wasm/NOTICE.txt': unused('nothing: the runtime’s licence text'),
 };
+
+/** Blocking scripts index.html names in its head: copied from public/ as they are, outside every chunk root. */
+export const HEAD_SCRIPTS: readonly string[] = ['theme.js'];
 
 /** A path as emitted, with Vite's `-<hash>` before the extension removed. */
 export function offlineStem(path: string): string {

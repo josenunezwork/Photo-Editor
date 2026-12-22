@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
+import { HEAD_SCRIPTS } from './scripts/offline-plan';
 import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
@@ -298,6 +299,7 @@ function hostedArtifactPostBuild() {
       // emitted path so its deliberate on-demand exclusion is testable.
       const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
       const optionalRoots = {
+        headScripts: HEAD_SCRIPTS,
         lut: emittedFiles(resolve(dist, 'lut-lazy')),
         provenance: emittedFiles(resolve(dist, 'provenance-lazy')),
         performance: emittedFiles(resolve(dist, 'performance-lazy')),
