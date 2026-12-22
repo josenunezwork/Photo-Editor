@@ -1,6 +1,0 @@
-{
-  "lane": "cx-mb-wave57",
-  "files": ["src/lib/dimensions.ts", "src/lib/shell/copyFormat.ts"],
-  "kind": "equivalent",
-  "reason": "Lanes cx/mb-s17-f and cx/mb-s15-t5. dimensions.ts only loses canvasResizeSummary, imageScaleSummary and the private text helpers they alone used: sentences of the two size dialogs, with no caller left in src; every validation function and limit is byte-identical. copyFormat.ts moves countNoun's number into countText: the same floor and clamp, and for 0 to 999 toString equals toLocaleString('en-US'), so countNoun returns the same string for every input. No proof, saved Look or pixel path reads either change."
-}
