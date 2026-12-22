@@ -148,7 +148,8 @@ detail that was clipped out of the source.
 The latest request and reply stay prominent. Each earlier request is one line that ends with its
 outcome: **Kept**, **Discarded**, **Undone** or **No change**. Click a line to read the full words and
 reply. **Ask Again**, at the right of a line when you point at it, puts its words back in the box; it
-never sends them.
+never sends them. If you close the image engine's Send card without sending, **Ask Again** stays in view on that
+request and opens the card again.
 
 Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
 the heading over the earlier steps names the photo. A project photo's conversation is there when you

@@ -212,6 +212,8 @@ export interface AskConversationProps {
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
   /** More Options' Review Replacement path, present while the box holds unsent words; Ask Again takes it then. */
   readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
+  /** The turn whose Send card closed unsent: its Ask Again stays visible and shows that card again, sending nothing. */
+  readonly unsentEngineTurn?: Readonly<{ messageId: string; onReopen: () => void }> | null;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
   /** Puts an open part's words in the box, with Put in Box's guards; when present, open rows can be clicked. */
@@ -537,7 +539,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -676,7 +678,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {inProgress.length || engineTurnRow ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
       const ordinal = ordinals.get(message.id) ?? null;
       const fate = askTurnFate(message, keepStanding);
-      const showLatestActions = message.id === latestRequestId && latestSettled && (reuse !== undefined || canCopy);
+      const unsent = message.id === latestRequestId && working === null && !seatTaken && unsentEngineTurn?.messageId === message.id ? unsentEngineTurn : null;
+      const showLatestActions = unsent !== null || message.id === latestRequestId && latestSettled && (reuse !== undefined || canCopy);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
@@ -689,9 +692,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
       {ordinal === null ? null : <AskTurnInputsLine inputsKey={message.inputsKey} />}
-      {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read. */}
-      {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-        {reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
+      {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read.
+          They stay in view once a Send card closed unsent: Ask Again is then the way back to it. */}
+      {showLatestActions ? <div data-ask-latest-actions="true" className={`flex min-w-0 flex-wrap items-center justify-end gap-x-2${unsent ? '' : ' opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`}>
+        {unsent ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={unsent.onReopen} />
+          : reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
           disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
         {canCopy ? <AskTurnCopy text={message.text} /> : null}
       </div> : null}
