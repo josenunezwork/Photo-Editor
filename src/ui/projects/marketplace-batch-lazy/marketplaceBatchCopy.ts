@@ -15,6 +15,7 @@ export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: '
 export const COPY = {
   subtitle: 'Check product photos against marketplace image rules, on this device.',
   dropHint: 'Drop PNG or JPEG photos here',
+  wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   howItWorks: 'How it works',
   cutout: 'Cut Out the Subject First',
   cutoutNeeded: (n: number) => n === 1 ? 'This photo needs its background removed first.' : `${countNoun(n, 'photo')} need their backgrounds removed first.`,

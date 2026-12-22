@@ -491,6 +491,7 @@ it('adds dropped PNG and JPEG photos through the same intake as the picker and i
   await screen.findByText('dropped.png');
   await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
   expect(screen.queryByText('notes.txt')).toBeNull();
+  expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();
   expect(prepareMarketplaceInput).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: COPY.run(1) })).toBeTruthy();
 });

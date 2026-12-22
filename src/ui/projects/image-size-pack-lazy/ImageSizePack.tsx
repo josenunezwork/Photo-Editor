@@ -147,9 +147,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     onClose();
   };
   useLayoutEffect(() => { registerClose(requestClose); return () => registerClose(null); });
-  const choose = (next: File[]) => {
-    if (!next.length) return;
-    revoke(); setSrgb(false); setFiles(next);
+  const choose = (next: File[], skipped = 0) => {
+    const note = skipped ? COPY.wrongType(skipped) : '';
+    if (!next.length) { if (note) setNotice(note); return; }
+    revoke(); setSrgb(false); setFiles(next); setNotice(note);
   };
   const editTarget = (index: number, patch: Partial<TargetDraft>) => { revoke(); setTargets(list => list.map((t, i) => i === index ? { ...t, ...patch } : t)); };
   const selectedRows = selectedOutputs(state, selected);
@@ -251,8 +252,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           }} />
           <div data-image-size-pack-drop-zone="" className={`rounded-floating border border-dashed transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}
             onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={event => { event.preventDefault(); setDragging(false); if (!locked) choose(Array.from(event.dataTransfer?.files ?? []).filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name))); }}>
+            onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+            onDrop={event => { event.preventDefault(); setDragging(false); if (locked) return; const all = Array.from(event.dataTransfer?.files ?? []), usable = all.filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name)); choose(usable, all.length - usable.length); }}>
             {files.length ? <div className="flex items-center gap-3 p-3">
               <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><Images className="h-4 w-4" /></span>
               <span className="mr-auto text-[13px] font-medium tabular-nums">{COPY.files(files.length)}</span>

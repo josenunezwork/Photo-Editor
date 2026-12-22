@@ -38,6 +38,7 @@ export const COPY = {
   bytes: (bytes: number) => formatBytes(bytes),
   selected: (count: number, bytes: number) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}`,
   dimensions: dimensionText,
+  wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   needFiles: 'Choose PNG or JPEG photos first.',
   needSrgb: 'Turn on Standard colour (sRGB) to confirm these photos have no colour profile.',
   countLimit: `Choose up to ${countNoun(LIMITS.sources, 'photo')} at once.`,

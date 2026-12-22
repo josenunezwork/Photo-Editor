@@ -56,7 +56,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [cutting, setCutting] = useState(false), [cutoutFailed, setCutoutFailed] = useState(false);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState(false), [dropNote, setDropNote] = useState('');
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
@@ -206,8 +206,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const cards = result ? resultCards(result) : [];
   const dropFiles = (list: FileList | null | undefined) => {
-    const files = Array.from(list ?? []).filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name));
-    if (!locked && files.length) void add(files.map(file => fileItem(file, 'file')));
+    if (locked) return;
+    const all = Array.from(list ?? []), files = all.filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name));
+    setDropNote(all.length > files.length ? COPY.wrongType(all.length - files.length) : '');
+    if (files.length) void add(files.map(file => fileItem(file, 'file')));
   };
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
     <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
@@ -217,7 +219,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       <section className="space-y-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>
         <div data-marketplace-drop-zone="" className={'flex flex-wrap items-center gap-2 rounded-floating border border-dashed p-3 transition-colors duration-150 ease-pro ' + (dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')}
           onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
           onDrop={event => { event.preventDefault(); setDragging(false); dropFiles(event.dataTransfer?.files); }}>
           <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><ImagePlus className="h-4 w-4" /></span>
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
@@ -225,6 +227,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
         </div>
+        <p aria-live="polite" className={dropNote ? 'text-[12px] text-secondary' : 'sr-only'}>{dropNote}</p>
         {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
             : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />

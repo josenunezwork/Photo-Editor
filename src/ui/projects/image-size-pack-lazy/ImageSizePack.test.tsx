@@ -364,3 +364,17 @@ it('hands focus from Prepare to Stop and on to the results, and shows progress a
   expect(screen.getByText(COPY.noneReady)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.allReady(0) })).toBeNull();
 });
+it('says so when dropped files are not photos, and keeps the drop highlight while crossing its own contents', () => {
+  mount();
+  const zone = document.querySelector('[data-image-size-pack-drop-zone]') as HTMLElement;
+  fireEvent.dragOver(zone, { dataTransfer: { types: ['Files'] } });
+  expect(zone.className).toContain('border-accent');
+  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: zone.firstElementChild }));
+  expect(zone.className).toContain('border-accent');
+  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: document.body }));
+  expect(zone.className).not.toContain('border-accent');
+  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'b.txt', { type: 'text/plain' })] } });
+  expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();
+  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+  expect(screen.queryByText(COPY.wrongType(1))).toBeNull();
+});
