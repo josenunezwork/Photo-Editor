@@ -276,7 +276,8 @@
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + 0.25rem);
     width: min(40rem, calc(100% - 33rem));
-    z-index: 30;
+    /* One step over `#project-hub` (z-30), which comes later in the page and would otherwise paint over every notice. */
+    z-index: 31;
   }
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
