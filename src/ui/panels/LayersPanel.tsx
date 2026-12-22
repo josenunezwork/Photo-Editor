@@ -55,6 +55,7 @@ import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/l
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
@@ -419,6 +420,10 @@ function contextMenuItems(
   // already `> 1`, but a raw `n + ' Selected Layers'` is one guard away from reading
   // "1 Selected Layers" and the copy rule counts it as the defect it is.
   const selectedLayerCountLabel = countNoun(selectedLayerCount, 'Selected Layer');
+  const mergeRootIds = batchSelection ? normalizeLayerOperationIds(document, [...selectedLayerIds], 'structural') : [layer.id];
+  const mergesSelection = layerMergeKeyMergesSelection(document, mergeRootIds);
+  const mergeLayersMeta = layerMergeSetMeta(document, 'selected', mergeRootIds);
+  const mergeVisibleMeta = layerMergeSetMeta(document, 'visible');
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
@@ -429,12 +434,24 @@ function contextMenuItems(
       disabled: layer.type === 'adjustment',
       disabledReason: layer.type === 'adjustment' ? 'Adjustment layers have no pixels' : undefined,
     }]),
-    {
+    mergesSelection ? {
+      action: 'merge-layers',
+      disabled: !mergeLayersMeta.plan,
+      disabledReason: mergeLayersMeta.disabledReason,
+      label: batchSelection && mergeRootIds.length > 1 ? 'Merge ' + selectedLayerCountLabel : mergeLayersMeta.label,
+      shortcut: SHORTCUTS.mergeDown,
+    } : {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
       disabledReason: mergeDownMeta.disabledReason,
       label: mergeDownMeta.label,
       shortcut: SHORTCUTS.mergeDown,
+    },
+    {
+      action: 'merge-visible',
+      disabled: !mergeVisibleMeta.plan,
+      disabledReason: mergeVisibleMeta.disabledReason,
+      label: mergeVisibleMeta.label,
     },
     {
       action: 'stamp-visible',
@@ -907,7 +924,7 @@ function contextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'stamp-visible', 'delete');
+  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'delete');
   const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
@@ -2312,6 +2329,8 @@ export function LayersPanel() {
     if (action === 'duplicate') duplicateActiveLayer();
     if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
+    if (action === 'merge-layers') actions?.mergeLayers('selected');
+    if (action === 'merge-visible') actions?.mergeLayers('visible');
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);

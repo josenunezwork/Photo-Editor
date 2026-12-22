@@ -1791,17 +1791,17 @@ describe('menu information architecture', () => {
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Merge Layers', 'Merge Visible', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
       'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
     expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 23 rows fit 1280×720 without scrolling (670 px tall there).
     expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
     expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(23);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
       'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);

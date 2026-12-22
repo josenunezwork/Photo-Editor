@@ -36,6 +36,7 @@ import type {
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
@@ -588,6 +589,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   runReviewedMultiLayerMerge: LayerPhotographicMergeActions['runReviewedMultiLayerMerge'];
   flattenImage: () => void;
   mergeDown: () => void;
+  mergeLayers: (kind: LayerMergeSetKind) => void;
   showToast: ShowNotification;
   fitToWindow: () => void;
   actualSize: () => void;

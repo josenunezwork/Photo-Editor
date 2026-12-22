@@ -76,6 +76,7 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
@@ -1246,6 +1247,13 @@ export function MenuBar() {
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
   const canStampVisible = !stampVisibleMeta.disabled;
+  const mergeVisibleMeta = useMemo(() => layerMergeSetMeta(document, 'visible'), [document]);
+  const mergeRootIds = useMemo(
+    () => (document ? normalizeLayerOperationIds(document, selectedLayerIds, 'structural') : []),
+    [document, selectedLayerIds],
+  );
+  const mergeLayersMeta = useMemo(() => layerMergeSetMeta(document, 'selected', mergeRootIds), [document, mergeRootIds]);
+  const mergeKeyMergesSelection = document !== null && layerMergeKeyMergesSelection(document, mergeRootIds);
   // Both photographic merges read the same normalized multi-select set, so the two
   // menu items agree on eligibility and differ only in label and algorithm.
   const mergeSelectionIds = useMemo(
@@ -1578,8 +1586,13 @@ export function MenuBar() {
   }, []);
 
   const openMergeDownDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
+    const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
     const activeLayerId = currentDocument?.activeLayerId ?? null;
+
+    if (currentDocument && layerMergeKeyMergesSelection(currentDocument, normalizeLayerOperationIds(currentDocument, selectedIds, 'structural'))) {
+      actions?.mergeLayers('selected');
+      return;
+    }
 
     if (!layerMergeDownSummary(currentDocument, activeLayerId)) {
       actions?.mergeDown();
@@ -3404,10 +3417,29 @@ export function MenuBar() {
           {
             label: 'Merge Down',
             sideEffect: 'destructive',
-            shortcut: SHORTCUTS.mergeDown,
+            shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
             disabled: !canMergeDown,
             disabledReason: mergeDownMeta.disabledReason,
             onSelect: openMergeDownDialog,
+          },
+          {
+            commandId: 'editor.layer.merge-layers',
+            humanOnly: true,
+            label: mergeLayersMeta.label,
+            sideEffect: 'destructive',
+            shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
+            disabled: !mergeLayersMeta.plan,
+            disabledReason: mergeLayersMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('selected'),
+          },
+          {
+            commandId: 'editor.layer.merge-visible',
+            humanOnly: true,
+            label: mergeVisibleMeta.label,
+            sideEffect: 'destructive',
+            disabled: !mergeVisibleMeta.plan,
+            disabledReason: mergeVisibleMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('visible'),
           },
           { label: '-' },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
@@ -4221,7 +4253,7 @@ export function MenuBar() {
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
-    layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
