@@ -697,7 +697,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
       </div>
       <div className="relative">
       <svg
-        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none overflow-visible rounded bg-control-fill outline-none focus-visible:ring-1 focus-visible:ring-accent-hover"
+        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none overflow-visible rounded bg-control-fill focus-ring"
         preserveAspectRatio="none"
         onPointerDown={pressGraph}
         onPointerMove={dragPoint}

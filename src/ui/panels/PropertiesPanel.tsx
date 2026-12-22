@@ -1538,7 +1538,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
               aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
-              className="outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-hover border-b border-border px-3 py-2"
+              className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
                 // Escape on a parameterised adjustment or filter that was just added and never touched
