@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
-import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
+import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
@@ -31,7 +31,7 @@ export interface ContinueStripProps {
  * in the editor via `onContinue`. Renders nothing when no document tab exists.
  */
 export function ContinueStrip({ activeTabId = null, tabs, onContinue }: ContinueStripProps) {
-  const savedProjectTabIds = useSavedProjectTabIds();
+  const tabUnsaved = useDocumentTabUnsaved();
   const cards = continueStripCards(tabs, activeTabId);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [hasRightOverflow, setHasRightOverflow] = useState(false);
@@ -90,7 +90,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
         >
           <div className="flex w-max min-w-full gap-2">
             {cards.map((card) => {
-              const cardDirty = card.dirty && !savedProjectTabIds.has(card.tabId);
+              const cardDirty = tabUnsaved({ id: card.tabId, dirty: card.dirty });
               return (
               <Tooltip content={card.title} key={card.tabId} side="bottom">
                 <button

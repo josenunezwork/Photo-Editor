@@ -9,6 +9,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -554,7 +555,7 @@ describe('ProjectPanel', () => {
     const view = render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
-    expect(cappedActions.showToast).toHaveBeenCalledWith('Document tab limit reached — close a tab before opening another.', 'error');
+    expect(cappedActions.showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'error');
     expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
 
     const openedDocument = createBlankDocument(800, 600, 'Original camera filename');

@@ -5,7 +5,9 @@ import { createBlankDocument } from '@/model/Document';
 import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 
 import {
+  collectProjectOwedTabIds,
   collectSavedProjectTabIds,
+  documentShowsUnsaved,
   documentTabHasUnsavedWork,
   readProjectCollectionSave,
   recordProjectCollectionSave,
@@ -107,6 +109,32 @@ describe('projectCollectionSaveState', () => {
       expect(collectSavedProjectTabIds(tabs, { ...opened }, [project]).size).toBe(0);
       const replaced = makeProject(makeRef('replaced', opened.revision));
       expect(collectSavedProjectTabIds(tabs, opened, [replaced]).size).toBe(0);
+    } finally {
+      useEditorStore.setState({ document: prior.document });
+    }
+  });
+
+  it('keeps a project photo unsaved after a file copy, but not after a click that only selects a layer', () => {
+    const project = makeProject(makeRef());
+    const opened = { ...createBlankDocument(100, 100, 'shoe.jpg'), revision: 3 };
+    const prior = useEditorStore.getState();
+    useEditorStore.setState({ document: opened });
+    try {
+      rememberProjectDocumentLink(opened.id, projectDocumentLink(project.id, project.documents[0]!, opened.revision, project.createdAt));
+      const edited = { ...opened, revision: 4 };
+      const tab = { ...makeTab('tab-1', edited), dirty: false };
+      const copied = { tabs: [tab], activeTabId: 'tab-1', savedDocumentByTabId: new Map([['tab-1', edited]]) };
+      expect([...collectProjectOwedTabIds(copied, edited, [project])]).toEqual(['tab-1']);
+      expect(documentTabHasUnsavedWork(tab, [project])).toBe(true);
+      expect(documentShowsUnsaved(false, edited, true, [project])).toBe(true);
+      // Undone to the photo exactly as the project holds it: nothing is owed.
+      expect(collectProjectOwedTabIds(copied, opened, [project]).size).toBe(0);
+      // No file copy: a clean new Document identity alone is not an edit.
+      expect(collectProjectOwedTabIds({ ...copied, savedDocumentByTabId: new Map() }, { ...opened }, [project]).size).toBe(0);
+      expect(documentShowsUnsaved(false, { ...opened }, false, [project])).toBe(false);
+      // A loose file has no project to owe.
+      const loose = createBlankDocument(8, 8, 'Loose');
+      expect(documentShowsUnsaved(false, loose, true, [project])).toBe(false);
     } finally {
       useEditorStore.setState({ document: prior.document });
     }

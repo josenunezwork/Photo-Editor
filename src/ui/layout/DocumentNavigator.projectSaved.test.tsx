@@ -22,7 +22,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActionsView: () => ({ activeDocumentTabId: 'edited', documentTabs: tabs, documentTabsBusy: false }),
 }));
 vi.mock('@/ui/projects/projectCollectionSaveState', () => ({
-  useSavedProjectTabIds: () => { hoisted.calls += 1; return hoisted.savedIds; },
+  useDocumentTabUnsaved: () => { hoisted.calls += 1; return (tab: { id: string; dirty: boolean }) => tab.dirty && !hoisted.savedIds.has(tab.id); },
 }));
 
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
