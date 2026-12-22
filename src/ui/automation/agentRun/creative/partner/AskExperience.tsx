@@ -74,7 +74,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
-import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
+import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
@@ -801,7 +801,7 @@ export function AskExperience(props: AskExperienceProps) {
   // made by another route has no name here and keeps the line's usual name.
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
-  const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
+  const lastKept = useRef<Readonly<{ edits: string; name: string; operations: ReadonlyMap<string, string> }> | null>(null);
   const keepControl = useAskKeep({ view, onKeep: async review => {
     const active = document.activeElement;
     // Publishing replaces the bar and the panel action. Only move focus when one of them still owns it.
@@ -816,7 +816,7 @@ export function AskExperience(props: AskExperienceProps) {
     try {
       await onKeep(review);
       const command = useEditorStore.getState().history.undoStack.at(-1);
-      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current };
+      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current, operations: keptOperationContents(graph) };
       if (command && command !== topBefore && lineName) ASK_KEPT_LINE_NAMES.set(command, lineName);
       if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
     } finally { release?.(); }
@@ -895,12 +895,15 @@ export function AskExperience(props: AskExperienceProps) {
   // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
   // back by its Undo), the bar leaves its operations out of the name and the count.
   const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
-    && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
-  if (view.currentDraft !== null) {
+    ? unchangedKeptOperations(lastKept.current.operations, view.currentDraft.graph) : null;
+  const draftGraph = view.currentDraft && keptOperations && lastKept.current
+    ? graphSinceKeep(lastKept.current.operations, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
+  // Once committed, the Keep holds the name it was kept under: read again here, the kept graph is no longer told apart
+  // from the earlier Keep it was built on, and its largest value would name this one.
+  if (view.currentDraft !== null && draftGraph !== null && !(view.publication === 'committed' && keptSummary.current !== null)) {
     // The kept line and History leave them out too: a slider's name read from the whole graph named the earlier Keep's
     // change ("Kept. Warmer +23%" for a contrast request), since the kept warming was still the graph's largest value.
-    const ownGraph = keptOperations ? { ...view.currentDraft.graph, operations: view.currentDraft.graph.operations.filter(op => !keptOperations.has(op.instanceId)) }
-      : view.currentDraft.graph;
+    const ownGraph = keptOperations ? { ...draftGraph, operations: draftGraph.operations.filter(op => !keptOperations.has(op.instanceId)) } : draftGraph;
     // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
     // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
     // The bar, the kept line and History give one Keep one name: the bar's (askKeepHistoryName adds History's prefix).
@@ -1922,7 +1925,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
