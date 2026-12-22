@@ -267,3 +267,64 @@ describe('merge, flatten, and stampVisible Undo/Redo edge cases', () => {
     expect(useEditorStore.getState().document?.layers[0]?.name).toBe('Background');
   });
 });
+
+describe('Merge Layers and Merge Visible', () => {
+  function run(kind: 'selected' | 'visible', selectedLayerIds: string[], readPixels?: Compositor['readCompositePixelsSrgb']) {
+    const layer = (id: string, visible = true) => createRasterLayer({ height: 8, id, name: id, visible, width: 8 });
+    const { compositor } = makeCompositor();
+    if (readPixels) Object.assign(compositor, { readCompositePixelsSrgb: vi.fn(readPixels) });
+    const showToast = vi.fn();
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: 'c', height: 8, layers: [layer('a'), { ...layer('b'), blendMode: 'multiply' }, layer('off', false), layer('c')], name: 'Stack', width: 8,
+    }));
+    useEditorStore.setState({ selectedLayerIds });
+    const { result } = renderHook(() => useLayerMergeActions(makePorts({ compositorRef: { current: compositor }, showToast })));
+    result.current.mergeLayers(kind);
+    return { compositor, showToast };
+  }
+  const names = () => useEditorStore.getState().document!.layers.map((layer) => layer.name);
+
+  it.each([
+    ['selected', ['b', 'off', 'c'], ['a', 'b merged'], 'Merge Layers'],
+    ['visible', ['c'], ['a merged', 'off'], 'Merge Visible'],
+  ] as const)('merges the %s layers in one step, and one Undo brings the stack back', (kind, selected, merged, label) => {
+    const { compositor } = run(kind, [...selected]);
+    expect(names()).toEqual(merged);
+    const { document, history, selectedLayerIds, undo } = useEditorStore.getState();
+    expect(history.undoStack.map((command) => command.label)).toEqual([label]);
+    expect(selectedLayerIds).toEqual([document!.activeLayerId]);
+    undo();
+    expect(names()).toEqual(['a', 'b', 'off', 'c']);
+    expect(compositor.disposeLayerResource).toHaveBeenCalledTimes(1);
+    useEditorStore.getState().redo();
+    expect(names()).toEqual(merged);
+  });
+
+  it('Redo puts back the pixels the merge produced, whatever is shown by then', () => {
+    let fill = 40;
+    const { compositor } = run('selected', ['b', 'off', 'c'], () => ({ data: new Uint8Array(256).fill(fill), height: 8, width: 8 }));
+    const upload = vi.mocked(compositor.uploadPixelsToLayer);
+    const made = upload.mock.calls[0]!;
+    useEditorStore.getState().undo();
+    fill = 200;
+    for (const [id, visible] of [['b', false], ['c', false], ['off', true]] as const) useEditorStore.getState().setLayerVisibility(id, visible, false);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers.map((layer) => [layer.name, layer.visible])).toEqual([['a', true], ['b merged', true]]);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[1]).toEqual(made);
+    expect(new Set(upload.mock.calls[1]![3])).toEqual(new Set([40]));
+  });
+
+  it('says the photo looks different only when its pixels moved', () => {
+    const said = (showToast: ReturnType<typeof vi.fn>) => String(showToast.mock.calls[0]?.[0]);
+    expect(said(run('selected', ['b', 'c']).showToast)).toBe('Merged 2 layers');
+    const byLayers: Compositor['readCompositePixelsSrgb'] = (target) => ({ data: new Uint8Array(256).fill(target.layers.length * 20), height: 8, width: 8 });
+    expect(said(run('selected', ['b', 'c'], byLayers).showToast)).toContain('The photo looks different');
+  });
+
+  it('refuses a single layer and changes nothing', () => {
+    const { showToast } = run('selected', ['c']);
+    expect(showToast).toHaveBeenCalledWith('Select two or more layers, or a group, first.', 'error');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});

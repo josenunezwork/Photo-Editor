@@ -2,11 +2,13 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import {
   analysePhotoStatistics,
-  safeNegativeExposureMilliEv,
-  safePositiveExposureMilliEv,
   safeTemperaturePermille,
   safeTintPermille,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import {
+  safeNegativeExposureMilliEv,
+  safePositiveExposureMilliEv
+} from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryProject } from '@/lib/library/types';
 import {

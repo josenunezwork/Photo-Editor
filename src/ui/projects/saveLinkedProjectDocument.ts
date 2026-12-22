@@ -4,6 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
-  projectPhotoConflictOrigin, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
+  projectPhotoConflictOrigin, tellOf8BitProjectSave, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease } from './projectVersionWorkLease';
 
@@ -98,6 +99,7 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
           label: COPY.viewProject,
           run: () => openProjectHub({ section: 'projects', projectId: project.id }),
         });
+        tellOf8BitProjectSave(document, actions.showToast);
         return true;
       } finally {
         useEditorStore.getState().releaseDocumentTransition(token);
@@ -124,7 +126,6 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
 
 /** A failed Library read does not establish that the photo was removed. */
 export async function readLinkedProjectSaveTarget(document: Document, link: ProjectDocumentLink, current: () => boolean) {
-  const { loadProjectStrict } = await import('@/lib/library/libraryDb');
   const project = await loadProjectStrict(link.projectId);
   const ref = linkedProjectPhoto(project, link);
   if (!current() || getProjectDocumentLink(document.id) !== link) return null;

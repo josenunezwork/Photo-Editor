@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_MAX_TRANSFER_BYTES, type DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { mergePreSkippedSummary } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary } from '@/ui/projects/projectImportResult';
 
 // Decoding is mocked (as in bulkIngest.test.ts) so the folder strategy, read order and stored refs
 // are exercised in node with no canvas or IndexedDB.
@@ -15,7 +15,8 @@ vi.mock('./projectDocuments', () => ({
 
 import { openImageFile } from '@/lib/image/open';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearPendingDropProjects, DROP_STAGING_PROJECT_ID, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
+import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, takeDropProjectRequest } from '@/ui/hub/hubDropProject';
+import { dropIngestSources, DROP_STAGING_PROJECT_ID } from '@/ui/hub/hubDropPreviews';
 import { pickFolderAsProject } from '@/ui/hub/pickFolderAsProject';
 import { saveProjectDocumentSnapshotAtIdV1 } from './projectDocuments';
 import { FOLDER_IMPORT_MAX_TRANSFER_BYTES, INGEST_SKIP_REASONS, ingestFilesToProject, type IngestDeps } from './bulkIngest';

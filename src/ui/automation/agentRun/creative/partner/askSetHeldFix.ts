@@ -2,7 +2,8 @@ import type { ProjectHeldPhotoRun } from '@/lib/automation/project/jobs/projectM
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { clearFixes, recordFixesReplacing, type EvictedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { type EvictedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFixesReplacing, clearFixes } from '@/ui/projects/projectMethodFixRecords';
 
 /**
  * A held photo kept from Ask's set review is the person fixing it with Ask, as much as Fix with Ask in the editor is:
@@ -31,7 +32,7 @@ type JobsReader = Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
 /** The run holding this photo, read before the Keep writes (its head must still be the one the run recorded). */
 export async function readAskSetHeldRun(project: LibraryProject, refId: string, database?: JobsReader): Promise<ProjectHeldPhotoRun | null> {
   try {
-    const { readProjectHeldPhotoRun } = await import('@/lib/automation/project/jobs/projectMethodCoverage');
+    const { readProjectHeldPhotoRun } = await import('@/lib/automation/project/jobs/projectMethodKeptReads');
     return await readProjectHeldPhotoRun(project, refId, database ?? await liveJobsReader());
   } catch {
     // An unreadable job ledger records nothing: the Keep itself still stands.

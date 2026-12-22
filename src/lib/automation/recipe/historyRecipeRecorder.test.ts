@@ -265,8 +265,9 @@ describe('mintHistoryRecipeV1', () => {
     });
   });
 
-  it('records single-layer visibility, blend, direct opacity, and the real settled opacity gesture', () => {
+  it('records single-layer blend, direct opacity, and the real settled opacity gesture', () => {
     const layer = installOperatorDocument();
+    // Hiding a layer is not a History step, so there is nothing to record for it.
     useEditorStore.getState().setLayerVisibility(layer.id, false, false);
     useEditorStore.getState().setLayerOpacity(layer.id, 0.42);
     useEditorStore.getState().setLayerBlendMode(layer.id, 'multiply', false);
@@ -281,7 +282,6 @@ describe('mintHistoryRecipeV1', () => {
     const result = mintWholeOperatorHistory('Layer properties');
     expect(result.blockers).toEqual([]);
     expect(result.recipe?.steps).toEqual([
-      { type: 'minted-layer-property', visible: false },
       { type: 'minted-layer-property', opacityBps: 4_200 },
       { type: 'minted-layer-property', blendMode: 'multiply' },
       { type: 'minted-layer-property', opacityBps: 6_300 },
@@ -352,7 +352,7 @@ describe('mintHistoryRecipeV1', () => {
 
   it('still refuses an all-or-nothing range containing an unwitnessed operator command', () => {
     const layer = installOperatorDocument();
-    useEditorStore.getState().setLayerVisibility(layer.id, false, false);
+    useEditorStore.getState().setLayerBlendMode(layer.id, 'multiply', false);
     useEditorStore.getState().setLayerLocked(layer.id, true, false);
 
     const result = mintWholeOperatorHistory('Mixed range');

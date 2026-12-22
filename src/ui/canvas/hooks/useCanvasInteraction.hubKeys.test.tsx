@@ -145,7 +145,7 @@ describe('canvas keys while the Project Hub covers the editor', () => {
 
     press(document.body, { key: 'Delete' });
     expect(bridge.applySelectionCoverage).toHaveBeenCalledTimes(1);
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete Selected Pixels');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete selected pixels');
     unmount();
   });
 });

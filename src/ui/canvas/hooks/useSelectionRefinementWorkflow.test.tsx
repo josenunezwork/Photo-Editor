@@ -6,7 +6,8 @@ import { createBlankDocument } from '@/model/Document';
 import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
-import { refinementMask, edgeRefinementMask, edgeRefinementSeed, type RefinementKind } from '@/lib/selection/refinementMask';
+import { refinementMask, type RefinementKind } from '@/lib/selection/refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed } from '@/lib/selection/edgeRefinementMask';
 import { useSelectionRefinementWorkflow } from './useSelectionRefinementWorkflow';
 
 const initial = useEditorStore.getState();

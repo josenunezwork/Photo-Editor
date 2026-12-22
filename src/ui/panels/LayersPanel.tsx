@@ -6,8 +6,10 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import {
   FILE_DROP_OVERLAY_LABELS,
-  layersPanelExtraDroppedFilesMessage,
 } from '@/lib/shell/emptyCanvas';
+import {
+  layersPanelExtraDroppedFilesMessage
+} from '@/lib/shell/layersPanelDropCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
@@ -56,14 +58,17 @@ import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/l
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
-import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
+import { layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
+import { layerStackSummaryCopyMeta, layerStackStatusMeta } from '@/lib/layer/layerStackStatus';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
+import { layerRowMetaText } from '@/lib/layer/layerMeta';
 import {
   layerColorFilterOptionMeta,
   layerFilterCountMeta,
@@ -74,28 +79,23 @@ import {
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
-  layerRowMetaText,
   layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
-} from '@/lib/layer/layerMeta';
+} from '@/lib/layer/layerPanelMeta';
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
 } from '@/lib/shell/propertiesPanelState';
-import {
-  filterLayerTreeTopDown,
-  getLayerAndDescendantIds,
-  type Document,
-  type LayerColorFilter,
-} from '@/model/Document';
+import { type Document, getLayerAndDescendantIds, type LayerColorFilter } from '@/model/Document';
+import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
-import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useDocumentExceptEffectPreview, useLiveLayerOpacity } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -434,6 +434,10 @@ function contextMenuItems(
   // already `> 1`, but a raw `n + ' Selected Layers'` is one guard away from reading
   // "1 Selected Layers" and the copy rule counts it as the defect it is.
   const selectedLayerCountLabel = countNoun(selectedLayerCount, 'Selected Layer');
+  const mergeRootIds = batchSelection ? normalizeLayerOperationIds(document, [...selectedLayerIds], 'structural') : [layer.id];
+  const mergesSelection = layerMergeKeyMergesSelection(document, mergeRootIds);
+  const mergeLayersMeta = layerMergeSetMeta(document, 'selected', mergeRootIds);
+  const mergeVisibleMeta = layerMergeSetMeta(document, 'visible');
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
@@ -444,12 +448,24 @@ function contextMenuItems(
       disabled: layer.type === 'adjustment',
       disabledReason: layer.type === 'adjustment' ? 'Adjustment layers have no pixels' : undefined,
     }]),
-    {
+    mergesSelection ? {
+      action: 'merge-layers',
+      disabled: !mergeLayersMeta.plan,
+      disabledReason: mergeLayersMeta.disabledReason,
+      label: batchSelection && mergeRootIds.length > 1 ? 'Merge ' + selectedLayerCountLabel : mergeLayersMeta.label,
+      shortcut: SHORTCUTS.mergeDown,
+    } : {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
       disabledReason: mergeDownMeta.disabledReason,
       label: mergeDownMeta.label,
       shortcut: SHORTCUTS.mergeDown,
+    },
+    {
+      action: 'merge-visible',
+      disabled: !mergeVisibleMeta.plan,
+      disabledReason: mergeVisibleMeta.disabledReason,
+      label: mergeVisibleMeta.label,
     },
     {
       action: 'stamp-visible',
@@ -906,7 +922,7 @@ function contextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'stamp-visible', 'delete');
+  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'delete');
   const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
@@ -2412,6 +2428,8 @@ export function LayersPanel() {
     if (action === 'duplicate') duplicateActiveLayer();
     if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
+    if (action === 'merge-layers') actions?.mergeLayers('selected');
+    if (action === 'merge-visible') actions?.mergeLayers('visible');
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
@@ -3710,7 +3728,7 @@ const LayerRow = memo(function LayerRow({
   forceExpanded,
   groupChildCount,
   handlers,
-  layer,
+  layer: settledLayer,
   matchedSearch,
   renaming,
   selected,
@@ -3720,6 +3738,8 @@ const LayerRow = memo(function LayerRow({
   maskActive,
   pixelActive,
 }: LayerRowProps) {
+  const liveOpacity = useLiveLayerOpacity(settledLayer.id);
+  const layer = liveOpacity === null ? settledLayer : { ...settledLayer, opacity: liveOpacity };
   const shownVisible = eyePreview ?? layer.visible;
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   const lockMeta = layerPanelLockActionMeta(layer);

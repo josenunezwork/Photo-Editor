@@ -1,6 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import type { MeasuredWish } from './namedProblems';
-import { autoCorrection, isStudioLightBackground, linearToSrgbUnit, solveSafeContrast, type PhotoStatistics } from './photoStatistics';
+import { type PhotoStatistics } from './photoStatistics';
+import { linearToSrgbUnit, isStudioLightBackground, solveSafeContrast, autoCorrection } from './photoCorrection';
 
 /** Tone and colour adapt independently, so a vivid night scene never gets a flat portrait's recipe. */
 export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish): readonly CreativeAssignmentOperationValueV1[] {

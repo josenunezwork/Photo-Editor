@@ -24,7 +24,7 @@ import { parseAutomationRecipeJson, validateAutomationRecipe } from './recipeVal
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';
 import { AUTOMATION_COMMAND_MANIFEST, type AutomationCommandDescriptorShape } from './commandManifest';
 import { automationTaskPackIndex } from './taskPacks';
-import { AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES } from './toolCalls';
+import { AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES } from './toolCallNames';
 
 export interface AutomationValidationReport {
   bundleCount?: number;

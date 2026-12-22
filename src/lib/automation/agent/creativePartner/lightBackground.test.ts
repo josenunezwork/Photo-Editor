@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook } from './lightBackground';
+import { analyseLightBackground, lightBackgroundSubjectMask } from './lightBackground';
+import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, readWholeFrameLook } from './lightBackgroundProduct';
 
 function photo(backdrop: readonly number[] = [250, 249, 248]) {
   const width = 80, height = 60, data = new Uint8Array(width * height * 4);

@@ -1,5 +1,6 @@
 import { PHOTO_TONE_COPY } from './photoToneCopy';
-import { analysePhotoStatistics, analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import { parseTonePolicy, planToneCorrection, type ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { createAdjustmentLayer } from '@/model/Layer';

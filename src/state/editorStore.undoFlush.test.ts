@@ -880,7 +880,6 @@ describe('editorStore.pendingStrokeSnapshot', () => {
       label: 'Change selection',
       run: () => state().applySelection(createSelectionFromMask(4, 4, new Float32Array(16).fill(1)), 'replace'),
     },
-    { name: 'setLayerVisibility', label: 'Hide layer', run: (id) => state().setLayerVisibility(id, false) },
     { name: 'setLayerOpacity', label: 'Change layer opacity', run: (id) => state().setLayerOpacity(id, 0.5) },
     { name: 'setLayerBlendMode', label: 'Change blend mode', run: (id) => state().setLayerBlendMode(id, 'multiply') },
     { name: 'addEffectToActiveLayer', label: /^Add /, run: withEffect },
@@ -932,6 +931,30 @@ describe('editorStore.pendingStrokeSnapshot', () => {
       expect(layerNamed(layerId).name).toBe('Stroke');
       state().redo();
       expect(layerNamed(layerId).name).toBe('Stroke');
+    });
+
+    // Hiding a layer is not a History step, so only the settled stroke is; the eye stays as the person left it.
+    it('setLayerVisibility keeps what the settled stroke published, through Undo and Redo', () => {
+      const layerId = state().activeLayerId!;
+      const settledBefore = state().history.undoStack.length;
+      const nameBefore = layerNamed(layerId).name;
+      const flush = vi.fn(() => state().setLayerName(layerId, 'Stroke'));
+      const unregister = registerPendingRasterCommit(flush);
+
+      try {
+        state().setLayerVisibility(layerId, false);
+      } finally {
+        unregister();
+      }
+
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(state().history.undoStack.slice(settledBefore).map((command) => command.label)).toEqual(['Rename layer']);
+      const shown = () => [layerNamed(layerId).name, layerNamed(layerId).visible];
+      expect(shown()).toEqual(['Stroke', false]);
+      state().undo();
+      expect(shown()).toEqual([nameBefore, false]);
+      state().redo();
+      expect(shown()).toEqual(['Stroke', false]);
     });
   });
 });
