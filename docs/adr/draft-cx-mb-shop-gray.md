@@ -16,12 +16,16 @@ opposite fault: the subject box ignored it as specks, so it could be cut off by 
 - Only areas where a visible patch goes away take the second rendering, and only to become lighter. A photo
   without such a patch keeps its bytes.
 - Doubt favors the product: a different tint, a brighter tone or an unexplained deep dark area is left alone.
+  Each area is judged by itself, so a real patch elsewhere never lets a faint or tinted area through.
 - When a patch had been counted as product, the frame is planned again without it.
 - Strongly contrasting detached parts that the canvas would cut off join the framed box, and a cutout that would
-  erase them is not used.
+  erase them is not used, because it reported a photo without its small print as fully corrected.
 
 ## Consequences
 
 Patches that cannot be told from the product stay visible and need the separate hold check. Judging costs time on
 every `plain-background` photo; the grid is capped at 800 cells a side. A new optional manifest field,
 `operations.mendedBackdrop`, records what was mended.
+
+Fix and check reruns reuse a photo only when its settings digest matches. That digest now holds
+`CONSISTENCY_PHOTO_RULES` (`consistencyIO.ts`), so files made by the earlier rules are made again.

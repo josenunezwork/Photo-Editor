@@ -347,6 +347,41 @@ describe('catalogue source consistency and correction', () => {
     expect(operations).toHaveProperty('mendedBackdrop');
   });
 
+  it('leaves a pale tinted garment alone while clearing the dark backdrop beside it', () => {
+    const size = 400, rgba = new Uint8Array(size * size * 4), smooth = (v: number) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dim = 40 * Math.exp(-(((x - 360) / 70) ** 2) - ((y - 220) / 80) ** 2);
+      // White cloth between dark parts; its right side melts into the darker backdrop.
+      const cloth = y >= 180 && y < 300 && x >= 110 ? smooth((290 - x) / 30) : 0;
+      const dark = x >= 110 && x < 270 && y >= 90 && y < 350 && (y < 180 || y >= 300);
+      rgba.set(dark ? [60, 40, 40, 255] : [Math.round(238 - dim - 16 * cloth), Math.round(239 - dim - 13 * cloth), Math.round(235 - dim - 4 * cloth), 255], (y * size + x) * 4);
+    }
+    const source: DecodedSource = { width: size, height: size, rgba, orientation: 1, format: 'png', alphaInput: false };
+    const matte = cutout(source), m = measure(source, matte);
+    const { image, operations } = correct(source, setTarget([m, m]), { width: size, height: size, margin: 0.17 }, matte, m);
+    const at = (x: number, y: number) => {
+      const { scale, translateX, translateY } = operations.transform;
+      return image!.rgba[(Math.round(y * scale + translateY) * size + Math.round(x * scale + translateX)) * 4]!;
+    };
+    expect(operations).toHaveProperty('mendedBackdrop');
+    expect(at(320, 220)).toBeGreaterThanOrEqual(253);
+    expect(at(200, 240)).toBeLessThan(248);
+  });
+
+  it('keeps a small line of lettering that an exact cutout would erase', () => {
+    const size = 400, rgba = new Uint8Array(size * size * 4).fill(250);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const box = x >= 100 && x < 300 && y >= 80 && y < 280, letter = y >= 310 && y < 319 && x >= 110 && x < 290 && (x - 110) % 9 < 3;
+      rgba.set(box ? [40 + x % 7 * 3, 90, 150, 255] : letter ? [40, 40, 40, 255] : [250, 250, 250, 255], (y * size + x) * 4);
+    }
+    const source: DecodedSource = { width: size, height: size, rgba, orientation: 1, format: 'png', alphaInput: false };
+    const matte = cutout(source), m = measure(source, matte);
+    const { image, operations: { transform } } = correct(source, setTarget([m, m]), { width: size, height: size, margin: 0.1 }, matte, m);
+    let ink = 0;
+    for (let y = Math.round(308 * transform.scale + transform.translateY); y < 321 * transform.scale + transform.translateY; y++) for (let x = 0; x < size; x++) if (image!.rgba[(y * size + x) * 4]! < 128) ink++;
+    expect(ink).toBeGreaterThan(300);
+  });
+
   it('normalizes plain-sweep background while retaining full-frame placement when a subject touches the source border', () => {
     const hanging = photo([232, 230, 236], [40, 35, 35], 44);
     // Extend a chain-like stem to the top frame border so shrinking to margin would sever it in mid-air.

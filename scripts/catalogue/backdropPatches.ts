@@ -9,6 +9,8 @@ const SHADOW_DEPTH = 0.09, SHADOW_FOOT = 0.03, SHADOW_RISE = 0.025;
 /** A darker area no shadow explains, deeper than uneven light makes: left for the hold check, not cleared. */
 const UNEXPLAINED = 0.22;
 const PRODUCT_TINT = 0.06, PRODUCT_LIGHT = 1.06, PLAIN_TINT = 0.02, PLAIN_LIGHT = 1.12;
+/** A whole area averages its noise away, so a smaller tint than one cell's already marks it as product. */
+const PATCH_TINT = 0.04;
 
 export interface BackdropMend {
   /** The three-band analysis matte with the mended areas read as backdrop or shadow. */
@@ -466,9 +468,15 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
   let patches = 0, pixels = 0;
   floodComponents(change, w, h, queue, (cellsOf, count) => {
     let visible = 0, plain = 0;
-    for (let s = 0; s < count; s++) { if (gain[cellsOf[s]!]! >= 5) visible++; if (gain[cellsOf[s]!]! >= 9) plain++; }
-    if (!visible) return;
-    if (visible >= Math.max(24, m * 0.0003) && plain >= 12) patches++;
+    const hue = [0, 0, 0];
+    for (let s = 0; s < count; s++) {
+      const j = cellsOf[s]!;
+      if (gain[j]! >= 5) visible++; if (gain[j]! >= 9) plain++;
+      for (let c = 0; c < 3; c++) hue[c]! += linearOf(soft[j * 3 + c]!) / Math.max(0.05, linearOf(surface[j * 3 + c]!)) / count;
+    }
+    // Each area answers for itself: beside a real patch, a faint one may be a white garment or the tail of a shadow.
+    if (visible < Math.max(24, m * 0.0003) || plain < 12 || Math.max(...hue) - Math.min(...hue) > PATCH_TINT) return;
+    patches++;
     pixels += count * k * k;
     for (let s = 0; s < count; s++) chosen[cellsOf[s]!] = 1;
   });
