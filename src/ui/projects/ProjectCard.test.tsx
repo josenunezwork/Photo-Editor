@@ -436,7 +436,10 @@ describe('ProjectCard waiting status', () => {
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
-    const statusButton = await screen.findByRole('button', { name: PROJECT_CARD_COPY.newPhotos(2, 'White Catalogue') });
+    const statusButton = await screen.findByRole('button', { name: PROJECT_CARD_COPY.newPhotosCard(2) });
+    expect(statusButton.textContent).toBe('2 new photos');
+    // The short form is what fits the card's one line; the sentence stays one hover away.
+    expect(statusButton.querySelector('[title]')?.getAttribute('title')).toBe(PROJECT_CARD_COPY.newPhotos(2, 'White Catalogue'));
     await userEvent.setup().click(statusButton);
     expect(onOpen).toHaveBeenCalledWith(project.id, expect.objectContaining({
       kind: 'new-photos',

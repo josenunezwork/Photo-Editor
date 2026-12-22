@@ -407,7 +407,7 @@ export function projectNewLookPhotos(looks: readonly ProjectLookLabel[], coverag
 
 export function projectStaleLookWaiting(looks: readonly ProjectLookLabel[]): ProjectWaiting | null {
   const stale = looks.find(look => look.stale);
-  return stale ? { label: COPY.staleLook(stale.name), destination: { kind: 'stale-look', methodId: stale.methodId } } : null;
+  return stale ? { label: COPY.staleLook(stale.name), compactLabel: COPY.staleLookCard, destination: { kind: 'stale-look', methodId: stale.methodId } } : null;
 }
 
 export function projectCullWaiting({ allPhotos, rejects, unflagged }: ReturnType<typeof projectCardDocumentSummary>, total: number): ProjectWaiting | null {

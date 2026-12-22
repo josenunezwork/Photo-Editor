@@ -92,6 +92,7 @@ it('routes a stale waiting line to the saved look and never offers it for new ph
   expect(projectNewLookPhotos([stale, current], coverage)).toEqual({ photoIds: ['previous', 'fresh'], look: current });
   const waiting = projectStaleLookWaiting([current, stale])!;
   expect(waiting.label).toBe(COPY.staleLook(stale.name));
+  expect(waiting.compactLabel).toBe('Look out of date');
   expect(projectWaitingMethodsFlow(waiting.destination)).toEqual({ reviewJobId: null, staleLookId: stale.methodId });
 });
 

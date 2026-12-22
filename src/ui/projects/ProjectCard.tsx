@@ -135,7 +135,7 @@ function CardWaitingButton({ projectId, status, onOpen, compact = false, tabInde
     data-project-card-status={projectId}
     onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} tabIndex={tabIndex} type="button">
     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} data-project-card-status-dot />
-    <span className="truncate" title={status.label}>{(compact ? status.compactLabel : undefined) ?? status.label}</span>
+    <span className="truncate" title={status.label}>{(compact || status.destination.kind === 'stale-look' || status.destination.kind === 'new-photos' ? status.compactLabel : undefined) ?? status.label}</span>
   </button>;
   return status.reviewBatches
     ? <ProjectWaitingReviewMenu batches={status.reviewBatches} onOpen={destination => onOpen(projectId, destination)}>{button}</ProjectWaitingReviewMenu>
