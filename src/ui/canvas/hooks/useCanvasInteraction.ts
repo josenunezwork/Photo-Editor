@@ -80,7 +80,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
-import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
+import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle, snapRectToPixels } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -178,7 +178,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, horizonCorrection, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
+import { cropOutputRect, horizonAngle, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -262,6 +262,7 @@ import {
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
+  polygonLassoPoint,
   snapAngleEndpoint,
   moveTargetLayer,
   moveHistoryLabel,
@@ -411,6 +412,17 @@ function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>)
 function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
   return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
     (size) => healGeometryHasSourceRoom(geometryAt(size)));
+}
+
+/** Screen px a new crop box must span to replace the one already drawn. */
+const CROP_REDRAW_MIN_PX = 6;
+
+/** The crop as it stood before the drag in flight, or null when that drag was drawing the first box. */
+function restoredCropDrag(crop: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>): typeof crop | null {
+  const rect = crop.drag ? cancelledCropDragRect(crop.drag) : null;
+  if (!rect) return null;
+  const angle = crop.drag?.baseAngle ?? crop.angle;
+  return { ...crop, ...(angle === undefined ? {} : { angle }), current: rectCenter(rect), rect, drag: undefined };
 }
 
 /**
@@ -2467,6 +2479,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     mode: LassoTraceMode;
     vertices: readonly PointShape[] | null;
   } | null>(null);
+  /** The unsnapped pointer behind a Polygon Lasso's live line, so Shift can straighten or free it in place. */
+  const polygonPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
@@ -2495,6 +2509,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   useEffect(() => {
     const refreshMarqueeForModifiers = (shiftKey: boolean, altKey: boolean) => {
       const live = interactionRef.current;
+      if (live?.type === 'lasso' && live.mode === 'polygon' && polygonPointerRef.current) {
+        live.preview = polygonLassoPoint(live.points, polygonPointerRef.current, shiftKey, viewport.zoom);
+        if (brushCursorRef.current) brushCursorRef.current = { ...brushCursorRef.current };
+        return;
+      }
       if (live?.type !== 'marquee' || live.drag?.kind !== 'draw') {
         return;
       }
@@ -2541,7 +2560,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio, viewport.zoom]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -5546,11 +5565,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
-    const combineMode = effectiveLassoCombineMode(
-      lassoGestureRef.current,
-      modifierKeysRef.current,
-      toolOptions.selectionMode,
-    );
+    const combineMode = lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
     finishLassoTrace();
     if (!currentDocument || points.length < 3) return;
 
@@ -5648,8 +5663,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
         return;
       }
-      const points = [...(polygonDraft?.points ?? []), point];
-      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
+      const vertex = polygonLassoPoint(polygonDraft?.points ?? [], point, press.modifiers.shiftKey, viewport.zoom);
+      const points = [...(polygonDraft?.points ?? []), vertex];
+      polygonPointerRef.current = null;
+      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: vertex });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
       return;
     }
@@ -6981,7 +6998,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       if (interaction.drawHorizon) {
-        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
+        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0, angle: interaction.angle ?? 0 } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -7515,6 +7532,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           kind: 'draw',
           start: docPoint,
           baseRect: interaction?.type === 'crop' ? interaction.rect : rect,
+          ...(interaction?.type === 'crop' && interaction.angle ? { baseAngle: interaction.angle } : {}),
         },
       });
       return;
@@ -7934,9 +7952,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId) {
+      // The photo turns on release: turning it under the line would move the edge being traced.
       const lineLength = Math.hypot(docPoint.x - interaction.horizon.start.x, docPoint.y - interaction.horizon.start.y) * viewport.zoom;
-      const angle = lineLength >= 12 ? horizonCorrection(interaction.horizon.start, docPoint) : interaction.angle;
-      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint }, angle });
+      const angle = lineLength >= 12 ? horizonAngle(interaction.horizon.baseAngle, interaction.horizon.start, docPoint) : interaction.horizon.baseAngle;
+      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint, angle } });
       event.preventDefault();
       return;
     }
@@ -8083,7 +8102,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (liveInteraction?.type === 'lasso') {
       if (liveInteraction.mode === 'polygon') {
-        liveInteraction.preview = docPoint;
+        polygonPointerRef.current = docPoint;
+        liveInteraction.preview = polygonLassoPoint(liveInteraction.points, docPoint, event.shiftKey, viewport.zoom);
         event.preventDefault();
         return;
       }
@@ -8540,7 +8560,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (rectHasArea(clampedRect)) {
         const selection = toolOptions.marqueeShape === 'ellipse'
           ? rasterizeEllipse(liveMarquee.rect, { width: document.width, height: document.height, antialias: true })
-          : rasterizeRectangle(clampedRect, { width: document.width, height: document.height, antialias: true });
+          : rasterizeRectangle(snapRectToPixels(clampedRect, document), { width: document.width, height: document.height, antialias: false });
         if (selection.bounds) {
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
@@ -8630,11 +8650,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     } else if (interaction?.type === 'crop') {
       if (interaction.horizon?.pointerId === event.pointerId) {
-        setInteraction({ ...interaction, horizon: undefined, drawHorizon: false });
+        setInteraction({ ...interaction, angle: interaction.horizon.angle, horizon: undefined, drawHorizon: false });
       }
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
 
-      if (!rectHasArea(rect)) {
+      // A click, or a drag too small to be a box, beside a finished crop is a slip: the crop stays.
+      const slipped = interaction.drag?.kind === 'draw' && interaction.drag.pointerId === event.pointerId
+        && (!rectHasArea(rect) || Math.max(rect.w, rect.h) * viewport.zoom < CROP_REDRAW_MIN_PX);
+      const kept = slipped ? restoredCropDrag(interaction) : null;
+
+      if (kept) {
+        setInteraction(kept);
+      } else if (!rectHasArea(rect)) {
         setInteraction(null);
       } else if (interaction.drag?.pointerId === event.pointerId) {
         setInteraction({
@@ -8825,7 +8852,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (points.length === 0) {
           finishLassoTrace();
         } else {
-          const next = { ...liveInteraction, points };
+          const pointer = polygonPointerRef.current;
+          const preview = pointer ? polygonLassoPoint(points, pointer, event.shiftKey, viewport.zoom) : liveInteraction.preview;
+          const next = { ...liveInteraction, points, preview };
           interactionRef.current = next;
           setInteraction(next);
           if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
@@ -8933,8 +8962,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && interaction?.type === 'crop' && interaction.drag) {
         const cropContainer = containerRef.current;
         if (cropContainer?.hasPointerCapture(interaction.drag.pointerId)) cropContainer.releasePointerCapture(interaction.drag.pointerId);
-        const restored = cancelledCropDragRect(interaction.drag);
-        const next = restored ? { ...interaction, current: rectCenter(restored), rect: restored, drag: undefined } : null;
+        const next = restoredCropDrag(interaction);
         interactionRef.current = next;
         setInteraction(next);
         event.preventDefault();
@@ -9231,7 +9259,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, viewport.zoom, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
