@@ -59,7 +59,6 @@ src/
             activity/ # factual assignment and durable job outcomes
             demonstration/ # explicit manual-edit interpretation review
             host/     # stable Ask subscription and private canvas-session entry
-      agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
       projectMission/ # project recipe runner and batch model

@@ -544,8 +544,6 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
-src/ui/automation/agentRun/hooks/              retained shared hooks
-src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectMission/              project recipe runner and batch model
@@ -700,8 +698,7 @@ Two things follow, and both are enforced rather than advisory:
 
 Automation parses untrusted provider output, so "is this a record?" is a security question and not a
 convenience. IMP56 found that predicate existing as **23 private copies** that had drifted into
-**six semantics under two names** — including one in
-`src/lib/automation/provider/structuredOutcome.ts` *named*
+**six semantics under two names** — including one in a since-removed provider module *named*
 `isPlainRecord` whose body performed no prototype check at all.
 
 The vocabulary is now three tiers, and picking the right one is a real decision:

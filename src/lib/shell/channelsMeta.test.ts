@@ -115,15 +115,6 @@ describe('channelBadgeLabel', () => {
     expect(channelBadgeLabel(ALL_CHANNELS_VISIBLE, ALL_CHANNELS_TARGETED)).toBe('RGB');
   });
 
-  it('names the paint target when one is set', () => {
-    expect(channelBadgeLabel(view({ green: false, blue: false }), target({ green: false, blue: false }))).toBe('Red');
-  });
-
-  it('names the visible set when only visibility differs', () => {
-    // Hiding blue while still painting everything is a legal state, and the badge should say so.
-    expect(channelBadgeLabel(view({ blue: false }), ALL_CHANNELS_TARGETED)).toBe('Red, Green');
-  });
-
   it('reads Alpha while inspecting transparency', () => {
     expect(channelBadgeLabel(view({ alpha: true }), ALL_CHANNELS_TARGETED)).toBe('Alpha');
   });

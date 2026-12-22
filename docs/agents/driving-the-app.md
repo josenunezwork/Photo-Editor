@@ -68,7 +68,7 @@ Anchors are stable names for the controls a take needs, so a copy change does no
 CSS selector in `driverAnchors.ts`, preferably an attribute the app already writes; otherwise the component carries
 a `data-testid` named `drive-<area>-<thing>`, which changes nothing on screen. When several elements match, the first in
 document order wins. A fragile anchor can only be reached through copy or a library attribute and may break when
-the words change. `src/driver/drivingDoc.test.ts` checks this table against the catalogue.
+the words change.
 
 | Anchor | Meaning |
 | --- | --- |

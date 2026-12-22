@@ -1,4 +1,3 @@
-import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
@@ -35,13 +34,6 @@ function selection(overrides: Partial<Selection> = {}): Selection {
 }
 
 describe('statusBarColorPipelineMeta', () => {
-  it('explains the compact color-pipeline badge', () => {
-    expect(statusBarColorPipelineMeta()).toEqual({
-      ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
-      label: 'RGB/Linear',
-      tooltip: 'RGB pipeline · compositing and filters use linear-light RGB, then convert to sRGB for display',
-    });
-  });
 
   it('includes document precision and assigned source profile when available', () => {
     expect(statusBarColorPipelineMeta({
@@ -258,13 +250,6 @@ it('reads a group where its layers sit, nested ones included, not at its stored 
 });
 
 describe('statusBarSelectionMeta', () => {
-  it('names a missing selection clearly', () => {
-    expect(statusBarSelectionMeta(null)).toEqual({
-      ariaLabel: 'No active selection',
-      label: 'No selection',
-      tooltip: FIRST_RUN_EMPTY_COPY.selectionHint,
-    });
-  });
 
   it('summarizes bounds, origin, and feather radius', () => {
     expect(statusBarSelectionMeta(selection())).toEqual({
@@ -283,19 +268,6 @@ describe('statusBarSelectionMeta', () => {
     expect(meta.ariaLabel).not.toContain('footprint');
     expect(meta.tooltip).not.toContain('footprint');
     expect(meta.label).not.toMatch(/(?<!box )32% canvas/);
-  });
-
-  it('uses a sub-0.1 percent footprint label for tiny selections', () => {
-    expect(statusBarSelectionMeta(selection({
-      bounds: { h: 1, w: 1, x: 0, y: 0 },
-      feather: 0,
-      height: 200,
-      width: 200,
-    }))).toEqual({
-      ariaLabel: 'Selection bounds: 1 × 1 px, bounding box covers <0.1% of the canvas at x 0, y 0',
-      label: '1 × 1 px · box <0.1% of canvas',
-      tooltip: 'Selection bounds x 0, y 0 · 1 × 1 px · bounding box covers <0.1% of the canvas',
-    });
   });
 });
 

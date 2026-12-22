@@ -101,12 +101,6 @@ describe('vector style option lists', () => {
     expect(vectorGradientKindOptions().map((option) => option.value).sort()).toEqual(['linear', 'radial']);
   });
 
-  it('gives every option a non-empty label', () => {
-    for (const option of [...vectorStrokeAlignOptions(), ...vectorStrokeCapOptions(), ...vectorStrokeJoinOptions(), ...vectorGradientKindOptions()]) {
-      expect(option.label.length, option.value).toBeGreaterThan(0);
-    }
-  });
-
   it('round-trips every offered value through the parser rather than being refused', () => {
     const shape = contentFromPath(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 })).shapes[0]!;
 

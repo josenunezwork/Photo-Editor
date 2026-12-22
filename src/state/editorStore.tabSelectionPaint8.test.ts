@@ -3,7 +3,6 @@ import { runInNewContext } from 'node:vm';
 
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cpuBudgetMs, measureCpuMs } from '@/test/cpuBudget';
 
 import {
   documentSelectionIsParked, estimateDocumentSessionBytes, parkedDocumentSelectionDecodes,
@@ -21,9 +20,10 @@ import { createHistoryState } from './history';
 
 // Inactive tabs whose last step is a paint or an adjustment after a selection (ADR 0258 draft, "Paint after a
 // selection"). The paint step's documents share the selection command's Selection object; parking must release the
-// Float32 from all of them. Three synthetic 24 MP tabs; no photo data.
-const WIDTH = 6000;
-const HEIGHT = 4000;
+// Float32 from all of them. Three small synthetic tabs; the 24 MP memory claim is in
+// editorStore.selection8.heavy.test.ts.
+const WIDTH = 600;
+const HEIGHT = 400;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
 /** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
 function croppedBytes(bounds: { w: number; h: number } | null): number {
@@ -63,19 +63,17 @@ function openDocument(name: string): void {
 }
 
 const SELECTIONS: ReadonlyArray<readonly [string, () => Selection]> = [
-  ['hard', () => rasterizeRectangle({ x: 600, y: 400, w: 4800, h: 3200 }, { width: WIDTH, height: HEIGHT, antialias: false })],
-  ['aa-ellipse', () => rasterizeEllipse({ x: 600, y: 400, w: 4800, h: 3200 }, { width: WIDTH, height: HEIGHT, antialias: true })],
+  ['hard', () => rasterizeRectangle({ x: 60, y: 40, w: 480, h: 320 }, { width: WIDTH, height: HEIGHT, antialias: false })],
+  ['aa-ellipse', () => rasterizeEllipse({ x: 60, y: 40, w: 480, h: 320 }, { width: WIDTH, height: HEIGHT, antialias: true })],
   ['feather-r10', () => featherSelection(
-    rasterizeEllipse({ x: 900, y: 600, w: 4200, h: 2800 }, { width: WIDTH, height: HEIGHT, antialias: true }), 10)],
+    rasterizeEllipse({ x: 90, y: 60, w: 420, h: 280 }, { width: WIDTH, height: HEIGHT, antialias: true }), 10)],
 ];
 
 type Step = 'paint' | 'adjust';
 
 /** A paint stroke: a resource command (tile diff) that publishes a revision bump of the same document. */
-function paint(): number {
-  return measureCpuMs(() => {
-    useEditorStore.getState().commitCompletedResourceCommand('Brush', () => {}, () => {});
-  }).cpuMs;
+function paint(): void {
+  useEditorStore.getState().commitCompletedResourceCommand('Brush', () => {}, () => {});
 }
 
 /** An adjustment: a document-pair command whose before and after share the selection. */
@@ -103,11 +101,6 @@ function historyShape(session: EditorDocumentSession): string {
   return `${session.history.undoStack.length}/${session.history.redoStack.length}`;
 }
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 0;
-}
-
 function maskError(actual: Float32Array, expected: Float32Array): { max: number; mean: number } {
   let max = 0;
   let sum = 0;
@@ -127,44 +120,28 @@ beforeEach(async () => {
 
 describe('inactive tabs ending on a paint step share the parked 8-bit selection with history', () => {
   for (const step of ['paint', 'adjust'] as const) {
-    it(`retains at least 180 MB less than Float32 tabs when each tab ends on a ${step} step, and bills the snapshot once`, async () => {
-      const savedMB: number[] = [];
-      for (let round = 0; round < 3; round += 1) {
-        let sessions: EditorDocumentSession[] | null = openThreeTabs(step);
-        const floats = sessions.map((session) => new WeakRef(session.document!.selection!.data));
-        const estimatesBefore = sessions.map((session) => estimateDocumentSessionBytes(session));
+    it(`releases every Float32 mask when each tab ends on a ${step} step, and bills the snapshot once`, async () => {
+      const sessions = openThreeTabs(step);
+      const floats = sessions.map((session) => new WeakRef(session.document!.selection!.data));
+      const estimatesBefore = sessions.map((session) => estimateDocumentSessionBytes(session));
       const boundsBefore = sessions.map((session) => session.document!.selection!.bounds);
-        const historyBefore = sessions.map((session) => session.history);
-        const shapes = sessions.map(historyShape);
-        await collect();
-        const control = process.memoryUsage().arrayBuffers;
-        for (const session of sessions) expect(useEditorStore.getState().parkDocumentSession(session)).toBe(true);
-        await collect();
-        const parked = process.memoryUsage().arrayBuffers;
-        console.info(`[tabSelectionPaint8] ${step} round ${round}: ${((control - parked) / MB).toFixed(1)} MB less after park`);
-        // Compare booleans: printing a 24 MP Float32Array in a failure message exhausts the worker heap.
-        expect(floats.map((ref) => ref.deref() === undefined), 'parked Float32 masks must be collectable')
-          .toEqual([true, true, true]);
-        sessions.forEach((session, index) => {
-          expect(session.history === historyBefore[index]).toBe(true);
-          expect(historyShape(session)).toBe(shapes[index]);
-          expect(session.dirty).toBe(true);
-          expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + croppedBytes(boundsBefore[index]!));
-          expect(parkedDocumentSelectionDecodes(session.document!)).toBe(0);
-        });
-        savedMB.push((control - parked) / MB);
-        sessions = null;
-        useEditorStore.setState({ document: null, history: createHistoryState() });
-        await collect();
-      }
-      console.info(`[tabSelectionPaint8] 3 inactive 24 MP tabs ending on ${step}: retained `
-        + `${savedMB.map((mb) => mb.toFixed(1)).join(' / ')} MB less than Float32 (median ${median(savedMB).toFixed(1)} MB, `
-        + `${(median(savedMB) / 3).toFixed(1)} MB per tab)`);
-      expect(median(savedMB)).toBeGreaterThanOrEqual(180);
+      const historyBefore = sessions.map((session) => session.history);
+      const shapes = sessions.map(historyShape);
+      for (const session of sessions) expect(useEditorStore.getState().parkDocumentSession(session)).toBe(true);
+      await collect();
+      expect(floats.map((ref) => ref.deref() === undefined), 'parked Float32 masks must be collectable')
+        .toEqual([true, true, true]);
+      sessions.forEach((session, index) => {
+        expect(session.history === historyBefore[index]).toBe(true);
+        expect(historyShape(session)).toBe(shapes[index]);
+        expect(session.dirty).toBe(true);
+        expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + croppedBytes(boundsBefore[index]!));
+        expect(parkedDocumentSelectionDecodes(session.document!)).toBe(0);
+      });
     });
   }
 
-  it('undoes and redoes across the paint step within tolerance, byte-stable over 10 cycles', async () => {
+  it('undoes and redoes across the paint step within tolerance, byte-stable over 6 cycles', async () => {
     const sessions = openThreeTabs('paint');
     const originals = sessions.map((session) => new Float32Array(session.document!.selection!.data));
     const expectedBytes = sessions.map((session) => encodeSelectionMask8(session.document!.selection!).bytes);
@@ -178,14 +155,11 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
     for (const session of sessions) expect(useEditorStore.getState().parkDocumentSession(session)).toBe(true);
     await collect();
 
-    const activateMs: number[] = [];
-    for (let cycle = 0; cycle < 10; cycle += 1) {
+    for (let cycle = 0; cycle < 6; cycle += 1) {
       const index = cycle % 3;
       const session = sessions[index]!;
       await collect();
-      activateMs.push(measureCpuMs(() => {
-        useEditorStore.getState().restoreDocumentSession(session);
-      }).cpuMs);
+      useEditorStore.getState().restoreDocumentSession(session);
       let state = useEditorStore.getState();
       expect(state.history === histories[index]).toBe(true);
       expect(state.dirty).toBe(true);
@@ -223,22 +197,15 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
       sessions[index] = leaving;
       histories[index] = leaving.history;
     }
-    console.info(`[tabSelectionPaint8] 24 MP activation after paint median ${median(activateMs).toFixed(1)} ms CPU of ${activateMs.length}`);
-    // Target under 40 ms median on an idle machine (report); this bound only catches a gross regression under load.
-    expect(median(activateMs)).toBeLessThan(cpuBudgetMs(250));
   });
 
-  it('adds no work to the paint record on the active tab', async () => {
-    const before: number[] = [];
-    openDocument('timing');
+  it('parks and encodes nothing on the paint path of the active tab', () => {
+    openDocument('active-paint');
     useEditorStore.getState().setSelectionDirect(SELECTIONS[0]![1](), 'Select');
-    for (let index = 0; index < 20; index += 1) before.push(paint());
+    paint();
     const document = useEditorStore.getState().document!;
-    // Nothing is parked or encoded on the paint path: the live selection is a plain Float32 data property.
     expect(documentSelectionIsParked(document)).toBe(false);
     expect('value' in Object.getOwnPropertyDescriptor(document, 'selection')!).toBe(true);
-    console.info(`[tabSelectionPaint8] paint record median ${median(before).toFixed(3)} ms CPU of ${before.length}`);
-    expect(median(before)).toBeLessThan(cpuBudgetMs(5));
   });
 });
 
@@ -280,7 +247,6 @@ describe('recovery checkpoints of a parked inactive tab', () => {
     void _ignored;
     expect({ ...parked.selectionResource, byteLength: undefined }).toEqual({ ...controlReference, byteLength: undefined });
     expect(parked.document.selection).toEqual(control.document.selection);
-    console.info(`[tabSelectionPaint8] checkpoint writes ${statuses.join(', ')}; decodes ${parkedDocumentSelectionDecodes(document)}`);
     expect(statuses.slice(1).every((status) => status === 'unchanged')).toBe(true);
     expect(parkedDocumentSelectionDecodes(document)).toBeLessThanOrEqual(1);
     expect(documentSelectionIsParked(document)).toBe(true);

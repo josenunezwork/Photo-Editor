@@ -243,13 +243,13 @@ src/lib/automation/provider/procedureSkillCompanion.test.ts
 src/lib/automation/provider/projectAnalysisCompanion.test.ts
 src/lib/automation/provider/projectIntentCompanion.test.ts
 src/lib/automation/provider/projectTargetCriteriaCompanion.test.ts
-src/lib/automation/spatial/regionSuggestionRequestReceipt.test.ts
+regionSuggestionRequestReceipt.test.ts
 src/lib/automation/studio/council/designCouncilCritique.test.ts
 src/lib/automation/studio/council/designCouncilPrompt.test.ts
 src/lib/security/cspPolicy.test.ts
 src/ui/automation/agentBrief/agentBriefAttachmentDisclosure.test.ts
 src/ui/automation/agentRun/AgentConversationThread.test.tsx
-src/ui/automation/agentRun/AgentProjectBriefEditor.test.tsx
+AgentProjectBriefEditor.test.tsx
 src/ui/automation/agentRun/AgentRunHistoryPanel.test.tsx
 src/ui/automation/agentRun/AgentRunWorkspace.feedback.test.tsx
 src/ui/automation/agentRun/AgentRunWorkspace.goalComposer.test.tsx
@@ -283,7 +283,7 @@ src/ui/automation/agentRun/run/verifyPreviewParts.test.ts
 src/ui/automation/agentRun/workspace/GoalComposer.test.tsx
 src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts
 src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
-src/ui/automation/agentRun/workspace/types.test.ts
+types.test.ts
 src/ui/automation/aiTreatment/AiTreatmentWorkspace.test.ts
 src/ui/automation/jobs/automationJobsViewModel.test.ts
 src/ui/automation/localRegion/LocalRegionSuggestionPanel.test.tsx
@@ -1257,7 +1257,7 @@ Paste 3–6 sentences in this shape:
 
 > **DEVIATION (implementation, 2026-09-03): Assumed § 10 names a tests/e2e file for Half B's browser cases (per this lane's brief). § 10.3 assigns every browser spec to the orchestrator helper lane, and § 8's negative list forbids `tests/e2e/**` to both halves outright. Half B therefore wrote no e2e file and hands its scenarios up in prose, unrun, in the § 13 report.**
 
-> **DEVIATION (implementation, 2026-09-03) — ONE EDIT OUTSIDE THE § 8 LIST, FLAGGED FOR THE ORCHESTRATOR: Assumed § 8's positive list covers everything Half B must touch. It does not cover src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts, CR1's render-precedence matrix (`SPECULATIVE_SOURCE_MATRIX`, :194-204), whose `run-checkpoint-comparison` row this lane's brief instructs Half B to take (north-star § 11 item 5). The row shipped as `present: false, marker: 'documentForRunCheckpointComparison'`, and the suite asserts that a `present: false` marker is ABSENT from CanvasView — so leaving it alone would have left the matrix asserting that CR4's occupant had not shipped while it had. The implementation changed exactly that one row to `present: true` and corrected its marker to `renderTransientComparisonCheckpoint`, because CR4's occupant is a captured screen-space texture rather than a derived `Document`, so the `documentFor…` marker CR1 guessed at was never going to exist. Nothing else in that file is touched, and the `previewTransientDocument` source pins it asserts are unchanged: the occupancy edit was written to keep CR1's exact `state.compareEffectsEnabled || state.compareEffectsPeek` literal contiguous on one line. If the orchestrator would rather own this row, revert those four lines and re-run the file; every other assertion in it passes either way.**
+> **DEVIATION (implementation, 2026-09-03) — ONE EDIT OUTSIDE THE § 8 LIST, FLAGGED FOR THE ORCHESTRATOR: Assumed § 8's positive list covers everything Half B must touch. It does not cover transientDocumentPreviewWiring.contract.test.ts, CR1's render-precedence matrix (`SPECULATIVE_SOURCE_MATRIX`, :194-204), whose `run-checkpoint-comparison` row this lane's brief instructs Half B to take (north-star § 11 item 5). The row shipped as `present: false, marker: 'documentForRunCheckpointComparison'`, and the suite asserts that a `present: false` marker is ABSENT from CanvasView — so leaving it alone would have left the matrix asserting that CR4's occupant had not shipped while it had. The implementation changed exactly that one row to `present: true` and corrected its marker to `renderTransientComparisonCheckpoint`, because CR4's occupant is a captured screen-space texture rather than a derived `Document`, so the `documentFor…` marker CR1 guessed at was never going to exist. Nothing else in that file is touched, and the `previewTransientDocument` source pins it asserts are unchanged: the occupancy edit was written to keep CR1's exact `state.compareEffectsEnabled || state.compareEffectsPeek` literal contiguous on one line. If the orchestrator would rather own this row, revert those four lines and re-run the file; every other assertion in it passes either way.**
 
 ## CR4-host implementation deviations (2026-09-03)
 
@@ -1324,7 +1324,7 @@ two-press rewind are on screen during ordinary Instant work.
 
 > **DEVIATION (implementation, 2026-09-03): the host needed two presentation changes after all.** § 8 admits `AgentCanvasReplyControls.tsx` "ONLY if the host itself needs a *no review, groups only* presentation (prefer no change)". It does, twice, and both are forced by copy rather than by layout. `onReturnToReview` becomes `(() => void) | null`: the fixed `Back to Review` renders only when it is non-null, and the body's Escape handler declines the key rather than preventing default over a handler that does not exist. And an optional `detail` prop replaces the desktop sentence, because `AGENT_CANVAS_REPLY_DETAIL_COPY` says "This is a local, uncommitted view of the exact proposal. Approve is still required." — every clause of which is false over applied, undoable agent edits. Nothing else about the host changed: one trigger, one listbox, one `primaryAction.onActivate` call site, the same peek gate, and `touchConsentInvariant.test.ts` clause 4's positional pins still hold. Clause 7 was added there to pin the new condition.
 
-> **DEVIATION (implementation, 2026-09-03): the brief's pointers into `.codex/cr1-canvas-reply.md` are stale, and the render-precedence row went where the rule actually lives.** The brief cites "cr1 §3.3–§3.6 (host, strip composition contract, render-precedence matrix)"; those sections are the after-shape extraction, the mapper, and Cuts 1 and 2. The three subjects are §5.2 (the host), §4.3 (the strip), and §3.2 (the matrix). §3.2's matrix enumerates occupants of the CANVAS's one speculative source, and this lane adds no canvas occupant — the group's audition installs `previewHistorySnapshot` and `showTransientComparisonCheckpoint`, both already rows. What it adds is a second occupant of the one CHIP HOST, so `src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts` gains a second table beside the first: six states, executed against the exported `agentInstantCanvasReplyHostV1` rule rather than asserted as source text, so a later lane's seat is a row here.
+> **DEVIATION (implementation, 2026-09-03): the brief's pointers into `.codex/cr1-canvas-reply.md` are stale, and the render-precedence row went where the rule actually lives.** The brief cites "cr1 §3.3–§3.6 (host, strip composition contract, render-precedence matrix)"; those sections are the after-shape extraction, the mapper, and Cuts 1 and 2. The three subjects are §5.2 (the host), §4.3 (the strip), and §3.2 (the matrix). §3.2's matrix enumerates occupants of the CANVAS's one speculative source, and this lane adds no canvas occupant — the group's audition installs `previewHistorySnapshot` and `showTransientComparisonCheckpoint`, both already rows. What it adds is a second occupant of the one CHIP HOST, so `transientDocumentPreviewWiring.contract.test.ts` gains a second table beside the first: six states, executed against the exported `agentInstantCanvasReplyHostV1` rule rather than asserted as source text, so a later lane's seat is a row here.
 
 ## CR4-mount e2e repair (2026-09-04)
 

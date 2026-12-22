@@ -1,4 +1,4 @@
-import { commandSearchLauncherCopy, commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
+import { commandSearchLauncherCopy } from '@/lib/shell/askEntryCopy';
 import { describe, expect, it } from 'vitest';
 
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
@@ -13,9 +13,6 @@ import {
   canActivatePaletteResultByPointer,
   commandPaletteAgentOfferCandidateGoal,
   commandPaletteAgentOfferMatch,
-  commandPaletteAgentOfferSubtitle,
-  commandPaletteClearQueryMeta,
-  commandPaletteCloseMeta,
   commandPaletteDisabledReasonLabel,
   commandPaletteEmptyState,
   commandPaletteFooterMeta,
@@ -1041,20 +1038,6 @@ describe('commandPaletteLauncherMeta', () => {
   });
 });
 
-describe('commandPaletteCloseMeta', () => {
-  it.each(['essentials', 'pro'] as const)('keeps close copy consistent in %s', mode => {
-    expect(commandPaletteCloseMeta(mode)).toEqual(commandSearchCloseCopy('Esc'));
-    expect(commandPaletteCloseMeta(mode, 'Escape')).toEqual(commandSearchCloseCopy('Escape'));
-  });
-});
-
-describe('commandPaletteClearQueryMeta', () => {
-  it.each(['essentials', 'pro'] as const)('names the query consistently in %s', mode => {
-    expect(commandPaletteClearQueryMeta('   ', mode)).toEqual(commandSearchClearCopy(''));
-    expect(commandPaletteClearQueryMeta('  blur  ', mode)).toEqual(commandSearchClearCopy('blur'));
-  });
-});
-
 describe('commandPaletteAgentOfferCandidateGoal', () => {
   const commands = [
     command({ id: 'filter.gaussian-blur', title: 'Gaussian Blur…', group: 'Filter' }),
@@ -1130,10 +1113,6 @@ describe('commandPaletteAgentOfferMatch', () => {
 
     expect(match.command.managesFocusOnClose).toBe(true);
   });
-
-  it('names the goal verbatim in the subtitle', () => {
-    expect(commandPaletteAgentOfferSubtitle('brighten the photo a little')).toBe('“brighten the photo a little”');
-  });
 });
 
 /**
@@ -1188,11 +1167,6 @@ describe('plain-English joiner queries', () => {
   it('keeps the ampersand and slash spellings working', () => {
     expect(topTitle('black & white')).toBe('Black & White');
     expect(topTitle('dodge / burn')).toBe('Dodge / Burn');
-  });
-
-  it('leaves the contrast-accessibility commands to their own words', () => {
-    expect(topTitle('readable background color')).toBe('Set Readable Background');
-    expect(topTitle('readable text color')).toBe('Set Readable Foreground');
   });
 });
 

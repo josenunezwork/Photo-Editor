@@ -747,7 +747,7 @@ None. CR3 registers no editor command, changes no command id, exposes no new age
 - `src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts`
 - `src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.test.ts`
 - `src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts`
-- `src/ui/automation/agentRun/proposal/agentProposalStrengthSession.test.ts`
+- `agentProposalStrengthSession.test.ts`
 - `src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts`
 - `src/ui/canvas/agent/agentDisplayedTransientFrameInspection.test.ts`
 - `src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.ts` and its co-located test — the pure § 3.8 geometry/band module; despite its directory it imports nothing from `src/lib/automation/agent/**`.
@@ -775,7 +775,7 @@ Create fewer modules if post-cr1 primitives make one redundant. Do not create a 
 - `src/ui/automation/agentRun/workspace/copy.policy.test.ts` — add this lane's own rows only; the **final** `copy.policy.test.ts` pass belongs to the orchestrator's integration lane (north-star § 11.11).
 - `src/ui/canvas/CanvasActionsContext.tsx`
 - `src/ui/canvas/CanvasView.tsx`
-- `src/ui/canvas/CanvasView.agentCapability.test.ts`
+- `CanvasView.agentCapability.test.ts`
 - `src/lib/automation/agent/canvasPort.ts`
 - `src/lib/automation/agent/operation/agentTasteLedger.ts` and `.test.ts`
 - `src/lib/automation/agent/operation/agentTasteLedgerStore.ts` and `.test.ts`
@@ -851,8 +851,8 @@ Run these after their owned slice, never concurrently with another heavy suite:
 
 ```sh
 npx vitest run src/automationRuntime/proposalPreviewCoordinator.test.ts
-npx vitest run src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.test.ts src/ui/automation/agentRun/proposal/agentProposalStrengthSession.test.ts src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx
-npx vitest run src/ui/canvas/agent/agentDisplayedTransientFrameInspection.test.ts src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.test.ts src/ui/canvas/CanvasView.agentCapability.test.ts
+npx vitest run src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.test.ts agentProposalStrengthSession.test.ts src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx
+npx vitest run src/ui/canvas/agent/agentDisplayedTransientFrameInspection.test.ts src/ui/canvas/agent/agentCanvasEdgeOverlayGeometry.test.ts CanvasView.agentCapability.test.ts
 npx vitest run src/lib/automation/agent/operation/agentTasteLedger.test.ts src/lib/automation/agent/operation/agentTasteLedgerStore.test.ts src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.test.ts src/lib/automation/agent/ghost/agentGhostStage.test.ts
 npx vitest run src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx src/ui/automation/agentRun/AgentCandidateContactSheet.test.tsx src/ui/automation/agentRun/workspace/copy.policy.test.ts src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts
 npx vitest run src/ui/automation/agentRun/AgentRunWorkspace.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx

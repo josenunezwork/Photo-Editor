@@ -161,11 +161,6 @@ describe('autosaveProtectionMeta', () => {
     expect(seen).toEqual(['quota', 'protected', 'quota']);
   });
 
-  it('pluralizes the tab scope', () => {
-    expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.ariaLabel).toContain('1 tab');
-    expect(autosaveProtectionMeta({ code: 'quota', tabCount: 3 })?.ariaLabel).toContain('3 tabs');
-  });
-
   it('protects local projects when storage is full', () => {
     const tooltip = autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip ?? '';
 

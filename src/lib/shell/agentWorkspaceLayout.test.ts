@@ -77,8 +77,7 @@ describe('agent workspace column sizing', () => {
    * no longer the number the chrome compacts at — that is
    * `ASK_SHORT_CHROME_MAX_HEIGHT` (800) — but it must stay at or below it: a sheet
    * threshold ABOVE the compaction threshold would hand the chrome the full layout
-   * height at a size it had already stopped compacting for. The relationship is
-   * asserted from the other side in `AskWorkspaceFrame.test.tsx`.
+   * height at a size it had already stopped compacting for.
    */
   it('treats the column as too short to hold header, decision and composer at or below 640 px', () => {
     expect(AGENT_WORKSPACE_SHORT_MAX_HEIGHT).toBe(640);

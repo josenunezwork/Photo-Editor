@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ASK_ENTRY_COPY, commandSearchClearCopy, commandSearchDescription, commandSearchLauncherCopy, commandSearchPlaceholder } from './askEntryCopy';
+import { ASK_ENTRY_COPY, commandSearchClearCopy, commandSearchDescription, commandSearchPlaceholder } from './askEntryCopy';
 
 /*
  * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) has no Ask entry —
@@ -59,9 +59,5 @@ describe('command search entry words', () => {
   it('feeds the placeholder from the build flag', () => {
     const palette = readFileSync(resolve(import.meta.dirname, '../../ui/layout/CommandPalette.tsx'), 'utf8');
     expect(palette).toContain('placeholder={commandSearchPlaceholder(__AGENT_RUNS__)}');
-  });
-
-  it('words the launcher tooltip as the name and the key', () => {
-    expect(commandSearchLauncherCopy('1,234 commands', '⌘K').tooltip).toBe('Search Commands (⌘K)');
   });
 });

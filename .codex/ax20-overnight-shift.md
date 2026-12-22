@@ -344,7 +344,7 @@ This costs nothing an overnight run actually needs — the tab has to stay open 
 buys the strongest possible statement in §2: nothing this lane adds can persist into a session the
 operator did not open.
 
-*Suggested home:* a new tiny module `src/lib/automation/project/jobs/shiftWindow.ts`. It is
+*Suggested home:* a new tiny module `shiftWindow.ts`. It is
 **precache-charged** (§1G), so keep it to the channel, the frozen ceilings and the verdict type —
 under ~40 lines, no React, no copy, no formatting. All presentation lives in `agent-project-lazy/`
 (§3.5).
@@ -439,7 +439,7 @@ The scheduling control ("Start after…" plus **Start now**) rides the existing 
 ### 3.6 The fail-closed fence: the shift cannot reach the interactive run
 
 Add a source-text guard test asserting that no module under `src/ui/automation/agentShift/` and not
-`src/lib/automation/project/jobs/shiftWindow.ts` imports, by any spelling:
+`shiftWindow.ts` imports, by any spelling:
 
 - `agentBrowserProviderConsent`
 - `runWorkspace/browserProviderTransport`
@@ -474,15 +474,15 @@ An implementer lane may create or edit **only** these:
 - `src/lib/automation/project/jobs/database.test.ts`
 - `src/lib/automation/project/jobs/coordinator.ts`
 - `src/lib/automation/project/jobs/coordinator.test.ts`
-- `src/lib/automation/project/jobs/shiftWindow.ts` *(new)*
+- `shiftWindow.ts` *(new)*
 - `src/lib/automation/project/jobs/shiftWindow.test.ts` *(new)*
 - `src/app/AutomationJobCoordinatorProvider.tsx`
 - `src/app/AutomationJobCoordinatorProvider.test.ts`
 - `src/state/automationJobsStore.ts`
 - `src/state/automationJobsStore.test.ts`
-- `src/ui/automation/agentShift/AgentShiftPanel.tsx` *(new)*
+- `AgentShiftPanel.tsx` *(new)*
 - `src/ui/automation/agentShift/AgentShiftPanel.test.tsx` *(new)*
-- `src/ui/automation/agentShift/agentShiftBurndown.ts` *(new)*
+- `agentShiftBurndown.ts` *(new)*
 - `src/ui/automation/agentShift/agentShiftBurndown.test.ts` *(new)*
 - `src/ui/automation/AutomationJobsDialog.tsx`
 - `src/ui/automation/AutomationJobsDialog.test.ts`

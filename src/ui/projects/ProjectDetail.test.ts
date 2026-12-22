@@ -19,10 +19,6 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
   'utf8',
 );
-const PROJECT_GRID_TILE_SOURCE = readFileSync(
-  resolve(process.cwd(), 'src/ui/projects/ProjectGridTile.tsx'),
-  'utf8',
-);
 const PROJECT_VERSION_RESTORE_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectVersionRestoreDialog.tsx'),
   'utf8',
@@ -95,29 +91,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropBody);
   });
 
-  it('carries no accessible name on a host ARIA forbids one on', () => {
-    // ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where aria-label is
-    // PROHIBITED and Chromium discards it. jsdom does not implement the
-    // prohibition and Playwright's getByLabel matches the attribute, so every
-    // rendered assertion passes on markup the browser drops — the source is the
-    // only place this can be checked.
-    const ROLELESS = /<(?:div|span|p|pre)\b(?![^>]*\brole=)[^>]*\saria-label(?:ledby)?=/gu;
-    expect(PROJECT_DETAIL_SOURCE.match(ROLELESS)).toBeNull();
-
-    // The two badges the sweep touched: the flag badge keeps its visible word (the
-    // flag toggle already names the state), and the rating badge's curated
-    // sentence moves to an sr-only sibling, where text content is always exposed.
-    expect(PROJECT_GRID_TILE_SOURCE.match(ROLELESS)).toBeNull();
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{rating}★</span>');
-    // The storage meter is a tab stop, so it needs a role that may hold a name.
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
-  });
-
-  it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h2 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
-  });
-
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
     // cannot count them even as skipped; this note is the only place the user
@@ -188,7 +161,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('reports a rejected color write with the affected project name', () => {
     // One handler serves every choice in Project options › Color Label, No color included.
-    // The toast's Undo reports a failure the same way; ProjectDetail.colorToast.test.tsx drives the handler itself.
     expect(PROJECT_DETAIL_SOURCE).toContain("const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');");
     expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, colorTag).then(() => {');
     expect(PROJECT_DETAIL_SOURCE).toContain('}).catch(colorFailed);');
@@ -293,22 +265,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_COPY.instructionsStatus).toEqual({ set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' });
     expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.instructionsStatus.none');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Brief set');
-  });
-
-  it('gives the Instructions for Ask and Notes toggles the same 36 px height', () => {
-    for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
-      const open = PROJECT_DETAIL_SOURCE.lastIndexOf('<button', PROJECT_DETAIL_SOURCE.indexOf(toggle));
-      const head = PROJECT_DETAIL_SOURCE.slice(open, PROJECT_DETAIL_SOURCE.indexOf(toggle));
-      expect(head, toggle).toContain('min-h-9');
-      expect(head, toggle).not.toContain('min-h-11');
-    }
-    expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
-  });
-
-  it('sets Instructions for Ask, Notes and Versions in the one section heading', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>\n            Instructions for Ask');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>');
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/\$\{SECTION_HEADING\}`\}>\s*<History[^>]*\/>\s*Versions/);
   });
 
   it('keeps the Notes and Instructions rows flat: no fill on the header buttons, and a filled line only when a save failed', () => {

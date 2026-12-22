@@ -9,9 +9,6 @@ describe('askRouteLine', () => {
     expect(askRouteLine({ ...base, hasWords: false })).toBeNull();
     expect(askRouteLine({ ...base, route: null })).toBeNull();
   });
-  it('names the device for words Ask serves itself, whatever the engine history says', () => {
-    expect(askRouteLine({ ...base, route: 'device', minutes: 4, imageCapMicros: 500_000 })).toBe('On this device · a few seconds');
-  });
   it('uses the engine timing history, or says "usually a few minutes" without any', () => {
     expect(askRouteLine({ ...base, minutes: 3 })).toBe('Image engine · about 3 minutes');
     expect(askRouteLine({ ...base, minutes: 1 })).toBe('Image engine · about a minute');

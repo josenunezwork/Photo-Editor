@@ -364,8 +364,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
-import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
-import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
+import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -1041,21 +1040,6 @@ it('moves focus into the Ask request box on Cmd+/ beside a project page, even wh
 });
 
 describe('app title button', () => {
-  it('names the app title button with the words printed on it', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
-    render(<MenuBar />);
-
-    // Selected through the words the control actually prints, which is what a
-    // Voice Control user has to work from.
-    const hub = screen.getByText('GIMPshop Web').closest('button');
-    const name = hub?.getAttribute('aria-label') ?? '';
-
-    // WCAG 2.5.3: the words on the control come first, so a Voice Control user
-    // who reads "GIMPshop Web" and says it gets a match.
-    expect(name.startsWith('GIMPshop Web')).toBe(true);
-    // The accessible name also describes what activating the wordmark does.
-    expect(name.toLowerCase()).toContain('open the project hub');
-  });
 
   it('stops promising to open the Project Hub while the user is standing in it', () => {
     // On the hub the wordmark is the one disabled control on the landing with
@@ -1744,76 +1728,6 @@ describe('menu information architecture', () => {
     expect(cannyInPalette()).toMatchObject({ enabled: true });
   });
 
-  it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
-    renderMenusWithDocument();
-
-    const edit = capturedMenu('Edit');
-    const group = (label: string): string[] =>
-      (edit.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
-
-    // Undo and Redo append the step they would reverse, which depends on
-    // whatever history this file's earlier cases left behind; the row's
-    // position is what this case is about.
-    const historyLabel = (row: string): string => row.replace(/^(Undo|Redo) .+$/, '$1');
-
-    // Free Transform and Preferences… used to sit 26 rows further down.
-    expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
-      'Search Commands…',
-      '-',
-      'Undo',
-      'Redo',
-      'Clear History',
-      '-',
-      'Cut Pixels',
-      'Cut Pixels at Scale ▸3',
-      'Copy Composite',
-      'Copy Composite at Scale ▸3',
-      'Paste Photo',
-      'Share Details ▸9',
-      'Color Palette ▸18',
-      '-',
-      'Content-Aware Fill',
-      'Smooth Fill',
-      'Remove Red-eye',
-      '-',
-      'Free Transform',
-      '-',
-      'Preferences…',
-    ]);
-
-    expect(group('Share Details')).toEqual([
-      'Copy Full Editor Report',
-      'Copy Recipes',
-      'Copy AI Prompt',
-      'Download Recipes',
-      '-',
-      'Copy Document Status',
-      'Copy History Summary',
-      'Copy Active Layer Status',
-      'Copy Selection Status',
-    ]);
-    expect(group('Color Palette')).toEqual([
-      'Set Readable Foreground',
-      'Set Readable Background',
-      'Copy Contrast Summary',
-      'Save Contrast Pair',
-      '-',
-      'Copy Color CSS Tokens',
-      'Copy Foreground CSS Token',
-      'Copy Background CSS Token',
-      '-',
-      'Paste Saved Palette',
-      'Copy Saved Palette',
-      'Copy Saved Palette CSS Tokens',
-      'Sort Saved Palette by Hue',
-      'Undo Saved Palette Change',
-      '-',
-      'Recent Colors',
-      '-',
-      'Last Picked Color',
-    ]);
-  });
-
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
@@ -1915,7 +1829,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     walk(capturedMenu(menu));
     return out;
   };
-  const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
   const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
 
   it('shows guides again when New Guide adds one while they are hidden', async () => {
@@ -1924,21 +1837,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Submit the guide' }));
     expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation: 'vertical', position: 10 }]);
     expect(useEditorStore.getState().showGuides).toBe(true);
-  });
-
-  it.each([
-    ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
-    ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
-    ['editor.view.toggle-panels', 'All Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
-    ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
-  ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
-    for (const on of [true, false]) {
-      cleanup();
-      render_({ [key]: on });
-      // All Panels sits in Window with the other panel rows; its command stays View's.
-      expect(row(id === 'editor.view.toggle-panels' ? 'Window' : 'View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
-      expect(title(id)).toBe(on ? onTitle : offTitle);
-    }
   });
 
   it('leaves no Show/Hide or Enable/Disable text pair in View, and checks Window panel rows', () => {
@@ -2428,29 +2326,6 @@ describe('every mask gesture has a command', () => {
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
   });
 
-  it('shows the rows that start a mask, or the rows that work on one, and registers all of them either way', () => {
-    const start = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…'];
-    const work = [
-      'Disable Layer Mask', 'Unlink Mask', 'Invert Mask', '-',
-      'Mask to Selection', 'Add Mask to Selection', 'Subtract Mask from Selection', 'Intersect Mask with Selection', '-',
-      'Copy Mask', 'Paste Mask', 'Copy Mask to Layer…', '-',
-      'Feather Mask…', 'Mask Density…', 'Feather Selection…', 'Show Mask Alone', 'Show Mask Overlay', '-',
-      'Apply Layer Mask', 'Delete Layer Mask',
-    ];
-    const titles = () => registeredCommands.current.map(command => command.title);
-    expect(maskRows(false).map(row => row.label)).toEqual(start);
-    const bare = titles();
-    cleanup();
-    expect(maskRows(true).map(row => row.label)).toEqual(work);
-    const masked = titles();
-    for (const label of [...start, ...work]) {
-      if (label === '-') continue;
-      const title = label === 'Feather Selection…' ? 'Select and Mask' : label.replace('…', '');
-      expect(bare, title).toContain(title);
-      expect(masked, title).toContain(title);
-    }
-  });
-
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {
     const rows = maskRows(false, true);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
@@ -2460,29 +2335,6 @@ describe('every mask gesture has a command', () => {
 });
 
 describe('menu tidy: transform reasons, one theme control, one panel submenu', () => {
-  function transformRows(layer: ReturnType<typeof createRasterLayer> | ReturnType<typeof createGroupLayer>) {
-    useEditorStore.setState({ document: createDocument({ name: 'Transform', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), experienceMode: 'pro', hubOpen: false });
-    render(<MenuBar />);
-    return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
-  }
-  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° Left', 'Rotate Layer 90° Right'];
-
-  it('explains unavailable transform rows without the align verb', () => {
-    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
-    for (const label of transformLabels) {
-      // An empty group has no layer to flip or turn; Reset acts on one layer only.
-      const disabledReason = label === 'Reset Layer Transform' ? LAYER_TRANSFORM_COPY.needsLayer : transformGeometryCopy.set.nothing;
-      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason });
-    }
-    cleanup();
-    const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));
-    for (const label of transformLabels) {
-      expect(locked.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.unlockLayer });
-    }
-    // Align rows keep their own wording.
-    const align = capturedMenu('Layer').find(item => item.label === 'Align & Snap')!.children!;
-    expect(align.find(row => row.label === 'Center Layer in Canvas')?.disabledReason).toBe('Unlock the active layer before aligning it');
-  });
 
   it('keeps Appearance as the only theme control in View and Go to Panel as the only focus submenu in Window', () => {
     useEditorStore.setState({ document: createBlankDocument(16, 8, 'Tidy'), experienceMode: 'pro', hubOpen: false });

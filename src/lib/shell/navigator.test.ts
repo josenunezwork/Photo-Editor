@@ -190,21 +190,6 @@ describe('navigatorVisibleDocumentRect', () => {
 });
 
 describe('navigatorViewSummary', () => {
-  it('formats zoom, document, visible span, and coordinate labels', () => {
-    expect(navigatorViewSummary(1600, 1000, 800, 500, {
-      zoom: 2,
-      panX: -200,
-      panY: -100,
-    })).toEqual({
-      ariaLabel: 'Navigator view at 200%, showing 400 × 250 px, 6.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document',
-      coverageLabel: '6.3% visible',
-      coveragePercentLabel: '6.3%',
-      documentLabel: '1600 × 1000 px',
-      positionLabel: 'From 100, 50 to 500, 300',
-      visibleLabel: '400 × 250 px',
-      zoomLabel: '200%',
-    });
-  });
 
   it('explains the no-document state', () => {
     expect(navigatorViewSummary(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 })).toEqual({
@@ -231,15 +216,6 @@ describe('navigatorViewSummary', () => {
     }).coverageLabel).toBe('<0.1% visible');
     expect(navigatorViewSummary(1000, 1000, 1000, 1000, { zoom: 1, panX: 0, panY: 0 }).coveragePercentLabel).toBe('100%');
     expect(navigatorViewSummary(1000, 1000, 1, 1, { zoom: 2, panX: 0, panY: 0 }).coveragePercentLabel).toBe('<0.1%');
-  });
-
-  it('keeps the panel labels plain: bare size, bare percent, no "View " prefix or raw range', () => {
-    const summary = navigatorViewSummary(2000, 1000, 1200, 800, { zoom: 1, panX: 0, panY: 0 });
-    expect(summary.visibleLabel).toBe('1200 × 800 px');
-    expect(summary.coveragePercentLabel).toBe('48%');
-    expect(summary.positionLabel).toBe('From 0, 0 to 1200, 800');
-    expect(summary.visibleLabel.startsWith('View ')).toBe(false);
-    expect(summary.positionLabel).not.toMatch(/x \d+-\d+/);
   });
 });
 

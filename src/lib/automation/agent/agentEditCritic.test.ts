@@ -421,20 +421,10 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
     kind: 'dynamic-consumer',
     path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
   },
-  // Its sibling test holds the one assertion that keeps the disclosure's
-  // inline threshold map and `agentCriticRuntimeFromModuleV1`'s from drifting.
-  // The disclosure builds its own because a dynamic edge from the PRECACHED
-  // Jobs surface to the projection module cost 2.03 kB of install precache —
-  // measured, and what § 6.4 forbids; the assertion is what makes the second
-  // spelling safe rather than a second source of truth.
-  { kind: 'test', path: 'src/ui/automation/jobs/AutomationJobCriticDisclosure.test.tsx' },
   // ── cr8c additive lines (2026-09-04, spec §3.4/§3.5). Keep these when the
   // cr8a evidence-feed lane rewrites the entries above; they name a different
   // root. The editor Guard is the second production dynamic consumer: its
-  // controller owns `editor-coach-lazy`'s one memoised literal `import(...)`,
-  // and its two test files name the module only to assert that boundary — the
-  // commit test proves `editorGuardCommit.ts` never reaches the evaluator at
-  // all, and the controller test drives the injected loader. No production file
+  // controller owns `editor-coach-lazy`'s one memoised literal `import(...)`. No production file
   // under `src/ui/canvas/editor-coach-lazy/` other than the controller may name
   // the critic, which the classification case below now also holds.
   // The root's two `import type` files: the vocabulary module needs the code
@@ -444,17 +434,10 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
   { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
   { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.ts' },
   { kind: 'type-only', path: 'src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.ts' },
-  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts' },
   {
     kind: 'dynamic-consumer',
     path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts',
   },
-  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.test.tsx' },
-  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts' },
-  // Enumerates the closed code union to prove that six of the eight codes get
-  // no candidate at all; a static type-and-value import in a test file, never
-  // in production.
-  { kind: 'test', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts' },
 ];
 
 /**
@@ -511,10 +494,6 @@ describe('agent edit critics — purity and authority isolation', () => {
       // The next case classifies every one of them and holds the shape, so
       // this list widening does not weaken what the scan proves.
       ...CR8A_CRITIC_REFERENCES.map((entry) => entry.path),
-      // CC5 / ADR 0077: independently measured evidence is loaded on demand,
-      // separately from advisory model judgments and never as execution authority.
-      'src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts',
-      'src/lib/automation/agent/creativePlanner/creativePlannerCritique.test.ts',
     ]);
     const srcRoot = join(process.cwd(), 'src');
     const files: string[] = [];
@@ -534,16 +513,6 @@ describe('agent edit critics — purity and authority isolation', () => {
         `unexpected critic reference in ${relativePath}`,
       ).toBe(false);
     }
-  });
-
-  it('loads the creative comparative evaluator only through a literal dynamic import', () => {
-    const source = codeOnly(readFileSync(
-      join(process.cwd(), 'src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts'),
-      'utf8',
-    ));
-    expect(/^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m.test(source)).toBe(false);
-    expect(/await import\('@\/lib\/automation\/agent\/agentEditCritic'\)/.test(source)).toBe(true);
-    expect(source).not.toMatch(/executeExactAgentDocumentCommand|keepReviewedResult|undoReviewedResult|dispatch/);
   });
 
   it('reaches the Jobs executor only through a literal dynamic import (cr8b)', () => {

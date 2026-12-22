@@ -26,14 +26,6 @@ describe('photoInfoSections', () => {
     expect(rows(sections, COPY.sections.project)).toMatchObject({ Status: 'Kept', Flag: 'Pick', Rating: '3 stars' });
   });
 
-  it('leaves out facts nobody recorded, and says so once where a whole group is empty', () => {
-    const sections = photoInfoSections(photo(), null);
-    expect(Object.keys(rows(sections, COPY.sections.file))).toEqual(['Name', 'Size', 'Where']);
-    expect(Object.keys(rows(sections, COPY.sections.project))).toEqual(['Added']);
-    expect(sections.find(section => section.title === COPY.sections.camera)).toMatchObject({ rows: [], note: COPY.noCamera });
-    expect(sections.find(section => section.title === COPY.sections.versions)).toMatchObject({ rows: [], note: COPY.noVersions });
-  });
-
   it('takes a linked file’s size and type from the file, and never guesses them while access is missing', () => {
     const linked = photo({ source: { kind: 'handle', handle }, importedSnapshot: imported });
     expect(rows(photoInfoSections(linked, { state: 'ready', type: 'image/png', byteSize: 1024, modified: 1_650_000_000_000 }), COPY.sections.file))

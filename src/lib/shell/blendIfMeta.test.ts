@@ -5,7 +5,6 @@ import { DEFAULT_BLEND_IF, OPEN_BLEND_IF_RANGE, type BlendIf } from '@/model/Lay
 import {
   blendIfPairIsSplit,
   blendIfRangeToStops,
-  blendIfStopAriaLabel,
   blendIfSummary,
   blendIfTrackGradient,
   stopsToBlendIfRange,
@@ -66,10 +65,6 @@ describe('blendIfPairIsSplit', () => {
 });
 
 describe('labels and gradient', () => {
-  it('names each stop by band and position for screen readers', () => {
-    expect(blendIfStopAriaLabel('thisLayer', 0)).toBe('This Layer black start');
-    expect(blendIfStopAriaLabel('underlying', 3)).toBe('Underlying Layer white end');
-  });
 
   it('ramps the track toward the tested channel', () => {
     expect(blendIfTrackGradient('gray')).toContain('rgb(255 255 255)');

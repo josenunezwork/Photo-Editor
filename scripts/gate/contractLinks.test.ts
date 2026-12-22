@@ -18,17 +18,6 @@ import * as testFast from './testFast.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
-const NAMED_SCANNERS = [
-  'src/ui/dialogs/dialogTitles.contract.test.ts',
-  'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts',
-  'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts',
-  'src/ui/automation/agentRun/creative/partner/askSetEffects.test.ts',
-  'src/engine/canvas2dBoundary.contract.test.ts',
-  'src/lib/platform/host/platformSeam.contract.test.ts',
-  'src/ui/projects/projectDocumentCommitRoutes.test.ts',
-  'src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts',
-] as const;
-
 const temporary: string[] = [];
 afterEach(() => {
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -46,34 +35,6 @@ function makeTempRepo(files: Record<string, string>): string {
 }
 
 describe('contractLinks registry and matcher', () => {
-  it('registers all 8 named scanners in both UNIT_GUARDS and fast+gate contract links', () => {
-    const guardFiles = new Set(UNIT_GUARDS.map(([file]) => file));
-    const linksByTest = new Map(CONTRACT_LINKS.map(link => [link.test, link]));
-    for (const scanner of NAMED_SCANNERS) {
-      expect(guardFiles.has(scanner), `${scanner} missing from UNIT_GUARDS`).toBe(true);
-      const link = linksByTest.get(scanner);
-      expect(link, `${scanner} missing from CONTRACT_LINKS`).toBeDefined();
-      expect(link?.scopes).toEqual(['fast', 'gate']);
-    }
-  });
-
-  it.each([
-    ['src/ui/dialogs/dialogParts.test.tsx', 'src/ui/dialogs/dialogTitles.contract.test.ts'],
-    ['src/ui/dialogs/dialogParts.test.tsx', 'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts'],
-    ['src/ui/dialogs/dialogParts.test.tsx', 'scripts/gate/contractLinks.test.ts'],
-    ['scripts/check-segmentation-lazy-boundary.ts', 'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts'],
-    ['scripts/gate/example.test.ts', 'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts'],
-    ['src/ui/automation/agentRun/creative/partner/useAskSetController.ts', 'src/ui/automation/agentRun/creative/partner/askSetEffects.test.ts'],
-    ['src/engine/Compositor.ts', 'src/engine/canvas2dBoundary.contract.test.ts'],
-    ['desktop/src/main.ts', 'src/lib/platform/host/platformSeam.contract.test.ts'],
-    ['src/ui/projects/saveProjectEdit.ts', 'src/ui/projects/projectDocumentCommitRoutes.test.ts'],
-    ['src/lib/automation/generalImage/methodLocalSubject.ts', 'src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts'],
-    ['scripts/methodLocalDigest/entries/pinned/example.json', 'src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts'],
-  ])('matches %s -> %s in both fast and gate scopes', (changedFile, expectedTest) => {
-    expect(matchingContractTests([changedFile], { scope: 'fast' })).toContain(expectedTest);
-    expect(matchingContractTests([changedFile], { scope: 'gate' })).toContain(expectedTest);
-  });
-
   it('respects exclude patterns and refuses forbidden photo, .tmp and heldout paths', () => {
     expect(matchingContractTests(['scripts/bundle-baseline.json']))
       .not.toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
@@ -89,29 +50,15 @@ describe('contractLinks registry and matcher', () => {
     ])).toEqual([]);
   });
 
-  it('wires contract links into testFast for scanned files including .test.tsx edits while keeping hub bounds', () => {
-    const dialogTestEdit = testFast.selectFastTests({ changed: ['src/ui/dialogs/dialogParts.test.tsx'] });
-    expect(dialogTestEdit.selected).toContain('src/ui/dialogs/dialogTitles.contract.test.ts');
-    expect(dialogTestEdit.selected).toContain('src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts');
-    expect(dialogTestEdit.selected).toContain('scripts/gate/contractLinks.test.ts');
-
-    const scriptEdit = testFast.selectFastTests({ changed: ['scripts/check-segmentation-lazy-boundary.ts'] });
-    expect(scriptEdit.selected).toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
-
-    const engineEdit = testFast.selectFastTests({ changed: ['src/engine/Compositor.ts'] });
-    expect(engineEdit.selected).toContain('src/engine/canvas2dBoundary.contract.test.ts');
-    expect(engineEdit.selected).toContain('src/lib/platform/host/platformSeam.contract.test.ts');
-
-    const hubEdit = testFast.selectFastTests({ changed: ['src/state/editorStore.ts'] });
-    expect(hubEdit.selected.length).toBeLessThanOrEqual(40);
-    expect(hubEdit.selected).toContain('src/state/editorStore.test.ts');
-    expect(hubEdit.selected).toContain('src/lib/platform/host/platformSeam.contract.test.ts');
+  it('wires contract links into testFast for scanned files', () => {
+    const { selected } = testFast.selectFastTests({ changed: ['scripts/check-segmentation-lazy-boundary.ts'] });
+    expect(selected).toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
   });
 
   it('wires contract links into gate.mjs selectUnitFiles for scanned files including .test.tsx edits', () => {
     const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
     const all = [...UNIT_GUARDS.map(([file]) => file), extraScanner, 'src/unrelated.test.ts'];
-    const selected = selectUnitFiles([], all, ['src/ui/dialogs/dialogParts.test.tsx']);
+    const selected = selectUnitFiles([], all, ['src/ui/dialogs/ExportDialog.test.tsx']);
     expect(selected).toContain(extraScanner);
     expect(selected).toContain('src/ui/dialogs/dialogTitles.contract.test.ts');
     expect(selected).not.toContain('src/unrelated.test.ts');

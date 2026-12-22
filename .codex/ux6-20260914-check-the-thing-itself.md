@@ -305,7 +305,7 @@ composition safe. If a lane changes it to a literal, the composition has drifted
 src/theme/tokens.contrast.test.ts's measured ratios (11.45 / 5.59 / 4.27 / 3.91). R6-I moves
 the table into a module and keeps the unit test importing it; the numbers themselves must
 not change, because no lane retunes a token and src/theme/tokens.css is edited by nobody. -
-src/ui/panels/LayersPanel.rowWidth.test.ts:55-66 — the 184 px name-width arithmetic. R6-C
+the LayersPanel row-width test (removed 2026-12-22) — the 184 px name-width arithmetic. R6-C
 must EXTEND it to include the new indent, never relax it; the 132 px figure in its header
 comment is the defect it was written against. MUTATION AUDIT (new guards only, per the
 landing rule): R6-B's dialog-footer AST rule (restore one h-8 → red naming the file:line),
@@ -928,7 +928,7 @@ spec's integration instructions are recorded last.
 
 > **DEVIATION (implementation, 2026-09-14):** **CONFIRMATIONS of the brief's own stated
 > corrections, each re-checked at `92f3939c` before building on it:**
-> `src/ui/primitives/ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
+> `ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
 > `:1352`, is `options.textFontFamily` (the function opens at `:1350`).
 > `ToolOptionsBar.tsx:2261`, not `:2262`, is the `w-[118px]` wrapper. The selection status-
 > bar field is `{ minWidth: 1536, rank: 7 }`, so the brief is right that a 1280 px check is

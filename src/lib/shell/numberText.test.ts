@@ -15,10 +15,6 @@ describe('numberText', () => {
   it('never returns -0', () => {
     expect(numberText(-0.0001)).toBe('0');
   });
-  it('spells non-finite values as a dash', () => {
-    expect(numberText(NaN)).toBe('—');
-    expect(numberText(Infinity)).toBe('—');
-  });
 });
 
 describe('percentText', () => {

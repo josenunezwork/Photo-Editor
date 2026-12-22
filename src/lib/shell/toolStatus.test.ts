@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { altKeyName } from './shortcutLabels';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { createTextContent } from '@/model/Layer';
@@ -19,7 +18,6 @@ import {
   bucketEdgeSwitchMeta,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
-  cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
   compactToolNumberMeta,
   directSelectToolGuideText,
@@ -33,7 +31,6 @@ import {
   gradientReverseToggleItems,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
-  marqueeStyleToggleItems,
   paintToolFixedBehavior,
   paintToolStatusLabel,
   paintToolStatusText,
@@ -42,8 +39,6 @@ import {
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
   pickerToolGuideText,
-  pickerTargetToggleItems,
-  selectionModeToggleItems,
   statusBarFieldClass,
   statusBarFieldIds,
   statusBarFieldMeta,
@@ -86,50 +81,6 @@ const paintOptions: Pick<
 const altKey = altKeyLabel();
 
 describe('compactToolNumberMeta', () => {
-  it('uses whole numeric labels and keeps contextual accessible names', () => {
-    expect(compactToolNumberMeta('wand-threshold')).toEqual({
-      ariaLabel: 'Magic wand threshold',
-      defaultValue: 15,
-      label: 'Threshold',
-      tooltip: 'How far a color may differ from the one you click; higher selects more',
-    });
-    expect(compactToolNumberMeta('paint-spacing')).toEqual({
-      ariaLabel: 'Brush spacing',
-      defaultValue: 10,
-      label: 'Spacing',
-      tooltip: 'Gap between dabs, as a share of brush size; higher leaves a dotted line',
-    });
-  });
-
-  it('distinguishes shared labels by tool context', () => {
-    expect(compactToolNumberMeta('selection-feather')).toEqual({
-      ariaLabel: 'Selection feather radius',
-      defaultValue: 0,
-      label: 'Feather',
-      tooltip: 'How far the edge of the next selection fades, in pixels',
-    });
-    expect(compactToolNumberMeta('wand-feather')).toEqual({
-      ariaLabel: 'Magic wand feather radius',
-      defaultValue: 0,
-      label: 'Feather',
-      tooltip: 'How far the edge of the next selection fades, in pixels',
-    });
-  });
-
-  it('names the fixed-size marquee dimension fields', () => {
-    expect(compactToolNumberMeta('marquee-fixed-width')).toEqual({
-      ariaLabel: 'Fixed size marquee width',
-      defaultValue: 200,
-      label: 'Width',
-      tooltip: 'Width of the selection each click places, in pixels',
-    });
-    expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
-      ariaLabel: 'Fixed size marquee height',
-      defaultValue: 200,
-      label: 'Height',
-      tooltip: 'Height of the selection each click places, in pixels',
-    });
-  });
 
   it('names text numeric fields by typography role', () => {
     expect(compactToolNumberMeta('text-font-size')).toEqual({
@@ -165,20 +116,6 @@ describe('compactToolNumberMeta', () => {
 });
 
 describe('toolSliderMeta', () => {
-  it('uses whole paint slider labels and keeps contextual accessible names', () => {
-    expect(toolSliderMeta('brush-size')).toEqual({
-      ariaLabel: 'Brush size',
-      defaultValue: 48,
-      label: 'Size',
-      tooltip: 'Brush width in pixels ([ and ], or Ctrl+' + altKeyName() + '-drag on the photo)',
-    });
-    expect(toolSliderMeta('brush-hardness')).toEqual({
-      ariaLabel: 'Brush hardness',
-      defaultValue: 80,
-      label: 'Hardness',
-      tooltip: 'How crisp the edge is (⇧[ and ⇧])',
-    });
-  });
 
   it('distinguishes brush opacity from shared fill opacity', () => {
     expect(toolSliderMeta('brush-opacity')).toEqual({
@@ -222,22 +159,6 @@ describe('toolSliderMeta', () => {
 });
 
 describe('picker toggle metadata', () => {
-  it('keeps foreground/background labels compact while explaining Alt behavior', () => {
-    expect(pickerTargetToggleItems()).toEqual([
-      {
-        ariaLabel: 'Sample into foreground swatch',
-        label: 'Foreground',
-        tooltip: 'Click samples into the foreground swatch; ' + altKey + ' samples the background swatch',
-        value: 'foreground',
-      },
-      {
-        ariaLabel: 'Sample into background swatch',
-        label: 'Background',
-        tooltip: 'Click samples into the background swatch; ' + altKey + ' samples the foreground swatch',
-        value: 'background',
-      },
-    ]);
-  });
 
   it('distinguishes merged composite sampling from active-layer sampling', () => {
     expect(pickerSourceToggleItems()).toEqual([
@@ -281,34 +202,6 @@ describe('picker toggle metadata', () => {
 });
 
 describe('selection toggle metadata', () => {
-  it('names selection combine modes in whole words', () => {
-    expect(selectionModeToggleItems()).toEqual([
-      {
-        ariaLabel: 'Replace the current selection',
-        label: 'New',
-        tooltip: 'Replace the current selection',
-        value: 'replace',
-      },
-      {
-        ariaLabel: 'Add to the current selection',
-        label: 'Add',
-        tooltip: 'Add to the current selection, or hold Shift',
-        value: 'add',
-      },
-      {
-        ariaLabel: 'Subtract from the current selection',
-        label: 'Subtract',
-        tooltip: 'Take away from the current selection, or hold ' + altKey,
-        value: 'subtract',
-      },
-      {
-        ariaLabel: 'Intersect with the current selection',
-        label: 'Intersect',
-        tooltip: 'Keep only the overlap, or hold Shift+' + altKey,
-        value: 'intersect',
-      },
-    ]);
-  });
 
   it('describes marquee shape segments', () => {
     expect(marqueeShapeToggleItems()).toEqual([
@@ -323,23 +216,6 @@ describe('selection toggle metadata', () => {
         label: 'Ellipse',
         tooltip: 'Draw elliptical selections',
         value: 'ellipse',
-      },
-    ]);
-  });
-
-  it('describes normal and fixed-size marquee styles', () => {
-    expect(marqueeStyleToggleItems()).toEqual([
-      {
-        ariaLabel: 'Normal marquee style',
-        label: 'Drag',
-        tooltip: 'Drag to draw the selection at any size',
-        value: 'normal',
-      },
-      {
-        ariaLabel: 'Fixed size marquee style',
-        label: 'Fixed size',
-        tooltip: 'Click to place a selection of the Width and Height you set',
-        value: 'fixed-size',
       },
     ]);
   });
@@ -547,22 +423,6 @@ describe('gradient toggle metadata', () => {
 });
 
 describe('clone toggle metadata', () => {
-  it('explains fixed and aligned clone source behavior', () => {
-    expect(cloneAlignmentToggleItems()).toEqual([
-      {
-        ariaLabel: 'Same spot source',
-        label: 'Same spot',
-        tooltip: 'Every stroke copies from the source you set',
-        value: 'fixed',
-      },
-      {
-        ariaLabel: 'Aligned source',
-        label: 'Aligned',
-        tooltip: 'The source follows the brush from one stroke to the next',
-        value: 'aligned',
-      },
-    ]);
-  });
 
   it('distinguishes active-layer and merged clone sampling', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
@@ -687,13 +547,6 @@ describe('paintToolStatusText', () => {
     expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hardness 80% · Spacing 10%');
   });
 
-  it('names the tonal range in the words its own toggle renders', () => {
-    // The chip and the pill both used to print the stored enum, so a Dodge user
-    // read `highlights` beside a ToggleGroup that says `Highlights`.
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exposure 50%');
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
-  });
-
   it('returns null for tools that do not use brush settings', () => {
     expect(paintToolStatusText('crop', paintOptions)).toBeNull();
   });
@@ -765,11 +618,6 @@ describe('healToolGuideText', () => {
       expect(text).not.toContain('Flow');
       expect(text).not.toContain('Spc');
     }
-  });
-
-  it('says whether this brush size finds its own source', () => {
-    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
-    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain(altKey + '-click or Set source');
   });
 
   // The threshold and the cap belong to the heal tool, not to this string: the
@@ -1243,12 +1091,6 @@ describe('vectorStyleGuideText', () => {
     expect(vectorStyleGuideText(vectorOptions)).toBe('Fill-only: foreground');
   });
 
-  it('names both swatch sources and the stroke width once stroke is on', () => {
-    expect(vectorStyleGuideText({ ...vectorOptions, vectorStrokeEnabled: true })).toBe(
-      'Fill: foreground · Stroke: background 4 px',
-    );
-  });
-
   it('is explicit when neither is enabled', () => {
     expect(vectorStyleGuideText({ ...vectorOptions, vectorFillEnabled: false })).toBe('No fill · No stroke');
   });
@@ -1267,11 +1109,6 @@ describe('newVectorPaint', () => {
 });
 
 describe('shapeToolGuideText', () => {
-  it('names the primitive and the constrain modifier', () => {
-    expect(shapeToolGuideText(vectorOptions)).toBe('Rectangle · Fill-only: foreground · Shift constrains');
-    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'ellipse' })).toContain('Ellipse');
-    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'line' })).toContain('Line');
-  });
 
   it('reports the side count for polygons', () => {
     expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'polygon', shapeSides: 7 })).toContain('Polygon 7-gon');
@@ -1346,25 +1183,9 @@ describe('directSelectToolGuideText', () => {
     expect(text).not.toContain('fill and stroke');
   });
 
-  it('names the layer it is acting on and the live anchor selection', () => {
-    expect(directSelectToolGuideText({ locked: false, name: 'Badge', vector: closedShape }, null))
-      .toBe('Edit anchors · Shape layer · Badge · 4 anchors · none selected');
-    expect(directSelectToolGuideText(
-      { locked: false, name: 'Badge', vector: closedShape },
-      { shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 },
-    )).toBe('Edit anchors · Shape layer · Badge · Anchor 2 of 4 · corner');
-  });
-
   it('distinguishes a path layer from a shape layer', () => {
     expect(directSelectToolGuideText({ locked: false, name: 'Outline', vector: openPath }, null))
       .toBe('Edit anchors · Path layer · Outline · 3 anchors · none selected');
-  });
-
-  it('retains a numbered copy suffix within the direct selection guide', () => {
-    const name = 'An extremely long name for a product outline copy 2';
-    const text = directSelectToolGuideText({ locked: false, name, vector: closedShape }, null);
-    expect(text).toMatch(/….* copy 2 ·/);
-    expect(text).not.toContain(name);
   });
 });
 

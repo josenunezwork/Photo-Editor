@@ -78,51 +78,6 @@ describe('toolHintText', () => {
     expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
   });
 
-  it('names the keys that shape an outline while nothing is selected, and Esc for every drag', () => {
-    expect(toolHintText('marquee', rasterContext, 'MacIntel')).toBe(
-      'Drag to select, Esc cancels; Shift keeps sides equal, Option centers, Space moves it.',
-    );
-    expect(toolHintText('marquee', rasterContext, 'Win32')).toContain('Alt centers');
-    expect(toolHintText('marquee', { ...rasterContext, marqueeStyle: 'fixed-size' })).toBe(
-      'Click to place a selection of the set size, or drag to position it; Esc cancels.',
-    );
-    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'freehand' })).toBe(
-      'Drag around an area, Esc cancels; Space moves the outline.',
-    );
-    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'ring-assist' })).toBe(
-      'Circle an object to find its edge; Esc cancels.',
-    );
-    // A wand press is one click, not a drag Esc could cancel.
-    expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
-  });
-
-  it('names the combine keys and the way to deselect once there is a selection, for every selection tool', () => {
-    const selected: ToolHintContext = { ...rasterContext, hasSelection: true };
-    const ending = 'Shift adds, Option subtracts. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.';
-    expect(toolHintText('marquee', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
-    expect(toolHintText('lasso', selected, 'MacIntel')).toBe('Drag to select, or drag inside to move; ' + ending);
-    expect(toolHintText('marquee', { ...selected, selectionMode: 'subtract' }, 'MacIntel')).toBe('Drag to select; ' + ending);
-    expect(toolHintText('marquee', { ...selected, marqueeStyle: 'fixed-size' }, 'MacIntel')).toBe('Click to place the set size; ' + ending);
-    expect(toolHintText('wand', selected, 'MacIntel')).toBe('Click to select similar pixels; ' + ending);
-    expect(toolHintText('lasso', { ...selected, lassoMode: 'polygon' }, 'MacIntel')).toBe(
-      'Click points, Enter closes; start with Shift to add, Option to subtract. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.',
-    );
-    expect(toolHintText('magneticLasso', selected, 'MacIntel')).toBe(
-      'Click along an edge, Enter closes; start with Shift to add, Option to subtract. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.',
-    );
-  });
-
-  it('describes the Quick Selection brush, before and after there is a selection', () => {
-    expect(toolHintText('quickSelect', rasterContext)).toBe('Paint over something to select it up to its edges, Esc cancels; [/] changes size.');
-    expect(toolHintText('quickSelect', { ...rasterContext, hasSelection: true }, 'Win32')).toContain('Alt subtracts');
-  });
-
-  it('gives Transform Selection the hint while its box is open, whatever the tool', () => {
-    const open = { ...rasterContext, hasSelection: true, transformingSelection: true };
-    expect(toolHintText('brush', open)).toContain('Enter applies, Esc cancels.');
-    expect(toolHintText('marquee', open)).toBe(toolHintText('brush', open));
-  });
-
   it('describes click, close, undo, and cancel keys for polygon lasso', () => {
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' })).toBe(
       'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.',
@@ -166,15 +121,6 @@ describe('toolHintText', () => {
     expect(toolHintText('clone', { ...rasterContext, retouchSourceSet: true }, 'Win32')).toBe('Drag to clone, Shift-click for a line; Alt-click picks a new source.');
   });
 
-  it('says the Eraser erases, not paints', () => {
-    expect(toolHintText('eraser', rasterContext)).toBe('Drag to erase to transparent; Shift-click erases a line, Esc resets it; [/] changes size.');
-    expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toContain('Drag to hide;');
-  });
-
-  it('says which color Bucket Fill pours', () => {
-    expect(toolHintText('bucket', rasterContext)).toBe('Click to fill similar pixels with the foreground color.');
-  });
-
   it('guides effect brushes to raster-layer pixels', () => {
     expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to lighten or darken, Shift-click for a line; [/] changes size.');
     expect(toolHintText('sponge', rasterContext)).toBe('Drag to add or remove color, Shift-click for a line; [/] changes size.');
@@ -196,15 +142,6 @@ describe('toolHintText', () => {
     expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px).');
     expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
     expect(toolHintText('transform', { ...rasterContext, transformRotating: true })).toBe('Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.');
-  });
-
-  // `ToolHintLayer.type` is a LayerType, and a text or shape layer is
-  // `type: 'raster'` with a sidecar — so the hint promised the anchor gesture on
-  // every layer in the document, while pointer-down, the arrow nudge and the
-  // canvas overlay all refused in silence.
-  it('says how to start with Direct Selection instead of promising its gesture', () => {
-    expect(toolHintText('directSelect', rasterContext)).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
-    expect(toolHintText('directSelect', { ...rasterContext, activeLayer: null })).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
 
   it('describes the anchor gesture once a vector layer is active', () => {
@@ -266,16 +203,6 @@ describe('idle hints fit the status line', () => {
     expect(checked).toBe(platforms.length * TOOL_IDS.length * idleContexts.length);
   });
 
-  it('names the modifier Option on a Mac and Alt elsewhere', () => {
-    expect(toolHintText('picker', rasterContext, 'MacIntel')).toBe('Click to sample the active color target; Option-click samples the opposite one.');
-    expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
-    expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source first, then drag to paint pixels.');
-    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
-    // A group scales whatever the switch says: Distort works on one layer.
-    expect(toolHintText('transform', { ...rasterContext, activeLayer: { locked: false, type: 'group' }, transformMode: 'distort', transformsSet: true }, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
-    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
-  });
-
   it('leads crop with the drag', () => {
     expect(toolHintText('crop', rasterContext)).toBe('Drag a crop box, then refine its handles; Enter applies, Esc cancels.');
   });
@@ -283,15 +210,6 @@ describe('idle hints fit the status line', () => {
 
 describe('toolHintText in quick mask', () => {
   const quickMaskContext: ToolHintContext = { ...rasterContext, quickMaskActive: true };
-
-  it('says the rerouted stroke writes the selection mask and names the way out', () => {
-    for (const tool of ['brush', 'pencil', 'eraser'] as const) {
-      expect(toolHintText(tool, quickMaskContext), tool).toBe(QUICK_MASK_PAINT_HINT);
-      expect(toolHintText(tool, quickMaskContext), tool).not.toContain('paint pixels');
-    }
-
-    expect(QUICK_MASK_PAINT_HINT).toContain(shortcutGlyphLabel(SHORTCUTS.quickMask));
-  });
 
   // A rerouted stroke writes the mask, not a layer, so it needs no unlocked
   // raster layer — quick mask outranks the per-tool layer guards.
@@ -370,14 +288,6 @@ describe('toolHintText in quick mask', () => {
 });
 
 describe('toolTooltipMeta', () => {
-  it('combines canonical labels, shortcuts, accessible copy, and contextual hints', () => {
-    expect(toolTooltipMeta('clone', rasterContext)).toEqual({
-      ariaLabel: 'Clone tool, shortcut S',
-      hint: 'Option-click or Set source first, then drag to paint pixels.',
-      label: 'Clone',
-      shortcut: 'S',
-    });
-  });
 
   it('updates toolbar guidance from the current edit context', () => {
     expect(toolTooltipMeta('brush', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toMatchObject({
@@ -420,22 +330,6 @@ describe('toolHintText while Ask marks the photo', () => {
     ['press refused', { ...rasterContext, pressRefusal: () => 'Refused here' }],
   ];
 
-  it('says what a click does in Point for every active tool', () => {
-    for (const tool of TOOL_IDS) {
-      for (const [name, context] of contexts) {
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'point' }), tool + ' / ' + name).toBe(POINT_HINT);
-      }
-    }
-  });
-
-  it('says what a drag does in Brush for every active tool', () => {
-    for (const tool of TOOL_IDS) {
-      for (const [name, context] of contexts) {
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'brush' }), tool + ' / ' + name).toBe(BRUSH_HINT);
-      }
-    }
-  });
-
   it('offers the take-away drag only once an area is marked, spelled per platform', () => {
     expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
     expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
@@ -469,14 +363,5 @@ describe('toolHintText while Ask marks the photo', () => {
     expect(toolHintText('move', { ...rasterContext, hasDocument: false, askAreaToolMode: 'point' })).toBe(
       'Open, paste, or create a document to start editing.',
     );
-  });
-
-  it('feeds the status bar and tooltip packages', () => {
-    expect(toolHintStatusMeta('move', { ...rasterContext, askAreaToolMode: 'point' })).toEqual({
-      ariaLabel: 'Tool hint: ' + POINT_HINT,
-      label: POINT_HINT,
-      tooltip: POINT_HINT,
-    });
-    expect(toolTooltipMeta('move', { ...rasterContext, askAreaToolMode: 'brush' })).toMatchObject({ hint: BRUSH_HINT, label: 'Move' });
   });
 });

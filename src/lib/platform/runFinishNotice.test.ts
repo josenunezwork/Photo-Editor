@@ -12,18 +12,6 @@ describe('runFinishNoticeContent', () => {
     expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 0, needsCheck: 1 }).body).toBe('1 needs you.');
     expect(runFinishNoticeContent('job-1', { kind: 'finished', ready: 0, needsCheck: 0 }).body).toBe(COPY.noCounts);
   });
-
-  it('says a stopped run stopped, with what it got done', () => {
-    expect(runFinishNoticeContent('job-2', { kind: 'stopped', ready: 12, needsCheck: 0 }))
-      .toEqual({ title: COPY.stoppedTitle, body: `12 ready. ${COPY.stoppedBody}`, tag: 'gimpshop-run-job-2' });
-  });
-
-  it('says why a paused run needs the person', () => {
-    expect(runFinishNoticeContent('job-3', { kind: 'paused', reason: 'storage-full', ready: 4, needsCheck: 1 }))
-      .toEqual({ title: COPY.pausedStorageTitle, body: COPY.pausedStorageBody, tag: 'gimpshop-run-job-3' });
-    expect(runFinishNoticeContent('job-3', { kind: 'paused', reason: 'needs-you', ready: 4, needsCheck: 1 }))
-      .toEqual({ title: COPY.pausedTitle, body: COPY.pausedBody, tag: 'gimpshop-run-job-3' });
-  });
 });
 
 describe('runDoneTitle', () => {

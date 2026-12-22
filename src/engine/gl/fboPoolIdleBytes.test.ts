@@ -287,9 +287,7 @@ describe('FboPool idle retirement deadline', () => {
  * arms a single cancellable idle timer after each composite render instead of
  * polling `retireIdle` on every animation frame, so the drive is part of this
  * contract. It is guarded as source structure because the render effect lives
- * inside a 10k-line component — the same reason
- * `CanvasView.layerThumbnailRetention.contract.test.ts` guards its neighbour
- * that way.
+ * inside a 10k-line component.
  */
 describe('FboPool idle retirement drive', () => {
   const canvasView = readFileSync(new URL('../../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');

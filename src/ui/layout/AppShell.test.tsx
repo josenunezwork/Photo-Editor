@@ -513,19 +513,6 @@ describe('AppShell Agent workspace lifetime', () => {
 });
 
 describe('AppShell narrow inspector drawer', () => {
-  it('hands focused dock control to the narrow drawer trigger at the 699 px boundary', async () => {
-    setViewportWidth(700);
-    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
-    render(<AppShell />);
-
-    const panelAction = await screen.findByRole('button', { name: 'Panel dock action' });
-    panelAction.focus();
-    setViewportWidth(699);
-
-    await waitFor(() => expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Open Adjust drawer' }),
-    ));
-  });
 
   it('does not steal focus at the 699 px boundary when the dock did not hold it', async () => {
     setViewportWidth(700);

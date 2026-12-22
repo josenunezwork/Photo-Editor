@@ -126,7 +126,7 @@ coalescing and historic Pin/Start Now gestures after returning to body remain
 explicit boundaries; no global focus guarantee or speech queue is claimed.
 
 At owner-authorized end: npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts
-src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx; repository verify:quick,
+AutomationJobsDialog.focus.test.tsx; repository verify:quick,
 one frozen combined npm run gate and repository boot acceptance. Witness held
 storage plus Search/ABA/Clear, competing gestures, every retry, row-unmount/body,
 current targeted Review, exact pending/repeated-unverified/already-consumed vs

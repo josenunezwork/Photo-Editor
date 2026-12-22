@@ -56,48 +56,6 @@
     "sibling": "src/lib/automation/generalImage/pixelPreparation.ts:181"
   },
   {
-    "symbol": "GENERAL_IMAGE_DEADLINE_RESERVE_COPY",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "GENERAL_IMAGE_BUDGET_DELIVERY_COPY",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "GENERAL_IMAGE_BUDGET_DELIVERY_CALLS",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "generalImageWithinDeadlineReserve",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "generalImageCycleEstimate",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "generalImageCycleFits",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
-    "symbol": "generalImageMinorFindingDelivery",
-    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
-    "decision": "delete",
-    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
-  },
-  {
     "symbol": "measureCompressionArtefacts",
     "file": "src/lib/automation/generalImage/compressionRepair.ts",
     "decision": "wire",

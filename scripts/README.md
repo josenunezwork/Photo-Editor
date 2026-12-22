@@ -77,6 +77,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-vendor-bundle-digest.ts` | *(imported by its colocated test)* | Pins the sha256 of the generated Edge Function bundle `supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs`. The bundle is excluded from `deno fmt`/`deno lint` and the Deno test task grants no filesystem read, so this Node-side pin is what makes a hand edit fail closed. Regeneration: `supabase/functions/agent-provider-turn/vendor/README.md`. |
 | `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
 | `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
+| `test-heavy.mjs` | `test:heavy` | Runs the full-size `*.heavy.test.*` files, which the default Vitest configuration leaves out (`-- --changed [base]` runs only those whose own file or directly imported module changed). Nightly runs all of them. |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
 | `offline-plan.ts` | *(imported by `sw-build.ts` and `check-bundle-budget.ts`)* | Decides, file by file, whether each worker, WASM file and lazy part installs with the app, is stored in the background, needs a connection once, or is unused; the bundle check fails on a file with no decision. Method: [draft ADR](../docs/adr/0287-what-works-offline-the-first-time-decided-file-by-file.md). |
 | `render-og-image.ts` | `docs:og-image` | Renders the social card. |
