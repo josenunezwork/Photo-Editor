@@ -82,6 +82,13 @@ export interface ProjectExportRecordHold {
   /** Every structured preset settlement captured since the last release or drop, oldest first. */
   settlements?: () => readonly HeldPresetExportSettlement[];
 }
+/** How one export ended, told even when its page is gone. `delivered` holds only photos known to be handed over. */
+export interface SettledProjectExport {
+  readonly receiptId: string;
+  /** Null when the export ended without a complete result. */
+  readonly result: ControlledProjectExportResult | null;
+  readonly delivered: readonly string[];
+}
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
   let receipts: ProjectExportReceipt[] = [];
@@ -119,15 +126,19 @@ export function recordAggregatePresetExport(
     /** Photos written by every preset; empty when a preset was not run, stopped early, or the ZIP was not saved. */
     readonly delivered: readonly string[];
     readonly filesSaved: boolean;
+    /** Given when the presets were asked for different photos: every photo asked, once. */
+    readonly askedIds?: readonly string[];
+    readonly receiptId?: string;
   },
 ): void {
   const captured = recordHold.settlements?.() ?? [];
   const first = captured[0] ?? null;
   recordHold.drop();
   if (!first) return;
-  const receiptId = newProjectExportReceiptId();
+  const receiptId = options.receiptId ?? newProjectExportReceiptId();
   const at = Date.now();
-  const total = first.receipt.total;
+  const { askedIds } = options;
+  const total = askedIds?.length ?? first.receipt.total;
   const deliveredSet = new Set(options.delivered);
   const failedCount = options.merged ? options.merged.summary.failed.length : first.receipt.failed;
   const requestedCount = options.filesSaved ? Math.min(Math.max(0, total - failedCount), deliveredSet.size) : 0;
@@ -150,7 +161,7 @@ export function recordAggregatePresetExport(
       projectCreatedAt: first.receipt.projectCreatedAt,
       receiptId,
       at,
-      heads: first.deliveryHeads,
+      heads: askedIds ? new Map(captured.flatMap(entry => [...entry.deliveryHeads])) : first.deliveryHeads,
       delivered: options.delivered,
     });
   }
@@ -172,11 +183,12 @@ export function recordAggregatePresetExport(
       destination: first.receipt.delivery,
       outcome: options.outcome,
       projectPhotoIds: first.projectPhotoIds,
-      askedIds: first.askedIds,
+      askedIds: askedIds ?? first.askedIds,
       mergedResult: mergedForRecord,
       deliveredIds: deliveredSet,
-      parts: captured.map(entry => ({ tee: entry.tee, result: entry.result })),
-      contentKeys: first.contentKeys,
+      parts: captured.map(entry => ({ tee: entry.tee, result: entry.result, ...(askedIds ? { askedIds: entry.askedIds } : {}) })),
+      contentKeys: askedIds
+        ? Promise.all(captured.map(entry => entry.contentKeys)).then(all => new Map(all.flatMap(keys => [...keys]))) : first.contentKeys,
     });
   }
 }
@@ -360,7 +372,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
 
   const run = async (project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>, scope: string,
     documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps, reservation: ProjectExportReservation,
-    onProgress?: (done: number) => void, recordHold?: ProjectExportRecordHold): Promise<ProjectBatchExportOutcome | null> => {
+    onProgress?: (done: number) => void, recordHold?: ProjectExportRecordHold,
+    onSettled?: (settled: SettledProjectExport) => void): Promise<ProjectBatchExportOutcome | null> => {
     const { id: targetId, name: targetName, createdAt } = project;
     if (!mounted.current || owner.current?.pending || documents.length === 0 || !reservation.current()
       || useCreativeStudioLayoutStore.getState().open
@@ -522,6 +535,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           reportProgress?.(progress.processed);
         },
       });
+      // Before any departure return: files already written stay written when the person has left the page.
+      onSettled?.({ receiptId, result, delivered: deliveredPhotoIds(documents, result) });
       const receipt = recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
       if (recordHold && receipt) {
         recordHold.capture?.({
@@ -552,6 +567,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     } catch {
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
       const { requested, failed } = settledCounts;
+      onSettled?.({ receiptId, result: null, delivered: [] });
       const receipt = recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
       if (recordHold && receipt) {
         recordHold.capture?.({
