@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { histogramFromPixels } from '@/engine/histogram';
-import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { HistogramData } from '@/model/Histogram';
+import { afterPhotoDrawn } from '@/ui/panels/afterPhotoDrawn';
 import { opUsesThresholdTrack } from './custom/customControlRegistry';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -18,16 +19,15 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
   // The threshold track draws the photo's tones too, so those ops sample the composite the same way.
   const sampled = composite || (adjustment && opUsesThresholdTrack(type));
   // Only a sampled composite follows the revision; elsewhere a drag tick must not re-render the node editor.
-  const revision = useEditorStore(state => sampled ? state.document?.revision : undefined);
+  const revision = useEditorStore(state => sampled && state.document ? heldRenderRevision(state.document.revision) : undefined);
   useEffect(() => {
     if (!active || !sampled || !bridge) return;
     if (capturedOwner.current === owner && revision !== undefined && isTransientRenderRevision(revision)) return;
-    const frame = requestAnimationFrame(() => {
+    return afterPhotoDrawn(bridge, () => {
       const pixels = bridge.captureCompositeSample(192);
       capturedOwner.current = owner;
       setSample({ owner, histogram: pixels ? histogramFromPixels(pixels.data, 256) : null });
     });
-    return () => cancelAnimationFrame(frame);
   }, [active, bridge, sampled, owner, revision]);
   return { composite, histogram: sampled ? bridge && sample?.owner === owner ? sample.histogram : null : fallback };
 }

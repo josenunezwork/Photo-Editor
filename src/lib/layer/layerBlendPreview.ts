@@ -23,6 +23,14 @@ export function isTransientRenderRevision(revision: number): boolean {
   return Number.isSafeInteger(revision) && revision <= -2;
 }
 
+/**
+ * The revision for a view that ignores live-preview ticks: every tick of one drag reads the same, so a
+ * selector built on it does not re-render its panel on each pointer move.
+ */
+export function heldRenderRevision(revision: number): number {
+  return isTransientRenderRevision(revision) ? -2 : revision;
+}
+
 function previewTarget(
   document: Document,
   layerIds: readonly string[],

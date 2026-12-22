@@ -9,6 +9,8 @@ export interface InteractiveEffectPreviewTracker {
   lastSourceRevisions: Map<string, number>;
   unsettled: boolean;
   settleDue: boolean;
+  /** The view the last Before/After split was drawn for; null when the last frame was not a split. */
+  lastSplitView: object | null;
 }
 
 export function createInteractiveEffectPreviewTracker(): InteractiveEffectPreviewTracker {
@@ -17,6 +19,7 @@ export function createInteractiveEffectPreviewTracker(): InteractiveEffectPrevie
     lastSourceRevisions: new Map<string, number>(),
     unsettled: false,
     settleDue: false,
+    lastSplitView: null,
   };
 }
 
@@ -136,12 +139,20 @@ export function usesUnsettledHoverViewportPreview(
   return hoverPreviewActive && canPreviewAtViewport;
 }
 
+/**
+ * `splitView` is the viewport of a Before/After split. A split composites the photo twice at full size for
+ * each new view, so panning or zooming one previews at screen size and settles, as an edit does. Without a
+ * split a view change only re-presents the cached composite and needs no preview.
+ */
 export function stepInteractiveEffectPreview(
   tracker: InteractiveEffectPreviewTracker,
   next: Document,
   canPreviewAtViewport: boolean,
   getSourceRevision: (layerId: string) => number,
+  splitView: object | null = null,
 ): 'draft-preview' | 'full-render' {
+  const splitViewMoved = splitView !== null && tracker.lastSplitView !== null && tracker.lastSplitView !== splitView;
+  tracker.lastSplitView = splitView;
   const { sameBase, effectChanged } = isInteractiveEffectOnlyChange(
     tracker.lastDocument,
     tracker.lastSourceRevisions,
@@ -161,7 +172,7 @@ export function stepInteractiveEffectPreview(
     return 'full-render';
   }
 
-  if (effectChanged) {
+  if (effectChanged || splitViewMoved) {
     tracker.unsettled = true;
     tracker.settleDue = false;
     return 'draft-preview';
