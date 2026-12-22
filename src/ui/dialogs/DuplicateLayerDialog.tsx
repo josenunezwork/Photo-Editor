@@ -11,8 +11,8 @@ import type { LayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplica
 
 import {
   LAYER_DUPLICATE_COPY as COPY, LAYER_DUPLICATE_HOST_COPY,
-  layerDuplicateRowText, layerDuplicatePublishedText, layerDuplicateScopeText,
 } from './layerDuplicateCopy';
+import { layerDuplicateRowText, layerDuplicatePublishedText, layerDuplicateScopeText } from './layerDuplicateReviewCopy';
 import { inspectLayerDuplicateSettlement, projectLayerDuplicateScope } from './layerDuplicateReviewModel';
 
 type DuplicateLayerDialogProps = {

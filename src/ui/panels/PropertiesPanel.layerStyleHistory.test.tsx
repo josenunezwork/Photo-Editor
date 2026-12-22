@@ -16,10 +16,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  persistInspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import {
   documentMatchesHistoryCheckpoint,
   registerPendingRasterCommit,

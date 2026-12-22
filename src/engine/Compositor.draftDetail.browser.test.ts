@@ -18,7 +18,7 @@ describe('sharpening drafts match the kept picture', () => {
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
-        const W = 2400, H = 1600, CW = 480, CH = 320;
+        const W = 1200, H = 800, CW = 240, CH = 160;
         const canvas = document.createElement('canvas'); canvas.width = CW; canvas.height = CH;
         const renderer = new engine.Compositor(canvas);
         const gl = canvas.getContext('webgl2')!;
@@ -29,8 +29,10 @@ describe('sharpening drafts match the kept picture', () => {
         const art = document.createElement('canvas'); art.width = W; art.height = H;
         const context = art.getContext('2d')!;
         context.fillStyle = '#d8d4cc'; context.fillRect(0, 0, W, H); context.fillStyle = '#40444c';
-        for (let x = 0; x < W; x += 6) context.fillRect(x, 0, 2, H / 3);
-        for (let y = H / 3; y < 2 * H / 3; y += 4) for (let x = (y / 4) % 2 * 3; x < W; x += 6) context.fillRect(x, y, 3, 2);
+        // Whole-pixel edges: part-covered ones are drawn differently from machine to machine, and sharpening enlarges that.
+        const weaveTop = 268;
+        for (let x = 0; x < W; x += 6) context.fillRect(x, 0, 2, weaveTop);
+        for (let y = weaveTop; y < 2 * H / 3; y += 4) for (let x = (y / 4) % 2 * 3; x < W; x += 6) context.fillRect(x, y, 3, 2);
         context.font = '18px sans-serif';
         for (let y = 2 * H / 3 + 20; y < H; y += 22) context.fillText('Net weight 250 g, wash at 30 degrees. '.repeat(12), 4, y);
         renderer.uploadImageToLayer('photo', art);
@@ -115,7 +117,7 @@ describe('sharpening drafts match the kept picture', () => {
           // The kept photo itself, at its own size: a row through the weave.
           const kept: Record<string, number[]> = {};
           for (const name of ['sharpen', 'sharpen, older rule', 'unsharp mask', 'clarity']) {
-            const sample = renderer.captureCompositeRectSample(stacks[name]!(), { x: 600, y: 535, width: 12, height: 1 }, 65_536);
+            const sample = renderer.captureCompositeRectSample(stacks[name]!(), { x: 600, y: 272, width: 12, height: 1 }, 65_536);
             kept[name] = Array.from(sample.data).filter((_, i) => i % 4 === 0);
           }
           return { matches, keptMoved, sampled, slow, kept, error: gl.getError() };
@@ -142,10 +144,10 @@ describe('sharpening drafts match the kept picture', () => {
     expect(result.keptMoved).toBe(0);
     // Read on the version before drafts moved to photo size; one level of room for another GPU's rounding.
     const before: Record<string, number[]> = {
-      'clarity': [166, 224, 217, 224, 166, 166, 166, 224, 217, 224, 166, 166],
-      'sharpen': [136, 228, 221, 228, 133, 156, 136, 228, 221, 228, 133, 156],
-      'sharpen, older rule': [154, 226, 218, 226, 154, 165, 154, 226, 218, 226, 154, 165],
-      'unsharp mask': [149, 238, 238, 238, 149, 149, 149, 238, 238, 238, 149, 149],
+      'clarity': [48, 48, 48, 222, 217, 222, 48, 48, 48, 222, 217, 222],
+      'sharpen': [54, 54, 54, 228, 221, 228, 54, 54, 54, 228, 221, 228],
+      'sharpen, older rule': [0, 0, 0, 230, 218, 230, 0, 0, 0, 230, 218, 230],
+      'unsharp mask': [0, 0, 0, 234, 234, 234, 0, 0, 0, 234, 234, 234],
     };
     for (const [name, values] of Object.entries(before)) {
       expect(Math.max(...values.map((value, i) => Math.abs(value - result.kept[name]![i]!))), name).toBeLessThanOrEqual(1);

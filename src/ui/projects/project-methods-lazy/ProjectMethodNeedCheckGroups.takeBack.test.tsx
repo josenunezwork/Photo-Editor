@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
-import { clearFix, loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';

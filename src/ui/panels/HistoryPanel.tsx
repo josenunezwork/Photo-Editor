@@ -1,5 +1,6 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -76,27 +77,31 @@ import {
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  type Command,
   currentHistoryIndex,
+  historyCommandTitle,
+  historyEntryPhase,
+  type HistoryEntryPhase,
+  type HistoryIcon,
+  historyIconForCommand,
+  type HistoryPanelActionMeta,
+  type HistoryPanelEmptyState,
+  historyTimelineEntries,
+  historyTimelineStats,
+  stampHistoryCommands,
+} from '@/state/history';
+import {
   HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
-  historyEntryPhase,
-  historyCommandTitle,
-  historyIconForCommand,
   historyKindFilterCount,
   historyPanelActionMeta,
   historyPanelEmptyState,
   historyPanelSearchMeta,
   historyStepTimeLabel,
-  historyTimelineStats,
-  historyTimelineEntries,
-  stampHistoryCommands,
-  type Command,
-  type HistoryEntryPhase,
-  type HistoryIcon,
-  type HistoryPanelActionMeta,
-  type HistoryPanelEmptyState,
-} from '@/state/history';
+} from '@/lib/history/historyPanelView';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
@@ -194,8 +199,10 @@ import {
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
   HISTORY_MEMORY_SHARE_SHOWN_FROM,
+  historyDraftActionMeta,
   historyFooterRedoTitle,
   historyFooterUndoTitle,
+  historyStepLimitNote,
   historySnapshotLimitLabel,
   historySnapshotMatchCount,
   historySnapshotRetentionCount,
@@ -549,8 +556,10 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     Math.max(0, history.maxMemoryBytes - stats.retainedMemoryBytes),
   );
   const memoryMeta = historyMemoryUsageMeta(history, thumbnailCache.memoryBytes);
-  const undoMeta = historyPanelActionMeta('undo', history, hasDocument);
-  const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
+  // An open Pen path, lasso or text edit takes these buttons exactly as it takes the keys and the Edit menu.
+  const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
+  const undoMeta = draftHistory ? historyDraftActionMeta('undo', draftHistory) : historyPanelActionMeta('undo', history, hasDocument);
+  const redoMeta = draftHistory ? historyDraftActionMeta('redo', draftHistory) : historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
   const copySummaryDisabled = !hasDocument;
@@ -773,6 +782,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     setHistoryKindFilter(null);
   }, []);
   const timelineReturn = useHistoryTimelineReturn(history, historyTimelineRef, clearHistoryPreview, clearTimelineReturnFilters, filtering);
+  // Travel replaces the document an open canvas text edit must be applied to, so the edit is finished first.
+  const textDraft = inlineTextDraftAdmission(actions);
+  const textDraftRef = useRef(textDraft);
+  textDraftRef.current = textDraft;
+  const returnToRow = timelineReturn.jump;
+  const jumpToRow = useCallback((index: number) => {
+    textDraftRef.current.runEdit(() => returnToRow(index));
+  }, [returnToRow]);
   const returnNeedsAttention = historyTimelineReturnNeedsAttention(timelineReturn.outcome);
 
   // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
@@ -999,6 +1016,10 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     bookmark: HistoryBookmark, showInReview?: (result: HistoryBookmarkReturnResult) => boolean,
   ): HistoryBookmarkReturnResult | { readonly status: 'loading' } => {
     const present = !showInReview;
+    if (textDraft.canvasDraftIsOpen()) {
+      if (present) setBookmarkNotice(textPlacementCopy.finishCanvasDraft);
+      return { status: 'refused', notice: textPlacementCopy.finishCanvasDraft };
+    }
     const outcome = snapshotWorkflow.jump(bookmark, documentId, (loaded) => {
       if (showInReview?.(loaded)) return;
       // A photo switched to during the load has its own notices.
@@ -1252,16 +1273,18 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       <div className="flex items-center gap-1">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
-            disabled={!hasDocument || history.undoStack.length === 0}
+            disabled={draftHistory ? !draftHistory.canUndo : !hasDocument || history.undoStack.length === 0}
             icon={RotateCcw}
+            keepsCanvasFocus={draftHistory !== null}
             meta={undoMeta}
-            onClick={() => undo('press')}
+            onClick={() => { if (draftHistory) draftHistory.step('undo'); else undo('press'); }}
           />
           <HistoryActionButton
-            disabled={!hasDocument || history.redoStack.length === 0}
+            disabled={draftHistory ? !draftHistory.canRedo : !hasDocument || history.redoStack.length === 0}
             icon={RotateCw}
+            keepsCanvasFocus={draftHistory !== null}
             meta={redoMeta}
-            onClick={() => redo('press')}
+            onClick={() => { if (draftHistory) draftHistory.step('redo'); else redo('press'); }}
           />
         </div>
         {recordedSession ? null : (
@@ -1544,7 +1567,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 onPreview={previewHistoryRow}
                 onPreviewClear={clearHistoryPreview}
                 onRequestThumbnail={requestThumbnail}
-                onJump={timelineReturn.jump}
+                onJump={jumpToRow}
                 thumbnail={documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null}
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
@@ -1573,6 +1596,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             </span> : null}
           </span>}
           <HistoryMemoryStat meta={memoryMeta} />
+          {stats.undoCount >= stats.maxDepth ? <p className="basis-full text-secondary">{historyStepLimitNote(stats.maxDepth)}</p> : null}
         </div>
       ) : null}
       {hasDocument && !(entries.length === 1 && snapshotDiscovery.bookmarks.length === 0 && !bookmarkNotice && bookmarkStorageState === 'persistent') ? (
@@ -2132,11 +2156,14 @@ function HistoryActionButton({
   buttonRef,
   disabled,
   icon: Icon,
+  keepsCanvasFocus = false,
   meta,
   onClick,
 }: {
   buttonRef?: RefObject<HTMLButtonElement>;
   disabled: boolean;
+  /** While a draft is open: a click leaves the caret in the text, so typing goes on where it stopped. */
+  keepsCanvasFocus?: boolean;
   icon: LucideIcon;
   meta: HistoryPanelActionMeta;
   onClick: () => void;
@@ -2155,6 +2182,7 @@ function HistoryActionButton({
         onClick={() => {
           if (!disabled) onClick();
         }}
+        onMouseDown={keepsCanvasFocus ? (event) => event.preventDefault() : undefined}
         ref={buttonRef}
         type="button"
       >

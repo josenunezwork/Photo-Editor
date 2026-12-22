@@ -103,7 +103,7 @@ import {
   generalImageFollowups,
   refusedFollowupRegionalRepair,
 } from './generalImageFollowupController';
-import { requestsRemovalRepair } from './generalImageProgramTask';
+import { requestsRemovalRepair } from './generalImageProgramDrafts';
 
 const W = 8, H = 8;
 function raster(paint: (x: number, y: number) => readonly [number, number, number, number] = () => [100, 120, 140, 255]): GeneralImagePixels {

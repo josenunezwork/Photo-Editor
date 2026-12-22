@@ -44,6 +44,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Moving, aligning and transforming go by the visible artwork. Filter dialogs show an area at 100%.
 - Flipping a painted layer keeps the paint where it is, and restyling part of a text line no longer moves the line.
 - **Effect Presets** in the editor are now called **Looks**.
+- Showing or hiding a layer is no longer an **Undo** step, and it no longer clears **Redo**.
+- **Undo** and **Redo** step an unfinished text edit from the menu and the **History** panel as well as the keys. Undo buttons elsewhere ask you to finish the text first.
+- A 16-bit photo stays 16-bit in the project file, in a duplicate and in a recovery copy.
+- **Image Size** takes a resolution and print size in inches or centimeters, and can keep hard edges. **Rotate Image by Angle** and **Reveal All** are new.
+- **Merge Layers**, **Merge Group** and **Merge Visible** join **Merge Down**, and **Cmd/Ctrl+E** follows the selection.
+- **Free Transform** snaps to guides, edges and equal spaces, and works on several selected layers from the Inspector too.
+- **View ▸ Two Up** shows another open tab beside the canvas, with its own zoom.
+- Document tabs have a menu: **Close Others**, **Close to the Right**, **Close Saved**, **Duplicate** and **Show in** its project.
+- **Film Grain** no longer repeats as a visible pattern. Photos that already use it look the same.
+- Dragging opacity or a layer in a deep stack is smoother on large photos.
 - A file over the size limits can be opened as a reduced copy, and a save that could not be opened again is refused before it replaces anything.
 
 #### Look and feel

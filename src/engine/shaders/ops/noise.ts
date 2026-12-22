@@ -41,6 +41,7 @@ uniform float uIntensity;
 uniform float uSize;
 uniform float uSeed;
 uniform int uMono;
+uniform int uEven;
 out vec4 outColor;
 ${colorManagementGLSL}
 float grainHash(vec2 p) {
@@ -48,15 +49,24 @@ float grainHash(vec2 p) {
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
+// The hash above has multipliers with two decimals, so on whole numbers it repeats within 100 cells and close to it
+// every few: a visible lattice. This one is Spread's.
+float evenHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031 + uSeed * 0.017);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 void main() {
   vec4 src = texture(uSource, vUv);
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
-  vec2 gp = floor((uGlOrigin + gl_FragCoord.xy) / max(0.001, uSize)) + vec2(uSeed);
+  vec2 cell = floor((uGlOrigin + gl_FragCoord.xy) / max(0.001, uSize));
+  vec2 gp = cell + vec2(uSeed);
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
   float w = uIntensity * (1.0 - abs(luma * 2.0 - 1.0) * 0.5);
-  vec3 o = (uMono == 1)
-    ? p + (grainHash(gp) - 0.5) * w
-    : p + (vec3(grainHash(gp), grainHash(gp + 11.0), grainHash(gp + 23.0)) - 0.5) * w;
+  vec3 grain = uEven == 1
+    ? (uMono == 1 ? vec3(evenHash(cell)) : vec3(evenHash(cell), evenHash(cell + vec2(37.0, 17.0)), evenHash(cell + vec2(59.0, 83.0))))
+    : (uMono == 1 ? vec3(grainHash(gp)) : vec3(grainHash(gp), grainHash(gp + 11.0), grainHash(gp + 23.0)));
+  vec3 o = p + (grain - 0.5) * w;
   outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
 }`;
 

@@ -12,7 +12,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { createLargeDocumentHost, makeLargeRgba } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
-import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreview, renderGeneralImageScaledPreviewPngAsync } from './generalImageCanvasHost';
+import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreview, renderGeneralImageScaledPreviewPngAsync } from './generalImageLivePreview';
 
 describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
   beforeEach(() => {

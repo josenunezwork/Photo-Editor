@@ -17,7 +17,8 @@ import type { Layer } from '@/model/Layer';
 import { Dialog, SearchInput } from '@/ui/primitives';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogEmptyState, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { LAYER_MOVE_COPY, layerMoveSubtitle, layerMoveTitle } from './layerMoveCopy';
 import { layerMoveDestinations, type LayerMoveDestination, type LayerMoveOwner } from './layerMoveWorkflow';
 

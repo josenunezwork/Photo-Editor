@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 
-import { layerStyleParamCoalesceKey } from '@/lib/layer/layerStyleMeta';
+import { layerStyleParamCoalesceKey } from '@/lib/layer/layerStylePicker';
 import type { Document } from '@/model/Document';
 import { createId, type LayerStyleType } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
