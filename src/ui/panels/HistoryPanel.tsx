@@ -245,10 +245,11 @@ const HISTORY_MENU_CONTENT_CLASS =
   'z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[200px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 const HISTORY_MENU_ITEM_BASE_CLASS =
   'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MENU_ITEM_CLASS =
-  `${HISTORY_MENU_ITEM_BASE_CLASS} text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary`;
 const HISTORY_MORE_MENU_ITEM_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
+const HISTORY_MENU_PLAIN_CLASS = 'text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const HISTORY_MENU_ITEM_CLASS = `${HISTORY_MENU_ITEM_BASE_CLASS} ${HISTORY_MENU_PLAIN_CLASS}`;
+const HISTORY_MENU_DANGER_CLASS = 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -1327,7 +1328,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                   aria-label={recipeRecorderDisabled
                     ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
                     : RECIPE_RECORDER_LABEL}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (recipeRecorderDisabled) {
@@ -1343,7 +1344,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <DropdownMenu.Item
                   aria-disabled={copySummaryDisabled || undefined}
                   aria-label={copyMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (copySummaryDisabled) {
@@ -1355,10 +1356,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 >
                   <span className={clsx(copySummaryDisabled && 'opacity-55')}>{HISTORY_COPY_SUMMARY_LABEL}</span>
                 </DropdownMenu.Item>
+                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
                 <DropdownMenu.Item
                   aria-disabled={clearDisabled || undefined}
                   aria-label={clearMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled ? clsx(HISTORY_MENU_PLAIN_CLASS, 'cursor-not-allowed') : HISTORY_MENU_DANGER_CLASS)}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (clearDisabled) {
@@ -1912,7 +1914,7 @@ export function HistoryBookmarkRow({
             <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <DropdownMenu.Item
               aria-label={historyBookmarkDeleteLabel(bookmark.name)}
-              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary')}
+              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, HISTORY_MENU_DANGER_CLASS)}
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'delete'; }}
             >

@@ -169,9 +169,9 @@ export const HISTORY_CLEAR_LABEL = 'Clear History…';
 export const HISTORY_CLEAR_SURFACE_NAME = 'Clear History';
 export const HISTORY_COPY_SUMMARY_FAILED = 'Could not copy history summary.';
 
-export const HISTORY_RECIPE_READY_HINT = 'Preview selected applied history steps as a reusable recipe';
-export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before recording a recipe';
-export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a recipe';
+export const HISTORY_RECIPE_READY_HINT = 'Choose which steps to keep, then reuse them';
+export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before saving a recipe';
+export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before saving a recipe';
 
 /** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
 export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
