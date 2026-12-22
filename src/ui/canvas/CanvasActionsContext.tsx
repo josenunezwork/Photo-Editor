@@ -531,6 +531,13 @@ export interface CanvasActions extends AutomationCanvasActions {
     sourceHeight: number;
   } | null;
   /**
+   * The active raster layer's own pixels in 8-bit sRGB, as a photo action reads them: the `rect` part, or all of it
+   * for null. For the 1:1 view in filter dialogs. Human/UI only and deliberately absent from AutomationCanvasActions.
+   */
+  readActiveLayerPixels?: (
+    rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+  ) => Promise<PixelBuffer | null>;
+  /**
    * Off-main-thread Select ▸ Color Range evaluation over the GPU-witnessed
    * composite readback cache. Human/UI only; absent from AutomationCanvasActions.
    */
