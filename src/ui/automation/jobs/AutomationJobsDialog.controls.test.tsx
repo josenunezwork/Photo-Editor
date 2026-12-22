@@ -419,20 +419,29 @@ it('keeps a thin progress bar and bare counts on a running Look row', async () =
 });
 
 describe('Activity row action grouping', () => {
+  it('shows Acknowledge Alert on a card with nothing to open, and only there', async () => {
+    useAutomationJobsStore.setState({ jobs: [await attentionJob('control-row', 'failed')] });
+    render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
+    const entry = within(row());
+    const acknowledge = entry.getByRole('button', { name: 'Acknowledge Alert' });
+    expect(entry.getByRole('group', { name: 'Activity actions' }).contains(acknowledge)).toBe(true);
+    expect(acknowledge.parentElement?.textContent).toContain('Pin this run to keep it in Activity.');
+    fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
+    expect(entry.getAllByRole('button', { name: 'Acknowledge Alert' })).toEqual([acknowledge]);
+  });
+
   it('fills one action, leaves the rest plain, and folds record keeping into the More actions menu', async () => {
     useAutomationJobsStore.setState({ jobs: [await attentionJob('control-row', 'failed')] });
     render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
     const entry = within(row());
     fireEvent.click(entry.getByText(ACTIVITY_COPY.more));
-    const acknowledge = entry.getByRole('button', { name: 'Acknowledge Alert' });
     const review = entry.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review });
     const trigger = entry.getByRole('button', { name: ACTIVITY_COPY.moreActions });
-    const inMore = [...acknowledge.parentElement!.querySelectorAll('button')];
+    const inMore = [...review.parentElement!.querySelectorAll('button')];
     expect(inMore[0]).toBe(review);
     expect(inMore.at(-1)).toBe(trigger);
     expect(inMore.filter(button => button.classList.contains('btn-quiet'))).toEqual([review]);
     expect(inMore.slice(1).every(button => button.classList.contains('btn-ghost'))).toBe(true);
-    expect(acknowledge.parentElement?.textContent).toContain('Pin this run to keep it in Activity.');
     for (const name of ['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]) expect(entry.queryByRole('button', { name })).toBeNull();
     fireEvent.keyDown(trigger, { key: 'Enter' });
     const items = within(await screen.findByRole('menu', { name: ACTIVITY_COPY.moreActions })).getAllByRole('menuitem').map(item => item.textContent);
