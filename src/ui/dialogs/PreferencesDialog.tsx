@@ -27,6 +27,9 @@ import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFER
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
 
+/** The button at a row's right edge: Reset Workspace and Accounts… look the same. */
+const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`;
+
 export function PreferencesDialog({
   accountsRequest = 0,
   appearance,
@@ -203,14 +206,14 @@ export function PreferencesDialog({
               />
             </PreferenceRow>
             <PreferenceRow
-              description={canResetWorkspace ? undefined : COPY.resetWorkspaceReason}
-              descriptionId="preferences-reset-workspace-reason"
+              description={canResetWorkspace ? COPY.resetWorkspaceHelp : COPY.resetWorkspaceReason}
+              descriptionId="preferences-reset-workspace-help"
               label={COPY.layout}
             >
               <button
-                aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
+                aria-describedby="preferences-reset-workspace-help"
                 aria-disabled={!canResetWorkspace}
-                className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+                className={ROW_BUTTON_CLASS}
                 onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
                 type="button"
               >
@@ -250,7 +253,7 @@ export function PreferencesDialog({
               <div className="flex items-center justify-between gap-3 px-3 py-2">
                 <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
                 <button
-                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                  className={ROW_BUTTON_CLASS}
                   onClick={openAccountsFromPreferences}
                   ref={accountsButtonRef}
                   type="button"

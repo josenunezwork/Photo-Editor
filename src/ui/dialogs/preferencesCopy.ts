@@ -16,6 +16,7 @@ export const PREFERENCES_COPY = Object.freeze({
   /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
   layout: 'Panels and view',
   resetWorkspace: 'Reset Workspace',
+  resetWorkspaceHelp: 'Puts panels, rulers and guides back to their defaults.',
   /** Why Reset Workspace is off, shown under the row's name rather than left to a hover. */
   resetWorkspaceReason: 'Already the default layout.',
 });

@@ -143,7 +143,7 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 
-  it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
+  it('says what Reset Workspace does beside it, or why it is off', () => {
     const onReset = vi.fn();
     const view = renderPreferences(false, vi.fn(), onReset);
     const reason = 'Already the default layout.';
@@ -159,7 +159,8 @@ describe('PreferencesDialog groups', () => {
     view.unmount();
     renderPreferences(true);
     expect(screen.queryByText(reason)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Reset Workspace' }).getAttribute('aria-describedby')).toBeNull();
+    const help = screen.getByText('Puts panels, rulers and guides back to their defaults.');
+    expect(screen.getByRole('button', { name: 'Reset Workspace' }).getAttribute('aria-describedby')).toBe(help.id);
   });
 
   it('heads its sections without restating their controls', () => {
