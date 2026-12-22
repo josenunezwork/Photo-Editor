@@ -131,7 +131,9 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
         const keys = await ask(store.getAllKeys(under(...projectParts(row))));
         const known = keys.some(key => Array.isArray(key) && key[2] === row.id);
         if (!known && keys.length >= MAX_PROJECT_DESTINATIONS) return false;
-        await ask(store.put(row));
+        // What a later build added to this row is not this build's to drop.
+        const kept = known ? await ask<unknown>(store.get([...projectParts(row), row.id])) as Partial<ProjectDestination> : null;
+        await ask(store.put({ ...kept, ...row, recipe: { ...kept?.recipe, ...row.recipe } }));
         return true;
       });
       if (saved) announce(row.projectId);

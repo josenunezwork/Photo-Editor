@@ -63,6 +63,22 @@ describe('the delivery store', () => {
     expect([...read.deliveries.get('a')!.keys()]).toEqual(['x']);
   });
 
+  it('keeps what a later build added to a destination when this one saves it', async () => {
+    const saved = destination('a');
+    await store.saveDestination(saved);
+    await rawPut(factory, 'destinations', { ...saved, later: 1, recipe: { ...saved.recipe, sharpen: 2 } });
+    await store.saveDestination({ ...saved, name: 'Renamed' });
+    const raw = await new Promise<unknown>((resolve, reject) => {
+      const open = factory.open(PROJECT_DELIVERIES_DB_NAME);
+      open.onerror = () => reject(open.error ?? new Error('open'));
+      open.onsuccess = () => {
+        const request = open.result.transaction('destinations').objectStore('destinations').get(['p', 1, 'a']);
+        request.onsuccess = () => { open.result.close(); resolve(request.result); };
+      };
+    });
+    expect(raw).toEqual({ ...saved, name: 'Renamed', later: 1, recipe: { ...saved.recipe, sharpen: 2 } });
+  });
+
   it('writes nothing for a destination deleted meanwhile, and never replaces a newer row with an older one', async () => {
     await store.record([row('gone', 'x')]);
     await store.saveDestination(destination('a'));
