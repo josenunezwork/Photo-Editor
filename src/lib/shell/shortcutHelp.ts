@@ -80,13 +80,15 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
-      { action: 'Nudge the layer, crop or selection', shortcut: 'Arrow keys' },
+      { action: 'Nudge the layer, crop, selection or focused gradient handle', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
       // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
       // Escape too; round 5 widened the Enter row above and left this one behind.
       { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
+      { action: 'Put the gradient handles away and keep the gradient', shortcut: 'Enter / Esc' },
       { action: 'Remove the last lasso point', shortcut: 'Delete / Backspace' },
+      { action: 'Remove the focused gradient color stop', shortcut: 'Delete / Backspace' },
       { action: 'Delete the focused guide', shortcut: 'Delete / Backspace' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },

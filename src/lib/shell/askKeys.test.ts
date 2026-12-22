@@ -82,7 +82,7 @@ describe('askKeyAction', () => {
       'Go to the request box',
       'Send the request',
       'Keep the draft or result',
-      'Discard the draft or result; with none, leave the request box',
+      'Discard the draft or result; with none, leave the request box or the Send card',
       'Hold to see Before',
       'Next or previous look, option or set photo',
       'Show or hide outlines under the pointer',

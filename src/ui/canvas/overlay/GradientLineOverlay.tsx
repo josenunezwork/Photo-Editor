@@ -143,6 +143,12 @@ export function GradientLineOverlay({
     if (next.x !== fixed.x || next.y !== fixed.y) controls.dragLine({ ...line, [end]: next });
   };
   const nudgeEnd = (event: KeyboardEvent, end: LineEnd) => {
+    if (isPlainDelete(event)) {
+      // Removing a stop moves focus here; a second press must not go on to clear the selected pixels.
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const step = arrowStep(event);
     if (!step) return;
     event.preventDefault();
@@ -166,7 +172,7 @@ export function GradientLineOverlay({
     controls.dragStops(removing ? source.filter((stop) => stop.id !== id) : withStop(source, id, { offset }));
   };
   const stopKeys = (event: KeyboardEvent, stop: GradientStop) => {
-    if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (isPlainDelete(event)) {
       event.preventDefault();
       event.stopPropagation();
       if (optionStops.length <= 2) return;
@@ -287,6 +293,11 @@ export function GradientLineOverlay({
 
 function lineLength(line: GradientLine): number {
   return Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
+}
+
+/** Cmd, Ctrl or Alt with Backspace is one of the editor's fill chords and is left to it. */
+function isPlainDelete(event: KeyboardEvent): boolean {
+  return (event.key === 'Delete' || event.key === 'Backspace') && !event.altKey && !event.ctrlKey && !event.metaKey;
 }
 
 /** One arrow press in document pixels, ten with Shift; y points down. */

@@ -1,6 +1,6 @@
-# Draft ADR: Flow builds up within one stroke
+# ADR 0315 — Flow builds up within one stroke
 
-Status: draft (lane s11-q1, 2026-12-21). Decided by the lane, on a brief asking for build-up within a stroke.
+Status: accepted (lane s11-q1, 2026-12-21). Decided by the lane, on a brief asking for build-up within a stroke.
 
 ## Context
 

@@ -126,8 +126,26 @@ describe('the gradient line on the canvas', () => {
     const stop = screen.getByRole('button', { name: 'Color stop 2, 50%' });
     fireEvent.keyDown(stop, { key: 'ArrowRight' });
     expect((onStops.mock.lastCall![0] as GradientStop[])[1]!.offset).toBeCloseTo(0.51);
+    onStops.mockClear();
+    fireEvent.keyDown(stop, { key: 'Backspace', metaKey: true });
+    fireEvent.keyDown(stop, { key: 'Backspace', altKey: true });
+    expect(onStops).not.toHaveBeenCalled();
     fireEvent.keyDown(stop, { key: 'Backspace' });
     expect((onStops.mock.lastCall![0] as GradientStop[]).map((s) => s.id)).toEqual(['a', 'c']);
+  });
+
+  it('keeps a second Delete, on the end that took focus, from reaching the editor', () => {
+    setup('custom');
+    const reachedEditor = vi.fn();
+    window.addEventListener('keydown', reachedEditor);
+    const start = screen.getByRole('button', { name: 'Gradient start' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Color stop 2, 50%' }), { key: 'Delete' });
+    expect(document.activeElement).toBe(start);
+    fireEvent.keyDown(start, { key: 'Delete' });
+    expect(reachedEditor).not.toHaveBeenCalled();
+    fireEvent.keyDown(start, { key: 'Backspace', metaKey: true });
+    expect(reachedEditor).toHaveBeenCalledOnce();
+    window.removeEventListener('keydown', reachedEditor);
   });
 
   it('cancels when the pointer is lost', () => {
