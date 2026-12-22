@@ -295,12 +295,12 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
   return unique.length > 0 ? `the ${joinWords(unique, 'and')}` : 'the last draft change';
 }
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
-/** Rough amount in the slider's own terms: per-cent of its range, words for exposure (never EV), or pixels. */
 /** Noise reduction keeps the photo one flat layer. Any other edit beside a centring or floor shadow leaves layers or a larger photo. */
 export function productEditNeedsFlatPhotoV1(draft: Pick<CreativeAssignmentGraphV1, 'operations'>): boolean {
   return draft.operations.some(operation => operation.kind !== 'denoise');
 }
 
+/** Rough amount in the slider's own terms: per-cent of its range, words for exposure (never EV), or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
   if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
