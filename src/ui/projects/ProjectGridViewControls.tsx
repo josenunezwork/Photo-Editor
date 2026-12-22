@@ -51,7 +51,7 @@ export function ProjectGridViewControls({
               onClick={() => onSizeChange(index)} type="button">{word}</button>)}
           </div>
         </div>
-        <Switch checked={square} className="flex" label={COPY.square} rowClassName="min-h-7 flex-row-reverse justify-between"
+        <Switch checked={square} className="w-full" label={COPY.square} rowClassName="min-h-7 flex-row-reverse justify-between"
           onChange={event => onSquareChange(event.currentTarget.checked)} />
       </Popover.Content>
     </Popover.Portal>
