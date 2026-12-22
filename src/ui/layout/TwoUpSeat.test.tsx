@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
@@ -25,6 +25,7 @@ beforeEach(() => {
   useTwoUpStore.setState({ open: true, used: true, tabId: null, synced: false, share: TWO_UP_DEFAULT_SHARE, views: {} });
 });
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   switchDocumentTab.mockClear();
   useEditorStore.setState(original, true);
