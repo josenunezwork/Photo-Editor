@@ -554,8 +554,8 @@ The mask thumbnail in the row is the edit target switch:
   **Mask**, with the tooltip "Editing layer mask for <name>".
 - **Click the layer thumbnail** to go back to painting the layer's pixels.
 - **Shift-click** the mask thumbnail to enable or disable the mask. A disabled mask still exists and
-  is still editable, but stops affecting compositing; the status target reads **Mask off** with the
-  tooltip "Editing disabled layer mask for <name> - enable the mask to affect compositing".
+  is still editable, but stops affecting the picture; the status target reads **Mask off** with the
+  tooltip "Editing disabled layer mask for <name> · enable the mask to see it".
 
 **Alt/Option-click** the mask thumbnail to inspect it alone in greyscale; repeat to return.
 With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
@@ -1016,7 +1016,7 @@ shows the current target as **Pixels**, **Mask**, or **Mask off**; click the lay
 row to switch back to pixels.
 
 **Mask edits have no visible effect.** The mask is disabled. The status target reads **Mask off**
-and the tooltip says "enable the mask to affect compositing". Shift-click the mask thumbnail, or use
+and the tooltip says "enable the mask to see it". Shift-click the mask thumbnail, or use
 **Layer ▸ Masks ▸ Enable Layer Mask**.
 
 **Apply Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or

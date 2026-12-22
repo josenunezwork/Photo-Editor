@@ -21,6 +21,11 @@ export interface ToolHintLayer {
 export interface ToolHintContext {
   activeLayer: ToolHintLayer | null;
   editingMask: boolean;
+  /**
+   * How the mask being painted behaves: `off` when it is disabled, `inverted` when black reveals
+   * and white hides. Optional so callers without a mask to describe keep the plain mask hint.
+   */
+  maskState?: 'off' | 'inverted';
   hasDocument: boolean;
   hasSelection: boolean;
   /**
@@ -183,8 +188,18 @@ export function askAreaHintText(
   return 'Drag to add · ' + key + '-drag to remove · Esc to finish';
 }
 
+/** The `maskState` of a layer's own mask. Off wins: a disabled mask shows no stroke, inverted or not. */
+export function maskHintState(layer: { maskEnabled: boolean; maskProperties?: { inverted?: boolean } } | null): ToolHintContext['maskState'] {
+  return !layer ? undefined : !layer.maskEnabled ? 'off' : layer.maskProperties?.inverted ? 'inverted' : undefined;
+}
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
+}
+
+/** Any unlocked layer's mask takes paint: an adjustment or a group has no pixels, but its mask does. */
+function canPaintTarget(context: ToolHintContext): boolean {
+  return context.editingMask ? Boolean(context.activeLayer && !context.activeLayer.locked) : canEditRasterLayer(context);
 }
 
 function targetName(context: ToolHintContext): string {
@@ -233,11 +248,23 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (toolHasFamily(activeTool, 'basic-paint')) {
-    if (!canEditRasterLayer(context)) {
+    if (!canPaintTarget(context)) {
       return 'Select an unlocked pixel layer to paint.';
     }
 
-    return 'Drag to paint ' + targetName(context) + '; Shift-click draws a line, Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    const sizes = SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    if (context.editingMask) {
+      if (context.maskState === 'off') {
+        return 'This mask is off: strokes change it, but show only once you enable it.';
+      }
+      const inverted = context.maskState === 'inverted';
+      const result = activeTool === 'eraser'
+        ? 'Drag to ' + (inverted ? 'reveal' : 'hide')
+        : inverted ? 'Black reveals, white hides, ' + SHORTCUTS.swapColors + ' swaps' : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
+      return result + '; Shift-click draws a line, Esc resets it; ' + sizes;
+    }
+
+    return 'Drag to paint pixels; Shift-click draws a line, Esc resets it; ' + sizes;
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {
@@ -315,7 +342,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'gradient') {
-    if (!canEditRasterLayer(context)) {
+    if (!canPaintTarget(context)) {
       return GRADIENT_TARGET_REQUIRED_HINT;
     }
 

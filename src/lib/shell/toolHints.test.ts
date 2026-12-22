@@ -15,6 +15,7 @@ import {
   WAND_TOOL_HINT,
   askAreaHintText,
   healToolHint,
+  maskHintState,
   transformToolHint,
   toolHintStatusMeta,
   toolHintText,
@@ -41,10 +42,27 @@ describe('toolHintText', () => {
       'Select an unlocked pixel layer to paint.',
     );
     const maskHint = toolHintText('eraser', { ...rasterContext, editingMask: true });
-    expect(maskHint).toContain('paint mask');
+    expect(maskHint).toContain('Drag to hide;');
     expect(maskHint).toContain('Shift-click');
     expect(maskHint).toContain('Esc resets it');
     expect(maskHint).toContain(SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp);
+  });
+
+  it('says what each colour does to a mask, turned round for an inverted mask, and that a mask is off', () => {
+    const mask: ToolHintContext = { ...rasterContext, editingMask: true };
+    expect(toolHintText('brush', mask)).toMatch(/^Black hides, white reveals, X swaps;/);
+    expect(toolHintText('pencil', { ...mask, maskState: 'inverted' })).toMatch(/^Black reveals, white hides, X swaps;/);
+    expect(toolHintText('eraser', { ...mask, maskState: 'inverted' })).toMatch(/^Drag to reveal;/);
+    expect(toolHintText('brush', { ...mask, maskState: 'off' })).toBe('This mask is off: strokes change it, but show only once you enable it.');
+    expect(toolHintText('brush', { ...rasterContext, maskState: 'off' })).toContain('Drag to paint pixels');
+    const adjustment: ToolHintContext = { ...mask, activeLayer: { locked: false, type: 'adjustment' } };
+    expect(toolHintText('brush', adjustment)).toMatch(/^Black hides/);
+    expect(toolHintText('gradient', adjustment)).toMatch(/^Drag from where/);
+    expect(toolHintText('brush', { ...adjustment, editingMask: false })).toBe('Select an unlocked pixel layer to paint.');
+    expect(maskHintState(null)).toBeUndefined();
+    expect(maskHintState({ maskEnabled: true })).toBeUndefined();
+    expect(maskHintState({ maskEnabled: true, maskProperties: { inverted: true } })).toBe('inverted');
+    expect(maskHintState({ maskEnabled: false, maskProperties: { inverted: true } })).toBe('off');
   });
 
   it('states that transform release commits and Undo remains available', () => {
@@ -181,6 +199,8 @@ describe('idle hints fit the status line', () => {
     ['raster', rasterContext],
     ['selection', { ...rasterContext, hasSelection: true }],
     ['mask', { ...rasterContext, editingMask: true }],
+    ['inverted mask', { ...rasterContext, editingMask: true, maskState: 'inverted' }],
+    ['mask off', { ...rasterContext, editingMask: true, maskState: 'off' }],
     ['vector', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } }],
     ['distort', { ...rasterContext, transformMode: 'distort' }],
     ['polygon lasso', { ...rasterContext, lassoMode: 'polygon' }],

@@ -43,7 +43,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { toolTooltipMeta } from '@/lib/shell/toolHints';
+import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
@@ -223,6 +223,7 @@ export function Toolbar() {
     transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
+    maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
