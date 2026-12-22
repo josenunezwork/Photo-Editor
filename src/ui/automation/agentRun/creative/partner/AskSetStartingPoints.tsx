@@ -313,10 +313,14 @@ export function AskSetStartingPoints({
     {lookRowSteps.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
       onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
-
-    {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
-    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
-      {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
-    </div> : null}
   </div>;
+}
+
+/** The shop starters for an empty column, just above the box; each is sent as the box would send its words. */
+export function AskSetStarters({ sendable, renderChip }: Readonly<Pick<AskSetStartingPointsProps, 'sendable' | 'renderChip'>>) {
+  const { projectId, targets } = useAskSetPhotos();
+  const { answer: held } = useHeldPhotoContext(projectId, targets);
+  return sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5 px-3 pb-1.5 pt-2">
+    {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
+  </div> : null;
 }
