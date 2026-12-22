@@ -242,7 +242,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (toolHasFamily(activeTool, 'effect-brush')) {
     if (!canEditRasterLayer(context) || context.editingMask) {
-      return 'Select unlocked raster-layer pixels to use this brush.';
+      return 'Select an unlocked pixel layer to use this brush.';
     }
     return 'Drag to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
   }

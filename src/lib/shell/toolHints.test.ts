@@ -123,7 +123,7 @@ describe('toolHintText', () => {
 
   it('guides effect brushes to raster-layer pixels', () => {
     expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to apply the effect; [/] changes brush size.');
-    expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select unlocked raster-layer pixels to use this brush.');
+    expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to use this brush.');
   });
 
   it('keeps the text tool hint to one clause', () => {

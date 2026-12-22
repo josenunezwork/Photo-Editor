@@ -64,10 +64,10 @@ channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
 A refused paint gesture is silent — there is no error toast. The reason is always visible in two
 places instead: the tool button's tooltip and the Status Bar hint. For Brush, Pencil, and Eraser the
-wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sponge, Blur / Sharpen,
-and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
-unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
-Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
+wording is **"Select an unlocked pixel layer to paint."**; for Dodge / Burn, Sponge, Blur / Sharpen,
+and Smudge it is **"Select an unlocked pixel layer to use this brush."**; Clone says **"Select an
+unlocked pixel layer to clone."**, Healing Brush **"Select an unlocked pixel layer to heal."**, and
+Liquify **"Select an unlocked pixel layer to liquify."** When the tool *is* usable, the same hint
 tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
 paint pixels."**
 
