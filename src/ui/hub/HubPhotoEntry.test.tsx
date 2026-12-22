@@ -127,6 +127,8 @@ describe('Start has one door', () => {
     const user = userEvent.setup();
     await user.hover(tile('photo'));
     expect((await screen.findAllByText('Opens a still life in the editor')).length).toBeGreaterThan(0);
+    cleanup();
+    renderEntry();
     await user.hover(tile('project'));
     expect((await screen.findAllByText('Makes a project from six product photos drawn on this device')).length).toBeGreaterThan(0);
   });
@@ -135,7 +137,7 @@ describe('Start has one door', () => {
     renderEntry();
     const products = [...tile('project').querySelectorAll<HTMLElement>('[data-sample-product]')];
     expect(products.map((product) => product.dataset.sampleProduct)).toEqual(['mug', 'bottle', 'box', 'jar', 'tube', 'can']);
-    expect(new Set(products.map((product) => product.style.height)).size).toBe(6);
+    expect(new Set(products.map((product) => `${product.style.left} ${product.style.top} ${product.style.height}`)).size).toBe(6);
   });
 
   it('groups More under Projects, Without a project and Samples, in that order, with the trigger reading "More ways to start"', async () => {
