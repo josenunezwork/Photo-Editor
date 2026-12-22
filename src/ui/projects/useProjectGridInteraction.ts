@@ -323,6 +323,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (!pane) return undefined;
     const sticky = pane.querySelector(STICKY_HEADER);
     const floating = pane.querySelector(FLOATING_SELECTION);
+    // The hub's notice seat stands over this page, outside it, so it is told where the page starts and what floats at its foot.
+    const chrome = pane.closest<HTMLElement>('.app-chrome');
     const syncScrollPadding = () => {
       const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
       const headerInset = sticky ? Math.max(0, sticky.getBoundingClientRect().bottom - paneTop) : 0;
@@ -332,9 +334,12 @@ export function useProjectGridInteraction(ports: GridPorts) {
         + (Number.parseFloat(getComputedStyle(pane).paddingBottom) || 0) : 0;
       pane.style.setProperty('--project-sticky-h', `${Math.ceil(headerInset)}px`);
       pane.style.setProperty('--project-floating-inset', `${Math.ceil(floatingInset)}px`);
+      chrome?.style.setProperty('--hub-notice-start', `${Math.max(0, Math.round(pane.getBoundingClientRect().left - chrome.getBoundingClientRect().left))}px`);
+      chrome?.style.setProperty('--hub-notice-lift', `${Math.ceil(floatingInset)}px`);
     };
+    const forgetNotices = () => { for (const name of ['--hub-notice-start', '--hub-notice-lift']) chrome?.style.removeProperty(name); };
     syncScrollPadding();
-    if (typeof ResizeObserver === 'undefined') return undefined;
+    if (typeof ResizeObserver === 'undefined') return forgetNotices;
     const observer = new ResizeObserver(() => {
       syncScrollPadding();
       syncViewport();
@@ -342,7 +347,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     observer.observe(pane);
     if (sticky) observer.observe(sticky);
     if (floating) observer.observe(floating);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); forgetNotices(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- measurements read current elements and window state through refs.
   }, [ports.pane, ports.projectId, ports.selectionBarVisible]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow

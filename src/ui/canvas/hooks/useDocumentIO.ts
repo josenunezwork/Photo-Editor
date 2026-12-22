@@ -3177,7 +3177,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     /**
      * Ordinary save refusals leave by this door. The toast is for the canvas;
      * `onRefusal` is for a modal surface sitting above the toast stack (the
-     * dialog overlay is z-50 and the toasts are z-30), so a caller that owns a
+     * dialog overlay is z-dialog and the toasts are z-notice), so a caller that owns a
      * dialog can show the reason this code already computed instead of a
      * generic "not saved" that is sometimes simply untrue.
      */

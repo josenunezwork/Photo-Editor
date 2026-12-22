@@ -387,7 +387,7 @@ const ProjectDetailLazy = retryableSurface(async () =>
  * `ProjectsBrowser` body (card grid, filter, New project, refresh, remote-only
  * "In cloud" cards, and the on-select detail view) lifted out of its old
  * absolutely-positioned overlay: the hub shell now owns the full-bleed layout, the
- * leave affordance, and Esc, so the overlay chrome (inset/z-40 wrapper, close
+ * leave affordance, and Esc, so the overlay chrome (inset/z-cover wrapper, close
  * button, own Esc handler, `#projects-browser` region) is gone. Every
  * `data-project-*` attribute is preserved byte-identical for the e2e contract.
  *

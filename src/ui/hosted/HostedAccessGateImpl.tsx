@@ -844,7 +844,7 @@ function HostedBlockingOverlay({ announcement, children }: { announcement: strin
     <div
       aria-label="Hosted access required"
       aria-modal="true"
-      className="fixed inset-0 z-40 bg-app"
+      className="fixed inset-0 z-cover bg-app"
       onKeyDown={(event) => {
         trapModalTabKey(event, overlayRef.current);
       }}

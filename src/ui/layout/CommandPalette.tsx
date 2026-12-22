@@ -625,7 +625,7 @@ export function CommandPalette({
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           aria-label={ASK_ENTRY_COPY.searchTitle}
-          className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
+          className="fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
           onEscapeKeyDown={(event) => {
             if (event.isComposing || composingRef.current || event.keyCode === 229) {

@@ -1282,9 +1282,12 @@ fixed stacking scale so a new overlay picks its tier deliberately instead of inv
 |---|---|---|
 | Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
 | Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection HUD, contextual suggestion strip |
-| Hub & notification overlays | `z-30` | `ProjectHub` (`absolute inset-0 bg-app`), the notification center, drag-drop and zoom readouts |
-| Full-bleed modal layers | `z-40` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
-| Radix portals | `z-50` | dialogs, dropdowns, tooltips, context menus (rendered in Radix portals) |
+| Pages | `z-page` | `ProjectHub` (`absolute inset-0 bg-app`), the notification bell, drag-drop and zoom readouts |
+| Full-bleed modal layers | `z-cover` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
+| Notices | `z-notice` | the notice seat in `AppShell`, over the hub and Cull |
+| Radix portals | `z-dialog` | dialogs, dropdowns, tooltips, context menus (rendered in Radix portals) |
+
+From `z-page` up the levels are tokens; the whole list is in `docs/DESIGN_SYSTEM.md`, Layers.
 
 `CullMode` sits one tier above `ProjectHub` on purpose: it is a modal place launched *from* the hub and must
 cover it completely.
