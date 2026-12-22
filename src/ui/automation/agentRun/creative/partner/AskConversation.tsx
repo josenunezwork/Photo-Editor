@@ -9,6 +9,7 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { useAskTurnInputsLine } from './askTurnInputs';
+import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
@@ -471,6 +472,17 @@ function AskTurnInputsLine({ inputsKey }: Readonly<{ inputsKey: number | undefin
     : <p data-ask-turn-inputs="true" className="min-w-0 max-w-[85%] break-words px-1 text-right text-[11px] leading-4 text-muted">{line}</p>;
 }
 
+/** Ask's own row between the person's words and the engine's panel: where the request went, and the way to it. */
+function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; reveal: boolean }>) {
+  const show = (button: HTMLButtonElement) => {
+    const turn = button.closest('[data-ask-now]')?.querySelector<HTMLElement>('[data-ask-now-turn="engine"]');
+    turn?.scrollIntoView?.({ block: 'start', behavior: motionStill() ? 'auto' : 'smooth' });
+    turn?.focus({ preventScroll: true });
+  };
+  return <AskReply line={ASK_ENGINE_TURN_COPY.line[on]} reveal={reveal} action={<button type="button" data-ask-engine-route-link="true"
+    className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
+}
+
 export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
@@ -493,7 +505,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // What stands in the reply's seat instead of Ask's own line: a question, the prompt that waits on the person, or a
   // reply a caller supplies. The working line, the outcome and the reply step aside for it.
   const seatTaken = !!question || waiting !== null || (nowReply !== null && nowReply !== undefined) || (nowTurn !== null && nowTurn !== undefined);
-  const engineTurnRow = nowTurn !== null && nowTurn !== undefined ? <li data-ask-now-turn="engine" className="min-w-0">{nowTurn}</li> : null;
+  const engineTurnRow = nowTurn !== null && nowTurn !== undefined ? <li data-ask-now-turn="engine" tabIndex={-1} className="focus-ring min-w-0 rounded">{nowTurn}</li> : null;
   // The working line hands off to the reply in place: for one swap it stays over its place, fading, while the reply
   // or outcome is said underneath. Not under reduced motion or without Web Animations (nothing would fade).
   const workingNow = working && !seatTaken ? working : null;
@@ -526,6 +538,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
   const latestRequestId = latestRequestAt >= 0 ? listed[latestRequestAt]!.id : null;
+  // While the engine's panel holds the reply's seat, the row above it says the request went there. Once the panel closes
+  // the turn's own reply says so in the usual place.
+  const engineRoute = engineTurnRow !== null && latestRequestId === latestMessage?.id && listed[listed.length - 1]?.id === latestRequestId ? latestMessage?.engine ?? null : null;
   const latestDiscarded = latestRequestAt >= 0 && listed[latestRequestAt]!.discarded === true;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   // The record: every turn before the latest request, one line each. The turn in progress: the latest request and
@@ -622,7 +637,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : hasLaterOutcome && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
-    </li>; })}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
+    </li>; })}{engineRoute && latestRequestId ? <li data-ask-engine-route={engineRoute.on} className="min-w-0"><AskEngineTurnRoute on={engineRoute.on} reveal={!mountedRows.current.has(latestRequestId)} /></li> : null}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
       {questionActions}

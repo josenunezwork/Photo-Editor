@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
@@ -10,14 +10,17 @@ import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImag
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { ASK_ENGINE_TURN_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineTurnCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
+import { resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { noteAskTurnRun, resetAskTurnInputsForTests } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
@@ -615,5 +618,104 @@ describe('Connect Image Engine is the person\'s own click (round 5)', () => {
     await connectWithWords(true);
     expect(handOffs()).toEqual(unpaused);
     expect(pausedBlock()).toBeNull();
+    // The words are a turn now, so they are not also waiting in the box.
+    expect(document.querySelector('[data-ask-turn-bubble]')?.textContent).toBe('Put it on a beach');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  });
+});
+
+describe('a request the engine takes is a turn in the thread', () => {
+  const latestTurn = () => [...document.querySelectorAll<HTMLElement>('[data-ask-now] [data-ask-request]')].at(-1);
+  const said = (turn: Element | undefined) => turn?.querySelector('[data-ask-turn-bubble], [data-ask-turn-pill]')?.textContent;
+  const replies = () => [...document.querySelectorAll('[data-ask-reply]')].map(reply => reply.textContent);
+  /** The panel's code loads on the first open, which takes its own time when this block runs alone. */
+  const panelOpen = () => waitFor(() => expect(document.querySelector('[data-ask-now-turn="engine"]')).not.toBeNull(), { timeout: 30_000 });
+  const beach: Family = { name: 'beach', engine: 'remembered', words: ['Put it on a beach'] };
+
+  for (const family of [...FAMILIES.filter(each => !each.viaAsk),
+    { name: 'named engine', engine: 'remembered', words: ['Use the image engine to add a hat'] } as Family]) {
+    it(`${family.name}: the person's words, then one line that names the route and leads to the engine's turn`, { timeout: 60_000 }, async () => {
+      await run(family, false);
+      await panelOpen();
+      expect(handOffs()).toHaveLength(1);
+      expect(said(latestTurn())).toBe(family.words.at(-1));
+      expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
+      const engineTurn = document.querySelector<HTMLElement>('[data-ask-now-turn="engine"]')!;
+      // Words, route, engine: in that order.
+      const route = document.querySelector('[data-ask-engine-route="engine"]')!;
+      expect(route.previousElementSibling).toBe(latestTurn());
+      expect(route.nextElementSibling).toBe(engineTurn);
+      fireEvent.click(within(route as HTMLElement).getByRole('button', { name: ASK_ENGINE_TURN_COPY.showName.engine }));
+      expect(document.activeElement).toBe(engineTurn);
+      // Nothing claims that the photo stayed here.
+      expect(document.querySelector('[data-ask-turn-route="true"]')).toBeNull();
+    });
+  }
+
+  it('a larger copy made here says so, and never names the engine', async () => {
+    await run({ name: 'upscale', engine: 'remembered', words: ['Upscale to 2x'] }, false);
+    await panelOpen();
+    expect(handOffs()).toEqual(['open:Upscale to 2x:local-upscale']);
+    expect(said(latestTurn())).toBe('Upscale to 2x');
+    expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.device]);
+  });
+
+  it('a request Ask answered first keeps its one bubble and gains the route line', async () => {
+    await run(FAMILIES.find(family => family.name === 'auto-open')!, false);
+    await panelOpen();
+    expect(handOffs()).toHaveLength(1);
+    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].filter(bubble => bubble.textContent === 'Put it on a beach')).toHaveLength(1);
+    expect(document.querySelector('[data-ask-engine-route="engine"]')?.previousElementSibling).toBe(latestTurn());
+  });
+
+  it('a paused request is in the thread too, once, and Send Again adds no second turn', async () => {
+    await run(beach, true);
+    await settle(20);
+    expect(said(latestTurn())).toBe('Put it on a beach');
+    expect(pausedBlock()).not.toBeNull();
+    act(() => { engineFailFastGuard.clear(); });
+    await settle();
+    fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
+    await settle(20);
+    expect(document.querySelectorAll('[data-ask-turn-bubble]')).toHaveLength(1);
+    expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
+  });
+
+  it('a request handed over from another surface is a turn', async () => {
+    await run({ ...beach, words: [] }, false);
+    act(() => { publishAskWorkspaceDraft('Add a hat', 'engine', useEditorStore.getState().document!.id); });
+    await settle(20);
+    expect(handOffs()).toEqual(['open:Add a hat']);
+    expect(said(latestTurn())).toBe('Add a hat');
+    expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
+  });
+
+  it('a picked engine idea is a turn drawn as that chip', async () => {
+    effects.connection = { phase: 'connected', worker: { ...status, imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' } }, needsReconnect: false };
+    await run({ ...beach, words: [] }, false);
+    generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 2_000_000 });
+    await settle();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'shadow' } });
+    await settle();
+    const row = document.querySelector<HTMLButtonElement>('[data-ask-job-row="shadow"]')!;
+    fireEvent.click(row);
+    await settle(20);
+    expect(handOffs()).toHaveLength(1);
+    expect(latestTurn()?.querySelector('[data-ask-turn-pill]')).not.toBeNull();
+    expect(row.textContent).toContain(said(latestTurn()));
+    expect(replies()).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
+  });
+
+  it('names the added image under the words only once a receipt proves it went', async () => {
+    await run({ ...beach, words: [] }, false);
+    const documentId = useEditorStore.getState().document!.id;
+    act(() => stageAskReference(documentId, { file: new File(['x'], 'logo.png', { type: 'image/png' }), name: 'logo.png', width: 4, height: 4 }));
+    await sendWords('Put it on a beach');
+    await settle(20);
+    expect(said(latestTurn())).toBe('Put it on a beach');
+    expect(document.querySelector('[data-ask-turn-inputs]')).toBeNull();
+    act(() => noteAskTurnRun(documentId, 'Put it on a beach', { image: 'sent' }));
+    expect(latestTurn()!.querySelector('[data-ask-turn-inputs]')?.textContent).toBe('Image: logo.png');
+    act(() => { resetAskReferenceAttachmentState(); resetAskTurnInputsForTests(); });
   });
 });

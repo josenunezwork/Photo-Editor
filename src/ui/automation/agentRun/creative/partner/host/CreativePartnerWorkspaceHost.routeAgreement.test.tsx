@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { ASK_ENGINE_TURN_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineTurnCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
@@ -283,7 +284,8 @@ describe('Ask route for a compound perspective request', () => {
     await press();
     expect(effects.dispatch).not.toHaveBeenCalled();
     expect(effects.capture).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-ask-reply]')).toBeNull();
+    // Ask's session never answers it: the one reply names the route.
+    expect([...document.querySelectorAll('[data-ask-reply]')].map(reply => reply.textContent)).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
   });
   // A plain perspective request (not compound) keeps its own step; the label is unchanged for it.
   it('leaves a plain perspective request on this device', async () => {

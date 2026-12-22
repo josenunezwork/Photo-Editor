@@ -41,6 +41,12 @@ export interface AskMessage {
   readonly label?: string;
   /** This page's record of the area and image the request carried (`askTurnInputs`). The stored thread never keeps it. */
   readonly inputsKey?: number;
+  /**
+   * This turn's words were handed to the engine's panel: `on` is where the panel runs them. `routed`: the host sent them
+   * straight there, so Ask's session never answered and nothing it holds (a refusal, a draft, a Keep) is this turn's
+   * answer. In memory only; the stored thread keeps the turn's words and reply, never this.
+   */
+  readonly engine?: Readonly<{ on: 'engine' | 'device'; routed: boolean }>;
   /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
   readonly replaced?: boolean;
 }
@@ -314,4 +320,4 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
-  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
