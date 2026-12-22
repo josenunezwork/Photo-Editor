@@ -3,6 +3,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { layerSourceSize, type Layer, type LayerStyle } from '@/model/Layer';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { RgbaColor } from '@/lib/color/color';
+import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OP_DEFINITIONS } from '@/engine/ops/registry';
 import { opSpatialPadPx } from '@/engine/ops/opSpatialClass';
 
@@ -564,7 +565,8 @@ export function inspectPixelProvenance(
           }
         : null,
     };
-  } catch {
+  } catch (error) {
+    recordDiagnostic({ kind: 'error', message: String(error) });
     return {
       status: 'error',
       message: 'This pixel could not be inspected. Your photo is unchanged. Try another point.',

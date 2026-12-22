@@ -35,6 +35,7 @@ import {
   recoverySavepointCovers,
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
+import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
@@ -4763,6 +4764,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       try {
         await replaceLayerContents(first);
       } catch (error) {
+        // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
+        if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
         showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
       }
       return;

@@ -6,6 +6,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentIO } from './useDocumentIO';
+import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
@@ -177,7 +178,9 @@ describe('Replace Contents on a layered scene', () => {
     const { result, showToast } = setup();
     const file = new File(['image'], 'new.png', { type: 'image/png' });
     const publish = vi.spyOn(useEditorStore.getState(), 'commitCompletedDocumentResourceCommand').mockImplementationOnce(() => { throw new Error('publication refused'); });
+    clearDiagnostics();
     try { await result.current.openPickedFiles([file], 'replace-contents'); } finally { publish.mockRestore(); }
+    expect(getDiagnostics()).toContainEqual(expect.objectContaining({ kind: 'error', errorFamily: 'Error' }));
     expect(showToast).toHaveBeenCalledExactlyOnceWith(REPLACE_CONTENTS_COPY.failed('new.png'), 'error');
   });
 
