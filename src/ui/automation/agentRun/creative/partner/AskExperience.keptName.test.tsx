@@ -70,6 +70,26 @@ describe('the kept line names the change this Keep made', () => {
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('More contrast +10%');
   });
 
+  it('less of a change that was kept is named as less, with the value it leaves', async () => {
+    let view = await draftOf([{ ...contrast, contrastPermille: 180 } as typeof contrast], 'More contrast, +18 %', 10);
+    const onKeep = keepFor(() => view);
+    let messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'more contrast', requestOrdinal: 1, reply: 'More contrast, +18 %', replyDrafted: true, unkept: true }];
+    const props = (keptUndo: AskExperienceProps['keptUndo'] = null): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
+      onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep, presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
+      onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, photo: ports(), keptUndo });
+    const rendered = render(<AskExperience {...props()} />);
+    await act(async () => { fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!); });
+    const keptUndo = { available: true, onUndo: vi.fn() };
+    view = committed(view);
+    messages = [{ ...messages[0]!, unkept: false }, { id: 'm2', role: 'user', text: 'a bit less contrast', requestOrdinal: 2, reply: 'A bit less contrast', replyDrafted: true, unkept: true }];
+    rendered.rerender(<AskExperience {...props(keptUndo)} />);
+    view = await draftOf([{ ...contrast, contrastPermille: 90 } as typeof contrast], 'A bit less contrast', 20);
+    rendered.rerender(<AskExperience {...props(keptUndo)} />);
+    view = committed(view);
+    rendered.rerender(<AskExperience {...props(keptUndo)} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Less contrast +9%');
+  });
+
   it('a Keep that Keep again put back, made by another route than this Keep, still has a name on its kept line', async () => {
     let view = await draftOf([warm], 'Warmer, +23 %', 10);
     const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23 %', replyDrafted: true }];

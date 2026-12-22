@@ -905,8 +905,9 @@ export function AskExperience(props: AskExperienceProps) {
   // back by its Undo), the bar leaves its operations out of the name and the count.
   const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
     ? unchangedKeptOperations(lastKept.current.operations, view.currentDraft.graph) : null;
-  const draftGraph = view.currentDraft && keptOperations && lastKept.current
-    ? graphSinceKeep(lastKept.current.operations, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
+  const keptBefore = keptOperations ? lastKept.current?.operations ?? null : null;
+  const draftGraph = view.currentDraft && keptBefore
+    ? graphSinceKeep(keptBefore, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
   // Once committed, the Keep holds the name it was kept under: read again here, the kept graph is no longer told apart
   // from the earlier Keep it was built on, and its largest value would name this one.
   if (view.currentDraft !== null && draftGraph !== null && !(view.publication === 'committed' && keptSummary.current !== null)) {
@@ -919,7 +920,7 @@ export function AskExperience(props: AskExperienceProps) {
     const ownSummary = keptOperations ? describeCreativeAssignmentGraphSummaryV1(ownGraph, { maxItems: 4, capitalise: true }) : graphSummary;
     keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
       ? stripDraftBarTrailingPeriod(draftName.current) : ownSummary ?? draftName.current;
-    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph);
+    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph, keptBefore);
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -1938,7 +1939,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
