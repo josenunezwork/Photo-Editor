@@ -1130,6 +1130,9 @@ describe('paint controls', () => {
     renderReadyBar('liquify');
     expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
     expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
+    // The slider's visible word is the one its accessible name and tooltip use.
+    expect(screen.getByText('Strength')).toBeTruthy();
+    expect(screen.queryByText('Force')).toBeNull();
     cleanup();
 
     renderReadyBar('shape');
@@ -2552,6 +2555,17 @@ it('offers Custom in the crop Ratio list, which shows it and opens the two side 
 });
 
 describe('options bar copy reads as plain words', () => {
+  it('says what Alt does to each Liquify mode that has an opposite, in the platform\'s key name', () => {
+    const tips = (platform: string) => Object.fromEntries(toolOptionsBarCopy.liquifyModes(platform).map((mode) => [mode.value, mode.tooltip]));
+    expect(tips('MacIntel')).toEqual({
+      push: 'Push pixels along the drag',
+      grow: 'Swell pixels out from the brush center; hold Option to shrink',
+      shrink: 'Pinch pixels in to the brush center; hold Option to grow',
+      twirl: 'Turn pixels counterclockwise; hold Option to turn clockwise',
+    });
+    expect(tips('Win32').grow).toContain('hold Alt');
+  });
+
   const SINGLE_PHRASE_TOOLTIPS = [
     toolOptionsBarCopy.blurSharpenRateTooltip,
     toolOptionsBarCopy.smudgeRateTooltip,

@@ -264,7 +264,7 @@ Inventory updates preserve result identity; a disappearing result requires a del
   returns to Hub. Finish composition before choosing or closing; source/context retirement ends
   close admission while keeping earlier results available for dismissal.
 - **Photographic Merge…** reviews all selected members, with named eligibility reasons and paged
-  membership. **Create Result**, **Close** and **Review Current Selection** are explicit controls;
+  membership. **Merge**, **Close** and **Review Current Selection** are explicit controls;
   an unavailable or stale decision does not dispatch from a later loading completion.
 - **Use Settings From…** labels source positions and presents **Current / Source / Result** values
   with individual Reuse checkboxes. Composition and an unfinished search own Escape before dialog

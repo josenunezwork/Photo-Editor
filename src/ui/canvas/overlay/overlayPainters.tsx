@@ -16,6 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
+import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
@@ -44,6 +45,49 @@ export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 export interface OverlayPolyline {
   points: readonly LocalPoint[];
   closed: boolean;
+}
+
+/** Below this ring radius the four marks would touch, so the ring stays plain. */
+const LIQUIFY_MARK_MIN_RADIUS = 14;
+const LIQUIFY_MARK_ARM = 4;
+
+/**
+ * Four small chevrons on the Liquify ring at the compass points: outward for
+ * Grow, inward for Shrink, along the ring for Twirl. Screen y points down, so a
+ * counterclockwise tangent at angle t is (sin t, -cos t).
+ */
+export function drawLiquifyRingMarks(
+  context: CanvasRenderingContext2D,
+  center: LocalPoint,
+  radius: number,
+  mark: LiquifyRingMark,
+): void {
+  if (mark === 'none' || radius < LIQUIFY_MARK_MIN_RADIUS) return;
+  context.setLineDash([]);
+  context.beginPath();
+  for (let quarter = 0; quarter < 4; quarter += 1) {
+    const outX = Math.round(Math.cos(quarter * Math.PI / 2));
+    const outY = Math.round(Math.sin(quarter * Math.PI / 2));
+    const radial = mark === 'out' ? 1 : mark === 'in' ? -1 : 0;
+    const turn = mark === 'counterclockwise' ? 1 : mark === 'clockwise' ? -1 : 0;
+    const dirX = outX * radial + outY * turn;
+    const dirY = outY * radial - outX * turn;
+    // Radial marks sit just off the ring, on the side the pixels move to; turning marks ride on it.
+    const tipDistance = radius + radial * (LIQUIFY_MARK_ARM + 3);
+    const tipX = center.x + outX * tipDistance;
+    const tipY = center.y + outY * tipDistance;
+    context.moveTo(tipX - (dirX - dirY) * LIQUIFY_MARK_ARM, tipY - (dirY + dirX) * LIQUIFY_MARK_ARM);
+    context.lineTo(tipX, tipY);
+    context.lineTo(tipX - (dirX + dirY) * LIQUIFY_MARK_ARM, tipY - (dirY - dirX) * LIQUIFY_MARK_ARM);
+  }
+  // The ring's own two inks, so the marks read on a light photo and a dark one.
+  context.strokeStyle = 'rgba(0,0,0,0.7)';
+  context.lineWidth = 3;
+  context.stroke();
+  context.strokeStyle = 'rgba(236,236,240,0.95)';
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.lineWidth = 1;
 }
 
 export function strokeDocumentPolylines(

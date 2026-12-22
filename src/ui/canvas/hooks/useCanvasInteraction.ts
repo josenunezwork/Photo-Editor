@@ -2396,6 +2396,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const {
     brushCursorRef,
     pressBlockedRef,
+    altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -3813,6 +3814,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
+  altHeldRef.current = modifierKeys.altKey;
   const pressBlockReadoutRef = useRef<HTMLDivElement | null>(null);
   /** Moves the readout with the pointer by transform only; null hides it. */
   const placePressBlockReadout = useCallback((point: LocalPoint | null) => {

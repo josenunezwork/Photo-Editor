@@ -181,6 +181,13 @@ export const toolOptionsBarCopy = {
     { value: 'saturate', label: 'Saturate', tooltip: 'Add color' },
     { value: 'desaturate', label: 'Desaturate', tooltip: 'Remove color' },
   ],
+  /** Alt is read at the press (`liquifyStrokeOptions`), so each mode that has an opposite names it here. */
+  liquifyModes: (platform?: string) => [
+    { value: 'push', label: 'Push', tooltip: 'Push pixels along the drag' },
+    { value: 'grow', label: 'Grow', tooltip: `Swell pixels out from the brush center; hold ${altModifierWord(platform)} to shrink` },
+    { value: 'shrink', label: 'Shrink', tooltip: `Pinch pixels in to the brush center; hold ${altModifierWord(platform)} to grow` },
+    { value: 'twirl', label: 'Twirl', tooltip: `Turn pixels counterclockwise; hold ${altModifierWord(platform)} to turn clockwise` },
+  ],
   /** Holds the Hardness slot while an image tip is chosen. */
   tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
   pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',

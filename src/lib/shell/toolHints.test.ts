@@ -138,6 +138,11 @@ describe('toolHintText', () => {
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to use this brush.');
   });
 
+  it('tells Liquify how to cancel, reverse and resize, with the platform\'s key name', () => {
+    expect(toolHintText('liquify', rasterContext, 'Win32')).toBe('Drag to warp, Esc cancels; Alt reverses Grow, Shrink and Twirl; [/] changes size.');
+    expect(toolHintText('liquify', rasterContext, 'MacIntel')).toContain('Option reverses');
+  });
+
   it('keeps the text tool hint to one clause', () => {
     expect(toolHintText('text', rasterContext)).toBe('Click to add text, or drag a box for it. Click existing text to edit it.');
   });

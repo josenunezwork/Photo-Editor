@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { LayerPhotographicMergeWorkspace, type LayerPhotographicMergeWorkspaceProps } from './LayerPhotographicMergeWorkspace';
 import type { LayerPhotographicMergeReview, PhotographicMergeMember } from './layerPhotographicMergeReviewModel';
+import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
 
 afterEach(() => { cleanup(); useEditorStore.setState({ layerThumbnails: {} }); });
@@ -37,7 +38,7 @@ describe('Photographic Merge review', () => {
     expect(fusion.getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(fusion, { key: 'ArrowRight' });
     expect(within(group).getByRole('radio', { name: new RegExp(COPY.kinds['focus-stack']) }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText(COPY.name('Focus Stack'))).toBeTruthy();
+    expect(screen.getByText(COPY.name('Focus Stack', 'top path'))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.create }));
     expect(onApply).toHaveBeenCalledWith('focus-stack');
   });
@@ -64,16 +65,33 @@ describe('Photographic Merge review', () => {
     expect(screen.getByRole('status').textContent).toBe(COPY.blocked);
     const row = screen.getByText(COPY.blockedRow('top path', COPY.hidden));
     expect(row.closest('details')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.create }));
+    expect(screen.getByRole('list', { name: COPY.toFix })).toBeTruthy();
+    // Nothing is promised while the merge is blocked.
+    expect(screen.queryByText(COPY.placement)).toBeNull();
+    expect(screen.queryByText(COPY.name('HDR Merge', 'top path'))).toBeNull();
+    const merge = screen.getByRole('button', { name: COPY.create });
+    expect(document.getElementById(merge.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.blocked);
+    fireEvent.click(merge);
     expect(onApply).not.toHaveBeenCalled();
   });
 
-  it('moves the explanations behind Details and keeps them reachable', () => {
+  it('says where the layer goes, naming a group only when there is one', () => {
     open();
+    expect(screen.queryByText(COPY.parent(COPY.root))).toBeNull();
+    cleanup();
+    open({ review: review({ proposals: { 'exposure-fusion': { ...proposal, parent: 'Set' }, 'focus-stack': proposal } }) });
+    expect(screen.getByText(COPY.parent('Set'))).toBeTruthy();
+  });
+
+  it('moves the explanations behind Details and keeps them reachable', () => {
+    open({ review: review({ members: [member('bottom', { effectCount: 2 }), member('top', { inputIndex: 2 })] }) });
     const hidden = closedDetailsText();
-    for (const line of [COPY.complete, COPY.behavior, COPY.fidelity, COPY.memoryCaveat, COPY.memory(9600, 50000, 1e9, 2e9), COPY.effects(0)]) {
+    for (const line of [COPY.complete, COPY.behavior, COPY.fidelity, COPY.memoryCaveat, COPY.memory(9600, 50000, 1e9, 2e9), COPY.effects(2)]) {
       expect(hidden).toContain(line);
     }
+    // A layer with none says nothing about them.
+    expect(hidden).not.toContain(COPY.effects(0));
+    expect(hidden).not.toContain(COPY.styles(0));
     expect(screen.getByText(COPY.sources).closest('details')).toBeNull();
   });
 
@@ -82,8 +100,41 @@ describe('Photographic Merge review', () => {
     const focus = screen.getByRole('radio', { name: new RegExp(COPY.kinds['focus-stack']) });
     fireEvent.click(focus);
     expect(focus.getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(screen.getByRole('button', { name: COPY.create }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.creating }));
     expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('says nothing until there is something to say, then names the state in its own tone', () => {
+    const tone = () => screen.getByRole('status').parentElement!.className;
+    const props = { bindContent: () => {}, documentName: 'scene', onApply: vi.fn(), onClose: () => {}, onPresent: () => true, onRefresh: () => {}, review: review() };
+    const { rerender } = render(<LayerPhotographicMergeWorkspace {...props} message="" phase="ready" />);
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(tone()).toBe('sr-only');
+    rerender(<LayerPhotographicMergeWorkspace {...props} message={WORKFLOW.busy} phase="running" />);
+    expect(tone()).toContain('bg-control-fill');
+    expect(document.querySelector('[data-busy-mark]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.creating }).getAttribute('aria-disabled')).toBe('true');
+    rerender(<LayerPhotographicMergeWorkspace {...props} message={WORKFLOW.confirmed('HDR Merge', 2)} phase="confirmed" />);
+    expect(tone()).toContain('bg-success-surface');
+  });
+
+  it('leaves one next step after each outcome and moves focus to it', () => {
+    const footer = () => screen.getAllByRole('button').filter((button) => button.closest('[data-layer-photographic-merge-dialog]') && button.getAttribute('aria-label') === null)
+      .map((button) => button.textContent);
+    const props = { bindContent: () => {}, documentName: 'scene', message: 'outcome', onApply: vi.fn(), onClose: () => {}, onPresent: () => true, onRefresh: () => {}, review: review() };
+    for (const [phase, buttons, focused] of [
+      ['confirmed', [WORKFLOW.done], WORKFLOW.done],
+      ['retired', [WORKFLOW.close, WORKFLOW.fresh], WORKFLOW.fresh],
+      ['refused', [WORKFLOW.close, WORKFLOW.fresh], WORKFLOW.fresh],
+      ['unconfirmed', [WORKFLOW.close], WORKFLOW.close],
+    ] as const) {
+      const { rerender, unmount } = render(<LayerPhotographicMergeWorkspace {...props} phase="running" />);
+      screen.getByRole('button', { name: COPY.creating }).focus();
+      rerender(<LayerPhotographicMergeWorkspace {...props} phase={phase} />);
+      expect(footer()).toEqual(buttons);
+      expect(document.activeElement?.textContent).toBe(focused);
+      unmount();
+    }
   });
 
   it('keeps the close tooltip quiet on open so the first Escape closes the dialog', async () => {

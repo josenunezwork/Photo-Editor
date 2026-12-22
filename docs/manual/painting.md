@@ -143,7 +143,7 @@ status bar says how to open, paste or create a document.
 Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
 when space is tight, then returning to the bar when space is available):
 
-- **Sliders** (labelled `Size`, `Hard`, `Opacity`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Force`,
+- **Sliders** (labelled `Size`, `Hard`, `Opacity`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Strength`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
 - **Compact numbers** (labelled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
@@ -203,7 +203,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Sponge mode, rate | Saturate, 50 | — / 0–100 |
 | Blur / Sharpen mode, rate | Blur, 50 | — / 0–100 |
 | Smudge rate | 50 | 0–100 |
-| Liquify mode, size, force | Push, 120 px, 50 | — / 10–512 / 1–100 |
+| Liquify mode, size, strength | Push, 120 px, 50 | — / 10–512 / 1–100 |
 | Bucket `Thr` (threshold) | 15 | 0–255 |
 | Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
 | Bucket scope / connectivity | Touching, Edges | — |
@@ -582,23 +582,23 @@ not compound.
 
 ## Liquify
 
-Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp pixels; choose Push, Grow,
-Shrink, or Twirl and adjust size and strength."*
+Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp, Esc cancels;
+Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 
-- **Push** — *Push pixels the way you drag.*
-- **Grow** — *Swell what is under the brush.*
-- **Shrink** — *Pinch what is under the brush.*
-- **Twirl** — *Swirl what is under the brush.*
+- **Push** — pushes pixels along the drag.
+- **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
+- **Shrink** — pinches pixels in to the brush center. Hold Alt to grow.
+- **Twirl** — turns pixels counterclockwise. Hold Alt to turn clockwise.
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
-- **Force** (1–100, default 50) — *How strongly each pass warps the pixels.*
+- **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 
 Liquify accumulates a displacement field on a coarse grid (capped at 512 on the long edge) that the
 GPU samples back at full resolution, so the cost does not grow with document size. It uses its own
 Size — the Brush's Size slider does not affect it — and it draws the brush ring with no inner falloff
-ring.
+ring. Small arrows on the ring show which way a press moves pixels: out for Grow, in for Shrink, round
+for Twirl. Holding Alt turns them.
 
-The guide pill reads, for example, `Liquify · Push · size 120 · force 50%`, and its tooltip states the
-rule that matters: **the whole drag is one undo step**. It commits as **Liquify**.
+**The whole drag is one undo step**, recorded as **Liquify**. Esc during a drag puts the pixels back.
 
 ---
 
