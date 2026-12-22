@@ -55,7 +55,7 @@ describe('automatic verification workflows', () => {
   it('preserves full nightly unit coverage and Chromium provisioning for browser-backed units', () => {
     expect(nightly.on).toHaveProperty('schedule');
     expect(nightly.on).toHaveProperty('workflow_dispatch');
-    expect(Object.keys(nightly.jobs).sort()).toEqual(['artifacts', 'unit-coverage']);
+    expect(Object.keys(nightly.jobs).sort()).toEqual(['agentic-artifact', 'artifacts', 'unit-coverage']);
     for (const [job, command] of [
       [ci.jobs.unit, 'npm run test:ci -- --shard=${{ matrix.shard }}/8'],
       [nightly.jobs['unit-coverage'], 'npm run test:coverage:ci'],

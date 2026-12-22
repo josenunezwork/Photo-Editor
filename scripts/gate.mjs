@@ -5,6 +5,7 @@ import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
 import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, durationLines, retainUnitDurations } from './gate-unit-shards.mjs';
 import { matchingContractTests } from './gate/contractLinks.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
+import { viteBin } from './gate/build.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 import { dirname, resolve, relative } from 'node:path';
@@ -696,6 +697,33 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
   ] };
 }
 
+/** Paths whose change can move a module between the Ask and image-engine chunks: their sources and the chunk policy. */
+export const AGENTIC_TRIGGER_PATHS = [
+  'src/ui/automation/agentRun/', 'src/ui/canvas/agent/', 'src/lib/automation/agent/', 'src/lib/automation/generalImage/',
+  'src/automationRuntime/', 'vite.config.ts', 'scripts/chunk-policy', 'scripts/check-chunk-evaluation',
+];
+const AGENTIC_DIST = '.tmp/gate-agentic';
+
+/** The agentic build (the desktop app's) and its static import-cycle check. The web build's checks say nothing about it:
+ * the image engine is compiled out of the web build, so a cycle through it closes only here (Ask could not open in it,
+ * 2026-12-22). A scoped landing runs both steps when a source or the chunk policy above changed; `--full` always does.
+ * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
+ * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
+ * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
+ */
+export function agenticSteps(options, changed, root = ROOT) {
+  if (options.only) return { lines: [], steps: [] };
+  const trigger = changed?.find(file => !INFRASTRUCTURE_TEST_FILE.test(file) && AGENTIC_TRIGGER_PATHS.some(path => matches(file, path)));
+  const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
+  if (!reason) return { lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] };
+  // Vite runs vite.config.ts's closing hook in the check too, so both steps name the same folder and mode.
+  const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
+  return { lines: [`SELECT agentic: ${reason}`], steps: [
+    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
+    { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
+  ] };
+}
+
 /** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
  * @param {import('./gate.mjs').GateStep} step @param {number} code @param {string} output
  */
@@ -1060,6 +1088,8 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of scriptPlan.lines) console.log(line);
   const desktop = desktopSteps(options, changed);
   for (const line of desktop.lines) console.log(line);
+  const agentic = agenticSteps(options, changed);
+  for (const line of agentic.lines) console.log(line);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1179,7 +1209,7 @@ export async function main(argv = process.argv.slice(2)) {
   let rest;
   if (overlapDiscovery) {
     const artifacts = buildChecks(true, []);
-    const initial = [...checks, ...artifacts, ...desktop.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const initial = [...checks, ...artifacts, ...desktop.steps, ...agentic.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
     const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
@@ -1194,6 +1224,7 @@ export async function main(argv = process.argv.slice(2)) {
       ...ordered,
       ...unitSteps.filter(step => !step.browser),
       ...artifacts,
+      ...agentic.steps,
       ...unitSteps.filter(step => step.browser),
     ].map(step => ({ ...step, overlapGroup: 'landing' }));
     rest = stopsEarly && discoveryFailures.length ? { results: [], skipped: [] }
