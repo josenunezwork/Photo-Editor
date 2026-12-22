@@ -770,8 +770,8 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
 
 it('places secondary look actions in the row More menu in order, omits inapplicable items, and exports kept photos', async () => {
   const { ids, method, project } = await catalogue();
-  const coverageModule = await import('@/lib/automation/project/jobs/projectMethodCoverage');
-  const readKept = vi.spyOn(coverageModule, 'readProjectMethodKeptPhotoIds').mockResolvedValue(ids.slice(0, 2));
+  const keptReads = await import('@/lib/automation/project/jobs/projectMethodKeptReads');
+  const readKept = vi.spyOn(keptReads, 'readProjectMethodKeptPhotoIds').mockResolvedValue(ids.slice(0, 2));
   const onExportKept = vi.fn();
   const user = userEvent.setup();
   const first = mount({ project, selectedIds: [], onExportKept });

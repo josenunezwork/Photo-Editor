@@ -1,4 +1,5 @@
-import { hashDistance, measurePhoto, type MeasurementPixels } from '@/lib/library/photoMeasurements';
+import { measurePhoto, type MeasurementPixels } from '@/lib/library/photoMeasurements';
+import { hashDistance } from '@/lib/library/photoHashDistance';
 
 export const SIGNATURE_INPUT_EDGE = 128;
 const SIGNATURE_EDGE = SIGNATURE_INPUT_EDGE / 2;

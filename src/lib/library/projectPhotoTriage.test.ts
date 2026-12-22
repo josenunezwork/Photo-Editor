@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PhotoMeasurements } from './photoMeasurements';
-import { parsePhotoTriageRequest, PHOTO_TRIAGE_COPY, triageProjectPhotos, type MeasuredProjectPhoto } from './projectPhotoTriage';
+import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type MeasuredProjectPhoto } from './projectPhotoTriage';
+import { parsePhotoTriageRequest } from './photoTriageRequest';
 
 const evidence = (patch: Partial<PhotoMeasurements> = {}): PhotoMeasurements => ({ version: 1, width: 768, height: 512, sharpness: 200,
   sharpnessRegion: 'centre-weighted', exposure: { mean: 0.5, median: 0.5, shadowsClipped: 0, highlightsClipped: 0 }, noise: 0,

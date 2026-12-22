@@ -575,7 +575,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
-  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
+  { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
@@ -1232,6 +1234,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   // w-precachetrim: read only by the refinement preview above; unpinned it was its own install-precached chunk.
   { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/edgeRefinementMask.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
@@ -1554,6 +1557,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-context-return-entry', match: 'exact', path: 'src/ui/projects/projectContextReturnMountLazyEntry.ts' },
   // Revert to Saved runs only when asked, through one `import()` whose failure says the document was not reverted.
   { chunk: 'menu-rare-revert', match: 'exact', path: 'src/ui/canvas/hooks/revertToSaved.ts' },
+  // Kept-look reads for the look dialogs, the duplicate scan and Ask; opening a project reads only coverage.
+  { chunk: 'menu-rare-kept-look-reads', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeptReads.ts' },
+  // Reads a finished export back for the record and Ask's export; both are on-demand.
+  { chunk: 'menu-rare-export-pixels', match: 'exact', path: 'src/engine/readExportBitmapPixels.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/recipe/projectLookRuntime.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/photoTriageRequest.ts' },
   // Watch Folder and Schedule exist only in the desktop app, whose files are always on disk: an installed web copy
   // would precache them for nothing.
   ...([
@@ -1996,8 +2005,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
-  // Both execution and Review read these messages during initialization, even when opened in either order.
-  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
+  // Both execution and Review read these messages during initialization, even when opened in either order: a leaf of
+  // their own, on demand, because nothing installed says them.
+  { chunk: 'menu-rare-method-copy', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStaleResult.ts' },
   // Pure source-digest manifest read by `methodLocalCompatibility.ts` to verify capability runtime freshness without loading the sandbox.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },

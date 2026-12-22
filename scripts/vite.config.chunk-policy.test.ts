@@ -435,7 +435,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       }
       for (const file of ['projectMethodCopy', 'projectMethodStaleResult']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
-          .toBe('project-method-catalog');
+          .toBe(file === 'projectMethodCopy' ? 'menu-rare-method-copy' : 'project-method-catalog');
       }
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts', mode))
         .toBe('project-method-catalog');
@@ -1915,6 +1915,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/edgeRefinementMask.ts' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },

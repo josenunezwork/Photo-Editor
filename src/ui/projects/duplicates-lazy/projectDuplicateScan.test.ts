@@ -46,8 +46,8 @@ vi.mock('@/lib/library/projectDocuments', async importOriginal => {
   };
 });
 
-vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodCoverage')>();
+vi.mock('@/lib/automation/project/jobs/projectMethodKeptReads', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeptReads')>();
   return {
     ...actual,
     readProjectKeptLooks: vi.fn(async () => new Map()),

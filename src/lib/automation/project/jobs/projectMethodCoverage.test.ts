@@ -19,12 +19,11 @@ import { keepProjectMethodResults, undoProjectMethodResult } from './projectMeth
 import { createProjectMethodSubmission } from './projectMethodPlan';
 import {
   projectMethodArrivalPhotoIds,
-  readProjectKeptLooks,
   readProjectMethodCoverage,
-  readProjectMethodKeptPhotoIds,
   readProjectPhotoLookStates,
   type ProjectPhotoLookState,
 } from './projectMethodCoverage';
+import { readProjectKeptLooks, readProjectMethodKeptPhotoIds } from './projectMethodKeptReads';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
 it('offers only post-run imports and replacements whose new originals have never been targeted', async () => {
