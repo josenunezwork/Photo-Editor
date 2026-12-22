@@ -545,7 +545,6 @@ src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit 
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/agentRun/hooks/              retained shared hooks
-src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectMission/              project recipe runner and batch model
