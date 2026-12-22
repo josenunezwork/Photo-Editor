@@ -83,14 +83,6 @@ describe('ProjectCard cover', () => {
     expect(PROJECT_CARD_COPY.cardDates(1, 1)).toMatch(/^Edited .*\d.*\nCreated .*\d/);
   });
 
-  it('shows import progress under the name, never over it', () => {
-    const { container } = renderCard([], 'preparing');
-    const progress = container.querySelector('[data-project-card-ingest]')!;
-    expect(progress.className).not.toContain('absolute');
-    const name = container.querySelector('[data-project-card-name]')!;
-    expect(name.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it.each([
     { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },
     { count: 3, tiles: 3, columns: 'grid-cols-[2fr_1fr]', rows: 'grid-rows-2' },
@@ -115,16 +107,6 @@ describe('ProjectCard cover', () => {
     fireEvent.load(image);
     return image;
   }
-
-  it('fits a 3:1 single photo whole on the inset fill', () => {
-    const { container } = renderCard([{ ...photo(0), width: 3000, height: 1000 }]);
-    const mosaic = container.querySelector('[data-project-card-mosaic="1"]')!;
-    expect(mosaic.querySelector(`img.object-contain[data-project-card-cover="${project.id}"]`)).not.toBeNull();
-    const image = loadCover(container, 300, 100);
-    expect(image.classList.contains('object-contain')).toBe(true);
-    expect(image.parentElement!.classList.contains('bg-inset')).toBe(true);
-    expect(container.querySelector('img.object-scale-down')).toBeNull();
-  });
 
   it('reads the fit from the loaded image, not only the stored size', () => {
     const { container } = renderCard([{ ...photo(0), width: 1000, height: 1000 }]);

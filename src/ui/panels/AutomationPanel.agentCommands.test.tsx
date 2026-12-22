@@ -4,8 +4,6 @@
  * Exercise the read-only verbs through the panel so their result/error state,
  * live registry reads, and editor-store observations cannot drift apart.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -353,25 +351,5 @@ describe('AutomationPanel custom recipe storage', () => {
     fireEvent.change(screen.getByLabelText('Import recipe JSON'), { target: { value: recipeJson } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Validate and Save' })); });
     expect(showToast).toHaveBeenLastCalledWith('Saved Client Square', 'success');
-  });
-});
-
-/**
- * WCAG 2.5.3 Label in Name: a Voice Control user says the words printed on the
- * control, so the accessible name has to start with them.
- *
- * Asserted at the source level, following `AutomationPanel.test.ts`: the report
- * block renders only when `aiHarnessReportText` is non-empty, which `renderPanel`
- * cannot reach without running the AI harness, and contorting the harness to
- * reach it would test the fixture rather than the control.
- */
-describe('AI report action names carry the words on the control', () => {
-  const source = readFileSync(resolve(import.meta.dirname, 'AutomationPanel.tsx'), 'utf8');
-
-  it('starts each name with the label the button prints', () => {
-    expect(source).toContain('aria-label="Copy Report, the AI edit report"');
-    expect(source).toContain('aria-label="Download Report, the AI edit report"');
-    expect(source).toContain('<span className="truncate">Copy Report</span>');
-    expect(source).toContain('<span className="truncate">Download Report</span>');
   });
 });

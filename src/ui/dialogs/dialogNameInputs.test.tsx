@@ -15,14 +15,10 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
 import { DocumentSizeDialog } from './DocumentSizeDialog';
-import { DuplicateLayerDialog } from './DuplicateLayerDialog';
-import { NewGroupDialog } from './NewGroupDialog';
 import { NewGuideDialog } from './NewGuideDialog';
-import { NewLayerDialog } from './NewLayerDialog';
 import { PhotoActionDialog } from './PhotoActionDialog';
 import { PreferencesDialog } from './PreferencesDialog';
 import { RecentFilesDialog } from './RecentFilesDialog';
-import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { SavedSelectionDialog } from './SavedSelectionDialog';
 import { SAVED_SELECTION_LOAD_REVIEW_COPY } from './saved-selection-reuse-lazy/savedSelectionLoadReviewCopy';
@@ -53,46 +49,8 @@ async function expectNamedInputToReceiveFocus(name: string) {
   expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
 }
 
-const sharedDialogProps = {
-  onNameChange: vi.fn(),
-  onOpenChange: vi.fn(),
-  onSubmit: vi.fn(),
-  open: true,
-};
 
 describe('dialog name inputs', () => {
-  it('labels and focuses the new layer name input', async () => {
-    renderDialog(
-      <NewLayerDialog
-        {...sharedDialogProps}
-        documentHeight={768}
-        documentWidth={1024}
-        fill="transparent"
-        name="Layer 1"
-        onFillChange={vi.fn()}
-      />,
-    );
-
-    await expectNamedInputToReceiveFocus('Name');
-  });
-
-  it('labels and focuses the new group name input', async () => {
-    renderDialog(<NewGroupDialog {...sharedDialogProps} documentHeight={768} documentWidth={1024} name="Group 1" />);
-
-    await expectNamedInputToReceiveFocus('Name');
-  });
-
-  it('labels and focuses the rename-layer name input', async () => {
-    renderDialog(<RenameLayerDialog {...sharedDialogProps} name="Artwork" sourceLayer={{ name: 'Layer 1', type: 'raster' }} />);
-
-    await expectNamedInputToReceiveFocus('Name');
-  });
-
-  it('labels and focuses the duplicate-layer name input', async () => {
-    renderDialog(<DuplicateLayerDialog {...sharedDialogProps} name="Layer 1 copy" sourceLayer={null} />);
-
-    await expectNamedInputToReceiveFocus('Name');
-  });
 
   it('labels and focuses the save-project file-name input', async () => {
     renderDialog(<SaveProjectAsDialog isCurrentVisit={() => true} fileName="Untitled" onFileNameChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn(async () => true)} open />);

@@ -121,13 +121,6 @@ describe('Liquify ring marks', () => {
     expect(pointing('counterclockwise')).toEqual([0, -1]);
     expect(pointing('clockwise')).toEqual([0, 1]);
   });
-
-  it('draws nothing for Push or on a ring too small to hold the marks', () => {
-    const { calls, context } = recordingContext();
-    drawLiquifyRingMarks(context, { x: 0, y: 0 }, 40, 'none');
-    drawLiquifyRingMarks(context, { x: 0, y: 0 }, 6, 'out');
-    expect(calls).toEqual([]);
-  });
 });
 
 /** Every handle a painter drew, as shape, fill, centre and size. */

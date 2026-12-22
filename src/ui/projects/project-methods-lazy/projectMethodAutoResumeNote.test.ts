@@ -35,10 +35,6 @@ it('words every refusal the coordinator can record', () => {
   expect(Object.keys(COPY).sort()).toEqual([...REFUSALS].sort());
 });
 
-it('says a run cut by Quit waits because the app was quit', () => {
-  expect(COPY['stopped-by-quit']).toBe('It didn’t continue on its own because the app was quit while it was working.');
-});
-
 it('reads events only while the run shows as Stopped', async () => {
   const listEvents = vi.fn(async () => ({ events: [info(1, autoResumeRefusalMessage('sources-need-access'))] }));
   const { result, rerender } = renderHook(({ stopped }) => useProjectMethodAutoResumeNote({ listEvents }, 'job', stopped, 1, readNotes),

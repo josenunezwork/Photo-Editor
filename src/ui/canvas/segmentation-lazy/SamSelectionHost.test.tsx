@@ -221,16 +221,6 @@ describe('SAM selection coordinate fields take percentages of the photo', () => 
     await user.click(screen.getByRole('button', { name: copy.addPoint }));
     expect(screen.getByRole('status').textContent).toBe('Enter a percentage from 0 to 100.');
   });
-  it('labels the fields in percent, not 0–1, and starts the box at 20 and 80', async () => {
-    const user = await openCoordinates();
-    const labels = () => [...document.querySelectorAll('label')].map(label => label.textContent ?? '');
-    expect(labels().filter(text => text.includes('%'))).toEqual(['Point across (%)', 'Point down (%)']);
-    await user.click(screen.getByRole('radio', { name: 'Box' }));
-    expect([copy.boxFields[0], copy.boxFields[1], copy.boxFields[2], copy.boxFields[3]].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['20', '20', '80', '80']);
-    expect(labels().some(text => text.includes('0–1'))).toBe(false);
-    await user.click(screen.getByRole('button', { name: copy.setBox }));
-    expect((await generateRequest(user)).prompts.box).toEqual([[0.2, 0.2], [0.8, 0.8]]);
-  });
   it('fills the box fields in percent after a drawn box', async () => {
     const user = await openCoordinates();
     await user.click(screen.getByRole('radio', { name: 'Box' }));

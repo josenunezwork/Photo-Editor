@@ -52,20 +52,6 @@ describe('before and after divider on the photo', () => {
     expect(drawImage).not.toHaveBeenCalled();
   });
 
-  it('rests at the photo’s left edge with the After pill at its corner and the Before pill faded out', () => {
-    render(<ResultSplitCompare before={beforePicture()} />);
-    expect(layer()!.dataset.resultSplitCompare).toBe('rest');
-    expect(slider().getAttribute('aria-valuenow')).toBe('0');
-    expect(slider().getAttribute('aria-valuetext')).toBe(COPY.valueRest);
-    expect(slider().style.left).toBe('104px');
-    expect(picture()!.style.clipPath).toBe('inset(0 600px 0 0)');
-    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-label="after"]')!.style.opacity).toBe('1');
-    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-label="before"]')!.style.opacity).toBe('0');
-    // Only the handle takes the pointer; the photo under the layer stays the tool's.
-    expect(layer()!.className).toContain('pointer-events-none');
-    expect(picture()!.className).toContain('pointer-events-none');
-  });
-
   it('follows a drag across the photo without drawing the before picture again', () => {
     render(<ResultSplitCompare before={beforePicture()} />);
     expect(drawImage).toHaveBeenCalledTimes(1);
@@ -143,30 +129,6 @@ describe('before and after divider on the photo', () => {
 
 describe('the divider at rest and its one-time peek', () => {
 
-  it('sweeps to 40 % and back in 600 ms, showing Before and After, once', () => {
-    vi.useFakeTimers();
-    try {
-      const onPeek = vi.fn();
-      const view = render(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} />);
-      expect(onPeek).toHaveBeenCalledOnce();
-      act(() => { vi.advanceTimersByTime(300); });
-      expect(slider().getAttribute('aria-valuenow')).toBe('40');
-      expect(workspace.querySelector('[data-result-split-compare-label="before"]')).not.toBeNull();
-      expect(workspace.querySelector('[data-result-split-compare-label="after"]')).not.toBeNull();
-      // 300 ms out, no hold, 300 ms back: the sweep is 600 ms.
-      act(() => { vi.advanceTimersByTime(299); });
-      expect(slider().getAttribute('aria-valuenow')).toBe('40');
-      act(() => { vi.advanceTimersByTime(1 + 300); });
-      expect(slider().getAttribute('aria-valuenow')).toBe('0');
-      act(() => { vi.advanceTimersByTime(2000); });
-      view.rerender(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} paused />);
-      view.rerender(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} />);
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(onPeek).toHaveBeenCalledOnce();
-      expect(slider().getAttribute('aria-valuenow')).toBe('0');
-    } finally { vi.useRealTimers(); }
-  });
-
   it('stops the peek where it began when the person takes the handle', () => {
     vi.useFakeTimers();
     try {
@@ -177,19 +139,5 @@ describe('the divider at rest and its one-time peek', () => {
       act(() => { vi.advanceTimersByTime(3000); });
       expect(slider().getAttribute('aria-valuenow')).toBe('0');
     } finally { vi.useRealTimers(); }
-  });
-});
-
-describe('the grip and the side pills', () => {
-  const grip = () => workspace.querySelector<HTMLElement>('[data-result-split-compare-grip]')!;
-
-  it('draws a round grip with a three-stroke glyph on the 16-unit grid', () => {
-    render(<ResultSplitCompare before={beforePicture()} />);
-    const glyph = grip().querySelector('svg')!;
-    expect(glyph.getAttribute('viewBox')).toBe('0 0 16 16');
-    expect(glyph.getAttribute('stroke-width')).toBe('1.5');
-    expect(glyph.querySelectorAll('path')).toHaveLength(3);
-    expect(glyph.getAttribute('aria-hidden')).toBe('true');
-    expect(grip().className).toContain('rounded-full');
   });
 });

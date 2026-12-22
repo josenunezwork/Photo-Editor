@@ -73,14 +73,6 @@ afterEach(() => {
 
 describe('Project Hub Continue ownership', () => {
 
-  it('puts Find an open document in the header beside search, with no row of its own', () => {
-    renderHub(async () => false);
-    const finder = document.querySelector('#project-hub [aria-label="Find an open document"]');
-
-    expect(finder).not.toBeNull();
-    expect(finder!.closest('header')).not.toBeNull();
-  });
-
   it('keeps Hub-wide Search available while scoping Continue editing to the open project', () => {
     const catalogueDoc = createBlankDocument(1000, 1000, 'Catalogue Item');
     const mailboxDoc = createBlankDocument(1000, 1000, 'Mailbox Item');

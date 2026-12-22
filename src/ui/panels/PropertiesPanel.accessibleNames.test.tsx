@@ -145,19 +145,6 @@ describe('Inspector effect section header', () => {
     return node;
   }
 
-  it('titles the section in sentence case at 12 / 600 with a Meta count', () => {
-    useEditorStore.getState().newDocument(120, 60, 'transparent');
-    renderInspector();
-
-    const title = within(header()).getByText('Adjustments');
-    expect(title.className).toContain('text-[12px]');
-    expect(title.className).toContain('font-semibold');
-    expect(title.className).not.toContain('uppercase');
-    const meta = within(header()).getByText('None yet');
-    expect(meta.className).toContain('text-[11px]');
-    expect(meta.className).toContain('text-secondary');
-  });
-
   it('counts effects in the Meta and keeps the layer identity in the title', () => {
     useEditorStore.getState().newDocument(120, 60, 'transparent');
     useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');

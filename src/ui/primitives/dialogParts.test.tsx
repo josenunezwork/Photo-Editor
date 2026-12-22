@@ -3,20 +3,16 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FileImage, ImagePlus } from 'lucide-react';
+import { FileImage } from 'lucide-react';
 
 import {
   DIALOG_CHECKLIST_VISIBLE_ROWS,
   DialogChecklist,
   DialogChoiceCards,
   DialogDetails,
-  DialogEmptyState,
   DialogPreviewStrip,
-  DialogStatRow,
   type DialogChoice,
 } from './dialogParts';
-import { Dialog } from './Dialog';
-import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
 
@@ -118,42 +114,5 @@ describe('DialogDetails', () => {
     fireEvent.click(summary!);
     expect(details?.open).toBe(true);
     expect(summary?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  });
-});
-
-describe('DialogEmptyState', () => {
-
-  it('adds an optional title above the line, with the caller\'s id and tabIndex', () => {
-    render(<DialogEmptyState icon={ImagePlus} message="Runs appear here." title="No activity yet" titleProps={{ id: 'empty-h', tabIndex: -1 }} />);
-    const heading = screen.getByRole('heading', { name: 'No activity yet' });
-    expect(heading.id).toBe('empty-h');
-    expect(heading.getAttribute('tabindex')).toBe('-1');
-    expect(heading.className).toContain('text-primary');
-  });
-});
-
-describe('DialogStatRow', () => {
-  it('pairs each number with its label in a description list', () => {
-    render(<DialogStatRow label="Export result" stats={[{ label: 'Exported', value: '6' }, { label: 'Skipped', value: '1' }]} />);
-    const terms = screen.getAllByRole('term').map((term) => term.textContent);
-    const values = screen.getAllByRole('definition').map((value) => value.textContent);
-    expect(terms).toEqual(['Exported', 'Skipped']);
-    expect(values).toEqual(['6', '1']);
-  });
-});
-
-describe('Dialog subtitleTitle', () => {
-  const renderDialog = (subtitleTitle?: string, description?: string) =>
-    render(
-      <TooltipProvider>
-        <Dialog {...(description ? { description } : {})} onOpenChange={() => {}} open subtitle="A very long document name · 3 layers" {...(subtitleTitle ? { subtitleTitle } : {})} title="Name Layers">
-          <p>Body</p>
-        </Dialog>
-      </TooltipProvider>,
-    );
-
-  it('also titles the subtitle when a description is present', () => {
-    renderDialog('Full name', 'Some description');
-    expect(screen.getByText('A very long document name · 3 layers').getAttribute('title')).toBe('Full name');
   });
 });

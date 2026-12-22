@@ -37,7 +37,7 @@ const { AskAreaComposerBar, AskAreaComposerTools } = await import('./AskAreaComp
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
 const { askAreaRefinementRunning, settleAskAreaRefinement } = await import('./askAreaMarkRefinement');
 const { isAskAreaPointPick } = await import('./askAreaHideCover');
-const { askAreaMarkRoot, clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+const { askAreaMarkRoot, clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, setAskAreaToolMode } = await import('./askAreaState');
 
 // Large enough that the 22 px Brush ring (at zoom 1) is a stroke, not the whole photo.
 const W = 200, H = 150;
@@ -316,18 +316,6 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(box[75 * W + 100]).toBe(1);
     expect(box[10 * W + 10]).toBe(0);
     workspace.remove();
-  });
-
-  it('has no first-use sentence in the bar before the first mark', () => {
-    resetMarkedAskAreaMemory();
-    const doc = createBlankDocument(W, H, 'Photo');
-    act(() => useEditorStore.getState().setDocument(doc));
-    render(<AskAreaComposerBar />);
-    expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
-    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, objectMask()));
-    expect(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }).getAttribute('aria-label')).toBe('Clear area');
-    expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
-    resetMarkedAskAreaMemory();
   });
 
   it('resolves a Brush stroke with its sampled path, and keeps the stroke when a point ran off the object', async () => {

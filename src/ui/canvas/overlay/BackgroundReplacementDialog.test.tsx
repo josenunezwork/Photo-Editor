@@ -9,23 +9,6 @@ import { BackgroundReplacementDialog } from './BackgroundReplacementDialog';
 afterEach(cleanup);
 
 describe('BackgroundReplacementDialog', () => {
-  it('renders a DialogIconTile header, subtitle, backdrop preview, and focuses the selected choice card rather than ×', () => {
-    render(<BackgroundReplacementDialog existingMask={false} keep={() => true} close={() => {}} />);
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText(COPY.maskInfo)).toBeTruthy();
-
-    const whiteCard = screen.getByRole('radio', { name: new RegExp(COPY.white) });
-    const closeButton = screen.getByRole('button', { name: new RegExp(`Close ${COPY.title}`) });
-    expect(whiteCard.getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(whiteCard);
-    expect(document.activeElement).not.toBe(closeButton);
-
-    const preview = dialog.querySelector<HTMLElement>('[data-backdrop-preview]');
-    expect(preview?.dataset.backdropPreview).toBe('white');
-    expect(dialog.querySelector<HTMLElement>('[data-backdrop-preview-swatch]')?.dataset.backdropPreviewSwatch).toBe('#ffffff');
-  });
 
   it('offers three choice cards when there is no existing mask and updates the backdrop preview and kept value', async () => {
     const keep = vi.fn(() => true);

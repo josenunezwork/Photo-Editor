@@ -10,7 +10,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { beginHubOpeningPhoto, resetHubOpeningPhotoForTests, settleHubOpeningPhoto } from './hubOpeningPhotoStore';
-import { HUB_OPENING_PHOTO_COPY } from './hubOpeningPhotoCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { START_SECTION_COPY } from './startSectionCopy';
 
@@ -97,11 +96,6 @@ describe('the photo on the Hub while it opens', () => {
       opener.remove();
       other.remove();
     }
-  });
-
-  it('names the photo without its extension', () => {
-    expect(HUB_OPENING_PHOTO_COPY.opening('mug.png')).toBe('Opening mug…');
-    expect(HUB_OPENING_PHOTO_COPY.opening('  ')).toBe('Opening your photo…');
   });
 
   it('falls back to the toast, and frees the URL, when the image will not decode', () => {

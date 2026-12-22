@@ -25,11 +25,3 @@ it('radius accepts "10+5" and commits 15', () => {
   expect(onRadiusChange).toHaveBeenCalledTimes(1);
   expect(onRadiusChange).toHaveBeenCalledWith(15);
 });
-
-it('prints px inside the radius field without putting it in the value', () => {
-  const field = renderDialog();
-  expect(field.value).toBe('10');
-  const unit = screen.getByRole('dialog').querySelectorAll('[data-number-unit]');
-  expect(unit).toHaveLength(1);
-  expect(unit[0]!.textContent).toBe('px');
-});

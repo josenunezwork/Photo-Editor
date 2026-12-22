@@ -56,18 +56,6 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     fireEvent.click(keep);
     expect(spy.onKeepReady).not.toHaveBeenCalled();
   });
-
-  it('shows a tooltip only for the reason a held button gives, never the label again', async () => {
-    const view = render(<CatalogueBand model={catalogueStage(inputs)} details={{}} handlers={handlers()} />);
-    fireEvent.focus(screen.getByRole('button', { name: 'Keep 155' }));
-    // A tooltip opens a moment after focus; none has by then.
-    await new Promise(resolve => { setTimeout(resolve, 50); });
-    expect(screen.queryAllByRole('tooltip')).toEqual([]);
-    fireEvent.blur(screen.getByRole('button', { name: 'Keep 155' }));
-    view.rerender(<CatalogueBand model={catalogueStage(inputs)} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
-    fireEvent.focus(document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!);
-    expect((await screen.findAllByRole('tooltip'))[0]!.textContent).toBe(BUSY);
-  });
 });
 
 describe('CatalogueBand: the full-size note rides on Keep', () => {

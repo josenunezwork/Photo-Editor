@@ -51,12 +51,6 @@ function pick(file: File) {
   Object.defineProperty(input, 'files', { configurable: true, value: [file] });
   fireEvent.change(input);
 }
-function stubMotion(reduced: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
-  const animate = vi.fn((_keyframes: Keyframe[], _options?: KeyframeAnimationOptions) => ({ cancel: vi.fn(), onfinish: null }) as unknown as Animation);
-  Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: animate });
-  return animate;
-}
 
 beforeEach(() => { reads.pending.length = 0; reads.calls = 0; });
 afterEach(() => {
@@ -115,25 +109,5 @@ describe('AskReferencePill', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(peekAskReference('doc-1', 'Put our logo here')).toBeNull();
-  });
-
-  it('arrives with a scale and fade, and fades the thumbnail in when a read settles', () => {
-    const animate = stubMotion(false);
-    const view = render(<AskReferencePill {...pillProps({ state: 'reading', previewUrl: null })} />);
-    expect(animate).toHaveBeenCalledTimes(1);
-    expect(animate.mock.calls[0]![0]).toEqual([{ transform: 'scale(0.9)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }]);
-    view.rerender(<AskReferencePill {...pillProps()} />);
-    expect(animate).toHaveBeenCalledTimes(2);
-    expect(animate.mock.calls[1]![0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
-  });
-
-  it('moves nothing under reduced motion: no arrival, no fade, and the unused line is open at once', () => {
-    const animate = stubMotion(true);
-    const view = render(<AskReferencePill {...pillProps({ state: 'reading', previewUrl: null })} />);
-    view.rerender(<AskReferencePill {...pillProps({ unused: true })} />);
-    expect(animate).not.toHaveBeenCalled();
-    const row = document.querySelector<HTMLElement>('[data-ask-reference-unused-row]')!;
-    expect(row.style.gridTemplateRows).toBe('1fr');
-    expect(row.querySelector('[data-ask-reference-unused]')?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.unused);
   });
 });

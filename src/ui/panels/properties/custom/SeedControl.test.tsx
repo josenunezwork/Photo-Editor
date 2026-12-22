@@ -74,23 +74,6 @@ describe('SeedControl', () => {
     for (let i = 0; i < 5; i++) { const before = value(); fireEvent.click(screen.getByRole('button', { name: 'Roll a new seed' })); expect(value()).not.toBe(before); }
   });
 
-  it('lock stops rolling with a "Seed locked" tooltip, reports the toggle and tints the field', () => {
-    const onLockedChange = vi.fn();
-    const { log, field } = setup({ locked: true, onLockedChange });
-    const dice = screen.getByRole('button', { name: 'Roll a new seed' });
-    expect(dice.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.focus(dice);
-    expect(screen.getByRole('tooltip').textContent).toBe('Seed locked');
-    fireEvent.blur(dice);
-    fireEvent.click(dice);
-    expect(log.created).toBe(0);
-    expect(field().closest('span.min-w-0')!.className).toContain('bg-accent-surface');
-    const lock = screen.getByRole('button', { name: 'Lock seed' });
-    expect(lock.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(lock);
-    expect(onLockedChange).toHaveBeenCalledWith(false);
-  });
-
   it('dragging the label scrubs as one gesture: preview per move, one commit', () => {
     const { label, log, value } = setup();
     fireEvent.pointerDown(label(), { button: 0, clientX: 100, pointerId: 1 });

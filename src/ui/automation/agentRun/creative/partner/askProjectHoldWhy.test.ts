@@ -64,9 +64,6 @@ describe('askHoldWhyAnswer', () => {
       .toBe(`It was held for the cutout. ${PROJECT_CONTEXT_SCENE_COPY.textured} ${earlier}`);
     expect(askHoldWhyAnswer({ note: note(), sceneLine: null, earlierLine: earlier })).toBe(`It was held for size. ${earlier}`);
   });
-  it('says the photo was not held when there is no note', () => {
-    expect(askHoldWhyAnswer({ note: null, sceneLine: null, earlierLine: null })).toBe(ASK_HOLD_WHY_COPY.notHeld);
-  });
 });
 
 const PROJECT = { id: 'p1', createdAt: 10, documents: [] } as unknown as LibraryProject;

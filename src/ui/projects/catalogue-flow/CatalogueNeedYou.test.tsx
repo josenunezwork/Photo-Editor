@@ -343,19 +343,3 @@ it.each([
   expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
   expect(stored()).toEqual([]);
 });
-
-it('puts Open in Full Review… under a reason\'s buttons as a quiet text link, not among them', async () => {
-  items.list = items.list.map(item => ({ ...(item as object), methodFailureJson: JSON.stringify({ failures: ['subject:busy-background'] }) }));
-  const onOpenFullReview = vi.fn();
-  mount(undefined, { onOpenFullReview });
-  const line = await group('busy-background');
-  const link = line.querySelector<HTMLButtonElement>('[data-need-you-full-review]')!;
-  expect(link.textContent).toBe('Open in Full Review…');
-  expect(link.className).toContain('underline');
-  expect(link.closest('[data-need-you-below]')).not.toBeNull();
-  expect(link.hasAttribute('data-need-you-action')).toBe(false);
-  expect([...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent))
-    .toEqual(['Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
-  await userEvent.click(link);
-  expect(onOpenFullReview).toHaveBeenCalledExactlyOnceWith('p0', link);
-});

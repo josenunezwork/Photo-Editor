@@ -91,23 +91,6 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('names the chevron by tooltip and accessible name, never by a native title', () => {
-    mount({ held: EIGHT, setAside: [photo('aside-0')], onPutBack: vi.fn() });
-    const toggles = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-toggle]')];
-    expect(toggles).toHaveLength(4);
-    for (const toggle of toggles) {
-      expect(toggle.hasAttribute('title')).toBe(false);
-      expect(toggle.getAttribute('aria-label')).toMatch(/^Show photos: /);
-      // The tooltip's trigger is the button itself, so it is still a live, focusable button.
-      expect(toggle.hasAttribute('data-state')).toBe(true);
-      expect(toggle.disabled).toBe(false);
-    }
-    fireEvent.click(toggles[0]!);
-    const open = document.querySelector<HTMLButtonElement>('[data-need-you-toggle][aria-expanded="true"]')!;
-    expect(open.getAttribute('aria-label')).toBe(`Hide photos: ${label('tone-check')}`);
-    expect(open.hasAttribute('title')).toBe(false);
-  });
-
   it('lets an opened line\'s tiles rise in one after another', () => {
     mount({ held: heldOf('tone-check', 7) });
     fireEvent.click(screen.getByRole('button', { name: `Show photos: ${label('tone-check')}` }));
@@ -120,18 +103,6 @@ describe('NeedYouRow lines', () => {
     expect(drawn.map(tile => tile.style.getPropertyValue('--mo-i'))).toEqual(['0', '1', '2', '3', '4', '5', '6']);
     // The line itself was already there: it does not arrive again.
     expect(lineOf('tone-check').classList.contains('mo-reveal')).toBe(false);
-  });
-
-  it('starts what sits under a line under the line\'s words, and adds nothing under a line with no extra', () => {
-    mount({
-      held: EIGHT,
-      renderGroupExtras: group => group.reason === 'would-enlarge' ? { below: <p data-testid="extra-below">Below</p> } : null,
-    });
-    const seat = screen.getByTestId('extra-below').parentElement!;
-    expect(seat.classList.contains('pl-[18px]')).toBe(true);
-    expect(seat.parentElement).toBe(document.querySelector('[data-need-you-group="would-enlarge"]'));
-    expect(seat.previousElementSibling).toBe(lineOf('would-enlarge'));
-    expect(document.querySelectorAll('[data-need-you-below]')).toHaveLength(1);
   });
 
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {

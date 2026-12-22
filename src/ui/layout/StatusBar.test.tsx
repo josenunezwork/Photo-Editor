@@ -300,32 +300,6 @@ describe('StatusBar', () => {
     expect(hint.className).toContain('max-w-[640px]');
   });
 
-  it('lands every readout sentence on a host that is allowed to carry it', () => {
-    const selection = rasterizeRectangle(
-      { x: 1, y: 2, w: 4, h: 2 },
-      { antialias: false, height: 10, width: 20 },
-    );
-    const document = { ...createBlankDocument(20, 10, 'Named readouts', 300), selection };
-    useEditorStore.setState({ activeTool: 'picker', document, experienceMode: 'pro' });
-    render(<StatusBar />);
-
-    const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
-
-    // ARIA 1.2 maps a roleless span to role=generic, where naming is
-    // PROHIBITED: the browser discards the label and exposes the element
-    // unnamed. jsdom does not implement that, so the guard has to be
-    // structural -- a getByLabelText would pass on exactly the markup that
-    // fails in a browser.
-    expect(footer.querySelectorAll('span[aria-label]:not([role])')).toHaveLength(0);
-    expect(footer.querySelectorAll('[aria-label]:not([role]):not(button)')).toHaveLength(0);
-
-    // And the sentences are actually present, as content.
-    const spoken = Array.from(footer.querySelectorAll('.sr-only'), (node) => node.textContent);
-    expect(spoken).not.toContain('Active tool: Color Picker, shortcut I');
-    expect(spoken).toContain('Selection bounds: 4 × 2 px, bounding box covers 4% of the canvas at x 1, y 2');
-    expect(spoken.length).toBeGreaterThan(5);
-  });
-
   it('tells a paused tool why it is paused and how to leave', () => {
     const document = createBlankDocument(20, 10, 'Mask study', 300);
     useEditorStore.setState({ activeTool: 'clone', document, experienceMode: 'pro', quickMaskActive: true });

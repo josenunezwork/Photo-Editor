@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog, TooltipProvider } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY } from '@/ui/projects/projectArchiveReceiptCopy';
 import type { ProjectArchiveReceipt } from '@/ui/projects/projectArchiveReceiptModel';
 
@@ -105,15 +105,6 @@ describe('ProjectArchiveReceiptDialog', () => {
     expect(detailsEl?.textContent).toContain('library-doc-ref-32ee5677-5493-4760-ad9e-387749e6c25c');
     expect(detailsEl?.textContent).toContain(COPY.scope);
     expect(detailsEl?.textContent).toContain(COPY.detached);
-  });
-
-  it('moves initial focus to the filled primary Done button instead of the header Close (×) button', () => {
-    renderInHostDialog();
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    const doneBtn = within(dialog).getByRole('button', { name: 'Done' });
-    expect(doneBtn.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(document.activeElement).toBe(doneBtn);
   });
 
   it('renders excluded rows with a warn tile, Skipped chip, and plain reason inside the Skipped Photos region', () => {

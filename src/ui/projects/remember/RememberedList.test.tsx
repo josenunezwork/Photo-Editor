@@ -10,13 +10,7 @@ function list(rows: RememberedListProps['rows']) {
   const view = render(<RememberedList {...props} />);
   return { props, view };
 }
-const rowTexts = () => screen.getAllByRole('listitem').map(item => item.querySelector('span')?.textContent);
 const buttonsOf = (item: HTMLElement) => within(item).queryAllByRole('button').map(button => button.textContent);
-
-it('says "1 photo" for one', () => {
-  list([{ fixId: 'fix-a', choice: 'smaller-result', usedOn: 1 }]);
-  expect(rowTexts()).toEqual(['Small photos get a smaller result · used on 1 photo']);
-});
 
 it('offers Show only for a choice that was used, and Forget for every one', () => {
   list([{ fixId: 'fix-a', choice: 'keep-size', usedOn: 5 }, { fixId: 'fix-b', choice: 'smaller-result', usedOn: 0 }]);

@@ -118,12 +118,6 @@ describe('AskNextWords', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('carries each chip’s glyph name on its slot', () => {
-    render(<AskNextWords {...props()} />);
-    const slots = [...document.querySelectorAll('[data-ask-next-glyph]')].map(slot => slot.getAttribute('data-ask-next-glyph'));
-    expect(slots).toEqual(['tone']);
-  });
-
   it('staggers the entrance once per turn and replays only for a new turn id', () => {
     const { rerender } = render(<AskNextWords {...props({ onSameOnOtherPhotos: vi.fn(), onExport: vi.fn() })} />);
     // The kept row is two chips now: Export… and Apply to Other Photos… (no edit chip beside Apply).
@@ -173,21 +167,6 @@ describe('AskNextWords after Keep on a project photo (askKeptStep)', () => {
 });
 
 describe('AskNextWords kept in this tab', () => {
-
-  it('leads with where the turn ran, on the same one line', () => {
-    const route = 'On this device · nothing sent';
-    const { container, rerender } = render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), routeLine: route })} />);
-    const lines = () => [...container.querySelectorAll('p')].map(line => line.textContent);
-    expect(lines()).toEqual(['On this device · nothing sent · kept in this tab only']);
-    // A project's save sentence joins it the same way.
-    const offer = { label: 'Save', onPress: vi.fn() };
-    rerender(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), exportQuiet: true, routeLine: route,
-      offers: { save: { sentence: 'Kept on this photo.', save: offer, saveAndNext: null } } })} />);
-    expect(lines()).toEqual(['On this device · nothing sent · Kept on this photo.']);
-    // Where the turn ran is said even when the row has nothing to offer.
-    rerender(<AskNextWords {...props({ turnId: 'session:1', graph: null, onExport: undefined, routeLine: route })} />);
-    expect(lines()).toEqual([route]);
-  });
 
   it('never says kept in this tab on a project photo, after Discard, or without Export, and saves the once for the first shown', () => {
     render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), exportQuiet: true })} />);

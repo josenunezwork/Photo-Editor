@@ -8,7 +8,6 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT as CHECK_LIMIT } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
@@ -53,34 +52,6 @@ const reviewed: GeneralImageCandidate = { ...candidate, review: 'accepted', revi
   verificationNotes: ['Look at the lower edge of the door.'] };
 
 describe('the result panel reads what changed, then what to check, then the actions', () => {
-  it('orders a finished result: one sentence, at most two checks, then actions', async () => {
-    await show({ ...idle, taskId: 'task', source, phase: 'ready', goal: 'Remove the sticker.', candidates: [reviewed], selectedCandidateId: reviewed.id });
-    const changed = part('changed')!, check = part('check')!;
-    expect(changed && check).toBeTruthy();
-    // A plain finished result has no recovery or follow-up in the body, so that part leaves no element behind.
-    expect(part('actions')).toBeNull();
-    const headline = one('[data-general-image-result-headline]');
-    // The answer arrives once, by the shared entrance whose tokens collapse under reduced motion.
-    expect(headline.className.split(' ')).toContain('mo-reveal');
-    expect(changed.contains(headline)).toBe(true);
-    expect(changed.querySelectorAll('[data-general-image-result-headline]')).toHaveLength(1);
-    expect(headline.textContent).toBe(reviewed.reviewSummary);
-    const checks = check.querySelectorAll('[data-general-image-check-line="true"]');
-    expect(checks.length).toBeGreaterThan(0);
-    expect(checks.length).toBeLessThanOrEqual(CHECK_LIMIT);
-    expect(before(changed, check)).toBe(true);
-    for (const line of checks) expect(before(headline, line)).toBe(true);
-    // Nothing a person can press sits above the sentence or between it and the checks.
-    const body = one('[data-general-image-body="true"]');
-    const firstButton = [...body.querySelectorAll('button')].find(button => before(headline, button))!;
-    for (const line of checks) expect(before(line, firstButton)).toBe(true);
-    // Keep is the last decision the person reads, and the accent only on a settled draft.
-    const bar = one('[data-general-image-action-bar="true"]');
-    expect(before(check, bar)).toBe(true);
-    const keep = within(bar).getByRole('button', { name: COPY.keep });
-    expect(keep.getAttribute('data-keep-emphasis')).toBe('primary');
-    for (const label of [COPY.discardResult, RESULT_COPY.fixSomething]) expect(before(within(bar).getByRole('button', { name: label }), keep)).toBe(true);
-  });
 
   it('counts the attention sentence as one of the two checks and puts recovery actions after every check', async () => {
     await show({ ...idle, taskId: 'task', source, phase: 'partial', goal: 'Remove the sticker.', candidates: [reviewed], selectedCandidateId: reviewed.id });

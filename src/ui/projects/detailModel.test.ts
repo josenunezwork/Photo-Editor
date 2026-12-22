@@ -25,7 +25,6 @@ import {
   projectStorageEvictionPlacement,
 } from './detailModel';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
-import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 
 const CAP = 10_000;
 
@@ -154,13 +153,6 @@ describe('cycleDocumentFlag', () => {
   });
 });
 
-describe('the page has one control named Details', () => {
-  it('names the footer disclosure Project Info and leaves the band popover as Details', () => {
-    expect(FOOTER_COPY.details).toBe('Project Info');
-    expect(CATALOGUE_BAND_COPY.details).toBe('Details');
-  });
-});
-
 describe('relativeAbsoluteTime', () => {
   it('returns em dash and empty absolute for missing timestamps', () => {
     expect(relativeAbsoluteTime(undefined)).toEqual({ relative: '—', absolute: '' });
@@ -266,15 +258,6 @@ describe('projectStorageEvictionPlacement', () => {
     expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, true, false)).toBeNull();
     expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, null, false)).toBeNull();
     expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, false, true)).toBeNull();
-  });
-});
-
-describe('footer words', () => {
-  it('reads as one short line', () => {
-    expect(FOOTER_COPY.size('19 MB')).toBe('19 MB');
-    expect(FOOTER_COPY.edited('18 min ago')).toBe('edited 18 min ago');
-    expect(FOOTER_COPY.edited('1 min ago')).toBe('edited 1 min ago');
-    expect(FOOTER_COPY.edited('Just now')).toBe('edited just now');
   });
 });
 

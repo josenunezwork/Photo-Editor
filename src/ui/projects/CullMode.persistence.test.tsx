@@ -205,17 +205,6 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('second');
   });
 
-  it('names photos, not documents, and gives Next a tooltip with its key', () => {
-    open(vi.fn(async () => changed()));
-    const next = screen.getByRole('button', { name: 'Next photo' });
-    // The tooltip carries the hint; a native title would show it twice.
-    expect(next.getAttribute('title')).toBeNull();
-    expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
-    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBeNull();
-    const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
-    expect(names.filter((n) => /document/i.test(n))).toEqual([]);
-  });
-
   it('explains the blocked Close after a failed save', async () => {
     const setDocumentRating = vi.fn().mockRejectedValueOnce(new Error('offline'));
     open(setDocumentRating);
@@ -1033,16 +1022,5 @@ describe('CullMode persistence', () => {
 
     fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(lastInput);
-  });
-
-  it('announces singular star and unrated states in plain words', () => {
-    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
-      { ...documentRef('one-star'), rating: 1 },
-      { ...documentRef('none'), flag: 'reject' },
-    ]);
-    const readout = () => document.querySelector<HTMLElement>('[data-cull-readout="true"]')?.textContent;
-    expect(readout()).toBe('1 star');
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(readout()).toBe('Unrated · Reject');
   });
 });

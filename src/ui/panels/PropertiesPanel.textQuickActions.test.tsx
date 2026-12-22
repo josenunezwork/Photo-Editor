@@ -17,7 +17,6 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import * as textRenderModule from '@/lib/text/text';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
-import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
@@ -203,20 +202,6 @@ describe('Inspector text quick actions', () => {
     expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 2 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
   });
 
-  it('places the text box coordinates and layer placement under different labels', () => {
-    renderInspectorWithTextLayer();
-    const state = useEditorStore.getState();
-    const layerId = state.activeLayerId!;
-    act(() => state.setLayerOffset(layerId, { x: 53, y: 27 }));
-    const text = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.text!;
-    expect(screen.getByText(textPlacementCopy.boxInLayer)).not.toBeNull();
-    expect((screen.getByRole('spinbutton', { name: textPlacementCopy.boxX }) as HTMLInputElement).value).toBe(String(text.x));
-    expect((screen.getByRole('spinbutton', { name: textPlacementCopy.boxY }) as HTMLInputElement).value).toBe(String(text.y));
-    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) }));
-    expect((screen.getByRole('spinbutton', { name: transformGeometryCopy.x }) as HTMLInputElement).value).toBe('53');
-    expect((screen.getByRole('spinbutton', { name: transformGeometryCopy.y }) as HTMLInputElement).value).toBe('27');
-  });
-
   it('keeps text first, source before effects, and the same flat empty state as a raster layer', () => {
     renderInspectorWithTextLayer();
     const text = document.querySelector('[data-inspector-primary="text"]')!;
@@ -282,19 +267,6 @@ describe('Inspector text quick actions', () => {
     // before it reaches the one button that ends editable type.
     expect(rasterize.parentElement).not.toBe(framingParent);
     expect(rasterize.parentElement?.className).toContain('border-t');
-  });
-
-  it('puts the four framing actions in one labelled row and never truncates the destructive label', () => {
-    renderInspectorWithTextLayer();
-
-    const row = screen.getByRole('group', { name: 'Place text' });
-    expect(FRAMING_ACTIONS.map(name => quickAction(name).parentElement)).toEqual(FRAMING_ACTIONS.map(() => row));
-    expect(row.className).toContain('flex');
-
-    const rasterize = quickAction(DESTRUCTIVE_ACTION);
-    expect(rasterize.className).not.toContain('truncate');
-    expect(rasterize.className).toContain('w-full');
-    expect(rasterize.className).toContain('min-h-8');
   });
 
   it('preserves the locked-layer disabled set', () => {

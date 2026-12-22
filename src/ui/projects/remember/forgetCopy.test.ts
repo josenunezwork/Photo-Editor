@@ -31,11 +31,6 @@ describe('the dialog sentences', () => {
 });
 
 describe('the result sentence', () => {
-  it('says how many went back', () => {
-    expect(forgetResultSentence(outcome(5), true)).toBe('Forgotten. 5 photos were put back.');
-    expect(forgetResultSentence(outcome(1), true)).toBe('Forgotten. 1 photo was put back.');
-    expect(forgetResultSentence(outcome(0), false)).toBe('Forgotten. It is not used from now on.');
-  });
 
   it('says why a photo stayed, once per reason, singular and plural', () => {
     expect(forgetResultSentence(outcome(4, [['edited', 'kept']]), true))

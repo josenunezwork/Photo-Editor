@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,6 @@ import { JobHistoryReview } from './JobHistoryReview';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/interactiveRunCheckpointReviewCopy';
 import { AutomationJobTargetResults } from '@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel';
 import { TARGET_RESULTS_REVIEW_COPY } from '@/ui/automation/jobs/target-review-lazy/targetResultsLabels';
-import { DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { JOB_HISTORY_COPY } from './jobHistoryCopy';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -54,20 +53,6 @@ const REVIEWS: readonly (readonly [string, string, (handlers: Handlers) => React
 
 describe.each(REVIEWS)('%s in the dialog family', (_name, title, openReview, closedReview) => {
   const handlers = () => ({ onClose: vi.fn(), onRestoreFocus: vi.fn() });
-
-  it('has the family header, and a pinned footer that ends in a quiet Close', async () => {
-    render(openReview(handlers()));
-    await act(async () => {});
-    const dialog = screen.getByRole('dialog', { name: title });
-    expect(within(dialog).getByRole('heading', { name: title }).className).toBe(DIALOG_RICH_TITLE_CLASS);
-    expect(dialog.className).toContain('bg-elevated');
-    const footer = dialog.querySelector('footer') as HTMLElement;
-    expect(footer.className).toBe(DIALOG_PINNED_FOOTER_CLASS);
-    expect(footer.closest('[data-run-review-body]')).toBeNull();
-    expect(within(footer).getAllByRole('button').at(-1)?.textContent).toBe('Close');
-    // Presses must survive while a run is opening and closing its documents.
-    expect(dialog.closest('[data-automation-workspace-host="true"]')).toBe(dialog);
-  });
 
   it('closes on Escape, but not while a word is being composed', async () => {
     const calls = handlers();

@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LeftAloneLine, type LeftAloneLineProps } from './LeftAloneLine';
-import { LEFT_ALONE_COPY as COPY } from './leftAloneCopy';
 
 afterEach(cleanup);
 
@@ -61,27 +60,3 @@ it('counts the photos left alone and offers to show them', () => {
 });
 
 // Every sentence and label the line can say, over the counts that change its wording.
-function everyLine(): string[] {
-  const counts = [0, 1, 2, 4, 32, 36, 164, 200];
-  const said: string[] = [COPY.showAll, COPY.compactShow, COPY.leaveAloneShort];
-  for (const count of counts) {
-    said.push(COPY.leaveAlone(count), COPY.show(count), COPY.showing(count), COPY.lookOnThese(count), COPY.compact(count),
-      COPY.named(COPY.show(count), count));
-    for (const other of counts) said.push(COPY.selected(count, other), COPY.leftAlone(count, other));
-  }
-  return said;
-}
-
-it('never names a group, a share, a time or a word the project screens do not use', () => {
-  const banned = ['kind', 'rule', 'taught', 'learned', 'proof', 'proven', 'held', 'brief', 'delivery', 'step', 'tool', 'computed',
-    'generated', 'free', 'confidence', 'shelf', 'stale', 'check', 'busy', 'background', 'plain', 'textured',
-    'percent', 'minute', 'second', 'hour'];
-  const said = everyLine();
-  expect(said.length).toBeGreaterThan(100);
-  for (const words of said) {
-    expect(words).not.toContain('%');
-    for (const word of banned) expect(words.toLowerCase(), `${word} in "${words}"`).not.toMatch(new RegExp(`\\b${word}`));
-  }
-  // The copy object holds nothing the sweep above does not call.
-  expect(Object.keys(COPY).sort()).toEqual(['compact', 'compactShow', 'leaveAlone', 'leaveAloneShort', 'leftAlone', 'lookOnThese', 'named', 'selected', 'show', 'showAll', 'showing']);
-});

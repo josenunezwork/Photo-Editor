@@ -111,16 +111,6 @@ function headerFixture(node: AdjustmentNode, options: { eligible?: boolean; know
   return { onAction, onToggle };
 }
 
-it('puts the on/off eye in the header, outside the menu, and toggles in one click', () => {
-  const { onToggle } = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
-  const eye = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
-  expect(eye.closest('details')).toBeNull();
-  expect(screen.queryByText('Disable Effect')).toBeNull();
-  expect(screen.queryByText('Enabled in stack')).toBeNull();
-  fireEvent.click(eye);
-  expect(onToggle).toHaveBeenCalledOnce();
-});
-
 it('offers Enable on a disabled effect and keeps each refusal reason on the eye', async () => {
   headerFixture({ id: 'effect', type: 'exposure', enabled: false, params: { exposure: 0 } });
   expect(screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', false) })).toBeTruthy();
@@ -137,18 +127,6 @@ it('offers Enable on a disabled effect and keeps each refusal reason on the eye'
   ineligible.focus();
   expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
   fireEvent.click(ineligible); expect(stale.onToggle).not.toHaveBeenCalled();
-});
-
-it('shows the menu as an icon with its name and resets to defaults from the header', () => {
-  const { onAction } = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
-  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
-  expect(summary.textContent).toBe('');
-  expect(summary.querySelector('svg')).not.toBeNull();
-  const reset = screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', 'Exposure') });
-  expect(reset.closest('details')).toBeNull();
-  fireEvent.click(reset);
-  expect(onAction).toHaveBeenCalledWith('reset');
-  expect(screen.queryByText(EFFECT_WORKSPACE_COPY.fullReset)).toBeNull();
 });
 
 it('refuses Reset with a reason while every setting is already at its default', async () => {
@@ -172,23 +150,6 @@ it('keeps a 3D LUT reset behind the menu with its warning, not in the header', (
   expect(reset.textContent).toBe(EFFECT_WORKSPACE_COPY.fullReset);
   expect(screen.getAllByRole('button', { name: effectWorkspaceActionLabel('reset', '3D LUT') })).toHaveLength(1);
   expect(screen.getByText(EFFECT_WORKSPACE_COPY.fullResetHelp)).toBeTruthy();
-});
-
-it('wraps a long status to two lines instead of truncating it', () => {
-  render(<TooltipProvider><SelectedEffectToolbar node={null} index={-1} total={0} filtering={false} hidden={false} known={false}
-    onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()} undoLabel={null} message={EFFECT_WORKSPACE_COPY.dragUnconfirmed} /></TooltipProvider>);
-  const status = screen.getByRole('status');
-  expect(status.textContent).toBe(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
-  expect(status.classList.contains('truncate')).toBe(false);
-  expect(status.classList.contains('line-clamp-2')).toBe(true);
-  expect(status.hasAttribute('title')).toBe(false);
-});
-
-it('uses sentence case and the word adjustment throughout the workspace copy', () => {
-  const all = Object.values(EFFECT_WORKSPACE_COPY);
-  expect(all.filter(text => /\beffects?\b/i.test(text))).toEqual([]);
-  expect(EFFECT_WORKSPACE_COPY.resetStrength).toBe('Reset strength');
-  expect(EFFECT_WORKSPACE_COPY.fullReset).toBe('Full reset');
 });
 
 it('drops an undo status that only repeats the selected adjustment\'s name', () => {

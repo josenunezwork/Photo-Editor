@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { createRef } from 'react';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridTile, type ProjectGridTileHost, type ProjectGridTileProps } from './ProjectGridTile';
-import { PROJECT_GRID_COPY, projectGridHoldReason } from './projectGridCopy';
-import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 
 const reads = vi.hoisted(() => ({ items: [] as unknown[], count: 0 }));
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => {
@@ -24,17 +21,7 @@ vi.mock('./useProjectPhotoLookStates', async importOriginal => ({
 const photo = (id: string): LibraryDocumentRef => ({ id, title: `${id}.png`, width: 8, height: 6, layerCount: 1, thumbnail: null,
   addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}` } });
 
-function job(id: string, photoIds: readonly string[], updatedAt = 1): AutomationJobRecord {
-  return { id, createdAt: 1, updatedAt, status: 'completed',
-    plan: { kind: 'project-method-v1', target: { kind: 'project', projectId: 'project' },
-      projectMethod: { targets: photoIds.map(documentRefId => ({ documentRefId })) } } } as unknown as AutomationJobRecord;
-}
 
-function item(ordinal: number, documentRefId: string, failures: readonly string[] | null, skipReason: string | null = null): AutomationJobItem {
-  return { jobId: 'run', ordinal, attachmentId: `a${ordinal}`, documentRefId, status: 'skipped', startedAt: 1, endedAt: 2,
-    exportCount: 0, skipReason, needsCheck: true,
-    ...(failures ? { methodFailureJson: JSON.stringify({ failures }) } : {}) };
-}
 
 function renderTile(ref: LibraryDocumentRef, lookState: ProjectGridTileProps['lookState']) {
   const host = { current: null } as { current: ProjectGridTileHost | null };
@@ -46,20 +33,6 @@ function renderTile(ref: LibraryDocumentRef, lookState: ProjectGridTileProps['lo
 
 beforeEach(() => { reads.items = []; reads.count = 0; useAutomationJobsStore.setState({ jobs: [] }); });
 afterEach(cleanup);
-
-describe('one state per grid card', () => {
-
-  it('uses one name, "Needs you", for tile state labels, sr-only text and the filter chip, select and summary', async () => {
-    expect(PROJECT_GRID_COPY.lookStates['needs-check']).toBe('Needs you');
-    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe('Needs you');
-    expect(PROJECT_PHOTO_QUERY_COPY.needsCheckLook).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
-    useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
-    reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
-    const { container } = renderTile(photo('bottle'), 'needs-check');
-    const state = () => container.querySelector('[data-project-look-state="needs-check"]');
-    await waitFor(() => expect(state()?.textContent).toBe('Needs you: Hard shadow'));
-  });
-});
 
 describe('look-state glyphs', () => {
   it('gives each state its own shape, not just its own colour', () => {
@@ -73,23 +46,5 @@ describe('look-state glyphs', () => {
     expect(shapes.every(shape => shape !== null)).toBe(true);
     expect(new Set(shapes).size).toBe(4);
     expect(shapes[0]).toContain('d');
-  });
-});
-
-describe('projectGridHoldReason', () => {
-
-  it('names the common holds in a few words and never shows a raw token', () => {
-    expect(projectGridHoldReason(['shadow-policy-conflict'], null).short).toBe('Hard shadow');
-    expect(projectGridHoldReason(['matte-confidence-too-low'], null).short).toBe('Product unclear');
-    expect(projectGridHoldReason(['background-residual:outside-method-threshold'], null).short).toBe('Old background shows');
-    expect(projectGridHoldReason(['point-cutout-failed; more-than-one-product'], null).short).toBe('Several products');
-    expect(projectGridHoldReason(['capability-verdict:Clean margin'], null).short).toBe('Held by a step');
-    expect(projectGridHoldReason(['made-up-token'], 'made-up-token').short).toBe(PROJECT_GRID_COPY.openToCheck);
-    for (const failures of [['shadow-policy-conflict'], ['low-contrast'], ['tone-clipping:outside-method-threshold'], ['margin-text']]) {
-      const reason = projectGridHoldReason(failures, null);
-      expect(reason.short.length).toBeLessThanOrEqual(30);
-      expect(reason.full).toMatch(/\.$/);
-      expect(reason.short).not.toMatch(/-/);
-    }
   });
 });

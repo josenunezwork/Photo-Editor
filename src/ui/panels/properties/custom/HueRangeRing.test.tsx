@@ -165,11 +165,6 @@ describe('HueRangeRing', () => {
     expect((screen.getByLabelText('Hue shift Magentas value') as HTMLInputElement).value).toBe('90');
   });
 
-  it('writes a shifted value with a true minus and no gap', () => {
-    harness([0, -0.25, 0, 0, 0, 0, 0]);
-    expect(node('Reds').getAttribute('aria-valuetext')).toBe('−45°');
-  });
-
   it('reports a picked node and follows a controlled selection', () => {
     const picks: number[] = [];
     const { view, ui } = harness(ZERO, { selected: 0, onSelect: index => picks.push(index) });

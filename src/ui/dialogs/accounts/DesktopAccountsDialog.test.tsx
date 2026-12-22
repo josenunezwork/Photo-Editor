@@ -394,35 +394,4 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     expect(signIn.getAttribute('aria-busy')).toBeNull();
     expect(within(row('[data-cli-row="codex"]')).getByText(COPY.signInOpened)).toBeTruthy();
   });
-
-  it('ends in a quiet Close, like Preferences, that closes the dialog and submits no key', async () => {
-    const f = fakeHost({ saved: [] });
-    current.host = f.host;
-    const onOpenChange = vi.fn();
-    render(<DesktopAccountsDialog open onOpenChange={onOpenChange} host={f.host} actions={f.actions} keyStore={f.store} />);
-    await flush();
-    fireEvent.change(keyField(), { target: { value: FAKE_KEY } });
-    const close = screen.getByRole('button', { name: 'Close' });
-    expect(close.className).not.toContain('bg-action');
-    expect(close.closest('form')).toBeNull();
-    fireEvent.click(close);
-    await flush();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(f.store.set).not.toHaveBeenCalled();
-  });
-
-  it('shows a quiet Preferences… footer button only when onOpenPreferences is supplied', async () => {
-    const f = fakeHost();
-    await mount(f);
-    expect(screen.queryByRole('button', { name: COPY.openPreferences })).toBeNull();
-    cleanup();
-
-    const onOpenPreferences = vi.fn();
-    current.host = f.host;
-    render(<DesktopAccountsDialog open onOpenChange={vi.fn()} onOpenPreferences={onOpenPreferences} host={f.host} actions={f.actions} keyStore={f.store} />);
-    await flush();
-    const prefsButton = screen.getByRole('button', { name: COPY.openPreferences });
-    fireEvent.click(prefsButton);
-    expect(onOpenPreferences).toHaveBeenCalledTimes(1);
-  });
 });

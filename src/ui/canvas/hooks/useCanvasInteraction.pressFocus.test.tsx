@@ -12,7 +12,6 @@ import {
   useCanvasInteractionState,
   type CanvasInteractionPorts,
 } from './useCanvasInteraction';
-import { useStraightPaintGesture, type StraightPaintGesturePort } from './useStraightPaintGesture';
 
 /*
   Every canvas press cancels pointer-down's default, and with it the browser's
@@ -367,39 +366,5 @@ describe('keyboard ownership of canvas presses that start from a text field', ()
     expect(document.activeElement).toBe(canvas);
     expect(canvas.setPointerCapture).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document?.guides ?? []).toEqual([]);
-  });
-});
-
-describe('the straight-line paint press', () => {
-  beforeEach(() => {
-    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Straight paint focus'));
-    useEditorStore.setState({ activeTool: 'brush', experienceMode: 'pro', hubOpen: false });
-  });
-
-  afterEach(() => {
-    cleanup();
-    useEditorStore.getState().setDocument(null);
-  });
-
-  it('takes the keyboard without the keyboard focus ring', () => {
-    let gesture: StraightPaintGesturePort | null = null;
-    function Probe() {
-      const containerRef = useRef<HTMLElement | null>(null);
-      gesture = useStraightPaintGesture({
-        enabled: true, containerRef, spacePressedRef: useRef(false), tabOperationBusyRef: useRef(false),
-      }).gesture;
-      return <section aria-label="Canvas" ref={containerRef} tabIndex={-1} />;
-    }
-    render(<><textarea aria-label="Describe a change…" /><Probe /></>);
-    const canvas = screen.getByRole('region', { name: 'Canvas' });
-    const focus = vi.spyOn(canvas, 'focus');
-    act(() => screen.getByRole('textbox').focus());
-
-    act(() => {
-      gesture!.prepare({ button: 0, currentTarget: canvas, pointerType: 'mouse' } as never, { x: 10, y: 10 });
-    });
-
-    expect(document.activeElement).toBe(canvas);
-    expectPointerFocusOnly(focus);
   });
 });

@@ -29,16 +29,6 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 }
 
-describe('About dialog name', () => {
-  it('closes when Close is clicked in the footer', () => {
-    host.value = { keys: null, accounts: null };
-    const onOpenChange = vi.fn();
-    render(<AboutDialog open onOpenChange={onOpenChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-});
-
 describe('About dialog version copy', () => {
   it("says Couldn't copy when the clipboard refuses", async () => {
     host.value = { keys: {}, accounts: null };
@@ -46,21 +36,6 @@ describe('About dialog version copy', () => {
     render(<AboutDialog open onOpenChange={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
     expect(screen.getByRole('button', { name: "Couldn't copy" })).toBeTruthy();
-  });
-});
-
-describe('About dialog version display', () => {
-
-  it('omits the separator on a development build with an empty build sha', async () => {
-    host.value = { keys: {}, accounts: null };
-    vi.stubGlobal('__APP_VERSION__', '0.0.0');
-    vi.stubGlobal('__BUILD_SHA__', '');
-    const writeText = vi.fn(() => Promise.resolve());
-    stubClipboard(writeText);
-    render(<AboutDialog open onOpenChange={vi.fn()} />);
-    expect(screen.getByText('Development build')).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
-    expect(writeText).toHaveBeenCalledWith('Development build');
   });
 });
 

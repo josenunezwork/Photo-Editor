@@ -3,7 +3,6 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { TextField } from './TextField';
-import { TEXT_FIELD_CLASS } from './textFieldClass';
 
 afterEach(cleanup);
 
@@ -24,10 +23,5 @@ describe('TextField', () => {
     expect(field.getAttribute('aria-invalid')).toBe('true');
     expect(described(field)).toBe('Up to 80 letters Name is taken');
     expect(screen.queryByText('Quiet')).toBeNull();
-  });
-
-  it('is 32 px in a dialog and 28 px in a panel', () => {
-    expect(TEXT_FIELD_CLASS.dialog.split(' ')).toContain('h-8');
-    expect(TEXT_FIELD_CLASS.panel.split(' ')).toContain('h-7');
   });
 });

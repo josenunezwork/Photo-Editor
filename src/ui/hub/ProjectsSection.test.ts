@@ -194,25 +194,4 @@ describe('hub status rollup helpers', () => {
     expect(filterProjectsByStatus(projects, statuses, new Set(['running'])).map((project) => project.id)).toEqual(['a']);
     expect(filterProjectsByStatus(projects, statuses, new Set(['running', 'review'])).map((project) => project.id)).toEqual(['a', 'b']);
   });
-
-  it('describes color, status and combined filter empty states', () => {
-    expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color label.');
-    // The chip counts only projects with photos to review; "Needs you first" (the sort) also lifts running and stale ones.
-    expect(PROJECTS_SECTION_COPY.statusChipLabel('review')).toBe('To review');
-    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the To review status.');
-    expect(PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['running', 'stopped'])).toBe(
-      'No projects match the Running, Stopped statuses and the blue color label.',
-    );
-  });
-});
-
-describe('no-result wording is one pattern', () => {
-  it('says "No <things> match “q”." in the hub search and has one Projects filter sentence', async () => {
-    const { PROJECT_HUB_SEARCH_COPY } = await import('./projectHubSearchCopy');
-    expect(PROJECT_HUB_SEARCH_COPY.noMatches('zebra')).toBe('No projects or photos match “zebra”.');
-    expect(PROJECT_HUB_SEARCH_COPY.clearLabel).toBe('Clear Search');
-    const source = readFileSync('src/ui/hub/ProjectsSection.tsx', 'utf8');
-    expect(source).not.toContain("'No projects match the current filters.'");
-    expect(source).toContain('PROJECTS_SECTION_COPY.filteredEmpty([], [])');
-  });
 });

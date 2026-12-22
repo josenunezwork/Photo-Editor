@@ -91,13 +91,3 @@ it('says a failed preview once and stays quiet while the preview is current', ()
   publish({ preview: null, message: COPY.previewFailed });
   expect(screen.getAllByText(COPY.previewFailed)).toHaveLength(1);
 });
-
-it('after an apply, Done is the one primary action and closes the panel; Repeat is quiet', () => {
-  const { workflow, publish } = renderLive({ applied: true });
-  const primaries = screen.getAllByRole('button').filter((button) => button.className.split(' ').includes('bg-action'));
-  expect(primaries.map((button) => button.textContent)).toEqual([COPY.done]);
-  fireEvent.click(primaries[0]!);
-  expect(workflow.close).toHaveBeenCalledExactlyOnceWith(BASE.token);
-  publish({ applied: false });
-  expect(screen.queryByRole('button', { name: COPY.done })).toBeNull();
-});

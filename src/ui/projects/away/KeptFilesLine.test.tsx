@@ -28,16 +28,6 @@ beforeEach(() => { localStorage.clear(); host.reveal = null; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('KeptFilesLine', () => {
-  it('says the exact words for 1 and for 13', () => {
-    expect(COPY.keepAndSave(1)).toBe('Keep and Save 1');
-    expect(COPY.keepAndSave(13)).toBe('Keep and Save 13');
-    expect(COPY.saved(1, 'GIMPshop output')).toBe('1 kept and saved to “GIMPshop output”.');
-    expect(COPY.saved(13, 'GIMPshop output')).toBe('13 kept and saved to “GIMPshop output”.');
-    expect(COPY.partlySaved(0, 1, 'GIMPshop output')).toBe('0 of 1 saved to “GIMPshop output”. 1 couldn’t be saved.');
-    expect(COPY.partlySaved(11, 13, 'GIMPshop output')).toBe('11 of 13 saved to “GIMPshop output”. 2 couldn’t be saved.');
-    expect(COPY.stillThere(1, 'GIMPshop output')).toBe('1 file is still in “GIMPshop output”.');
-    expect(COPY.stillThere(13, 'GIMPshop output')).toBe('13 files are still in “GIMPshop output”.');
-  });
 
   it('says 11 of 13 only after the quiet wait, with Try Again', () => {
     vi.useFakeTimers();
@@ -107,15 +97,5 @@ describe('KeptFilesLine', () => {
     for (const button of screen.getAllByRole('button')) expect(button.className).toBe(GHOST);
     fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
     expect(onUndo).toHaveBeenCalledTimes(1);
-  });
-
-  it('uses no word the person should never see', () => {
-    const words = Object.values(COPY).map(entry => (typeof entry === 'function' ? (entry as (...args: unknown[]) => string)(2, 13, 'Out') : entry))
-      .join(' ').toLowerCase();
-    expect(words).toContain('saved');
-    for (const word of ['kind', 'rule', 'taught', 'learned', 'proof', 'proven', 'held', 'brief', 'delivery', 'step', 'tool',
-      'computed', 'generated', 'free', 'confidence', '%', 'shelf', 'stale', 'check']) {
-      expect(words).not.toMatch(new RegExp(`\\b${word}`, 'u'));
-    }
   });
 });

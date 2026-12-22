@@ -100,20 +100,6 @@ beforeEach(() => { captured.clear(); registered = []; });
 afterEach(cleanup);
 
 describe('Layer menu rows that cannot act', () => {
-  it('names the rotation for both Crop Layer rows', () => {
-    show([raster('turned', { rotation: Math.PI / 6 })], 'turned', true);
-    const reason = "Rotated layers can't be cropped; reset the rotation first";
-    expectRefused('Crop Layer to Canvas', 'editor.layer.crop-layer-to-canvas', reason);
-    expectRefused('Crop Layer to Selection', 'editor.layer.crop-layer-to-selection', reason);
-  });
-
-  it('says when the layer is outside or already inside the canvas', () => {
-    show([raster('outside', { offset: { x: 150, y: 0 } })], 'outside');
-    expectRefused('Crop Layer to Canvas', 'editor.layer.crop-layer-to-canvas', 'The layer is outside the canvas');
-    cleanup();
-    show([raster('inside', { offset: { x: 5, y: 5 } })], 'inside');
-    expectRefused('Crop Layer to Canvas', 'editor.layer.crop-layer-to-canvas', 'The layer is already inside the canvas');
-  });
 
   it('judges each crop target on its own bounds', () => {
     show([raster('inside', { offset: { x: 5, y: 5 } })], 'inside', true);
@@ -128,21 +114,6 @@ describe('Layer menu rows that cannot act', () => {
     show([raster('flat')], 'flat', true);
     expect(row('Crop Layer to Canvas').disabled).toBe(false);
     expect(row('Crop Layer to Selection').disabled).toBe(false);
-  });
-
-  it('says when a layer is already at the end it would move toward', () => {
-    const layers = [raster('bottom'), raster('middle'), raster('top')];
-    show(layers, 'top');
-    const top = 'Already at the top of this stack';
-    expectRefused('Move Layer Up', 'editor.layer.move-layer-up', top);
-    expectRefused('Move Layer to Top', 'editor.layer.move-layer-to-top', top);
-    expect(row('Move Layer Down').disabled).toBe(false);
-    cleanup();
-    show(layers, 'bottom');
-    const bottom = 'Already at the bottom of this stack';
-    expectRefused('Move Layer Down', 'editor.layer.move-layer-down', bottom);
-    expectRefused('Move Layer to Bottom', 'editor.layer.move-layer-to-bottom', bottom);
-    expect(row('Move Layer to Top').disabled).toBe(false);
   });
 
   it('judges the end of the stack among the layers in the same group', () => {

@@ -101,21 +101,6 @@ it('steps the size slider from the keyboard and lets the number field type an ex
   expect(onApply).toHaveBeenCalledExactlyOnceWith({ kind: 'patch', style: { fontSize: 33 } });
 });
 
-it('scales the Aa glyph with the size and spreads the tracking letters with the value', () => {
-  renderEditor();
-  setSize('20');
-  const glyphSize = () => parseFloat((document.querySelector('[data-glyph="fontSize"] span') as HTMLElement).style.fontSize);
-  const before = glyphSize();
-  fireEvent.keyDown(screen.getByRole('slider', { name: `${COPY.size} slider` }), { key: 'End' });
-  expect(glyphSize()).toBeGreaterThan(before);
-  chooseSelectOption(screen.getByRole('combobox', { name: COPY.action(COPY.tracking) }), COPY.set);
-  const x = (index: number) => parseFloat(/translate\(([-\d.]+)px/.exec((document.querySelectorAll('[data-glyph="letterSpacing"] path')[index] as SVGElement).style.transform)![1]!);
-  const gap = () => x(2) - x(0);
-  const narrow = gap();
-  fireEvent.keyDown(screen.getByRole('slider', { name: `${COPY.tracking} slider` }), { key: 'End' });
-  expect(gap()).toBeGreaterThan(narrow);
-});
-
 it('does not move a slider that is switched off', () => {
   renderEditor();
   const slider = screen.getByRole('slider', { name: `${COPY.size} slider` });

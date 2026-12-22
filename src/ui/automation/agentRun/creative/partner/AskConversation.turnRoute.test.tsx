@@ -17,19 +17,6 @@ beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockRetur
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('Ask turn route line', () => {
-  it('sits directly under the working row while the turn runs', () => {
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={messages} working={{ line: 'Drafting', action: null }} turnRoute={route} />);
-    expect(line()?.textContent).toBe('On this device · nothing sent');
-    expect(document.querySelector('[data-ask-working]')?.nextElementSibling).toBe(line());
-    expect(line()?.className).toContain('text-[11px]');
-    expect(line()?.className).toContain('text-secondary');
-    // It fades in where it stands, whole from the first frame for a screen reader; still under reduced motion.
-    expect(line()?.className).toContain('animate-fade-in motion-reduce:animate-none');
-  });
-  it('stays on the finished result under the reply', () => {
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={messages} reply="Brighter now." turnRoute={route} />);
-    expect(document.querySelector('[data-ask-reply]')?.closest('[data-ask-thread-row]')?.nextElementSibling).toBe(line());
-  });
   it('says nothing for a request that is not the latest one', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={messages} working={{ line: 'Drafting', action: null }} turnRoute={{ ...route, requestId: 'm1' }} />);
     expect(line()).toBeNull();

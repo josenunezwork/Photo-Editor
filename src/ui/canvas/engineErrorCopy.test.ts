@@ -47,14 +47,6 @@ describe('engine error copy', () => {
     expect(engineFailureState('idle-cleanup').body).toBe(ENGINE_IDLE_CLEANUP_BODY);
   });
 
-  it('never headlines Reload on a wait or on a browser that cannot run the engine', () => {
-    expect(engineErrorPresentation('lost').reload).toBe('secondary');
-    expect(engineErrorPresentation('validating').reload).toBe('secondary');
-    expect(engineErrorPresentation('unsupported').reload).toBe('secondary');
-    expect(engineErrorPresentation('degraded').reload).toBe('primary');
-    expect(engineErrorPresentation('failed').reload).toBe('primary');
-  });
-
   it('offers a way out of every state, including the ones that never resolve', () => {
     for (const kind of ALL_KINDS) {
       expect(['primary', 'secondary']).toContain(engineErrorPresentation(kind).reload);

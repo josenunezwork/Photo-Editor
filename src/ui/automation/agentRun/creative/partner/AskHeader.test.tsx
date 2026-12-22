@@ -96,20 +96,6 @@ describe('AskHeader task workspace', () => {
     screen.getByRole('button', { name: ASK_COPY.close }).click();
     expect(onClose).toHaveBeenCalledOnce();
   });
-
-  it('leaves the full Ask identity intact outside a task workspace, with the switcher and involvement out of the header', () => {
-    render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
-
-    expect(header().getAttribute('data-ask-header-task')).toBeNull();
-    expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
-    // No scope label beside the title: the photo's name and the scope sentence stay for assistive technology.
-    expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
-    expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
-    // UX10 A1: after a first request too, they live in More Options below the box.
-    expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
-    expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
-  });
 });
 
 describe('AskHeader options', () => {

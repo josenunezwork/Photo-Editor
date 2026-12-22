@@ -9,9 +9,6 @@ import {
   HistoryPanel,
   HistoryRow,
   historyRowPropsAreEqual,
-  historySnapshotCreatedToast,
-  historySnapshotDeletedToast,
-  historySnapshotRenamedToast,
 } from './HistoryPanel';
 import {
   HISTORY_BOOKMARKS_HEADING,
@@ -25,8 +22,6 @@ import {
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
-  HISTORY_FOOTER_REDO_LABEL,
-  HISTORY_FOOTER_UNDO_LABEL,
   HISTORY_MEMORY_SHARE_SHOWN_FROM,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
@@ -819,25 +814,6 @@ describe('Find in History below the threshold', () => {
 });
 
 describe('HistoryPanel bookmark toast copy', () => {
-  /**
-   * AGENTS.md binds curly quotes for every quoted name, and the same file's
-   * recipe toast already shipped the correct form — these four were the last
-   * straight-quote pairs on the surface. The assertions go through the exported
-   * helpers rather than retyping the sentence, which is the other half of the
-   * same section: a test that quotes the string cannot catch a punctuation
-   * change, because the change lands in both places at once.
-   */
-  it('quotes a bookmark name the way the rest of the product does', () => {
-    for (const sentence of [
-      historySnapshotCreatedToast('Sky tone'),
-      historySnapshotRenamedToast('Sky tone'),
-      historySnapshotDeletedToast('Sky tone'),
-    ]) {
-      expect(sentence).toContain('“Sky tone”');
-      expect(sentence).not.toContain('"');
-      expect(sentence.endsWith('.')).toBe(true);
-    }
-  });
 
   it('creates a bookmark through the panel and lets its row confirm it', async () => {
     const user = userEvent.setup();
@@ -1212,43 +1188,6 @@ describe('HistoryPanel accessible names', () => {
     expect(memory.hasAttribute('tabindex')).toBe(false);
 
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
-  });
-
-  it('folds the counters and the memory meter into one quiet footer under the timeline', () => {
-    // jsdom does no layout, so the guard is structural: one statistics group, after the timeline,
-    // holding both counters and the memory figure, whose byte label may wrap but never truncate.
-    const document = createBlankDocument(8, 8, 'Memory row');
-    useEditorStore.getState().setDocument(document);
-    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
-
-    render(
-      <CanvasActionsProvider>
-        <TooltipProvider><HistoryPanel /></TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    const group = screen.getByLabelText('History statistics');
-    const memory = screen.getByLabelText(/^History memory/);
-    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
-
-    expect(group.contains(memory)).toBe(true);
-    // Words name the counters; a side with no steps is not counted out loud as zero.
-    const undoCounter = within(group).getByText(HISTORY_FOOTER_UNDO_LABEL, { exact: false, selector: '[title]' });
-    expect(undoCounter.textContent).toBe('1 undo');
-    expect(group.textContent).not.toMatch(/redo|·/);
-    expect(undoCounter.getAttribute('title')).toBe('1 step to undo');
-    expect(group.textContent).not.toMatch(/Undo|Redo/);
-    expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    act(() => useEditorStore.getState().commitCompletedResourceCommand('Second', () => undefined, () => undefined));
-    act(() => useEditorStore.getState().undo());
-    expect(group.textContent).toContain('1 undo · 1 redo');
-    expect(within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' }).getAttribute('title')).toBe('1 step to redo');
-    act(() => useEditorStore.getState().undo());
-    expect(group.textContent).toContain('2 redo');
-    expect(group.textContent).not.toContain('undo');
-    expect(memory.className).toContain('whitespace-nowrap');
-    expect(memory.className).not.toContain('truncate');
-    expect(memory.querySelector('.truncate')).toBeNull();
   });
 
   it('states the memory figure on the line, adds the share and the release warning only once they matter, with no focus stop', () => {

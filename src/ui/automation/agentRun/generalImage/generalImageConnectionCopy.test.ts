@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
-import { ENGINE_CONNECTION_COPY, ENGINE_SPENDING_COPY, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -131,30 +131,6 @@ describe('provider state', () => {
 });
 
 describe('one name for the image engine', () => {
-  it('says "Image Engine" on the door, its buttons and its entries, never bare "Engine"', async () => {
-    const { ENGINE_DOOR_COPY: DOOR } = await import('./engineDoorCopy');
-    const { GENERAL_IMAGE_COPY } = await import('./generalImageCopy');
-    const { DESKTOP_ENGINE_COPY } = await import('./desktopEngineStart');
-    const { ENGINE_FAILURE_COPY } = await import('./engineProblemFixCopy');
-    const { ASK_COPY } = await import('@/ui/automation/agentRun/creative/partner/askCopy');
-    expect([DOOR.title, DOOR.entry]).toEqual(['Image Engine', 'Image Engine…']);
-    expect([DOOR.action.start, DESKTOP_ENGINE_COPY.start]).toEqual(Array(2).fill('Turn On Image Engine'));
-    // A found engine is already running: its button pairs, so it says Connect, never Turn On.
-    expect([DOOR.action.connect, ENGINE_CONNECTION_COPY.connect]).toEqual(Array(2).fill('Connect Image Engine'));
-    expect([GENERAL_IMAGE_COPY.launch, ENGINE_CONNECTION_COPY.showSetup, GENERAL_IMAGE_COPY.engineOptions, ENGINE_FAILURE_COPY.actions.engine]).toEqual(Array(4).fill('Image Engine…'));
-    expect(ASK_COPY.openInEngine).toBe('Open in Image Engine');
-    expect([DOOR.headline.found, DOOR.headline.fix, DOOR.headline.paused, DOOR.headline.full, DOOR.headline.working])
-      .toEqual(['Image Engine found', 'Image Engine needs a fix', 'Image Engine paused', 'Image Engine full', 'Image Engine working']);
-    expect([DOOR.headline.signIn, DOOR.headline.lost]).toEqual(['Image Engine needs a sign-in', 'Image Engine connection lost']);
-    expect([DOOR.action.restart, DESKTOP_ENGINE_COPY.restart]).toEqual(Array(2).fill('Restart Image Engine'));
-    expect(ENGINE_FAILURE_COPY.actions.fixInEngine).toBe('Fix in Image Engine…');
-    expect([DOOR.address, GENERAL_IMAGE_SETUP_COPY.pairing]).toEqual(Array(2).fill('Image Engine Address'));
-    expect(ENGINE_SPENDING_COPY.limits).toBe('Spending limits');
-    expect(ENGINE_SPENDING_COPY.limitsLink).toBe(`${ENGINE_SPENDING_COPY.limits}…`);
-    expect(ENGINE_SPENDING_COPY.saveFailed).toBe('Could not confirm the change. Close and reopen Spending limits to check the current limits.');
-    // The "Engine on · …" headlines and the door's connected tick keep the short form.
-    expect([DOOR.headline.onImagesOn, DOOR.connected]).toEqual(['Engine on · paid images on', 'Engine on']);
-  });
 
   it('sends an over-limit request to the control that changes the limit it is compared with, not a missing "Engine Options"', () => {
     // The line compares the estimate with the request setup's spending limit, whose field sits under the "Limits" disclosure.

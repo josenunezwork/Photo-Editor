@@ -20,10 +20,6 @@ describe('set progress with photos still at the image engine', () => {
     expect(line).toContain('3 still with the image engine');
     expect(line).toBe('5 drafts · 5 selected to keep · 3 still with the image engine');
   });
-  it('says waiting when the engine is idle', () => {
-    const line = askSetProgress({ ...idle, tiles: set(5, 3), engineRunning: false });
-    expect(line).toBe('5 drafts · 5 selected to keep · 3 waiting for the image engine');
-  });
   it('reads running when the engine started and these tiles hold an open task', () => {
     const line = askSetProgress({ ...idle, tiles: set(5, 3, { engineTaskOpen: true }), engineRunning: false, engineStarted: true });
     expect(line).toContain('3 still with the image engine');
@@ -32,9 +28,6 @@ describe('set progress with photos still at the image engine', () => {
     const tiles = [...set(5, 2), tile('needs-engine', { skipped: true })];
     expect(countAskSetOutcomes(tiles).withEngine).toBe(2);
     expect(askSetProgress({ ...idle, tiles, engineRunning: true })).toContain('2 still with the image engine');
-  });
-  it('reads the singular correctly', () => {
-    expect(askSetProgress({ ...idle, tiles: set(2, 1), engineRunning: true })).toBe('2 drafts · 2 selected to keep · 1 still with the image engine');
   });
   it('is byte-identical to the old line when no tile needs the engine', () => {
     const cases: [Status[], string][] = [

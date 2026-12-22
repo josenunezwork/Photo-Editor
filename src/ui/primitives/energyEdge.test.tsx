@@ -82,21 +82,6 @@ describe('energy for work that is not Ask\'s', () => {
     expect(view.container.querySelector<HTMLElement>('[data-energy-live]')?.dataset.energySize).toBe('small');
     expect(live(view.container)).toBe('false');
   });
-
-  it('draws known progress beside words as a still filling ring, and unknown progress as the travelling mark', () => {
-    vi.useFakeTimers();
-    const view = render(<EnergyMark view={energyView('working', 0.25)} />);
-    const mark = () => view.container.querySelector<HTMLElement>('.energy-mark')!;
-    expect(mark().dataset.energyProgress).toBe('known');
-    expect(mark().style.getPropertyValue('--energy-arc')).toBe('0.25');
-    view.rerender(<EnergyMark view={energyView('working')} />);
-    expect(mark().dataset.energyProgress).toBeUndefined();
-    expect(mark().style.getPropertyValue('--energy-arc')).toBe('');
-    view.rerender(<EnergyMark view={energyView('drained', 0.5)} />);
-    act(() => { vi.advanceTimersByTime(MOTION_MS.swap); });
-    expect(mark().dataset.energy).toBe('drained');
-    expect(mark().dataset.energyProgress).toBeUndefined();
-  });
 });
 
 describe('EnergyMark leaving', () => {

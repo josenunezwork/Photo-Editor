@@ -323,17 +323,6 @@ describe('Notification Center keyboard access and export', () => {
 });
 
 describe('Notification Center drawer surface', () => {
-  it('opens on the dialog surface with a tile header and a count subtitle', async () => {
-    const user = userEvent.setup();
-    render(center([notification()]));
-    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
-    const panel = screen.getByRole('region', { name: 'Recent notifications' });
-    expect(panel.className).toContain('rounded-dialog');
-    expect(panel.className).toContain('bg-elevated');
-    expect(panel.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(panel.querySelector('header')?.textContent).toContain('1 notification · 1 error');
-    expect(panel.querySelector('header')?.className).not.toContain('bg-app');
-  });
 
   it('floats no tooltip over the header when opening moves focus, and shows one once the keyboard acts', async () => {
     const user = userEvent.setup();

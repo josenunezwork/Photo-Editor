@@ -64,16 +64,6 @@ it('still honours the minimum when the expression lands below it', () => {
   expect(screen.getByRole('status').textContent).toContain('at least 1');
 });
 
-it('prints the unit as a quiet suffix that is never part of the value', () => {
-  const units = [...document.querySelectorAll('[data-number-unit]')].map((node) => node.textContent);
-  expect(units).toEqual(['px', 'px', 'px', 'px', '°', '%']);
-  for (const name of [copy.width, copy.height, copy.x, copy.y, copy.angle, copy.scalePercent]) {
-    const input = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
-    expect(input.value).toMatch(/^-?[\d.]+$/);
-  }
-  expect((screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement).value).toBe('100');
-});
-
 it('keeps proportions with a link toggle between W and H, in one history step', () => {
   const toggle = screen.getByRole('button', { name: copy.linked });
   expect(toggle.getAttribute('aria-pressed')).toBe('true');

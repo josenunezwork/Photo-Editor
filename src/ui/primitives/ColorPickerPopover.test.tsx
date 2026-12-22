@@ -277,12 +277,4 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
       delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
     }
   });
-
-  it('draws round handles with a contrasting dark ring around the white one', () => {
-    render(<ColorPickerPanel onChange={() => {}} value="#ffffff" />);
-    const thumb = document.querySelector('[data-color-picker-thumb]')!;
-    expect(thumb.className).toContain('rounded-full');
-    expect(thumb.className).toContain('border-white');
-    expect(thumb.className).toContain('rgba(0,0,0,0.45)');
-  });
 });

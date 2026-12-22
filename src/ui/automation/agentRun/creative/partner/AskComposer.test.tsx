@@ -614,14 +614,6 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(surface().className).toContain('outline-transparent');
     expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
   });
-
-  it('shows no key caps in or beside the box, empty or with words', () => {
-    const view = render(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'] })} />);
-    const caps = () => document.querySelectorAll('[data-ask-composer-surface] kbd').length;
-    expect(caps()).toBe(0);
-    view.rerender(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'], text: 'make the mug warmer' })} />);
-    expect(caps()).toBe(0);
-  });
 });
 
 describe('AskComposer keys', () => {

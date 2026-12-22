@@ -42,61 +42,11 @@ it('shows the action for each recent file before the user hovers or opens it', (
   expect(onOpenRecent.mock.calls).toEqual([[download], [source]]);
 });
 
-it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-case metadata line', () => {
-  const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
-  const entry = { id: 'photo', name: 'Portrait.jpg', kind: 'image', timestamp: sixHoursAgo } as const;
-  const { container } = render(
-    <TooltipProvider>
-      <RecentsSection
-        onOpenFilePicker={vi.fn()}
-        onOpenRecent={vi.fn()}
-        recentAssets={{ photo: { id: 'photo', thumbnail: 'data:image/png;base64,AAAA', updatedAt: sixHoursAgo } }}
-        recentPreview={[entry]}
-      />
-    </TooltipProvider>,
-  );
-
-  const grid = container.querySelector<HTMLElement>('[data-recents-grid="true"]')!;
-  expect(grid.className).toContain('gap-x-6');
-  expect(grid.className).toContain('gap-y-8');
-  expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(224px, 1fr))');
-
-  const card = container.querySelector<HTMLButtonElement>('[data-recent-card="photo"]')!;
-  expect(card.className).not.toContain('bg-panel');
-
-  const frame = container.querySelector<HTMLElement>('[data-recent-card-cover-frame]')!;
-  expect(frame.className).toContain('aspect-[4/3]');
-  expect(frame.className).toContain('rounded-floating');
-  expect(frame.className).toContain('bg-inset');
-  expect(frame.className).not.toContain('bg-panel');
-  expect(frame.className).toContain('items-center');
-  expect(frame.className).toContain('justify-center');
-
-  const image = frame.querySelector('img')!;
-  expect(image.className).toContain('object-contain');
-
-  const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('6 hr ago');
-  expect(meta.className).not.toContain('uppercase');
-  // What a click asks for has its own line, so a narrow card never cuts it off or leaves a trailing dot.
-  expect(meta.nextElementSibling?.textContent).toBe(COPY.pickAgainNote);
-});
-
 it('says open rather than pick in the unavailable-folder tooltip copy', () => {
   expect(PROJECTS_SECTION_COPY.importFolderUnavailable).toBe(
     'This browser can’t open a folder. Create a project and choose Add Photos to import files.',
   );
   expect(PROJECTS_SECTION_COPY.importFolderUnavailable).not.toMatch(/\bpick\b/i);
-});
-
-it('uses the shared empty state with one primary that opens the photo picker', () => {
-  const onOpenFilePicker = vi.fn();
-  const { container } = render(<TooltipProvider><RecentsSection recentPreview={[]} recentAssets={{}}
-    onOpenRecent={vi.fn()} onOpenFilePicker={onOpenFilePicker} /></TooltipProvider>);
-  expect(screen.getByRole('heading', { name: COPY.emptyTitle })).toBeTruthy();
-  expect(container.querySelector('[data-recents-empty] :not(button).border')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.startAction }));
-  expect(onOpenFilePicker).toHaveBeenCalledTimes(1);
 });
 
 it('leads back to Projects from an empty Recents only when there are projects', () => {

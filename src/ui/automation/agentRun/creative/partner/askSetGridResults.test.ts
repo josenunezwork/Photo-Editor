@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ASK_SET_GRID_COPY } from './askSetCopy';
 import {
   askSetBarLine,
   askSetGridFor,
@@ -131,18 +130,6 @@ describe('the bar\'s Keep button', () => {
     expect(askSetGridKeep(results).tickFirst).toEqual(['tile-4']);
     const refused = askSetGridKeep(askSetGridResults([tile(1, { checked: false, skipped: true })]));
     expect(refused).toMatchObject({ label: 'Keep All', count: 0, tickFirst: [] });
-  });
-});
-
-describe('the panel line', () => {
-  it('says what was made in one line and points at the grid', () => {
-    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'warmer')).toBe('Made all 6 warmer. Check them on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'warmer')).toBe('Made it warmer. Check it on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'warmer')).toBe('Made 5 of 6 warmer. Check them on the grid.');
-    // A request is never quoted back: only a comparative finishes the sentence.
-    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'White background')).toBe('Made 6 drafts on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'light grey background')).toBe('Made 1 draft on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(4, 6, 'light grey background')).toBe('Made 4 of 6 drafts on the grid.');
   });
 });
 

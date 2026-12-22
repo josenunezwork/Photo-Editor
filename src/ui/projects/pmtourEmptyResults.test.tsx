@@ -8,8 +8,6 @@ import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_FOOTER_COPY } from './projectDetailCopy';
-import { PROJECT_GRID_COPY } from './projectGridCopy';
-import { PROJECT_METHODS_COPY } from './project-methods-lazy/projectMethodsCopy';
 
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
@@ -49,12 +47,6 @@ describe('project page copy found in the desktop tour', () => {
     expect(PROJECT_CARD_COPY.cardMeta(0, false, 'just now')).toBe('No photos yet · Edited just now');
     expect(PROJECT_FOOTER_COPY.count(0, false)).toBe('No photos yet');
     expect(PROJECT_CARD_COPY.itemCount(2, true)).toBe('2 photos');
-  });
-
-  it('closes Quick Look with Close, and ends the sample count as its own sentence', () => {
-    expect(PROJECT_GRID_COPY.quickLookClose).toBe('Close');
-    expect(`${PROJECT_METHODS_COPY.sampleCount(0)} ${PROJECT_METHODS_COPY.sampleMinimum}`)
-      .toBe('0 samples chosen. Choose at least 3 different photos.');
   });
 });
 

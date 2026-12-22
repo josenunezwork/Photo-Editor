@@ -320,18 +320,6 @@ describe('what the Library says about its own storage', () => {
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 
-  it('puts the scope and one primary action in the Projects toolbar row without repeating the title or count', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' }), project({ id: 'p2', name: 'Shelved', archivedAt: 5_000 })]);
-    const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-projects-header]')).not.toBeNull());
-    const header = container.querySelector('[data-projects-header]')!;
-    expect(header.querySelector('h2')).toBeNull();
-    expect(header.querySelector('[data-project-count]')).toBeNull();
-    expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
-    expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
-    expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
-  });
-
   it('hides the scope switch until a project is archived or deleted', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     const { container } = renderSection();

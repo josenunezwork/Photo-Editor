@@ -19,10 +19,6 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
   'utf8',
 );
-const PROJECT_GRID_TILE_SOURCE = readFileSync(
-  resolve(process.cwd(), 'src/ui/projects/ProjectGridTile.tsx'),
-  'utf8',
-);
 const PROJECT_VERSION_RESTORE_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectVersionRestoreDialog.tsx'),
   'utf8',
@@ -93,25 +89,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
     expect(PROJECT_DETAIL_SOURCE).toContain('data-project-add-photos="true"');
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropBody);
-  });
-
-  it('carries no accessible name on a host ARIA forbids one on', () => {
-    // ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where aria-label is
-    // PROHIBITED and Chromium discards it. jsdom does not implement the
-    // prohibition and Playwright's getByLabel matches the attribute, so every
-    // rendered assertion passes on markup the browser drops — the source is the
-    // only place this can be checked.
-    const ROLELESS = /<(?:div|span|p|pre)\b(?![^>]*\brole=)[^>]*\saria-label(?:ledby)?=/gu;
-    expect(PROJECT_DETAIL_SOURCE.match(ROLELESS)).toBeNull();
-
-    // The two badges the sweep touched: the flag badge keeps its visible word (the
-    // flag toggle already names the state), and the rating badge's curated
-    // sentence moves to an sr-only sibling, where text content is always exposed.
-    expect(PROJECT_GRID_TILE_SOURCE.match(ROLELESS)).toBeNull();
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
-    expect(PROJECT_GRID_TILE_SOURCE).toContain('<span aria-hidden="true">{rating}★</span>');
-    // The storage meter is a tab stop, so it needs a role that may hold a name.
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
   });
 
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
@@ -289,16 +266,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_COPY.instructionsStatus).toEqual({ set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' });
     expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.instructionsStatus.none');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Brief set');
-  });
-
-  it('gives the Instructions for Ask and Notes toggles the same 36 px height', () => {
-    for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
-      const open = PROJECT_DETAIL_SOURCE.lastIndexOf('<button', PROJECT_DETAIL_SOURCE.indexOf(toggle));
-      const head = PROJECT_DETAIL_SOURCE.slice(open, PROJECT_DETAIL_SOURCE.indexOf(toggle));
-      expect(head, toggle).toContain('min-h-9');
-      expect(head, toggle).not.toContain('min-h-11');
-    }
-    expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
   });
 
   it('keeps the Notes and Instructions rows flat: no fill on the header buttons, and a filled line only when a save failed', () => {

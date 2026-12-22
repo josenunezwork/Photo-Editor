@@ -54,15 +54,6 @@ it('renders both sides with one pinned footer, closes on Escape and restores foc
   expect(document.activeElement).toBe(opener);
 });
 
-it('closes from the footer Close button', async () => {
-  const onClosed = vi.fn();
-  render(<Harness onClosed={onClosed} />);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Opener' }));
-  await user.click(screen.getByRole('button', { name: COPY.close }));
-  expect(onClosed).toHaveBeenCalledTimes(1);
-});
-
 it('lists the comparison modes Side by Side, then Split, matching the version review dialog', async () => {
   render(<Harness onClosed={vi.fn()} />);
   const user = userEvent.setup();

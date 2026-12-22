@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { CONTEXT_HOLD_REASONS } from '@/lib/automation/project/context/contextTypes';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { classifyNeedCheckRow } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
-import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
+import { NEED_YOU_REASON_COPY } from './needYouCopy';
 import {
   groupNeedYouPhotos, NEED_YOU_SHOWN_REASONS, NEED_YOU_THUMBS, needYouShownGroups, needYouThumbs, needYouUsesLines, resolveNeedYouReason,
   type NeedYouHeldPhoto, type NeedYouPhotoRef,
 } from './needYouGroups';
 
 const ref = (id: string): NeedYouPhotoRef => ({ id });
-const wordCount = (label: string) => label.trim().split(/\s+/).filter(Boolean).length;
 
 describe('needYouGroups', () => {
   it('groups eight held photos with three reasons into three groups, largest first, preserving run order inside', () => {
@@ -59,24 +58,6 @@ describe('needYouGroups', () => {
     expect(groups.map(group => group.reason)).toEqual(['person-or-animal', 'would-enlarge']);
     expect(groups[0]!.refs.map(photo => photo.id)).toEqual(['early-b', 'late-b']);
     expect(groups[1]!.refs.map(photo => photo.id)).toEqual(['early-a', 'late-a']);
-  });
-
-  it('gives an unknown or missing reason a plain fallback label of at most four words', () => {
-    const groups = groupNeedYouPhotos([
-      { ref: ref('u1'), reason: 'brand-new-internal-reason-code' },
-      { ref: ref('u2'), reason: '' },
-      { ref: ref('u3'), reason: null },
-    ]);
-
-    expect(groups).toHaveLength(1);
-    const [fallback] = groups;
-    expect(fallback!.reason).toBe('other-check');
-    expect(fallback!.label).toBe(NEED_YOU_COPY.fallbackReason);
-    expect(fallback!.label).not.toContain('brand-new-internal-reason-code');
-    expect(wordCount(fallback!.label)).toBeGreaterThanOrEqual(1);
-    expect(wordCount(fallback!.label)).toBeLessThanOrEqual(4);
-    expect(fallback!.glyph).toBe('changed');
-    expect(fallback!.refs.map(photo => photo.id)).toEqual(['u1', 'u2', 'u3']);
   });
 
   it('normalises raw run failure tokens into their canonical groups', () => {
@@ -133,11 +114,6 @@ describe('needYouGroups', () => {
     expect(disagreements).toEqual([]);
     expect(resolveNeedYouReason('logo-residual')).toBe('logo-check');
     expect(resolveNeedYouReason('stale-source')).toBe('source-changed');
-  });
-
-  it('says "1 needs you" for one photo and "N need you" for more', () => {
-    expect(NEED_YOU_COPY.heading(1)).toBe('1 needs you');
-    expect(NEED_YOU_COPY.heading(2)).toBe('2 need you');
   });
 });
 

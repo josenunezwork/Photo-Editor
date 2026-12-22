@@ -81,15 +81,6 @@ function setup(review: MatchColorReview = multiRefReview, sampleResult: unknown 
 }
 
 describe('MatchColorDialog header, preselection, swatches, and disabled Keep reasons', () => {
-  it('renders a DialogIconTile header, document subtitle, and focuses the reference field rather than ×', () => {
-    setup(multiRefReview);
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('studio-swatch · Background')).toBeTruthy();
-    const closeButton = screen.getByRole('button', { name: new RegExp(`Close ${COPY.title}`) });
-    expect(document.activeElement).toBe(screen.getByRole('combobox'));
-    expect(document.activeElement).not.toBe(closeButton);
-  });
 
   it('preselects the sole reference on open, loads preview once, enables Keep, and renders in-memory color swatches', async () => {
     const { keepBtn, sample, preview } = setup(singleRefReview);

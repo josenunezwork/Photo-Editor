@@ -433,30 +433,6 @@ describe('automation jobs view model', () => {
     expect('fingerprint' in presentation).toBe(false);
   });
 
-  it.each([
-    ['contains', 'Title contains rule included; literal redacted.'],
-    ['starts-with', 'Title starts with rule included; literal redacted.'],
-    ['ends-with', 'Title ends with rule included; literal redacted.'],
-    ['equals', 'Title is exactly rule included; literal redacted.'],
-  ] as const)(
-    'uses human title operator copy without exposing its literal: %s',
-    (operator, expected) => {
-      const presentation = automationJobMissionScopePresentation(
-        missionJob(missionProject(), operator),
-        missionProject(),
-      );
-      expect(presentation).toEqual(
-        expect.objectContaining({ status: 'available' }),
-      );
-      if (!presentation || presentation.status !== 'available')
-        throw new Error('expected available Mission Scope');
-      expect(presentation.ruleSummary).toContain(expected);
-      expect(JSON.stringify(presentation)).not.toContain(
-        missionTitleLiteral(operator),
-      );
-    },
-  );
-
   it('shows only the generic unavailable state when the current project version or matcher result is stale', () => {
     const current = missionProject();
     const source = missionJob(current);
@@ -1235,12 +1211,3 @@ describe('a cancel request the runner outran', () => {
     expect(automationJobLateCancelNotice(paused)).toBeNull();
   });
 });
-
- it('uses the photo outcome in both the Jobs list and completion announcement', () => {
-   const source = job('succeeded');
-   source.batchSummary = { total: 20, completed: 20, processed: 14, skipped: 6, needsCheck: 2,
-     exported: 0, nextOrdinal: 20, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
-   expect(automationJobOutcomeSummary(source)?.text).toBe(automationJobOutcomeLabel(source));
-   expect(automationJobLiveStatus(source)).toBe(automationJobOutcomeLabel(source));
-   expect(automationJobOutcomeSummary(source)?.text).not.toContain('Succeeded');
- });

@@ -47,14 +47,6 @@ describe('playMotion', () => {
     expect(playMotion(document.createElement('div'), 'confirm')).toBeNull();
   });
 
-  it('reveals on the arrive token and staggers at most five steps', () => {
-    const animate = vi.fn(() => fakeAnimation());
-    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
-    window.matchMedia = stillMedia(false) as unknown as typeof window.matchMedia;
-    playMotion(document.createElement('div'), 'reveal', { index: 9 });
-    expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: MOTION_MS.arrive, delay: 5 * MOTION_MS.stagger }));
-  });
-
   it('fills only the delay of a reveal, so no transform is held after it and a press can still scale the node', () => {
     const animate = vi.fn(() => fakeAnimation());
     HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;

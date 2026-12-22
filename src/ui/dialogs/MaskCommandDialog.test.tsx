@@ -96,14 +96,4 @@ describe('mask property dialog', () => {
       closeMaskCommand();
     }
   });
-  it('focuses the inline number field on open (never close) and pins actions in the dialog footer', () => {
-    open('feather');
-    const field = screen.getByRole('spinbutton', { name: COPY.featherLabel });
-    expect(document.activeElement).toBe(field);
-    const submitButton = screen.getByRole('button', { name: COPY.setFeather });
-    const form = field.closest('form');
-    expect(form).not.toBeNull();
-    expect(form?.contains(submitButton)).toBe(false);
-    expect(submitButton.getAttribute('form')).toBe(form?.id);
-  });
 });

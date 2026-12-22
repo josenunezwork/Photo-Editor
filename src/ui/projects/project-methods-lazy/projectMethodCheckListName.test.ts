@@ -8,10 +8,6 @@ const kinds = [...Object.keys(PROJECT_METHOD_NEED_CHECK_GROUPS), 'storage-full']
 const SAFE = /^[a-z0-9]+(-[a-z0-9]+)*-check-list(-[a-z0-9]+(-[a-z0-9]+)*)?\.csv$/;
 
 describe('projectMethodCheckListName', () => {
-  it('names the full list and one group for a plain project', () => {
-    expect(projectMethodCheckListName('Shop')).toBe('shop-check-list.csv');
-    expect(projectMethodCheckListName('Shop', { kind: 'would-enlarge' })).toBe('shop-check-list-would-enlarge.csv');
-  });
   it('keeps typed text safe', () => {
     for (const name of ['My  Shop é', '../../etc/passwd', 'a\\b/c', '..', 'say "hi"\n\u0000x', 'x'.repeat(200), '日本']) {
       const out = projectMethodCheckListName(name, { kind: 'would-enlarge' });

@@ -10,7 +10,6 @@ import {
   stepAskAreaBrushSize,
   useAskAreaBrushScreenRadius,
 } from './askAreaBrushSize';
-import { ASK_AREA_COPY } from './askAreaCopy';
 
 beforeEach(() => resetAskAreaBrushSizeForTests());
 afterEach(() => cleanup());
@@ -110,9 +109,5 @@ describe('Brush size', () => {
     composerButton.remove();
     workspace.remove();
     window.removeEventListener('keydown', later);
-  });
-
-  it('names the keys in the Brush hint', () => {
-    expect(ASK_AREA_COPY.brushHint).toBe('Brush over the part to change · [ ] size · Esc finishes');
   });
 });

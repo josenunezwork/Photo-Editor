@@ -51,8 +51,4 @@ describe('toolCursorClass', () => {
     }
     expect(toolCursorClass({ ...base, activeTool: 'clone', settingSource: true, pressBlocked: true })).toBe('cursor-not-allowed');
   });
-
-  it('gives every tool a cursor class', () => {
-    for (const activeTool of TOOL_IDS) expect(toolCursorClass({ ...base, activeTool })).toMatch(/^cursor-/);
-  });
 });

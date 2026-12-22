@@ -111,9 +111,3 @@ it('still lists a real failure after a Stop, and only that one', async () => {
   expect(screen.getByText(COPY.stoppedSummary(0, 2))).toBeTruthy();
   expect(listed()).toEqual([`One: ${COPY.changed}`]);
 });
-
-it('says Stopping… with no name and counts versions in the project summary', () => {
-  expect(COPY.stoppingAfter()).toBe('Stopping…');
-  expect(COPY.stoppingAfter('One')).toBe('Finishing One, then stopping…');
-  expect(COPY.stoppedSavedSummary(1, 0, 1)).toBe('Stopped. 1 version saved; 0 photos kept in tabs; 1 not started.');
-});

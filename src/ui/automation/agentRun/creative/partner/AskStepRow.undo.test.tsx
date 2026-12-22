@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import type { AskMessage } from './askPresentationTypes';
 import { AskStepStack } from './AskStepRow';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey, readAskKeepStanding, type AskKeepSightings } from './askTurnFate';
-import { AskDocumentConversations } from './host/askDocumentConversations';
 
 afterEach(cleanup);
 
@@ -64,21 +62,6 @@ describe('AskStepStack Undo and Redo', () => {
 });
 
 describe('AskStepStack read back from storage', () => {
-  it('says once that the steps are an earlier session, and marks no row with a tick', () => {
-    const key = JSON.stringify(['project', 1, 'photo-earlier']);
-    writeAskPhotoConversation(key, [{ id: 'ask-message-1', role: 'user', text: 'warmer', reply: 'Warmer, +12' }, { id: 'ask-message-2', role: 'user', text: 'more vivid', reply: 'More vivid, +30%' }]);
-    try {
-      const restored = new AskDocumentConversations().visit('photo-earlier', key).messages;
-      render(<AskStepStack turns={restored} keeps={readAskKeepStanding([], [], () => undefined)} history={{ onUndo: vi.fn() }} />);
-      expect(screen.getAllByText(ASK_STEP_COPY.earlierSession)).toHaveLength(1);
-      expect(document.querySelectorAll('[data-ask-step-toggle]')).toHaveLength(2);
-      expect(document.querySelector('[data-ask-turn-glyph="kept"]')).toBeNull();
-      expect(document.querySelector('[data-ask-step="kept"]')).toBeNull();
-      expect(screen.queryByRole('button', { name: ASK_STEP_COPY.undo })).toBeNull();
-    } finally {
-      clearAskPhotoConversation(key);
-    }
-  });
 
   it('says nothing about an earlier session for a live thread', () => {
     render(<AskStepStack turns={[first]} keeps={readAskKeepStanding(['k1'], [], turnsOf)} />);

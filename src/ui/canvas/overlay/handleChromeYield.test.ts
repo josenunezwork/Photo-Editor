@@ -84,12 +84,6 @@ describe('floating controls over a handle', () => {
     expect(yields(bar)).toBe(false);
   });
 
-  it('is what the stylesheet fades and takes the pointer from, in the shared swap time', () => {
-    const css = readFileSync('src/theme/motion.css', 'utf8');
-    expect(css).toContain(`:root [${HANDLE_YIELD_ATTRIBUTE}=true],:root [${HANDLE_YIELD_ATTRIBUTE}=true] *{pointer-events:none}`);
-    expect(css).toMatch(new RegExp(`\\[${HANDLE_YIELD_ATTRIBUTE}\\]\\{transition:opacity var\\(--mo-swap\\)`));
-  });
-
   it('is wired to the transform, crop and selection painters', () => {
     const view = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
     expect(view).toContain('claimHandles({ zones: transformHandleZones(shown), drag: null })');

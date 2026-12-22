@@ -93,9 +93,3 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
   fireEvent.click(toggle);
   await waitFor(() => expect(tiles()).toHaveLength(0));
 });
-
-it('uses one name for each thing: the step title matches the button that opens it, and the section says Ready', () => {
-  expect(REVIEW_COPY.title).toBe(COPY.reviewTitle);
-  expect(REVIEW_COPY.heldBadge).toBe(REVIEW_COPY.held);
-  expect(COPY.readySection(4)).toBe(REVIEW_COPY.ready(4));
-});

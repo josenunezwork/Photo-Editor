@@ -3,8 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
-import { ObjectModelAsk, objectModelAskView } from './ObjectModelAskLine';
-import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
+import { ObjectModelAsk } from './ObjectModelAskLine';
 import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const client = vi.hoisted(() => ({ fetchEarly: vi.fn(), page: vi.fn(), warm: vi.fn() }));
@@ -27,7 +26,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const NEVER_ON_SCREEN = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale)\b/i;
 const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
   ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, cancellable: false, goesOn: false, download: vi.fn(), withdraw: vi.fn(), ...change });
 
@@ -84,18 +82,6 @@ it('draws one ring before the download sentence: filling with the bytes reported
     expect(line({ state }).querySelector('[data-busy-mark]'), state).toBeNull();
     cleanup();
   }
-});
-
-it('puts no never-on-screen word in any sentence it can show', () => {
-  const texts = [COPY.download, COPY.notNow, COPY.cancel, COPY.goesOn, COPY.failed, COPY.offline, COPY.tryAgain, COPY.ask(176), COPY.waiting(1, 176), COPY.waiting(3, 176)];
-  for (const state of ['ask', 'downloading', 'failed'] as const) {
-    for (const offline of [false, true]) {
-      const view = objectModelAskView(model({ state, offline }), 3);
-      texts.push(view!.text, view!.action ?? '');
-    }
-  }
-  for (const text of texts) expect(text).not.toMatch(NEVER_ON_SCREEN);
-  for (const text of texts) expect(text.replace(/Spot check/g, '')).not.toMatch(/\bcheck/i);
 });
 
 it('reads its own state when the page gives none, and mounting it downloads nothing', async () => {

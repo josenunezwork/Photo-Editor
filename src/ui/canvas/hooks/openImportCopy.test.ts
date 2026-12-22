@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
-import { nothingOpenableMessage, openTabLimitMessage, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
+import { nothingOpenableMessage, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
 
 describe('notices for a pick or drop as a whole', () => {
   it('keeps one file its own reason and counts several', () => {
@@ -9,10 +9,6 @@ describe('notices for a pick or drop as a whole', () => {
     expect(nothingOpenableMessage([text])).toBe('“notes.txt” is not a kind of file the editor opens. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.');
     expect(nothingOpenableMessage([{ name: 'edit.xcf', type: '' }])).toContain('GIMP .xcf');
     expect(nothingOpenableMessage([text, text, text])).toMatch(/^None of these 3 files can be opened\. The files are unchanged\. Open a JPEG/u);
-  });
-
-  it('says what the tab limit left out and what to do', () => {
-    expect(openTabLimitMessage(1, 24)).toBe('1 file not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest.');
   });
 });
 

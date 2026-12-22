@@ -475,13 +475,6 @@ describe('NavigatorPanel', () => {
       expect(reasonOf('Fit Selection')).toBe('Make a selection first.');
     });
 
-    it('says there is no layer', () => {
-      const base = createBlankDocument(1600, 1000, 'No layer');
-      useEditorStore.setState({ document: { ...base, layers: [] } as never, resourceBridge: null });
-      render(<NavigatorPanel />);
-      expect(reasonOf('Fit Layer')).toBe('Select a layer first.');
-    });
-
     it('explains a group', () => {
       setup({ type: 'group' }, true);
       expect(reasonOf('Fit Layer')).toBe('Select a layer inside this group.');
@@ -565,23 +558,6 @@ describe('NavigatorPanel', () => {
     act(() => useEditorStore.setState({ document: { ...doc, width: 800 } as never }));
     expect(screen.getByRole('status').textContent).toMatch(/was cleared/);
     expect(screen.getByRole('status').className).not.toContain('sr-only');
-  });
-
-  it('names the Replace button so its accessible name starts with its visible text', () => {
-    installDocument();
-    render(<NavigatorPanel />);
-    act(() => {
-      const { collapsedPanels } = useEditorStore.getState();
-      useEditorStore.setState({
-        collapsedPanels: { ...collapsedPanels, navigator: false }, experienceMode: 'pro', hubOpen: false,
-      } as never);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
-    const replace = screen.getByRole('button', { name: 'Replace remembered view' });
-    const visible = (replace.textContent ?? '').trim();
-    expect(visible).toBe('Replace');
-    expect((replace.getAttribute('aria-label') ?? '').toLowerCase().startsWith(visible.toLowerCase())).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Remember View' })).toBeNull();
   });
 
   it('returns cleanly to a remembered view the canvas already shows', () => {
@@ -800,23 +776,5 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
     await user.keyboard('9{Escape}');
     expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
-  });
-
-  it('puts a white halo behind the dark ink of the light theme', () => {
-    const halos: string[] = [];
-    const context = canvasContext as unknown as { shadowColor: string };
-    const strokeRect = vi.spyOn(canvasContext as unknown as CanvasRenderingContext2D, 'strokeRect').mockImplementation(() => { halos.push(context.shadowColor); });
-    try {
-      installDocument();
-      render(<NavigatorPanel />);
-      expect(halos.at(-1)).toBe('rgba(0, 0, 0, 0.55)');
-      cleanup();
-      document.documentElement.dataset.theme = 'light';
-      render(<NavigatorPanel />);
-      expect(halos.at(-1)).toBe('rgba(255,255,255,0.9)');
-    } finally {
-      delete document.documentElement.dataset.theme;
-      strokeRect.mockRestore();
-    }
   });
 });

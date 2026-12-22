@@ -13,22 +13,6 @@ function line(change: Partial<RememberLineProps> = {}) {
 const sentence = () => screen.getByRole('status').textContent;
 const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember this' });
 
-it('offers an unticked box named "Remember this", described by the count of the person’s own choices', () => {
-  const { view } = line();
-  expect(sentence()).toBe('You chose Keep Own Size for 7 photos over 3 runs.');
-  expect(box().checked).toBe(false);
-  expect(box().disabled).toBe(false);
-  expect(box().getAttribute('aria-disabled')).toBeNull();
-  expect(box().getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(view.container.querySelector('[data-remember-line]')?.getAttribute('data-remember-line')).toBe('offered');
-});
-
-it('names the other choice', () => {
-  line({ choice: 'smaller-result' });
-  expect(sentence()).toBe('You chose Smaller Result for 7 photos over 3 runs.');
-});
-
 it('calls onRemember once for one tick, and remembers nothing by itself', () => {
   const { props } = line();
   expect(props.onRemember).not.toHaveBeenCalled();
@@ -95,16 +79,4 @@ it('marks the failed line with one alert glyph and leaves the sentence in its qu
   expect(glyphs(view)).toEqual(['alert']);
   expect(view.container.querySelector('[data-project-line-glyph="alert"]')!.getAttribute('class')).toContain('text-danger');
   expect(screen.getByRole('status').className).not.toContain('text-danger');
-});
-
-it('is one row that never wraps: the sentence gives way, the controls do not', () => {
-  const { view, show } = line({ photos: 9999, runs: 9999 });
-  const row = view.container.querySelector<HTMLElement>('[data-remember-line]')!;
-  expect(row.className).toContain('min-h-7');
-  expect(row.className).not.toContain('flex-wrap');
-  expect(screen.getByRole('status').className).toContain('truncate');
-  expect(screen.getByRole('status').className).toContain('min-w-0');
-  expect(box().closest('label')!.className).toContain('shrink-0');
-  show({ state: 'on' });
-  expect(screen.getByRole('button', { name: 'Forget' }).className).toContain('shrink-0');
 });

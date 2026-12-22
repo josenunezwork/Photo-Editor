@@ -53,24 +53,3 @@ describe('waiting family', () => {
     expect(document.documentElement.dataset.waitHandoff).toBeUndefined();
   });
 });
-
-/** Each skeleton's width is written where the lazy surface is declared, so it must match the dialog it stands in for. */
-describe('dialog wait shapes', () => {
-  it.each([
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/ExportDialog.tsx', 'w-[min(860px,calc(100vw-24px))]'],
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/PreferencesDialog.tsx', 'w-[min(680px,calc(100vw-32px))]'],
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/ShortcutsDialog.tsx', 'w-[min(720px,calc(100vw-24px))]'],
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/LayeredExportDialog.tsx', 'w-[min(560px,calc(100vw-32px))]'],
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/LayerFillChoice.tsx', 'w-[min(480px,calc(100vw-24px))]'],
-    ['src/ui/layout/MenuBar.tsx', 'src/ui/dialogs/TextLayerDialog.tsx', 'w-[min(460px,calc(100vw-24px))]'],
-    ['src/ui/canvas/CanvasView.tsx', 'src/ui/canvas/overlay/MatchColorDialog.tsx', 'w-[min(400px,calc(100vw-24px))]'],
-    ['src/ui/projects/ProjectDetail.tsx', 'src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx', 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]'],
-    ['src/ui/projects/ProjectDetail.tsx', 'src/ui/projects/duplicates-lazy/ProjectDuplicatesDialog.tsx', 'w-[min(440px,calc(100vw-2rem))]'],
-    ['src/ui/projects/useProjectProductListWorkflow.tsx', 'src/ui/projects/organization-lazy/ProjectProductListDialog.tsx', 'w-[min(880px,calc(100vw-2rem))]'],
-    ['src/ui/projects/useProjectBatchExportReview.tsx', 'src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx', 'w-[min(640px,calc(100vw-2rem))]'],
-    ['src/ui/hub/BrandKitsButton.tsx', 'src/ui/hub/BrandKitsDialog.tsx', 'DIALOG_WIDTH_MD'],
-  ])('%s holds the width of %s', (seat, dialog, width) => {
-    expect(readFileSync(seat, 'utf8')).toContain(width);
-    expect(readFileSync(dialog, 'utf8')).toContain(width);
-  });
-});

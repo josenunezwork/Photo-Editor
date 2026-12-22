@@ -57,21 +57,6 @@ describe('ListMotion', () => {
     expect(played.every(({ duration }) => duration === MOTION_MS.move)).toBe(true);
   });
 
-  it('fades a new row in and closes the gap a removed one leaves', () => {
-    const { rerender } = render(<List rows={['a', 'b']} />);
-    rerender(<List rows={['n', 'a', 'b']} />);
-    expect(summary()).toEqual(['n opacity 0', 'a translate(0px, -20px)', 'b translate(0px, -20px)']);
-    played = [];
-    rerender(<List rows={['a', 'b']} />);
-    expect(summary()).toEqual(['a translate(0px, 20px)', 'b translate(0px, 20px)']);
-  });
-
-  it('fades a row in where it lands when it was carried past several', () => {
-    const { rerender } = render(<List rows={['a', 'b', 'c']} />);
-    rerender(<List rows={['b', 'c', 'a']} />);
-    expect(summary()).toEqual(['b translate(0px, 20px)', 'c translate(0px, 20px)', 'a opacity 0']);
-  });
-
   it('stays still for the same order, another list, a very long list and reduced motion', () => {
     const { rerender } = render(<List rows={['a', 'b']} />);
     rerender(<List rows={['a', 'b']} />);

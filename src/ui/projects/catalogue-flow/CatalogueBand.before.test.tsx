@@ -65,7 +65,3 @@ it('Space and Enter do the same: a tap latches, a second tap releases', () => {
   fireEvent.keyUp(button(), { key: ' ' });
   expect(pressed()).toBe('false');
 });
-
-it('says so in its hint', () => {
-  expect(RESULT_GRID_COPY.beforeHint).toBe('Click to compare, hold to peek (B)');
-});

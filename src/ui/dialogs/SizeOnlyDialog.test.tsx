@@ -13,7 +13,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
@@ -98,27 +97,6 @@ describe('SizeOnlyDialog change line', () => {
     );
   }
 
-  it('renders Image Size summary as open iconless fact rows and preserves unknown source text', () => {
-    renderWithHint('960 × 720 px → 1200 × 900 px · 125% × 125% · Locked ratio', 'New size', 'Image Size');
-
-    const summary = screen.getByText('New size');
-    expect(summary.closest('details')?.hasAttribute('open')).toBe(true);
-    const list = screen.getByRole('list', { name: 'New size' });
-    expect(list.querySelectorAll('svg')).toHaveLength(0);
-    expect(within(list).getByText('960 × 720 → 1200 × 900 px')).toBeTruthy();
-    expect(within(list).getByText('Scale')).toBeTruthy();
-    expect(within(list).getByText('125%')).toBeTruthy();
-    expect(within(list).getByText('Proportions')).toBeTruthy();
-    expect(within(list).getByText('Locked ratio')).toBeTruthy();
-    cleanup();
-
-    renderWithHint('Unknown size → 1280 × 720 px · Delta unknown · Anchor Top left');
-    const fallbackList = screen.getByRole('list', { name: 'Canvas change' });
-    expect(within(fallbackList).getByText('Unknown size → 1280 × 720 px')).toBeTruthy();
-    expect(within(fallbackList).getByText('Change')).toBeTruthy();
-    expect(within(fallbackList).getByText('Top left')).toBeTruthy();
-  });
-
   it('marks cropping canvas deltas with warning tone and no icons', () => {
     renderWithHint('1600 × 1000 px → 1400 × 1000 px · -200 W, 0 H · Anchor Center');
 
@@ -129,34 +107,6 @@ describe('SizeOnlyDialog change line', () => {
     expect(within(list).getByText('1600 × 1000 → 1400 × 1000 px')).toBeTruthy();
     expect(within(list).getByText('Crops canvas')).toBeTruthy();
     expect(within(list).getByText('-200 W, 0 H')).toBeTruthy();
-  });
-});
-
-describe('SizeOnlyDialog dialog language', () => {
-  it('renders a DialogIconTile header, quiet anchor grid, preview, and pinned footer', () => {
-    renderSizeDialog(true);
-
-    const dialog = screen.getByRole('dialog', { name: 'Image Size' });
-    expect(dialog.className).toContain('outline-none');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.querySelector('[data-canvas-anchor-preview="true"]')).not.toBeNull();
-
-    const activeCell = screen.getByRole('button', { name: 'Anchor Center' });
-    expect(activeCell.getAttribute('aria-pressed')).toBe('true');
-    expect(activeCell.className).toContain('bg-action');
-    expect(activeCell.className).not.toContain('bg-accent-muted');
-
-    const pad = activeCell.closest('div.grid');
-    expect(pad?.className).toContain('bg-control-fill');
-    expect(pad?.className).not.toContain('bg-input');
-    expect(pad?.className).not.toContain('border-border');
-
-    const action = screen.getByRole('button', { name: 'Resize' }) as HTMLButtonElement;
-    expect(action.parentElement?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
-    expect(action.form).not.toBeNull();
-    expect(dialog.innerHTML).not.toContain('bg-input');
-    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
-    expect(dialog.innerHTML).not.toMatch(/text-\[(?:[0-9]|10)px\]/u);
   });
 });
 

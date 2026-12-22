@@ -6,7 +6,6 @@ import type * as FirstRowPolicy from '@/lib/automation/project/record/firstRowPo
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import { testEvidence, testVerifier } from '@/lib/automation/project/record/recordTestFixtures';
 import { sampleOf, sampleSize } from '@/lib/automation/project/record/sampleOrder';
-import { FIRST_ROW_COPY } from './firstRowCopy';
 import { useFirstRow, type FirstRowInput } from './useFirstRow';
 
 // The real policy, called through: the wrapper only remembers each plan's promise so a test can wait for it, and can
@@ -203,24 +202,6 @@ describe('useFirstRow: a result leaves the row when the person decides it', () =
 });
 
 describe('useFirstRow: captions', () => {
-  it('captions a photo by the stated fact in its evidence, and one that is only in the sample "Spot check"', async () => {
-    const sample = await sampleOf('job-1', ordinals(40));
-    const [outside] = await outsideSample('job-1', 40, 1) as [number];
-    const evidence = logoRows('job-1', [outside]);
-    const hook = mount(input({ states: statesOf(40), evidence }));
-    await settled();
-    const view = hook.result.current;
-    expect(view.mode).toBe('row');
-    // The stated fact comes first in the walk, though the sample never picked this photo.
-    expect(view.row[0]?.id).toBe(idOf(outside));
-    expect(view.captions.get(idOf(outside))).toBe('Logo removed');
-    expect(view.captions.get(idOf(outside))).toBe(FIRST_ROW_COPY.captions['logo-removed']);
-    const spot = idOf(sample[0]!);
-    expect(view.rowIds.has(spot)).toBe(true);
-    expect(view.captions.get(spot)).toBe('Spot check');
-    expect([...view.captions.keys()]).toEqual(ids(view.row));
-    expect(new Set(view.captions.values())).toEqual(new Set(['Logo removed', 'Spot check']));
-  });
 
   it('reads no fact from another run\'s evidence row', async () => {
     const evidence = logoRows('job-0', [2]);

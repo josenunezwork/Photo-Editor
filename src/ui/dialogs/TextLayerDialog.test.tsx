@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
-import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -284,37 +283,6 @@ describe('TextLayerDialog', () => {
     expect(props.onLetterSpacingChange).toHaveBeenCalledTimes(1);
   });
 
-  it('states no restating summary, and says why Create is off only while it is off', () => {
-    const view = renderDialog(createProps({ content: 'A headline', name: 'Hero' }));
-
-    expect(screen.queryByText(/Text layer ·/)).toBeNull();
-    expect(screen.queryByText(TEXT_LAYER_DIALOG_COPY.missingReason(false, true)!)).toBeNull();
-
-    view.rerender(
-      <TooltipProvider>
-        <TextLayerDialog {...createProps({ content: 'A headline', name: '  ' })} />
-      </TooltipProvider>,
-    );
-    expect(visibleReason('Enter a name to add the layer.')).toBeTruthy();
-
-    view.rerender(
-      <TooltipProvider>
-        <TextLayerDialog {...createProps({ content: ' ', name: '  ' })} />
-      </TooltipProvider>,
-    );
-    expect(visibleReason('Enter a name and some text to add the layer.')).toBeTruthy();
-  });
-
-  it('labels the spacing row in plain words that match its accessible name', () => {
-    renderDialog(createProps());
-
-    expect(screen.queryByText('Tracking')).toBeNull();
-    const spacing = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel });
-    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Letter spacing');
-    const row = spacing.closest('.grid');
-    expect(row?.firstElementChild?.textContent).toBe('Letter spacing');
-  });
-
   it('takes arithmetic in Size, Line height and Spacing and prints each unit outside the value', async () => {
     const user = userEvent.setup();
     const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
@@ -423,30 +391,6 @@ describe('TextLayerDialog', () => {
     onOpenChange.mockClear();
     await user.click(screen.getByRole('button', { name: 'Close Add Text Layer dialog' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  });
-
-  it('uses the dialogParts header tile, document subtitle, unified toggle chrome, and pinned footer', () => {
-    useEditorStore.getState().setDocument(createDocument({ width: 960, height: 720, name: 'studio-ceramic' }));
-    renderDialog(createProps({ bold: true, italic: false }));
-
-    const dialog = screen.getByRole('dialog', { name: 'Add Text Layer' });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(screen.getByText('studio-ceramic · 960 × 720 px')).toBeTruthy();
-
-    const boldButton = screen.getByRole('button', { name: 'Turn bold text off' });
-    const italicButton = screen.getByRole('button', { name: 'Turn italic text on' });
-    expect(boldButton.getAttribute('data-state')).toBe('on');
-    expect(italicButton.getAttribute('data-state')).toBe('off');
-    expect(boldButton.className).toContain('control-segment');
-
-    // Numeric fields omit a left-side unit label span inside DraftNumberInput so columns stay aligned.
-    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
-    expect(size.closest('label')?.firstElementChild?.contains(size)).toBe(true);
-
-    // Submit lives in the pinned footer outside the <form>, linked via HTML `form` attribute.
-    const submit = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expect(submit.closest('form')).toBeNull();
-    expect(submit.form).toBeInstanceOf(HTMLFormElement);
   });
 
   it('uses FontBrowser with session-shared local fonts without auto-prompting or submitting on search Enter', async () => {

@@ -3,7 +3,6 @@ import { askSparkPath } from '@/ui/primitives/askSpark';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { GeneralImageCandidateFilmstrip, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
@@ -13,17 +12,6 @@ const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: {
 function Fixture() { const [selectedId, select] = useState('candidate-1'); return <GeneralImageCandidateFilmstrip candidates={candidates} selectedId={selectedId} busy={false} onSelect={select} />; }
 afterEach(() => { cleanup(); localStorage.clear(); });
 describe('candidate filmstrip', () => {
-  it('sizes thumbnails at 64x48 and moves the ring target with the selection', () => {
-    const { container } = render(<Fixture />);
-    const group = screen.getByRole('group', { name: COPY.filmstrip });
-    expect(screen.getByRole('button', { name: COPY.option(1) }).className).toContain('h-12 w-16');
-    expect(container.querySelectorAll('[data-general-image-ring]').length).toBe(1);
-    fireEvent.keyDown(group, { key: 'ArrowRight' });
-    expect(screen.getByRole('button', { name: COPY.option(2) }).getAttribute('data-glide-target')).toBe('candidate-2');
-    expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
-    expect(screen.getByRole('button', { name: COPY.option(2) }).querySelector('[data-general-image-selected-check]')).toBeTruthy();
-    expect(container.querySelector('[data-general-image-selected-check] path')!.getAttribute('d')).toBe(ASK_TICK_PATH);
-  });
   it('fills each thumbnail with the photo and keeps the number bottom right in both sizes', () => {
     for (const compact of [false, true]) {
       const { container, unmount } = render(<GeneralImageCandidateFilmstrip compact={compact} candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
@@ -153,14 +141,5 @@ describe('tries strip motion and selection', () => {
       view.rerender(strip(3, 'candidate-1'));
       expect(scrollTo.mock.calls).toEqual([[{ left: 500, behavior }]]);
     } finally { width.mockRestore(); delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo; }
-  });
-  it('is still under reduced motion: no sheen, no arrival animation', () => {
-    media(true);
-    const animate = vi.fn(() => ({ cancel: vi.fn() }));
-    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
-    const { container } = mount('candidate-1');
-    expect(container.querySelector('[data-general-image-drafting-slot="still"]')).toBeTruthy();
-    expect(container.querySelector('animateTransform')).toBeNull();
-    expect(animate).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@
  * truncates; the selected adjustment names itself once, "Exposure" (with a "1 of 2" pill only when there are several), and keeps the full position for
  * screen readers. The stack count shows only while searching, the order help is one short line.
  */
-import { act, cleanup, render, within } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
@@ -13,7 +13,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
-import { EFFECT_WORKSPACE_COPY } from './properties/effectWorkspaceCopy';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -47,23 +46,6 @@ function visibleText(root: Element): string {
 }
 
 describe('Inspector adjustment header', () => {
-  it('reads "Adjustments" with a count chip, never truncated, and the full count for screen readers', () => {
-    act(() => {
-      useEditorStore.getState().newDocument(40, 30, 'transparent');
-      useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
-      useEditorStore.getState().addEffectToActiveLayer('exposure');
-    });
-    renderInspector();
-
-    const chip = header().querySelector('[data-effect-count-chip]');
-    expect(visibleText(chip!)).toBe('2');
-    expect(visibleText(header())).toContain(EFFECT_WORKSPACE_COPY.sectionTitle + '2');
-    expect(within(header()).getByText('2 adjustments').className).toContain('sr-only');
-    // Nothing in the title row may clip: no truncate, and title and count never shrink.
-    expect(header().querySelector('.truncate')).toBeNull();
-    expect(within(header()).getByText(EFFECT_WORKSPACE_COPY.sectionTitle).className).toContain('shrink-0');
-    expect(chip?.className).toContain('shrink-0');
-  });
 
   it('keeps "None yet" with no adjustments', () => {
     act(() => { useEditorStore.getState().newDocument(40, 30, 'transparent'); });

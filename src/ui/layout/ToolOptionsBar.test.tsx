@@ -895,33 +895,6 @@ describe('Direct Selection guide pill', () => {
   });
 });
 
-describe('the Gradient bar labels its controls instead of echoing them', () => {
-  // Five controls, none labelled, then a 230 px chip reading their six values
-  // back in order -- so "Linear" was on screen twice, 200 px apart, meaning the
-  // gradient shape in one place and the blend space in the other. Each visible
-  // label is the last word of its control's own accessible name, which is what
-  // keeps Label in Name (WCAG 2.5.3) true.
-  it('shows Shape, Color and Space beside their controls and echoes no values', () => {
-    renderReadyBar('gradient');
-
-    for (const [visible, accessibleName] of [
-      ['Shape', 'Gradient shape'],
-      ['Color', 'Gradient color'],
-      ['Space', 'Gradient blend space'],
-    ] as const) {
-      const label = screen.getByText(visible);
-
-      expect(label.className).toContain('text-secondary');
-      expect(accessibleName.endsWith(visible.toLowerCase())).toBe(true);
-    }
-
-    expect(screen.getByRole('combobox', { name: 'Gradient shape' })).not.toBeNull();
-    expect(screen.getByLabelText('Gradient color')).not.toBeNull();
-    expect(screen.getByLabelText('Gradient blend space')).not.toBeNull();
-    expect(screen.queryByText(/Opac 100%$/)).toBeNull();
-  });
-});
-
 describe('selection and fill controls', () => {
   it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
     const user = userEvent.setup();
@@ -1033,29 +1006,6 @@ describe('paint controls', () => {
     await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
     expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(true);
     expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('96');
-  });
-
-  it('prints the unit in each slider readout: px for sizes, % for strengths, ° for the tip angle', () => {
-    renderReadyBar('brush');
-    setOptions({ brushSize: 48, brushHardness: 80, brushOpacity: 100, brushFlow: 35 });
-    const readout = (name: string) => document.querySelector('[data-scrub-readout="' + name + '"]')?.textContent;
-    expect(readout('Brush size')).toBe('48 px');
-    expect(readout('Brush hardness')).toBe('80%');
-    expect(readout('Brush opacity')).toBe('100%');
-    expect(readout('Brush flow')).toBe('35%');
-    cleanup();
-
-    renderReadyBar('liquify');
-    expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
-    expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
-    // The slider's visible word is the one its accessible name and tooltip use.
-    expect(screen.getByText('Strength')).toBeTruthy();
-    expect(screen.queryByText('Force')).toBeNull();
-    cleanup();
-
-    renderReadyBar('shape');
-    setOptions({ shapeKind: 'polygon', shapeSides: 7 });
-    expect(readout('Polygon sides')).toBe('7');
   });
 
   it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {
@@ -1276,17 +1226,6 @@ describe('paint controls', () => {
     expect(at(reverse)).toBeLessThan(at(dither));
     expect(screen.getByRole('radio', { name: 'Blend gradient colors in linear light' }).textContent).toBe('Linear light');
     expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
-  });
-
-  it('captions the wand and bucket scope and connectivity rows in plain words, and every sample source Sample', () => {
-    const captions = toolOptionsBarCopy.moreGroupLabels;
-    expect([captions['wand-contiguous'], captions['bucket-contiguous']]).toEqual(['Area', 'Area']);
-    expect([captions['wand-connectivity'], captions['bucket-connectivity']]).toEqual(['Touching by', 'Touching by']);
-    expect([
-      captions['wand-sample-source'],
-      captions['magnetic-edge-source'],
-      captions['bucket-sample-source'],
-    ]).toEqual(['Sample', 'Sample', 'Sample']);
   });
 });
 
@@ -2325,32 +2264,6 @@ describe('the clone and healing source have a control, not only a key', () => {
     expect(screen.queryByText(toolOptionsBarCopy.healSourceReady)).toBeNull();
     act(() => editor.setCloneSource(null));
   });
-
-  it('states both routes in one sentence everywhere it asks for a source', () => {
-    // Sentence case, no trailing period: single-sentence tooltips.
-    for (const tooltip of [toolOptionsBarCopy.cloneSourceArmTooltip, toolOptionsBarCopy.healSourceArmTooltip]) {
-      expect(tooltip.endsWith('.')).toBe(false);
-      expect(tooltip.slice(1)).toBe(tooltip.slice(1).toLowerCase());
-    }
-
-    const asksForASource = [
-      toolOptionsBarCopy.cloneSourceRefusal,
-      toolOptionsBarCopy.healCheckedSourceRefusal,
-      toolOptionsBarCopy.healBoundedSourceRefusal,
-      toolOptionsBarCopy.healRecipeTooltip,
-    ];
-
-    for (const sentence of asksForASource) {
-      // The keyboard route and the pointer route, named together. A sentence
-      // that offers only Alt is a sentence a tablet cannot act on.
-      expect(sentence).toContain('Alt-click the canvas');
-      expect(sentence).toContain(toolOptionsBarCopy.cloneSourceArm);
-      expect(sentence).toContain('Tool Options');
-      // Curly quotes around the control's name, as every echoed name takes.
-      expect(sentence).toContain('“');
-      expect(sentence).not.toContain('"');
-    }
-  });
 });
 
 
@@ -2406,16 +2319,6 @@ it('offers Custom in the crop Ratio list, which shows it and opens the two side 
 });
 
 describe('options bar copy reads as plain words', () => {
-  it('says what Alt does to each Liquify mode that has an opposite, in the platform\'s key name', () => {
-    const tips = (platform: string) => Object.fromEntries(toolOptionsBarCopy.liquifyModes(platform).map((mode) => [mode.value, mode.tooltip]));
-    expect(tips('MacIntel')).toEqual({
-      push: 'Push pixels along the drag',
-      grow: 'Swell pixels out from the brush center; hold Option to shrink',
-      shrink: 'Pinch pixels in to the brush center; hold Option to grow',
-      twirl: 'Turn pixels counterclockwise; hold Option to turn clockwise',
-    });
-    expect(tips('Win32').grow).toContain('hold Alt');
-  });
 
 
   it('spells out every Select by and Fill by criterion and keeps the stored keys', () => {

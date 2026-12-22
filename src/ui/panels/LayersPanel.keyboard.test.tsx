@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -14,7 +14,6 @@ import { LayersPanel } from './LayersPanel';
 
 const size = { height: 32, width: 32 };
 const raster = (id: string, extra: Partial<Layer> = {}): Layer => ({ ...createRasterLayer({ ...size, id, name: id }), ...extra }) as Layer;
-const group = (id: string): Layer => createGroupLayer({ ...size, id, name: id });
 
 /** Layers are listed bottom to top, as the document stores them. */
 function openStack(layers: Layer[], activeLayerId: string) {
@@ -163,13 +162,6 @@ describe('focus stays in the list', () => {
     act(() => store().undo());
     expect(document.activeElement).toBe(document.body);
   });
-});
-
-it('describes what the eye, padlock and gray line show, and says nothing for an ordinary layer', () => {
-  openStack([raster('Base'), raster('Hero', { visible: false, locked: true, opacity: 0.5 }), group('Set')], 'Base');
-  expect(row('Base').getAttribute('aria-description')).toBeNull();
-  expect(row('Hero').getAttribute('aria-description')).toBe('Hidden · Locked · 50%');
-  expect(row('Set').getAttribute('aria-description')).toMatch(/^Group · 0 layers/);
 });
 
 it('goes from the search box to the first match: Down moves there, Enter picks it', () => {

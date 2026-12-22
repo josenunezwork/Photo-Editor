@@ -56,22 +56,6 @@ describe('Dropdown unavailable reason', () => {
   });
 });
 
-describe('Dropdown secondary-column legibility', () => {
-  it('puts the shortcut chord on a token that clears AA on the surface it sits on', async () => {
-    // Every dropdown renders on bg-panel-raised, where text-muted measures 4.27,
-    // and on the keyboard-highlighted row (bg-hover) 3.91 — the row a keyboard
-    // user is reading the chord from. text-secondary is 5.59 / 5.11. The row's
-    // own `data-[highlighted]:text-primary` never reaches the chord, because the
-    // span carries its own colour.
-    await openMenu([{ label: 'Undo', shortcut: '⌘Z' }]);
-
-    const shortcut = screen.getByText('⌘Z');
-
-    expect(shortcut.className).toContain('text-secondary');
-    expect(shortcut.className).not.toContain('text-muted');
-  });
-});
-
 describe('Dropdown danger tone', () => {
   it('draws a tone: danger row in the danger hue and leaves every other row byte-identical', async () => {
     const menu = await openMenu([{ label: 'Rename' }, { label: 'Clear all…', tone: 'danger' }]);

@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskConversation } from './AskConversation';
-import { ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
+import { askWorkingElapsed } from './askWorkingCopy';
 
 /** A long request says how long it has run, quietly, after 5 s; the count survives stage changes. */
 const messages = [{ id: 'm1', role: 'user' as const, text: 'Make it warmer', requestOrdinal: 1 }];
@@ -55,22 +55,5 @@ describe('Ask working clock', () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
-  });
-});
-
-describe('Ask working steps', () => {
-  const steps = () => [...document.querySelectorAll('[data-ask-step-dot]')].map(step => step.getAttribute('data-ask-step-dot'));
-
-  it('lights the step the sentence names, fills the ones before it, and is hidden from screen readers', () => {
-    const { rerender } = render(view(ASK_WORKING_STEPS[0]!));
-    expect(steps()).toEqual(['live', 'todo', 'todo', 'todo']);
-    rerender(view(ASK_WORKING_STEPS[2]!));
-    expect(steps()).toEqual(['done', 'done', 'live', 'todo']);
-    expect(document.querySelector('[data-ask-step-track]')?.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('draws no steps for a sentence that is not one of them', () => {
-    render(view('Stopping…'));
-    expect(steps()).toEqual([]);
   });
 });

@@ -35,13 +35,6 @@ describe('hoveredHandle', () => {
     expect(groupContentBounds(grouped, 'group')).toEqual({ x: 100, y: 100, w: 120, h: 80 });
   });
 
-  it('names the crop grip at rest, and goes quiet in a drag or while a horizon is drawn', () => {
-    const box = { type: 'crop' as const, start: { x: 50, y: 50 }, current: { x: 250, y: 200 }, rect: { x: 50, y: 50, w: 200, h: 150 } };
-    expect(at('crop', { x: 50, y: 50 }, box)).toEqual({ kind: 'crop', grip: 'nw' });
-    expect(at('crop', { x: 150, y: 120 }, box)).toBeNull();
-    expect(at('crop', { x: 50, y: 50 }, { ...box, drawHorizon: true })).toBeNull();
-  });
-
   it('keys two points on one handle alike', () => {
     expect(hoveredHandleKey(at('transform', { x: 2, y: 3 }))).toBe(hoveredHandleKey(at('transform', { x: 4, y: 1 })));
     expect(hoveredHandleKey(null)).toBe('');

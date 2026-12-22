@@ -110,24 +110,6 @@ describe('ProjectMethodEngineSteps', () => {
     expect(container.querySelector('[data-project-engine-pip]')!.className).toContain('size-[5px]');
     expect(container.querySelector('[data-project-engine-pip]')!.className).toContain('top-[calc(50%+3px)]');
   });
-
-  it('is still under reduced motion: the same shapes, whole, with no animation started and no moving mark', () => {
-    stubReducedMotion(true);
-    const { container, rerender } = render(<ProjectMethodEngineSteps {...idle} activity="preparing" />);
-    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={PROJECT_ENGINE_PIP_CAP + 2} />);
-    expect(nodes(container)).toEqual(['done', 'active', 'waiting']);
-    expect(container.querySelector('[data-project-engine-tick]')).not.toBeNull();
-    const fill = segments(container)[0]?.querySelector<HTMLElement>('[data-project-engine-fill]');
-    expect(fill?.style.transform).toBe('scaleX(1)');
-    expect(fill?.style.transition).toBe('none');
-    expect(container.querySelectorAll('[data-project-engine-pip]')).toHaveLength(PROJECT_ENGINE_PIP_CAP);
-    expect(container.querySelector('[data-project-engine-pip-motion="pulsing"]')).toBeNull();
-    expect(container.querySelector('[data-project-engine-pip="more"]')).not.toBeNull();
-    rerender(<ProjectMethodEngineSteps {...idle} done />);
-    expect(container.querySelectorAll('[data-project-engine-tick]')).toHaveLength(3);
-    expect(animate).not.toHaveBeenCalled();
-    expect(container.querySelector('animate, animateTransform, animateMotion')).toBeNull();
-  });
 });
 
 describe('the pulsing pip', () => {

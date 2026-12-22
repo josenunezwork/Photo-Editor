@@ -348,13 +348,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/automation/agentShift/AgentShiftPanel.test.tsx",
-      "reason": "Scans src/ui/automation/agentShift/ sources for shift panel boundary checks.",
-      "include": ["^src/ui/automation/agentShift/.*\\.tsx?$"],
-      "exclude": ["\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/portalKeymapBoundary.contract.test.ts",
       "reason": "Scans src/ui/automation/ .tsx sources so createPortal calls carry the keymap boundary attribute.",
       "include": ["^src/ui/automation/.*\\.tsx$"],

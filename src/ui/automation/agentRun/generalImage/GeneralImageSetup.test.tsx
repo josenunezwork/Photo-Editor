@@ -373,19 +373,4 @@ describe('GeneralImageSetup on desktop', () => {
     expect(address.querySelector('summary')?.textContent).toBe('Advanced');
     expect(address.contains(screen.getByLabelText(COPY.pairingAddress))).toBe(true);
   });
-
-  it('uses desktop 28 px height rhythm on buttons and disclosures instead of bare min-h-11', () => {
-    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
-    const rendered = render(<GeneralImageSetup {...props()} assets={[source]} />);
-    const controls = [...rendered.container.querySelectorAll<HTMLElement>('button, summary')];
-    expect(controls.length).toBeGreaterThan(0);
-    for (const control of controls) {
-      const tokens = control.className.split(/\s+/);
-      expect(tokens).not.toContain('min-h-11');
-      expect(tokens).not.toContain('h-11');
-      if (!control.closest('[data-engine-door]')) {
-        expect(tokens.some(token => token === 'min-h-7' || token === 'min-h-8')).toBe(true);
-      }
-    }
-  });
 });

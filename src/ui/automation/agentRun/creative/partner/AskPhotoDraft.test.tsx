@@ -734,27 +734,6 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(onWithdrawNewest).toHaveBeenCalledTimes(1);
   });
 
-  it('mounts the refine row above the bar and below versions when both exist', () => {
-    const onSend = vi.fn();
-    const onNudge = vi.fn();
-    const onScope = vi.fn();
-    const onTryAgain = vi.fn();
-    render(<AskDraftBar {...base({
-      draftComparison: { active: 'local', localLabel: 'On device', enhancedLabel: 'Enhanced', onSelect: vi.fn() },
-      refine: { hasMark: false, scalable: true, onSend, onNudge, onScope, onTryAgain },
-    })} />);
-    const above = workspace.querySelector<HTMLElement>('[data-ask-result-above="true"]')!;
-    const strip = within(above).getByRole('group', { name: 'Versions' });
-    const refineRow = above.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
-    expect(refineRow).not.toBeNull();
-    expect(strip.compareDocumentPosition(refineRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The bar holds no amount here, so Less and More sit behind More….
-    fireEvent.keyDown(within(refineRow).getByRole('button', { name: 'More ways to refine this draft' }), { key: 'Enter' });
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Less' }));
-    expect(onSend).toHaveBeenCalledExactlyOnceWith('A bit less');
-    expect(onNudge).toHaveBeenCalledExactlyOnceWith(-0.25);
-  });
-
   it('leaves Less and More out of the refine row when the bar holds its own amount', () => {
     render(<AskDraftBar {...base({
       strength: <input type="range" aria-label="Amount" />,

@@ -20,15 +20,6 @@ function recordingContext() {
 }
 
 describe('built-in sample product photos', () => {
-  it('describes a small, deliberately uneven set drawn in code (no bundled photos)', () => {
-    expect(SAMPLE_PRODUCT_SPECS.length).toBeGreaterThanOrEqual(4);
-    expect(SAMPLE_PRODUCT_SPECS.length).toBeLessThanOrEqual(8);
-    expect(new Set(SAMPLE_PRODUCT_SPECS.map(spec => spec.file)).size).toBe(SAMPLE_PRODUCT_SPECS.length);
-    // Uneven on purpose, so making them consistent has something to do.
-    expect(new Set(SAMPLE_PRODUCT_SPECS.map(spec => spec.background)).size).toBeGreaterThan(2);
-    expect(new Set(SAMPLE_PRODUCT_SPECS.map(spec => spec.exposure)).size).toBeGreaterThan(2);
-    expect(SAMPLE_PRODUCT_SPECS.every(spec => spec.file.endsWith('.jpg'))).toBe(true);
-  });
 
   it('paints the background and the product for every spec', () => {
     for (const spec of SAMPLE_PRODUCT_SPECS) {

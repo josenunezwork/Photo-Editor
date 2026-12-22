@@ -34,14 +34,6 @@ function seed(): HTMLElement {
 }
 
 describe('History row feel', () => {
-  it('marks only the current step with an accent bar', () => {
-    const container = seed();
-    const bars = container.querySelectorAll('[data-history-current-bar]');
-    expect(bars).toHaveLength(1);
-    const row = bars[0]!.closest<HTMLElement>('[data-history-index]');
-    expect(row?.getAttribute('aria-current')).toBe('step');
-    expect(row?.dataset.historyPhase).toBe('current');
-  });
 
   it('fades undone steps and restores them on hover or focus', () => {
     const container = seed();

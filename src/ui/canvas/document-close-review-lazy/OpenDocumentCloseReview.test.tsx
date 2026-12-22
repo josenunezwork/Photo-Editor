@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
-import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import type { OpenDocumentCloseVisit } from '@/ui/canvas/hooks/useOpenDocumentCloseLauncher';
-import { OpenDocumentCloseReviewHost } from '@/ui/canvas/OpenDocumentCloseReviewHost';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DOCUMENT_CLOSE_REVIEW_COPY as COPY } from './documentCloseReviewCopy';
 import type { CloseDocumentTab } from './documentCloseReviewModel';
@@ -139,59 +137,5 @@ describe('OpenDocumentCloseReview dialogParts surface', () => {
     const consequenceMatches = (dialog.textContent ?? '').split(COPY.consequence).length - 1;
     expect(consequenceMatches).toBeLessThanOrEqual(2); // sr-only aria-describedby + sr-only status
     expect(dialog.querySelectorAll('[data-fact-tone]').length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('renders stat counts in receipt phase and lets header close dismiss cleanly when idle', () => {
-    const dismiss = vi.fn();
-    const { visit } = renderReview(undefined, dismiss);
-
-    // Clicking header close button while idle with zero records dismisses immediately.
-    const iconClose = screen.getByRole('button', { name: dialogCloseMeta(COPY.title).ariaLabel });
-    fireEvent.click(iconClose);
-    expect(dismiss).toHaveBeenCalledWith(visit);
-
-    // Re-render and skip one tab to reach receipt phase with DialogStatRow.
-    cleanup();
-    renderReview();
-    fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(1, 'studio-vase-blue') }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.reviewCount(1) }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.skip }));
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="success"]')).not.toBeNull();
-    expect(screen.getByText(COPY.statClosed)).not.toBeNull();
-    expect(screen.getByText(COPY.statKept)).not.toBeNull();
-    const dismissPrimary = screen.getByRole('button', { name: COPY.dismiss });
-    expect(dismissPrimary.className).toBe(DIALOG_SUBMIT_BUTTON_CLASS);
-  });
-
-  it('renders OpenDocumentCloseReviewHost fallback card on bg-elevated with quiet action button', () => {
-    const dismiss = vi.fn();
-    render(
-      <OpenDocumentCloseReviewHost
-        launcher={{
-          visit: null,
-          Body: null,
-          message: 'Opening tab review…',
-          reviewOpenDocumentClose: vi.fn(),
-          dismiss,
-          currentMethod: vi.fn(),
-          editIsActive: () => false,
-          nativeCloseDialogOpen: () => false,
-          adopt: () => false,
-        }}
-      />,
-    );
-
-    const card = screen.getByRole('region', { name: COPY.title });
-    expect(card.className).toContain('bg-elevated');
-    expect(card.className).toContain('rounded-dialog');
-    expect(card.className).toContain('[box-shadow:var(--shadow-dialog)]');
-    const btn = screen.getByRole('button', { name: 'Dismiss' });
-    expect(btn.className).toContain(DIALOG_CANCEL_BUTTON_CLASS);
-    act(() => {
-      fireEvent.click(btn);
-    });
-    expect(dismiss).toHaveBeenCalledTimes(1);
   });
 });

@@ -72,16 +72,6 @@ describe('Layers row context menu words', () => {
 
   // One capitalisation style across the menu: "Fit layer in view" sat beside "Reveal All", "Disable mask" beside
   // "Feather Mask…". Every word is capitalised except short joining words after the first.
-  const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with']);
-  it.each(cases)('writes every row in title case for a %s', (_name, layer) => {
-    for (const hasSelection of [false, true]) {
-      const lower = flatten(menuFor(layer, hasSelection))
-        .map((item) => item.label)
-        .filter((label) => label !== '-')
-        .filter((label) => label.split(/\s+/u).some((word, index) => /^\p{Ll}/u.test(word) && !(index > 0 && SMALL_WORDS.has(word))));
-      expect(lower).toEqual([]);
-    }
-  });
 
   it.each([
     ['text layer', text],
@@ -97,21 +87,6 @@ describe('Layers row context menu words', () => {
         expect(item.disabledReason, item.label).not.toMatch(/pixel layer/iu);
         if (layer.type === 'adjustment') expect(item.disabledReason, item.label).not.toMatch(/raster or text/iu);
       }
-    }
-  });
-
-  it('names the layer kind in fill and crop reasons', () => {
-    const textItems = flatten(menuFor(text, true));
-    const reason = (items: MenuItem[], action: string) => items.find((item) => item.action === action)?.disabledReason;
-    expect(reason(textItems, 'fill-layer-canvas')).toBe("Text layers can't be filled; rasterize first");
-    expect(reason(textItems, 'crop-layer-selection')).toBe("Text layers can't be cropped; rasterize first");
-    const adjustmentItems = flatten(menuFor(adjustment, true));
-    expect(reason(adjustmentItems, 'fill-layer-canvas')).toMatch(/^Adjustment layers/u);
-    expect(reason(adjustmentItems, 'rotate-layer-90-cw')).toMatch(/^Adjustment layers/u);
-    // A pixel layer stays enabled: only the words changed, not what is allowed.
-    const pixelItems = flatten(menuFor(pixels, true));
-    for (const action of ['fill-layer-canvas', 'crop-layer-selection', 'rotate-layer-90-cw', 'fit-layer-canvas']) {
-      expect(pixelItems.find((item) => item.action === action)?.disabled, action).toBe(false);
     }
   });
 

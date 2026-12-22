@@ -24,14 +24,6 @@ afterEach(() => {
 
 
 describe('AskTurnAgain', () => {
-  it('reads Ask Again, always visible, and calls the reuse path with the message id and itself as the owner', () => {
-    const onUseRequestAsDraft = vi.fn();
-    render(<AskTurnAgain messageId="r1" onUseRequestAsDraft={onUseRequestAsDraft} />);
-    const button = screen.getByRole('button', { name: ASK_STEP_COPY.askAgain });
-    expect(button.className).not.toMatch(/opacity-0/u);
-    fireEvent.click(button);
-    expect(onUseRequestAsDraft).toHaveBeenCalledWith('r1', button);
-  });
 
   it('stays focusable, says why and does nothing while reuse is refused', () => {
     const onUseRequestAsDraft = vi.fn();

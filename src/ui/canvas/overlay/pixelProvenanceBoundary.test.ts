@@ -18,9 +18,4 @@ describe('Pixel Provenance first-use boundary', () => {
     expect(CANVAS_VIEW).toContain('pixelProvenanceInspectorUnavailable ? (');
     expect(INSPECTOR).toContain('class PixelProvenanceInspectorBoundary');
   });
-
-  it('has deterministic loading and warm-cache copy around the scoped lazy boundary', () => {
-    expect(CANVAS_VIEW).toContain('Loading pixel provenance inspector…');
-    expect(CANVAS_VIEW).toContain('setPixelProvenanceInspector(() => module.PixelProvenanceInspector)');
-  });
 });

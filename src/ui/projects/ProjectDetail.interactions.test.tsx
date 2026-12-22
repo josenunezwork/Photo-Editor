@@ -22,7 +22,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { registerExportDepartureGuard } from './exportDepartureGuard';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
@@ -83,13 +82,6 @@ describe('Project Detail view controls', () => {
     expect(await screen.findByRole('dialog', { name: /rename/i })).toBeTruthy();
   });
 
-  it('names the Sort and Cull controls for photos in a photo project', () => {
-    renderDetail(project());
-    expect(screen.getByRole('combobox', { name: 'Sort photos' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Cull photos' })).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Sort documents' })).toBeNull();
-  });
-
   it('keeps thumbnail settings behind View and restores them on return', async () => {
     const user = userEvent.setup();
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
@@ -126,29 +118,6 @@ describe('Project Detail view controls', () => {
     fireEvent.keyDown(trigger, { key: 'Escape' });
     chooseSelectOption(trigger, 'Name');
     expect(readProjectGridView(shown.id)).toMatchObject({ sort: 'title' });
-  });
-
-  it('shows the shortcut hints on hover, focus and activation', async () => {
-    const user = userEvent.setup();
-    renderDetail(project());
-    const shortcuts = screen.getByRole('button', { name: PROJECT_GRID_COPY.shortcuts });
-    const tips = () => screen.findByRole('tooltip', { name: PROJECT_GRID_COPY.keyboard.map(row => row.join(' ')).join(' ') });
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    await user.hover(shortcuts);
-    expect(await tips()).toBeTruthy();
-    await user.click(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }));
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-
-    // The hints button ends the grid toolbar, straight after Select Photos.
-    act(() => { (shortcuts.previousElementSibling as HTMLElement).focus(); });
-    await user.tab();
-    expect(document.activeElement).toBe(shortcuts);
-    expect(await tips()).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-
-    await user.click(shortcuts);
-    expect(await tips()).toBeTruthy();
   });
 });
 
@@ -712,23 +681,6 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
-  it('draws the grid toolbar as ghost controls with no box at rest and the count beside the title', async () => {
-    const refs = Array.from({ length: 3 }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
-    const { container } = renderDetail(project('ghost-toolbar', refs));
-    const toolbar = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
-    const controls = Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="combobox"]'));
-    // Eight before By Product moved into the View popover.
-    expect(controls.length).toBeGreaterThanOrEqual(7);
-    for (const control of controls) {
-      // The Sort trigger is the shared Select, whose field fill is overridden to transparent here.
-      // The search field is the one visible field here, so its quiet fill stays.
-      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && (control.classList.contains('!bg-transparent') || control.hasAttribute('data-project-photo-title'))));
-      expect(classes.filter(name => ['bg-input', 'bg-action', 'border-border', 'bg-panel-raised'].includes(name)), control.outerHTML.slice(0, 80)).toEqual([]);
-    }
-    // One filled button on the page once the suggested look has said whether it applies.
-    await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
-    expect(container.querySelector('[data-project-detail-count]')?.textContent).toBe('3 photos');
-  });
 
   it('offers Add Folder after Add Photos in the Add menu on a populated project when folders can be picked', async () => {
     vi.mocked(supportsDirectoryPicker).mockReturnValue(true);

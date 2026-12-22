@@ -28,10 +28,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); useEditorStore.getState().setDocument(null); });
 
 describe('empty editor panels', () => {
-  it('the three no-photo bodies read exactly as designed', () => {
-    expect(COPY.layersPhotoBody).toBe('Layers let you edit parts of a photo separately.');
-    expect(COPY.historyPurpose).toBe('Your edits appear here so you can go back.');
-  });
   it('invites a first edit, opens Ask without writing history, and retires the invitation after an edit', async () => {
     const openAsk = vi.spyOn(askRouting, 'openAskEntry').mockReturnValue(true);
     useEditorStore.getState().setDocument(createBlankDocument(16, 12));

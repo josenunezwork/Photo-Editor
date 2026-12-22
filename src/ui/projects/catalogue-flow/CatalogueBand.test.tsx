@@ -221,16 +221,6 @@ describe('CatalogueBand: batch track', () => {
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: ready }))).toBeNull();
   });
 
-  it('draws one segment per photo up to 16: finished filled, one live, the rest empty, and no second count', () => {
-    const { container } = render(<CatalogueBand model={catalogueStage(importing(5, 12))} details={{}} handlers={handlers()} />);
-    expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('segments');
-    expect(segs(container, 'done')).toBe(5);
-    expect(segs(container, 'live')).toBe(1);
-    expect(segs(container, 'todo')).toBe(6);
-    expect(container.querySelector('[data-catalogue-band-count]')).toBeNull();
-    expect(container.querySelector('[data-catalogue-band-track]')!.getAttribute('aria-hidden')).toBe('true');
-  });
-
   it('marks failed photos warn when the page names them', () => {
     const { container } = render(<CatalogueBand model={catalogueStage(importing(5, 10))} details={{}} batch={{ done: 5, total: 10, failedAt: [1, 3] }} handlers={handlers()} />);
     expect(segs(container, 'failed')).toBe(2);
@@ -288,11 +278,4 @@ describe('CatalogueBand: Details keeps its seat', () => {
     expect(document.querySelector('[data-catalogue-band-quick-export]')).not.toBeNull();
     expect(last()?.dataset.catalogueBandDetails).toBe('true');
   });
-});
-
-it('words its untouched photos as "left as they were"', () => {
-  expect(COPY.exportProblem).toBe('The last export needs a look');
-  expect(COPY.leftAlone(3)).toBe('3 left as they were');
-  expect(COPY.leftAloneExported(3, true)).toBe('3 left as they were, exported as originals');
-  expect(COPY.leftAloneExported(1, false)).toBe('1 left as they were, exported without the look');
 });

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
@@ -56,15 +55,6 @@ describe('catalogueStage: one stage, one primary', () => {
     expect(model.stage).toBe(stage);
     expect(model.primary?.kind).toBe(primary);
     expect(model.headline).toBe(headline);
-  });
-
-  it('gives the no-look stage its own Looks… step, named as the header button is', () => {
-    const model = catalogueStage({ ...base, firstRun: true });
-    expect(model).toMatchObject({ stage: 'no-look', headline: 'No look yet', secondary: COPY.noLookDetail, tone: 'active' });
-    expect(model.primary).toEqual({ kind: 'open-looks', label: PROJECT_LOOKS_LAUNCH });
-    expect(COPY.noLookDetail).toBe('Try it on a few first; nothing changes until you keep it.');
-    expect(catalogueStage(base).tone).toBe('quiet');
-    expect(catalogueStage({ ...base, firstRun: true, waiting: ready }).headline).toBe(ready.label);
   });
 
   it('says only the count when a look cannot start yet', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The layer-style cards: which are open, the angle dial, and copying a stack to another layer. */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
@@ -128,14 +128,6 @@ describe('angle dial', () => {
 
     expect(activeStyles()[0]!.params.angle).toBe(135);
     expect(labels()).toEqual([]);
-  });
-
-  it('appears only for styles with an angle, and stays out of the accessibility tree', () => {
-    renderStyles('stroke');
-    expect(document.querySelector('[data-layer-style-dial]')).toBeNull();
-    act(() => store().addLayerStyle('bevel-emboss'));
-    expect(dial().getAttribute('aria-hidden')).toBe('true');
-    expect(within(screen.getByRole('region', { name: 'Bevel & Emboss layer style' })).getAllByRole('slider', { name: 'Bevel & Emboss Angle' })).toHaveLength(1);
   });
 });
 

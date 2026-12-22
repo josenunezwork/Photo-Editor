@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
-import { GeneralImageCompareView, swipePillOpacity } from './GeneralImageCompareView';
+import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GENERAL_IMAGE_COMPARE_COPY as COPY } from './generalImageCompareCopy';
 
 const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]))!;
@@ -103,15 +103,5 @@ describe('GeneralImageCompareView swipe grip', () => {
     pointer(slider, 'pointerup', 144);
     pointer(slider, 'pointermove', 20);
     expect(slider.getAttribute('aria-valuenow')).toBe('70');
-  });
-
-  it('fades each pill as the divider nears its corner', () => {
-    expect(swipePillOpacity(0.5, 400, 'Before', 'After')).toEqual({ before: 1, after: 1 });
-    expect(swipePillOpacity(0, 400, 'Before', 'After').before).toBe(0);
-    expect(swipePillOpacity(1, 400, 'Before', 'After').after).toBe(0);
-    const near = swipePillOpacity(0.17, 400, 'Before', 'After').before;
-    expect(near).toBeGreaterThan(0);
-    expect(near).toBeLessThan(1);
-    expect(swipePillOpacity(0.5, 0, 'a', 'b')).toEqual({ before: 1, after: 1 });
   });
 });

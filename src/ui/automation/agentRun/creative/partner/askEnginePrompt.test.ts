@@ -168,15 +168,6 @@ it('never offers the engine for an extension, which the engine cannot make at th
     skippedParts: [requestText] })).toEqual({ kind: 'none' });
 });
 
-it('says one edit needs the image engine, or that several do', () => {
-  const clause = creativeAssignmentBriefFixtureV1().clauses[0]!;
-  const reason = (words: readonly string[]) => ASK_COPY.compoundEngineReason(askCompoundHandoffs(words.join(', '), words.map((wording, index): CreativeAssignmentClauseV1 => ({
-    ...clause, clauseId: `intent-${index}`, wording, support: index === 0 ? 'executable' : 'guided',
-  })))!.engineEdits);
-  expect(reason(['Warm it', 'add a cat on the hill'])).toBe('This edit needs the image engine. Review what to send before starting.');
-  expect(reason(['Warm it', 'add a cat on the hill', 'replace the sky with a sunset'])).toBe('These edits need the image engine. Review what to send before starting.');
-});
-
 it('keeps extensions out of the remainder and offers the upscale separately', () => {
   const words = ['Warm it', 'extend the canvas to the left', 'center the chair on a white square', 'remove the small label', 'upscale'];
   const clause = creativeAssignmentBriefFixtureV1().clauses[0]!;

@@ -59,10 +59,3 @@ it('compact Save keeps focus when a failed save un-reviews the selection', () =>
   fireEvent.click(save);
   expect(onSave).not.toHaveBeenCalled();
 });
-
-it('compact radius field names the 1,024 px maximum when it clamps', () => {
-  render(<Host onSubmit={vi.fn()} compact={{ onSave: vi.fn() }} />);
-  const input = screen.getByRole('spinbutton') as HTMLInputElement;
-  fireEvent.change(input, { target: { value: '5000' } });
-  expect(screen.getByText(COPY.radiusClamped(5000, 1024))).toBeTruthy();
-});

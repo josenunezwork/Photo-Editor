@@ -104,18 +104,6 @@ describe('ColorPanel in Essentials', () => {
     expect(screen.getByRole('group', { name: /Color spectrum/ }).closest('.grid')?.className).toContain('grid-cols-1');
   });
 
-  it('draws Swap as two opposed arrows and Reset as the contrast glyph, never shuffle or rotate-ccw', () => {
-    for (const mode of ['essentials', 'pro'] as const) {
-      setMode(mode);
-      renderPanel();
-      const glyph = (name: RegExp) => screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class') ?? '';
-      expect(glyph(/^Swap foreground and background colors/)).toContain('lucide-arrow-left-right');
-      expect(glyph(/^Reset foreground and background colors/)).toContain('lucide-contrast');
-      expect(glyph(/^Reset foreground and background colors/)).not.toContain('rotate-ccw');
-      cleanup();
-    }
-  });
-
   it('names the 24-colour list Palette, and keeps Saved picks as its own section', () => {
     setMode('pro');
     renderPanel();

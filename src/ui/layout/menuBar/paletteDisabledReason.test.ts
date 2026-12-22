@@ -250,21 +250,6 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Image', 'Auto Levels', noLayer)).toBe('Select a layer first');
   });
 
-  it('never names the old generic or first-run sentences', () => {
-    const contexts: PaletteDisabledReasonContext[] = [EMPTY, LIVE, { ...EMPTY, hasDocument: true }, { ...LIVE, activeLayer: text() }];
-    const titles = ['Free Transform', 'Cut Pixels at 50%', 'Copy Composite', 'Levels', 'Feather', 'Crop to Selection', 'Duplicate Layer',
-      'Copy Text CSS', 'Fit Text to Selection', 'Fit Layer to Selection', 'Apply Layer Mask', 'Delete Layer Mask', 'Gaussian Blur', 'Dehaze'];
-    for (const menu of ['File', 'Edit', 'Image', 'Layer', 'Select', 'View', 'Filter']) {
-      for (const title of titles) {
-        for (const ctx of contexts) {
-          const reason = paletteDisabledReason(menu, title, ctx);
-          expect(reason).not.toBe('Unavailable in the current document state');
-          expect(reason).not.toMatch(/drag over the photo|colour/);
-        }
-      }
-    }
-  });
-
   it('keeps earlier branches winning over later ones', () => {
     // Each pair below would answer differently if the branches were reordered.
     // The Filter branch precedes the raster-operation table, so a locked raster

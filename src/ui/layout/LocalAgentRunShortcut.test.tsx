@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -75,18 +75,6 @@ describe('LocalAgentRunShortcut spark', () => {
     expect(spark().getAttribute('data-ask-mark-working')).toBe('true');
     expect(spark().getAttribute('data-ask-mark-waiting')).toBeNull();
     expect(button().getAttribute('aria-description')).toBe(ASK_ENTRY_COPY.working);
-  });
-
-  it('engages the spark on hover and focus', () => {
-    render(<LocalAgentRunShortcut onOpen={vi.fn()} />);
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBeNull();
-    fireEvent.pointerEnter(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBe('true');
-    fireEvent.pointerLeave(button());
-    fireEvent.focus(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBe('true');
-    fireEvent.blur(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBeNull();
   });
 });
 

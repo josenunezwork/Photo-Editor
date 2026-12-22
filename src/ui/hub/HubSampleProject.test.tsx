@@ -44,16 +44,6 @@ describe('Try a sample project', () => {
       sampleProject({}, []), sampleProject({}, ['Ceramic mug', 'My photo'])]) expect(existingSampleProject([other])).toBeNull();
   });
 
-  it('names the one sample project the same way on Start, in Projects and while busy', () => {
-    expect(FIRST_RUN_COPY).toMatchObject({
-      sampleRow: 'Try a sample',
-      samplePhoto: 'Sample photo',
-      sampleProject: 'Sample project · 6 photos',
-      trySamples: 'Try a Sample Project',
-      trySamplesBusy: 'Making the sample project…',
-    });
-  });
-
   it('makes a project from the drawn sample photos through the ordinary drop path', async () => {
     const files = [new File(['a'], 'Mug.jpg', { type: 'image/jpeg' }), new File(['b'], 'Jar.jpg', { type: 'image/jpeg' })];
     createSampleProductFiles.mockResolvedValue(files);

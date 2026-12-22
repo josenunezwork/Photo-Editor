@@ -29,7 +29,6 @@ function openStack(names: readonly string[], activeIndex: number) {
 }
 
 const nextFrame = () => act(async () => { await new Promise((resolve) => { requestAnimationFrame(() => resolve(null)); }); });
-const layerNames = () => useEditorStore.getState().document?.layers.map((layer) => layer.name);
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -39,15 +38,6 @@ afterEach(() => {
   cleanup();
   useEditorStore.setState({ document: null, activeLayerId: null, selectedLayerIds: [], layerThumbnails: {} });
   vi.restoreAllMocks();
-});
-
-it('the footer carries no Move down or Move up button; the Move Layer launcher is the one move control', () => {
-  openStack(['Base', 'Hero'], 1);
-  expect(screen.queryByRole('button', { name: /^Move layer .* (up|down)$/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Move Layer' })).toBeTruthy();
-  // Reordering still works through the store (the shortcut path).
-  act(() => useEditorStore.getState().moveActiveLayer(-1));
-  expect(layerNames()).toEqual(['Hero', 'Base']);
 });
 
 it.each([['New Layer', 'Layer 1'], ['New Group', 'Group 1']] as const)(

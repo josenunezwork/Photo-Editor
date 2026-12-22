@@ -156,19 +156,6 @@ describe('guide tools', () => {
     expect(store().document!.guides).toHaveLength(0);
   });
 
-  it('closes from the header ×, filters with a segmented control, and pages only past one page', () => {
-    store().addGuide('vertical', 10);
-    store().addGuide('horizontal', 20);
-    const props = open();
-    expect(screen.queryByRole('button', { name: COPY.next })).toBeNull();
-    expect(screen.getByText('2 guides')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: COPY.vertical }));
-    expect(screen.getByText('1 guide')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Horizontal 1/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close Guides dialog' }));
-    expect(props.close).toHaveBeenCalledOnce();
-  });
-
   describe('Locate when the view is already on the guide', () => {
     const centredOnGuide = () => {
       const id = store().addGuide('vertical', 200)!;

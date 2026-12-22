@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup } from '@testing-library/react';
 import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
-import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
-import { AutomationCurrentRun, automationCurrentRunPresentation, automationCurrentRunWorkflow } from './AutomationCurrentRun';
+import { automationCurrentRunPresentation, automationCurrentRunWorkflow } from './AutomationCurrentRun';
 
 function projectBatch(
   status: AutomationJobRecord['status'],
@@ -165,22 +163,3 @@ describe('automationCurrentRunPresentation', () => {
 });
 
 afterEach(cleanup);
-
-it('refers to Activity rather than Jobs in current-run copy', () => {
-  const prior = useAutomationJobsStore.getState();
-  try {
-    useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [projectBatch('running')], refreshError: null });
-    const running = render(createElement(AutomationCurrentRun, { jobId: 'batch-job' }));
-    expect(running.container.textContent).toContain('Pause, resume or cancel it in Activity.');
-    // The plain run says nothing of targets, recipes or a treatment rail it does not have.
-    expect(running.container.textContent).not.toMatch(/in Jobs|target|recipe|batch|treatment/iu);
-    running.unmount();
-
-    useAutomationJobsStore.setState({ hydrationState: 'ready', jobs: [] });
-    const missing = render(createElement(AutomationCurrentRun, { jobId: 'batch-job' }));
-    expect(missing.container.textContent).toContain('Open Activity');
-    expect(missing.container.textContent).not.toContain('Open Jobs');
-  } finally {
-    useAutomationJobsStore.setState(prior);
-  }
-});

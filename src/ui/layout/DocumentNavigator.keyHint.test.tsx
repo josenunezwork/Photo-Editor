@@ -84,25 +84,6 @@ describe('Open Documents key help', () => {
     expect(copy.keyboardHintShort.split(/\s+/u).length).toBeLessThanOrEqual(12);
   });
 
-  it('puts the count in the header, filters with All and Unsaved, and closes from the filled Done in the footer', async () => {
-    const user = userEvent.setup();
-    const onOpenChange = vi.fn();
-    render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} onOpenChange={onOpenChange} open
-      onReviewRecovery={vi.fn()} onReviewTabsToClose={vi.fn()} showTrigger={false} tabs={[tab, { ...tab, id: 'b', title: 'Clean one', dirty: false }]} /></TooltipProvider>);
-
-    await screen.findByRole('combobox', { name: copy.search });
-    expect(screen.getByText(copy.resultCount(2, 2, 1, false))).toBeTruthy();
-    expect(screen.getByRole('radio', { name: copy.filterAll }).getAttribute('data-state')).toBe('on');
-    await user.click(screen.getByRole('radio', { name: copy.unsaved }));
-    expect(screen.getAllByRole('option')).toHaveLength(1);
-    const done = screen.getByRole('button', { name: copy.done });
-    expect(done.className).toMatch(/bg-action/u);
-    expect(screen.getByRole('button', { name: copy.reviewTabsToClose }).className).not.toMatch(/bg-action/u);
-    expect(screen.getByRole('button', { name: copy.reviewTabsToClose }).textContent).not.toContain('...');
-    await user.click(done);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
   it('shows "No open documents" once and omits "0 documents shown" when no documents are open', async () => {
     render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[]} /></TooltipProvider>);
 

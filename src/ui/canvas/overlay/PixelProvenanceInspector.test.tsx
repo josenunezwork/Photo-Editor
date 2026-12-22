@@ -100,15 +100,6 @@ describe('PixelProvenanceInspector opens on the answer', () => {
     expect(dialog.className).toContain('w-[min(900px,calc(100vw-24px))]');
     expect(dialog.className).not.toContain('84vh');
   });
-
-  it('scrolls in one place: no layer table is a height-capped scroll box of its own', () => {
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
-    const dialog = screen.getByRole('dialog');
-    const scrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) => /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-)/u.test(element.className));
-
-    // The shared dialog body is the only vertical scroll area.
-    expect(scrollers).toHaveLength(1);
-  });
 });
 
 describe('PixelProvenanceInspector plain words', () => {

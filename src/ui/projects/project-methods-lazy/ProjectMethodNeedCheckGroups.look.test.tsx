@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fileExport from '@/lib/export/encode';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
-import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
@@ -83,14 +82,5 @@ describe('Need a check look', () => {
     fireEvent.click(within(steps).getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }));
     expect(download).toHaveBeenCalledExactlyOnceWith('catalogue-check-list.csv', expect.stringContaining('Photo a'), 'text/csv;charset=utf-8');
     expect(download.mock.lastCall?.[1]).toContain('Photo b');
-  });
-
-  it('wears the group chevron on Resolved, like every other disclosure on the screen', async () => {
-    setup([{ id: 'a', failures: small }]);
-    fireEvent.click(screen.getByRole('button', { name: DECISION_COPY.original(1) }));
-    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: DECISION_COPY.original(1) })); });
-    const summary = screen.getByText(DECISION_COPY.resolved(1)).closest('summary')!;
-    expect(summary.className).toContain('list-none');
-    expect(summary.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   });
 });

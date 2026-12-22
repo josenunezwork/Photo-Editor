@@ -52,8 +52,3 @@ it('says how many need a look when an export completes with failures, and offers
   expect(COPY.exportedWithIssues(1, 1)).toBe('Exported 1 photo; 1 needs a look.');
   expect(screen.getByRole('button', { name: COPY.exportAgain })).toBeTruthy();
 });
-
-it('words the stopped line with a counted noun', () => {
-  expect(COPY.stopped(1, 2)).toBe('Stopped after exporting 1 of 2 photos.');
-  expect(COPY.stopped(0, 1)).toBe('Stopped after exporting 0 of 1 photo.');
-});

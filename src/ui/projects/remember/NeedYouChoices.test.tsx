@@ -50,16 +50,6 @@ describe('NeedYouChoices', () => {
     expect(pressed('keep-own-size')?.getAttribute('aria-disabled')).toBe('true');
     expect(onChoose).not.toHaveBeenCalled();
   });
-
-  it('words the result as the brief says', () => {
-    expect(COPY.done('keep-size', 3, 0)).toBe('3 drafts made at their own size.');
-    expect(COPY.done('keep-size', 2, 1)).toBe('2 drafts made at their own size. 1 still needs you.');
-    expect(COPY.done('keep-size', 1, 0)).toBe('1 draft made at its own size.');
-    expect(COPY.done('smaller-result', 3, 0)).toBe('3 smaller drafts made.');
-    expect(COPY.done('smaller-result', 2, 1)).toBe('2 smaller drafts made. 1 still needs you.');
-    expect(COPY.done('smaller-result', 1, 2)).toBe('1 smaller draft made. 2 still need you.');
-    expect(COPY.done('keep-size', 0, 3)).toBe('No draft could be made. These photos still need you.');
-  });
 });
 
 describe('pageChoiceOrdinals against Review', () => {

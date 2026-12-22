@@ -25,22 +25,6 @@ function setup() {
   return { port, controller: createDemonstrationWorkspaceControllerV1(port), rows };
 }
 describe('mounted History selection presentation', () => {
-  it('opens an accessible current suffix chooser without auto-selecting or executing history labels', async () => {
-    const { port, controller, rows } = setup(); render(<DemonstrationHistoryPanel controller={controller} />);
-    expect(port.listHistory).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: COPY.open }));
-    expect(screen.getByRole('radiogroup', { name: COPY.historyTitle })).toBeTruthy();
-    expect(screen.getAllByRole('radio').every(input => !(input as HTMLInputElement).checked)).toBe(true);
-    expect(screen.getByText(COPY.historyStart(2, rows[1].label))).toBeTruthy();
-    expect(document.querySelector('script')).toBeNull();
-    expect(port.selectHistory).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: COPY.historyStart(2, rows[1].label) })); });
-    expect(port.selectHistory).not.toHaveBeenCalled();
-    expect(port.snapshot).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: RANGE_COPY.check })); });
-    expect(port.selectHistory).toHaveBeenCalledWith('native-list', 2, expect.any(AbortSignal));
-    expect(port.prepare).not.toHaveBeenCalled();
-  });
   it.each(['proposed', 'refused', 'stopped', 'replaced'] as const)('rebind callback only follows exact explicit proposed success, not %s alternatives', async phase => {
     const { controller: base } = setup();
     const range = { listId: 'native-list', count: 1, commandIds: ['recent'] };

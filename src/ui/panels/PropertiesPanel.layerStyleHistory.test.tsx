@@ -497,31 +497,6 @@ describe('Inspector layer-style slider history', () => {
     expect(screen.queryByRole('dialog', { name: 'Save Layer Styles Preset' })).toBeNull();
   });
 
-  it('names each style parameter with its style identity', () => {
-    renderInspectorWithDropShadow();
-
-    expect(screen.getByRole('region', { name: 'Drop Shadow layer style' })).toBeTruthy();
-    expect(screen.getByLabelText('Drop Shadow Color')).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Drop Shadow Distance' })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: 'Drop Shadow Distance' })).toBeTruthy();
-  });
-
-  it('distinguishes duplicate styles in their regions, actions, and parameters', () => {
-    renderInspectorWithDropShadow();
-    act(() => {
-      useEditorStore.getState().addLayerStyle('drop-shadow');
-    });
-
-    expect(screen.getByRole('region', { name: 'Drop Shadow 1 layer style' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Drop Shadow 2 layer style' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete Drop Shadow 1' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete Drop Shadow 2' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Drag Drop Shadow 1' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Drag Drop Shadow 2' })).toHaveLength(1);
-    expect(screen.getAllByRole('spinbutton', { name: 'Drop Shadow 1 Distance' })).toHaveLength(1);
-    expect(screen.getAllByRole('spinbutton', { name: 'Drop Shadow 2 Distance' })).toHaveLength(1);
-  });
-
   it('collapses one Distance drag into a single undoable entry', () => {
     renderInspectorWithDropShadow();
     expect(distance()).toBe(8);

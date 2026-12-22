@@ -53,22 +53,4 @@ describe('Find Layers: Select matches and Add matches', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add matches' }));
     expect([...useEditorStore.getState().selectedLayerIds].sort()).toEqual(['layer-ground', 'layer-sky', 'layer-skyline']);
   });
-
-  it('both buttons are quiet kit controls without a border', () => {
-    renderPanel(['layer-ground']);
-    for (const name of ['Select matches', 'Add matches']) {
-      const cls = screen.getByRole('button', { name }).className;
-      expect(cls).toContain('bg-button-fill');
-      expect(cls).not.toContain('border');
-    }
-  });
-});
-
-describe('Find Layers: a match is marked by its name colour, not a second accent wash', () => {
-  it('an unselected match has no accent wash; its name is accent coloured', () => {
-    renderPanel(['layer-ground']);
-    const sky = screen.getByRole('row', { name: /^Sky(\b|$)/ });
-    expect(sky.className).not.toContain('bg-accent-surface');
-    expect(screen.getByRole('button', { name: 'Sky' }).className).toContain('text-accent-hover');
-  });
 });

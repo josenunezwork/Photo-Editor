@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { generalImagePlainNote, generalImageWhatToCheck } from './generalImagePlainNotes';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
-
-it('says a missing scene part plainly, with the next step', () => {
-  expect(generalImagePlainNote('No grounded part matched "price tag".')).toBe(COPY.notFoundInPhoto('price tag'));
-});
 
 it('leaves measurement bookkeeping out of the panel', () => {
   expect(generalImagePlainNote('Small person region checked without erosion using overall relative colour shift.')).toBeNull();

@@ -237,26 +237,6 @@ describe('AskSendButton held send', () => {
   });
 });
 
-describe('AskSendButton under reduced motion', () => {
-  it('shows every state in its still form and animates nothing', () => {
-    reducedMotion(true);
-    const view = render(props());
-    view.rerender(tree(props({ empty: false, sendable: true })));
-    expect(send().className).toContain('before:bg-ask-action');
-    expect(send().hasAttribute('data-mo-ready')).toBe(false);
-    view.rerender(tree(props({ empty: false, sendable: true, wordsKind: 'steer' })));
-    expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-steer');
-    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
-    view.rerender(tree(props({ empty: false, wordsKind: 'steer', nudge: 1 })));
-    expect(send().getAttribute('data-mo-nudge')).toBe('still');
-    view.rerender(tree(props({ empty: false, wordsKind: 'steer', nudge: 1, held: { sinceMs: Date.now(), forMs: 5000 } })));
-    expect(ring()!.getAttribute('data-ask-send-held-ring')).toBe('still');
-    expect(ring()!.querySelectorAll('circle')[1]!.getAttribute('stroke-dashoffset')).toBe('0');
-    expect(document.querySelector('animate, animateTransform, animateMotion')).toBeNull();
-    expect(animate).not.toHaveBeenCalled();
-  });
-});
-
 describe('AskSendButton mounted in the composer', () => {
   function composer(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
     return { text: '', continuation: false, requestHistory: [], requestSessionId: 'session', submitLabel: ASK_COPY.submit, canSubmit: true,

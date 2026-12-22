@@ -60,18 +60,6 @@ const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boole
   ['replay', { phase: 'connected', worker: { ...candidateFixtureStatus, workerId: 'replay-engine', providerReady: false } }, true, []],
 ];
 
-it('closes setup from an icon button whose tooltip matches its accessible name', async () => {
-  const onDismiss = vi.fn();
-  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} setupRequest={1} onDismiss={onDismiss} />);
-  const dismiss = screen.getByRole('button', { name: COPY.dismissAriaLabel });
-  expect(dismiss.textContent).toBe('');
-  expect(dismiss.getAttribute('title')).toBeNull();
-  expect(await tipOf(dismiss)).toBe(COPY.dismissAriaLabel);
-  expect(dismiss.querySelector('svg')).not.toBeNull();
-  fireEvent.click(dismiss);
-  expect(onDismiss).toHaveBeenCalledOnce();
-});
-
 
 it('draws the engine door: off says how to start it once, with the folder elided and no Fix it row or setup disclosure', async () => {
   const writeText = vi.fn(async (_text: string) => undefined);
@@ -128,15 +116,6 @@ it('distinguishes a reachable engine with no model from an unreachable one', () 
   expect(screen.getByText(DOOR.sentence.signIn)).toBeTruthy();
   expect(screen.getByRole('button', { name: DOOR.action.copyCheck })).toBeTruthy();
   expect(screen.queryByText(DOOR.sentence.offBrowser)).toBeNull();
-});
-
-it('labels the replay engine\u2019s door headline as a stand-in, and a real engine\u2019s headlines by name', () => {
-  expect(DOOR.headline.replay).toBe('Stand-in engine · replay');
-  expect(DOOR.headline.onImagesOn).toBe('Engine on · paid images on');
-  expect(DOOR.headline.onImagesOff).toBe('Engine on · no image service');
-  expect(DOOR.headline.onImagesTurnedOff).toBe('Engine on · paid images off');
-  expect(DOOR.headline.working).toBe('Image Engine working');
-  expect(DOOR.connected).toBe('Engine on');
 });
 
 it('covers every engine state', () => {

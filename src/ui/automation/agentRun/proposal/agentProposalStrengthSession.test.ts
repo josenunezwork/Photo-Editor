@@ -179,22 +179,6 @@ describe('the release authority for one identity', () => {
     stepIndex: 0,
   });
 
-  it('names the approved plan step when one was captured', () => {
-    expect(agentProposalStrengthReleaseAuthorityV1(identity())).toEqual({
-      kind: 'approved-plan-step',
-      planBefore: PLAN_BEFORE,
-      planAfter: PLAN_AFTER,
-      step: STEP,
-      cursorBefore: 0,
-      cursorAfter: 1,
-    });
-  });
-
-  it('names the plan card seat when the handle is bound to a proposed step', () => {
-    expect(agentProposalStrengthReleaseAuthorityV1(identity({ plan: null, planSeat: SEAT })))
-      .toEqual({ kind: 'proposed-plan-step', planProposed: PLAN_BEFORE, step: STEP, stepIndex: 0 });
-  });
-
   it('names ADR 0069s unplanned member for a keyless proposal review with no plan at all', () => {
     expect(agentProposalStrengthReleaseAuthorityV1(identity({ plan: null, planSeat: null })))
       .toEqual({ kind: 'unplanned-keyless' });

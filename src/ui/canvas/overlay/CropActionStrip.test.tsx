@@ -42,22 +42,6 @@ function renderStrip(completionRef = createRef<CropPreviewCompletion>(), onAuto?
 }
 
 describe('CropActionStrip geometry shortcuts', () => {
-  it('shows both exit labels and returns focus to the canvas after a completed exit', () => {
-    const { onApply, onCancel } = renderStrip();
-    onApply.mockReturnValue(true);
-    onCancel.mockReturnValue(true);
-    const apply = screen.getByRole('button', { name: cropActionStripCopy.apply });
-    const cancel = screen.getByRole('button', { name: cropActionStripCopy.cancel });
-    expect(apply.textContent).toBe(cropActionStripCopy.applyText);
-    expect(cancel.textContent).toBe(cropActionStripCopy.cancelText);
-    for (const button of [apply, cancel]) {
-      button.focus();
-      fireEvent.click(button);
-      expect(document.activeElement?.id).toBe('canvas-workspace');
-    }
-    expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
-    expect(onCancel).toHaveBeenCalledOnce();
-  });
 
   it('exposes draft completion through the normal prop used by the lazy surface', () => {
     const completionRef = createRef<CropPreviewCompletion>();

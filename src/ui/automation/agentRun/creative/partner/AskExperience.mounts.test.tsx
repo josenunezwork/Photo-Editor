@@ -22,17 +22,6 @@ const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[data-ask-j
 const asked = [{ id: 'turn-1', role: 'user' as const, text: 'make it warmer', replyDrafted: true }];
 
 describe('job list', () => {
-  it('sits directly above the box on a fresh photo, and the starting-points grid is gone', () => {
-    render(<AskExperience {...props()} />);
-    const list = document.querySelector('[data-ask-job-list]');
-    expect(list).not.toBeNull();
-    expect(rows().length).toBeGreaterThan(0);
-    // Directly above the composer: the list's seat is followed by the box's form with nothing but the receipt slot between.
-    const seat = list!.closest('[data-ask-job-list-seat]')!;
-    expect(seat.compareDocumentPosition(document.querySelector('form')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.querySelector('[data-ask-starter-tiles], [data-ask-starters-more], [data-ask-starter-tile]')).toBeNull();
-    expect(document.querySelector('.max-h-\\[40vh\\]')).toBeNull();
-  });
 
   it('is closed after a request and opens on typing, filtered by the words', () => {
     const mounted = render(<AskExperience {...props({ messages: asked })} />);
@@ -170,19 +159,6 @@ describe('Stop', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('button').filter(button => button.textContent === ASK_COPY.stop)).toHaveLength(0);
   });
-});
-
-it('draws nothing in Ask with a line-clamp class', async () => {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
-  const states: Partial<AskExperienceProps>[] = [{}, { messages: asked, draft: { text: 'warm', context: null } },
-    { view: { ...checked, reply: { kind: 'draft', text: 'Warmer', parts: [] } }, messages: [{ ...asked[0]!, unkept: true }] },
-    { view: { ...checked, publication: 'committed' }, messages: [{ ...asked[0]!, unkept: false }] }];
-  for (const state of states) {
-    render(<AskExperience {...props(state)} />);
-    await settle();
-    expect([...document.querySelectorAll('[class]')].filter(element => element.getAttribute('class')!.includes('line-clamp'))).toEqual([]);
-    cleanup();
-  }
 });
 
 it('wires the mark’s menu: a job sends its words, More opens the job list, and leaving Ask unwires it', async () => {

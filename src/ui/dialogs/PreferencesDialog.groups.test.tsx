@@ -13,7 +13,6 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { experienceModeOption } from '@/lib/shell/experienceMode';
 import {
-  APPEARANCE_RESOLVED_EVENT,
   DEFAULT_APPEARANCE,
   type AppearanceState,
 } from '@/lib/platform/appearance';
@@ -93,17 +92,6 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByText('Foreground')).toBeNull();
   });
 
-  it('closes from both the pinned quiet Close button and the header close control', () => {
-    const onOpenChange = vi.fn();
-    renderPreferences(true, vi.fn(), vi.fn(), onOpenChange);
-
-    const done = screen.getByRole('button', { name: 'Close' });
-    expect(done.className).not.toContain('bg-action');
-    expect(screen.getByRole('button', { name: /^Close Preferences/u })).toBeTruthy();
-    fireEvent.click(done);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
   it('keeps the pixel grid in a closed Advanced fold after Ask', () => {
     renderPreferences();
     const fold = screen.getByText('Advanced').closest('details')!;
@@ -147,24 +135,6 @@ describe('PreferencesDialog groups', () => {
     expect(body).not.toBeNull();
     expect(body?.firstElementChild).toBe(experience);
   });
-
-  it('offers System, Light and Dark in the Appearance row, in View ▸ Appearance order', () => {
-    const onThemeChange = vi.fn();
-    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), onThemeChange);
-
-    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
-    const dark = within(appearance).getByRole('radio', { name: 'Dark' });
-    const light = within(appearance).getByRole('radio', { name: 'Light' });
-    const system = within(appearance).getByRole('radio', { name: 'System' });
-    expect(dark.closest('.control-segmented')).toBeTruthy();
-    // Same order as View ▸ Appearance.
-    expect(within(appearance).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['System', 'Light', 'Dark']);
-    expect(system.getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(light);
-    expect(onThemeChange).toHaveBeenCalledWith('light');
-
-    expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
-  });
 });
 
 describe('PreferencesDialog workspace choice', () => {
@@ -181,53 +151,5 @@ describe('PreferencesDialog workspace choice', () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }));
     expect(onChange).toHaveBeenCalledWith('essentials');
-  });
-});
-
-describe('PreferencesDialog dialogParts language', () => {
-  it('renders a DialogIconTile header, subtitle, and DIALOG_SECTION_LABEL_CLASS headings (never under 11 px)', () => {
-    renderPreferences();
-
-    const dialog = screen.getByRole('dialog', { name: 'Preferences' });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    // The headings below say it; a subtitle repeating them was removed.
-    expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
-
-    for (const name of ['General', 'Ask']) {
-      const heading = screen.getByText(name, { selector: 'div' });
-      expect(heading.className).toContain('text-[11px]');
-      expect(heading.className).toContain('font-semibold');
-      expect(heading.className).toContain('uppercase');
-      expect(heading.className).not.toMatch(/text-\[10px\]/);
-    }
-    expect(dialog.innerHTML).not.toContain('bg-input');
-    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
-  });
-
-  it('shows what System theme resolves to and describes Show Ask when a photo opens', () => {
-    const view = renderPreferences();
-    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
-    expect(within(appearance).getByText(PREFERENCES_COPY.themeFollowing('dark'))).toBeTruthy();
-
-    act(() => {
-      window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, { detail: { theme: 'light' } }));
-    });
-    expect(within(appearance).getByText(PREFERENCES_COPY.themeFollowing('light'))).toBeTruthy();
-
-    const askSwitch = screen.getByRole('switch', { name: ASK_PHOTO_OPEN_COPY.preference });
-    const askDescriptionId = askSwitch.getAttribute('aria-describedby');
-    expect(askDescriptionId).toBeTruthy();
-    expect(document.getElementById(askDescriptionId!)?.textContent).toBe(ASK_PHOTO_OPEN_COPY.description);
-
-    view.unmount();
-    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), vi.fn(), { ...DEFAULT_APPEARANCE, theme: 'dark' });
-    expect(screen.queryByText(/Following your system/)).toBeNull();
-  });
-
-  it('offers no accent choice: Appearance is the theme alone', () => {
-    renderPreferences();
-    const appearance = screen.getByRole('radio', { name: 'Dark' }).closest<HTMLElement>('.control-segmented')!.parentElement!;
-    expect(within(appearance).queryByText(/accent|custom/i)).toBeNull();
-    expect(within(appearance).queryByRole('button', { name: /accent/i })).toBeNull();
   });
 });

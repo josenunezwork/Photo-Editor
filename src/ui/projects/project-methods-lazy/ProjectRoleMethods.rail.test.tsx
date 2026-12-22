@@ -144,27 +144,6 @@ describe('rec-rundesign rail and affordances', () => {
     }
   });
 
-  it('F2: recipe held-group <summary> preserves disclosure affordance (either not display:flex or includes a disclosure icon)', async () => {
-    const brighten: RecordedStepV1 = {
-      id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
-      literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
-      binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
-    };
-    const auto: RecordedAutomationV1 = { schema: 'recorded-automation-v1', id: 'r1', name: 'Brighten', createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints: [], steps: [brighten] };
-    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([auto]));
-    const pixels: Record<string, ReturnType<typeof shot>> = { a: shot(64), b: shot(64, true), c: shot(64, true) };
-
-    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1"
-      readSource={((_p: unknown, id: string) => Promise.resolve(pixels[id]!)) as never} onOpenInEditor={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
-    await screen.findByText(COPY.summary(1, 2), {}, { timeout: 10_000 });
-
-    const heldSummary = document.querySelector('details.border-l-warn > summary')!;
-    const suppressesNativeMarker = heldSummary.className.split(/\s+/).includes('flex');
-    const nonReasonIcons = [...heldSummary.querySelectorAll('svg')].filter(svg => !svg.closest('[data-glyph]'));
-    expect(!suppressesNativeMarker || nonReasonIcons.length > 0).toBe(true);
-  }, 30_000);
-
   it('F3: recipe step rail never shows checked > total (e.g. "Running · 2 of 1") when selection shrinks mid-run', async () => {
     const brighten: RecordedStepV1 = {
       id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',

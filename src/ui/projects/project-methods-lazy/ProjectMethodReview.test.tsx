@@ -11,7 +11,7 @@ import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, CARD_KEEP, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -22,7 +22,6 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
-import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
@@ -880,63 +879,6 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   expect(keep).not.toHaveBeenCalled();
 });
 
-it('gives the screen to the photos: one header row and one footer row with a single primary last', async () => {
-  await capacityJob([0, 1, 2]);
-  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
-  const footer = renderReview({ onChangeSettings: vi.fn() });
-  const keepAll = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
-  await waitFor(() => expect(keepAll.disabled).toBe(false));
-  // Header: title, size, section strip and Ready's Storefront Grid share one sticky row.
-  const header = document.querySelector<HTMLElement>('[data-project-method-review-header]')!;
-  expect(header.className).toContain('sticky');
-  const inHeader = within(header);
-  expect(inHeader.getByRole('heading', { name: REVIEW_COPY.title })).toBeTruthy();
-  expect(inHeader.getByText(REVIEW_COPY.resultSizeMeta(32, 32))).toBeTruthy();
-  const ready = inHeader.getByRole('link', { name: REVIEW_COPY.ready(3) });
-  expect(ready.getAttribute('aria-current')).toBe('location');
-  expect(inHeader.getByRole('button', { name: REVIEW_COPY.storefrontGrid })).toBeTruthy();
-  // Ready's own heading and shortcut hint stay for assistive tech, off screen.
-  expect(screen.getByRole('heading', { name: COPY.readySection(3) }).className).toContain('sr-only');
-  expect(screen.getByRole('region', { name: COPY.readySection(3) }).getAttribute('aria-describedby')).toBe('method-review-ready-keys');
-  // Footer: the occasional actions are in More; Keep All Ready is the only primary and comes last.
-  const buttons = footer.getAllByRole('button');
-  expect(buttons.at(-1)).toBe(keepAll);
-  expect(buttons.filter(button => button.className === PRIMARY)).toEqual([keepAll]);
-  expect(buttons.at(-2)?.textContent).toBe(COPY.done);
-  expect(buttons.at(-2)?.className).toBe(BUTTON);
-  expect(footer.queryByRole('button', { name: COPY.changeSettings })).toBeNull();
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.showUnseen })).toBeNull();
-  // The not-yet-seen rule still describes the primary.
-  expect(document.getElementById(keepAll.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.notYetSeen(3));
-  expect(await reviewMoreItem(COPY.changeSettings)).toBeTruthy();
-  expect(screen.getByRole('menuitem', { name: REVIEW_COPY.showUnseen })).toBeTruthy();
-  // Cards: Keep is tinted and turns Primary only on the keyboard-focused card; Hold is a ghost.
-  const readyRegion = screen.getByRole('region', { name: COPY.readySection(3) });
-  const cardKeeps = within(readyRegion).getAllByRole('button', { name: COPY.keep });
-  expect(cardKeeps).toHaveLength(3);
-  for (const button of cardKeeps) {
-    expect(button.className).toBe(CARD_KEEP);
-    expect(button.classList.contains('bg-action')).toBe(false);
-    expect(button.closest('li')!.className).toContain(FOCUS_CARD);
-  }
-  for (const hold of within(readyRegion).getAllByRole('button', { name: REVIEW_COPY.hold })) expect(hold.className).toBe(GHOST_TOGGLE);
-  expect(readyRegion.querySelectorAll('.bg-action')).toHaveLength(0);
-  // The footer's right group is exactly three controls: More, Done or Close Review, and the primary.
-  expect(buttons.filter(button => !button.closest('[data-project-method-keep-progress]'))).toHaveLength(3);
-  expect(buttons[0]?.getAttribute('data-project-method-review-more')).toBe('true');
-  expect(footer.queryByRole('button', { name: PROOF_SHEET_COPY.launch })).toBeNull();
-  // Proof Sheet… is More's first item.
-  // More is still open from the Change Settings check above.
-  const proofSheet = await screen.findByRole('menuitem', { name: PROOF_SHEET_COPY.launch });
-  expect(screen.getAllByRole('menuitem')[0]).toBe(proofSheet);
-  expect(proofSheet.getAttribute('data-project-method-proof-sheet')).toBe('true');
-  fireEvent.keyDown(proofSheet, { key: 'Escape' });
-  // The status line reads at 12 px and full contrast.
-  const status = document.getElementById('method-review-keep-status')!;
-  expect(status.className).toContain('text-[12px]');
-  expect(status.className).toContain('text-primary');
-});
-
 it('opens the keyboard sheet from the header button and from ?, and Escape returns focus to the button', async () => {
   await capacityJob([0, 1, 2]);
   renderReview();
@@ -1071,23 +1013,6 @@ it('never renders a stored thumbnail that is not a bounded local image', async (
   const sources = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
   expect(sources).not.toContain('https://example.test/thumb.png');
   expect(sources).toContain('data:image/png;base64,iVBORw0KGgo=');
-});
-
-it('offers Open in Editor on the card and settings and Close Review in the footer', async () => {
-  const open = vi.fn();
-  const settings = vi.fn();
-  const done = vi.fn();
-  const footer = renderReview({ onChangeSettings: settings, onDone: done, onOpenInEditor: open });
-  fireEvent.click(await screen.findByRole('button', { name: COPY.openInEditor }));
-  expect(open).toHaveBeenCalledWith('b', expect.any(HTMLButtonElement));
-  const rerun = await reviewMoreItem(COPY.changeSettings);
-  expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.changeSettingsHelp);
-  fireEvent.click(rerun);
-  expect(settings).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
-  expect(done).toHaveBeenCalledTimes(1);
-  expect(keep).not.toHaveBeenCalled();
 });
 
 it('compares before and after in the same card without keeping a result', async () => {

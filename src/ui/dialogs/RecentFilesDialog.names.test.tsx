@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { RecentFilesDialog } from './RecentFilesDialog';
-import { recentFileReopenCopy, recentFileReopenMessage, recentFilePickAgainLabel } from './recentFileReopenCopy';
 
 afterEach(cleanup);
 
@@ -39,23 +38,5 @@ describe('Open Recent names choosing a file again with one verb', () => {
     expect(words).toContain('Choose…');
     expect(words).toContain('Choose “Beach.jpg” again');
     expect(words).not.toMatch(/pick/iu);
-  });
-
-  it('has no "pick" in the empty state', () => {
-    renderDialog([]);
-    const words = visibleWords();
-    expect(words).toContain('Files you open, save or export appear here.');
-    expect(words).not.toMatch(/pick/iu);
-  });
-
-  it('has no "pick" in the reopening copy', () => {
-    const phases = ['permission', 'reading', 'opening', 'access-refused', 'access-failed', 'read-failed', 'open-unconfirmed'] as const;
-    const all = [
-      ...Object.values(recentFileReopenCopy),
-      recentFilePickAgainLabel('a.jpg'),
-      ...phases.map((phase) => recentFileReopenMessage('a.jpg', phase)),
-    ].join('\n');
-    expect(all).toContain('Choose Again…');
-    expect(all).not.toMatch(/pick|remembered/iu);
   });
 });

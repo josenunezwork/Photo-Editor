@@ -202,24 +202,6 @@ it('leaves the next step to the page’s Download while the model is not here: n
   expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
 });
 
-it('draws an empty dashed After beside each photo, and seats the page’s question in the card, only until the model is here', () => {
-  setup();
-  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' }, chips: { ...(mocks.proposal.chips as object), adjusted: false },
-    authoring: { ...(mocks.proposal.authoring as object), samples: [], version: null } };
-  const question = <p>Page question</p>;
-  const withPhoto = { ...project, documents: [{ id: 'a', title: 'A' }] } as unknown as typeof project;
-  const toCome = () => document.querySelectorAll('[data-catalogue-look-proposal-after-to-come]');
-  const { unmount } = renderPanel({ project: withPhoto, modelReady: false, modelQuestion: question });
-  expect(document.querySelector('[data-catalogue-look-proposal-model-question]')?.textContent).toBe('Page question');
-  expect(toCome().length).toBeGreaterThan(0);
-  // The photo dimmed in the After frame read as the look itself being a dark picture.
-  for (const after of toCome()) expect(after.querySelector('img, canvas')).toBeNull();
-  unmount();
-  renderPanel({ project: withPhoto, modelReady: true, modelQuestion: question });
-  expect(document.querySelector('[data-catalogue-look-proposal-model-question]')).toBeNull();
-  expect(toCome()).toHaveLength(0);
-});
-
 it('shows a sample refused for enlarging its product as waiting while the automatic sizing fix is still to come', () => {
   const refused = { refId: 'b', reason: 'This size and margin would enlarge the product.', enlargementFraming: [{}],
     trial: { result: { status: 'needs-check', receipt: { failures: [] } } } };

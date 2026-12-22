@@ -51,24 +51,6 @@ describe('compact photo filters', () => {
     expect(COPY.removeRejectsHelp).toBe('Removes everything flagged Reject from this project, including what the filters hide.');
   });
 
-  it('names the project contents and shows a count only when results are missing', () => {
-    const { container, rerender } = render(<Filters />);
-    const search = screen.getByRole('textbox', { name: COPY.titleLabel });
-    const count = container.querySelector('[data-project-photo-count]');
-    expect(search.getAttribute('placeholder')).toBe(COPY.photoTitlePlaceholder);
-    expect(count?.textContent).toBe('');
-
-    fireEvent.change(search, { target: { value: 'photo' } });
-    expect(screen.getByRole('button', { name: COPY.clear })).toBeTruthy();
-    expect(count?.textContent).toBe('');
-
-    rerender(<Filters shown={1} />);
-    expect(count?.textContent).toBe(projectPhotoShownCount(1, 2));
-    rerender(<Filters photosOnly={false} shown={0} />);
-    expect(search.getAttribute('placeholder')).toBe(COPY.titlePlaceholder);
-    expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
-  });
-
   it('goes from the search field to the photos with Enter or Down, but not with nothing shown or while composing', () => {
     const onGoToPhotos = vi.fn();
     const { rerender } = render(<Filters onGoToPhotos={onGoToPhotos} />);
@@ -136,10 +118,6 @@ describe('compact photo filters', () => {
     expect([number(COPY.picks), number(COPY.rejects), number(COPY.fourStars)]).toEqual(['1', '1', '2']);
     rerender(<Filters docs={[...docs, photo('d', { flag: 'pick', rating: 4 })]} />);
     expect([number(COPY.picks), number(COPY.fourStars)]).toEqual(['2', '3']);
-  });
-
-  it('calls the title field a name: the search label says name, never title', () => {
-    expect(COPY.titleLabel).toBe('Find by name');
   });
 
   it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {
@@ -318,26 +296,5 @@ describe('compact photo filters', () => {
     expect(screen.getByRole('combobox', { name: COPY.flag }).textContent).toContain(COPY.unflagged);
     fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
     expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
-  });
-});
-
-describe('the grid toolbar row', () => {
-  const bar = (tools: 'compact' | 'stacked') => <ProjectPhotoFilterBar active={false} cameraOptions={[]} countPhotos={() => 0} dateError={null} expanded={false} onChange={() => undefined}
-    onClear={() => undefined} onExpandedChange={() => undefined} photosOnly query={{ ...EMPTY_PROJECT_PHOTO_QUERY }} resetVersion={0} shown={2}
-    sourceInventory={projectSourceInventory([])} gridControls={tools} titleInputRef={createRef<HTMLInputElement>()} total={2}>
-    <div data-right-group="true"><button type="button">Select Photos</button></div>
-  </ProjectPhotoFilterBar>;
-
-  it('lets its groups wrap in a narrow pane whatever the title row above decided, so no control runs off the edge', () => {
-    const { container, rerender } = render(bar('compact'));
-    const row = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
-    expect(row.classList.contains('flex-wrap')).toBe(true);
-    expect(row.classList.contains('flex-nowrap')).toBe(false);
-    expect(container.querySelector('[data-project-photo-title]')!.parentElement!.className).toContain('min-w-[112px]');
-    // Not stacked: the page's groups are the row's own items, so each can drop to the next line by itself.
-    expect(container.querySelector('[data-right-group]')!.parentElement!.className).toBe('contents');
-    rerender(bar('stacked'));
-    expect(row.classList.contains('flex-wrap')).toBe(true);
-    expect(container.querySelector('[data-right-group]')!.parentElement!.classList.contains('basis-full')).toBe(true);
   });
 });

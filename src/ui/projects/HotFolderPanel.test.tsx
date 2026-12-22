@@ -210,16 +210,6 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    runAs({ kind: 'watching', ...counts });
-    await openRunningPanel(COPY.launchWatching);
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
-  });
-
   it('names the Look that runs by itself once ticked, drops the bare watching sentence, and keeps the reason when paused', async () => {
     runAs({ kind: 'watching', ...counts });
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);

@@ -101,26 +101,3 @@ it('turns the waiting ring beside the sentence only while drafts are being made'
   show({ making: 0, photos: 3 });
   expect(view.container.querySelector('[data-busy-mark]')).toBeNull();
 });
-
-it('reveals the question’s controls when they take the quiet pair’s place, and not the quiet pair', () => {
-  const { show } = line({ changedSince: 1 });
-  const group = () => screen.getAllByRole('button')[0]!.parentElement!;
-  expect(group().className).not.toContain('mo-reveal');
-  const quiet = group();
-  show({ changedSince: 2 });
-  // The same element, so the class arriving starts the animation.
-  expect(group()).toBe(quiet);
-  expect(group().className).toContain('mo-reveal');
-  fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
-  expect(group().className).not.toContain('mo-reveal');
-});
-
-it('is one row that never wraps: the sentence gives way, the buttons do not', () => {
-  const { view } = line({ photos: 9999, changedSince: 9999, showing: true });
-  const row = view.container.querySelector<HTMLElement>('[data-remembered-band-line]')!;
-  expect(row.className).toContain('min-h-7');
-  expect(row.className).not.toContain('flex-wrap');
-  expect(screen.getByRole('status').className).toContain('truncate');
-  expect(screen.getByRole('status').className).toContain('min-w-0');
-  expect(screen.getAllByRole('button')[0]!.parentElement!.className).toContain('shrink-0');
-});

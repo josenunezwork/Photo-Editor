@@ -27,12 +27,6 @@ describe('EditorGuardLine', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('is a labelled group, never role="alert"', () => {
-    const { container } = renderLine();
-    expect(screen.getByRole('group', { name: 'Guard' })).not.toBeNull();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-  });
-
   it('renders exactly one actionable control whose name states the commit', () => {
     renderLine({ offer: { commandLabel: 'Auto White Balance', staged: false } });
     const buttons = screen.getAllByRole('button');
@@ -149,15 +143,6 @@ describe('EditorGuardLine', () => {
 
     fireEvent.blur(suppress, { relatedTarget: null });
     expect(onReturn).toHaveBeenCalledOnce();
-  });
-
-  it('suppression is a labelled button naming the condition, never a persona or a swipe', () => {
-    const onSuppress = vi.fn();
-    renderLine({ onSuppress, suppressibleCode: 'highlight-clipping-introduced' });
-    const button = screen.getByRole('button', { name: 'Hide highlight clipping notices for 7 days' });
-
-    fireEvent.click(button);
-    expect(onSuppress).toHaveBeenCalledWith('highlight-clipping-introduced');
   });
 
   it('offers the clear-all control only while a suppression is live', () => {

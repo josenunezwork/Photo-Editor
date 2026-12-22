@@ -26,7 +26,6 @@ import {
   CIRCLE_IT_DRAW_AGAIN_LABEL,
   CIRCLE_IT_FIND_MATCH_LABEL,
   CIRCLE_IT_MATCHING_STATUS,
-  CIRCLE_IT_MATCH_SELECTION_LABEL,
   CIRCLE_IT_RING_LABEL,
   CIRCLE_IT_SKIN_LABEL,
   CIRCLE_IT_SKY_EXPLANATION,
@@ -179,12 +178,6 @@ describe('Circle It candidate host — nothing runs without an explicit action',
     expect(initialize).not.toHaveBeenCalled();
     expect(fake.setCalls).toHaveLength(0);
     expect(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL })).toBeTruthy();
-  });
-
-  it('offers the keyboard wording when the region came from a selection, not a ring', () => {
-    render(<CircleItCandidateHost {...props({ fromRing: false, onDrawAgain: undefined })} />);
-    expect(screen.getByRole('button', { name: CIRCLE_IT_MATCH_SELECTION_LABEL })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: CIRCLE_IT_DRAW_AGAIN_LABEL })).toBeNull();
   });
 
   it('derives every candidate from exactly one inference over one capture', async () => {

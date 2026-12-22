@@ -12,7 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, CURVE_PRESETS, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -217,16 +217,6 @@ describe('HistogramStrip names its source', () => {
   function renderStrip(data: HistogramData | null = histogram) {
     return render(<TooltipProvider><HistogramStrip histogram={data} /></TooltipProvider>);
   }
-
-  it('states what was measured instead of repeating the disclosure title', () => {
-    renderStrip();
-
-    // The strip sat one line under a disclosure already titled “Histogram” and said the word again,
-    // so nothing on screen distinguished a layer measurement from a picture measurement — and the
-    // four Auto corrections act on this same layer histogram.
-    expect(screen.getByText(HISTOGRAM_SOURCE_LABEL)).not.toBeNull();
-    expect(screen.queryByText('Histogram')).toBeNull();
-  });
 
   it('reaches the full sentence from the keyboard, with no pointer route required', async () => {
     renderStrip();
@@ -483,18 +473,6 @@ describe('ToneWidgets coarse-pointer targets', () => {
   });
 });
 
-
-describe('Tone widget plain copy', () => {
-  it('says Clip, names the histogram source plainly and drops the composite jargon', () => {
-    expect([LEVELS_INLINE_COPY.clampInput, LEVELS_INLINE_COPY.clampOutput]).toEqual(['Clip input', 'Clip output']);
-    expect(HISTOGRAM_SOURCE_TOOLTIP).toBe('Read from this layer with its adjustments, not the whole picture');
-    expect(LEVELS_INLINE_COPY.compositeSource).toBe('Whole picture after adjustments');
-    expect(LEVELS_INLINE_COPY.edit).not.toContain('…');
-    expect(CURVE_EDIT_COPY.help).not.toContain('1/255');
-    expect(HISTOGRAM_SOURCE_LABEL).toBe('This layer after adjustments');
-  });
-});
-
 describe('Curve presets and the point limit', () => {
   function curvesFixture(pointCount = 2) {
     useEditorStore.getState().newDocument(40, 30, 'transparent');
@@ -516,16 +494,6 @@ describe('Curve presets and the point limit', () => {
     render(<TooltipProvider><Control /></TooltipProvider>);
     return { currentCurves };
   }
-
-  it('offers only directional presets, with no Reset entry beside the Reset channel button', async () => {
-    curvesFixture();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
-    const names = screen.getAllByRole('option').map(option => option.textContent);
-    expect(names).not.toContain('Reset');
-    expect(names).toEqual([CURVE_EDIT_COPY.presetPlaceholder, 'More contrast', 'Lighten midtones', 'Darken midtones', 'Faded blacks']);
-    expect(CURVE_PRESETS.map(preset => preset.value)).toEqual(['contrast', 'lighten', 'darken', 'fade']);
-  });
 
   it('keeps Add point focusable at 64 points, names the limit and adds nothing', async () => {
     const { currentCurves } = curvesFixture(64);

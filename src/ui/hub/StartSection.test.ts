@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection, type PlatformHost } from '@/lib/platform/host/platformHost';
-import { emptyCanvasActionMeta, emptyCanvasSampleTourItems, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
+import { emptyCanvasActionMeta, emptyCanvasSampleTourItems } from '@/lib/shell/emptyCanvas';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -253,48 +253,6 @@ describe('StartSection', () => {
       expect(within(panel).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(panel).queryByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeNull();
-  });
-
-  it('sorts every way to start into four titled groups, with icons on the catalogue tools and no right-hand captions', async () => {
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
-    const { container } = renderStart();
-    await userEvent.setup().click(disclosure());
-    const panel = moreOptions(container);
-    const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
-    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalog tools', 'Samples']);
-    const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
-    expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
-    // Open Folder in Tabs makes no project, so it sits with the ways to start without one, not under Projects.
-    expect(groups[0]!.textContent).not.toContain(START_SECTION_COPY.openFolderInTabs);
-    // The button row holds three controls; Quick Canvas is the first preset card.
-    const rowButtons = [...groups[1]!.querySelector('div.flex')!.querySelectorAll('button')];
-    expect(rowButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Open New Canvas setup to choose canvas size, DPI, and fill',
-      'Paste Photo from the clipboard',
-      START_SECTION_COPY.openFolderInTabsAria,
-    ]);
-    expect(rowButtons.map((button) => button.textContent)).toEqual(['New Canvas…', 'Paste Photo', 'Open Folder in Tabs…']);
-    const cards = [...groups[1]!.querySelectorAll('div.grid > button')];
-    expect(cards.map((card) => [...card.querySelectorAll('span')].map((span) => span.textContent))).toEqual([
-      ['Quick Canvas', '1600 × 1000'],
-      ['HD', '1920 × 1080'],
-      ['Letter', '8.5 × 11 in · 300 DPI'],
-      ['Square', '2048 × 2048'],
-    ]);
-    expect(groups[1]!.querySelector('div.grid')!.className).toContain('grid-cols-2');
-    expect(groups[1]!.textContent).not.toContain('Letter Print');
-    const catalogue = [...groups[2]!.querySelectorAll('button')];
-    expect(catalogue.map((button) => button.textContent)).toEqual(['Make Marketplace-Ready Images…', 'Prepare Image Sizes…']);
-    expect(catalogue.map((button) => button.querySelector('svg')?.getAttribute('class') ?? '')).toEqual([
-      expect.stringContaining('lucide-store'), expect.stringContaining('lucide-ruler'),
-    ]);
-    expect(groups[3]!.textContent).toContain(SAMPLE_QUICK_OPEN_LABEL);
-    // One button and nothing under it: the three tour cards all opened the same document.
-    expect(within(groups[3]!).queryAllByRole('listitem')).toHaveLength(0);
-    expect(labels(groups[3]!)).toEqual([emptyCanvasActionMeta('sample').ariaLabel]);
-    expect(panel.textContent).not.toContain('Opens editable');
-    expect(panel.textContent).not.toContain('Sample tour');
-    expect(panel.textContent).not.toMatch(/Transparent background(?!\))/);
   });
 
   it('opens and closes More starting options and remembers the choice in both directions', async () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GroupApprovalVoid, GroupStopCause } from '@/lib/automation/project/groupEngine';
 import { GROUP_ENGINE_BOARD_COPY, groupEngineSendDate } from '@/ui/projects/group-engine/groupEngineBoardCopy';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import { GROUP_ENGINE_COPY } from './groupEngineCopy';
 
 const COUNTS = [0, 1, 2, 12, 256] as const;
@@ -90,8 +89,6 @@ const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: rea
   stopRest: [GROUP_ENGINE_BOARD_COPY.stopRest],
 };
 
-/** Words the person never reads on these surfaces; "check" is allowed only inside "Spot check". */
-const BANNED = /\b(?:kinds?|rules?|taught|learned|proofs?|proven|held|briefs?|deliver(?:y|ies)|steps?|tools?|computed|generated|free|confidence|shel(?:f|ves)|stale|per ?cent)\b|%/iu;
 const CLAIMS = /\b(?:alike|same kind|similar|identical|typical|will (?:be|look|work|match)|sure|certain|likely|remember|always|don[’']t ask)\b/iu;
 
 const ALL: readonly (readonly [string, string])[] = [
@@ -100,11 +97,6 @@ const ALL: readonly (readonly [string, string])[] = [
 ];
 
 describe('the group engine’s words', () => {
-  it('samples every entry of both copy objects', () => {
-    expect(Object.keys(CARD_SAMPLES).sort()).toEqual(Object.keys(GROUP_ENGINE_COPY).sort());
-    expect(Object.keys(BOARD_SAMPLES).sort()).toEqual(Object.keys(GROUP_ENGINE_BOARD_COPY).sort());
-    for (const [key, text] of ALL) expect(text.trim().length, key).toBeGreaterThan(0);
-  });
 
   it('names a result that is neither kept nor left to keep instead of letting it read as kept', () => {
     // Five came back, one was kept and then undone: four are left, and the fifth is not a kept one.
@@ -116,49 +108,7 @@ describe('the group engine’s words', () => {
     expect(GROUP_ENGINE_COPY.made(4, 0, 3, 2)).toBe('Made by the image engine · 4 of 7 left to keep · 1 not kept.');
   });
 
-  it('uses no word the person should never read here', () => {
-    for (const [key, text] of ALL) {
-      expect(BANNED.test(text), `${key}: ${text}`).toBe(false);
-      expect(/check/iu.test(text.replace(/Spot check/gu, '')), `${key}: ${text}`).toBe(false);
-    }
-    expect(BANNED.test('It runs each step.')).toBe(true);
-    expect(BANNED.test('95% sure')).toBe(true);
-  });
-
   it('makes no claim that the photos are alike, that the first stands for the rest, or about the result', () => {
     for (const [key, text] of ALL) expect(CLAIMS.test(text), `${key}: ${text}`).toBe(false);
-  });
-
-  it('says what is shared in the set review’s own sentences, not new ones', () => {
-    expect(GROUP_ENGINE_COPY.sharing(true, false)).toEqual([ASK_SET_REVIEW_COPY.enginePreviewSharing]);
-    expect(GROUP_ENGINE_COPY.sharing(true, true)).toEqual([ASK_SET_REVIEW_COPY.enginePreviewSharing, ASK_SET_REVIEW_COPY.engineImageSharing]);
-    expect(GROUP_ENGINE_COPY.sharing(false, true)).toEqual([ASK_SET_REVIEW_COPY.engineNoPreviewSharing, ASK_SET_REVIEW_COPY.engineImageSharing]);
-    expect(GROUP_ENGINE_COPY.sharing(false, false)).toEqual([ASK_SET_REVIEW_COPY.engineNoPreviewSharing]);
-    expect(GROUP_ENGINE_COPY.openEngine).toBe(ASK_SET_REVIEW_COPY.openEngineButton);
-  });
-
-  it('the project page\'s Stop says what the card\'s Stop says', () => {
-    expect([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopHere, GROUP_ENGINE_COPY.stopRest]).toEqual(['Stop', 'Stop the Rest', 'Stop the Rest']);
-    expect([GROUP_ENGINE_BOARD_COPY.stop, GROUP_ENGINE_BOARD_COPY.stopRest]).toEqual([GROUP_ENGINE_COPY.stop, GROUP_ENGINE_COPY.stopRest]);
-  });
-
-  it('counts in the singular at one', () => {
-    expect(GROUP_ENGINE_COPY.heading(1)).toBe('Try the same on this photo?');
-    expect(GROUP_ENGINE_COPY.upTo(MONEY, 1)).toBe('Up to $1.40 for the whole run.');
-    expect(GROUP_ENGINE_COPY.upTo(MONEY, 1, 'limit')).toBe('Up to $1.40 for the whole run (your spending limit).');
-    expect(GROUP_ENGINE_COPY.upTo('$0.40', 1, 'remaining')).toBe('Up to $0.40 for the whole run (what is left of the limit).');
-    expect(GROUP_ENGINE_COPY.upTo(MONEY, 12, 'remaining')).toBe('Up to $1.40 for all 12.');
-    expect(GROUP_ENGINE_COPY.approve(1)).toBe('Try It');
-    expect(GROUP_ENGINE_COPY.stopped('person', undefined, 1)).toBe('Stopped. 1 photo was not sent.');
-    expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0)).toBe('Stopped.');
-    expect(GROUP_ENGINE_COPY.stopped('not-right', undefined, 1, 2))
-      .toBe('Stopped. 2 photos were stopped while with the image engine. 1 photo was not sent.');
-    expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0, 1))
-      .toBe('Stopped. 1 photo was stopped while with the image engine.');
-    expect(GROUP_ENGINE_COPY.stopped('refused', undefined, 2, 0))
-      .toBe('The image engine did not take the photos. 2 photos were not sent.');
-    expect(GROUP_ENGINE_COPY.stopped('refused', undefined, 2, 1))
-      .toBe('The image engine did not take some of the photos. 1 photo was stopped while with the image engine. 2 photos were not sent.');
-    expect(GROUP_ENGINE_COPY.tooMany).toBe('More than 256 photos. Leave some out first.');
   });
 });

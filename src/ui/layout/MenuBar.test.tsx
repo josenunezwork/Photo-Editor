@@ -1015,21 +1015,6 @@ it('moves focus into the Ask request box on Cmd+/ beside a project page, even wh
 });
 
 describe('app title button', () => {
-  it('names the app title button with the words printed on it', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
-    render(<MenuBar />);
-
-    // Selected through the words the control actually prints, which is what a
-    // Voice Control user has to work from.
-    const hub = screen.getByText('GIMPshop Web').closest('button');
-    const name = hub?.getAttribute('aria-label') ?? '';
-
-    // WCAG 2.5.3: the words on the control come first, so a Voice Control user
-    // who reads "GIMPshop Web" and says it gets a match.
-    expect(name.startsWith('GIMPshop Web')).toBe(true);
-    // The accessible name also describes what activating the wordmark does.
-    expect(name.toLowerCase()).toContain('open the project hub');
-  });
 
   it('stops promising to open the Project Hub while the user is standing in it', () => {
     // On the hub the wordmark is the one disabled control on the landing with

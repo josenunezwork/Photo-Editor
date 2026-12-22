@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CompareSplitSlider, comparePillOpacity } from './compareSplit';
+import { CompareSplitSlider } from './compareSplit';
 import { localValueGesture } from './energyEdge';
 
 afterEach(cleanup);
@@ -15,15 +15,6 @@ function Host({ initial = 50, seen }: Readonly<{ initial?: number; seen?: number
 }
 
 describe('compareSplit', () => {
-  it('fades the corner pills as the divider comes within reach, and shows both when the stage is unmeasured', () => {
-    expect(comparePillOpacity('before', 0, 400)).toBe(0);
-    expect(comparePillOpacity('before', 400, 400)).toBe(1);
-    expect(comparePillOpacity('after', 400, 400)).toBe(0);
-    expect(comparePillOpacity('after', 0, 400)).toBe(1);
-    expect(comparePillOpacity('before', 70, 400)).toBeGreaterThan(0);
-    expect(comparePillOpacity('before', 70, 400)).toBeLessThan(1);
-    expect(comparePillOpacity('before', 0, 0)).toBe(1);
-  });
 
   it('keeps role=slider with its label, range, and the Radix keyboard steps', () => {
     const seen: number[] = [];

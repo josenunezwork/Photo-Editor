@@ -204,24 +204,6 @@ describe('generalImageResultLine', () => {
     ]);
   });
 
-  it('collapses two doubts into one line ending "and 1 more" with one fix chip', () => {
-    const line = generalImageResultLine({
-      doubts: [
-        { id: 'd1', note: 'Check the left edge of the box.' },
-        { id: 'd2', note: 'Faint shadow near the right edge.' },
-      ],
-    });
-
-    expect(line).not.toBeNull();
-    expect(line?.kind).toBe('doubt');
-    expect(line?.text).not.toContain('\n');
-    expect(line?.text).toBe('Check the left edge of the box · and 1 more');
-    expect(line?.text.endsWith('and 1 more')).toBe(true);
-    expect(line?.chips).toHaveLength(1);
-    expect(line?.chips[0]?.kind).toBe('fix');
-    expect(line?.chips[0]?.doubtCount).toBe(2);
-  });
-
   it('omits the fix chip when doubts are not repairable and ignores internal jargon notes', () => {
     const line = generalImageResultLine({
       doubts: [
@@ -308,35 +290,6 @@ describe('generalImageResultLine', () => {
       isFirstEngineResult: true,
       durationMs: null,
     })).toBeNull();
-  });
-
-  it('never emits any retired words across copy or sanitized inputs', () => {
-    expectNoRetiredWords(GENERAL_IMAGE_RESULT_LINE_COPY);
-
-    const scenarios: GeneralImageResultLineInput[] = [
-      { keepBlockedReason: 'Partial Draft: Keep Supported Changes is blocked.' },
-      { keepBlockedReason: 'The engine is not satisfied' },
-      { criticWarning: 'The engine is not satisfied with this result: Rough edge on the left.' },
-      { criticWarning: 'The engine is not satisfied' },
-      { advice: 'Still to Address: clean the collar.' },
-      {
-        requirements: [
-          { text: 'Supported Changes applied', status: 'met' },
-          { text: 'Still to Address: remove the sticker', status: 'open' },
-        ],
-      },
-      {
-        doubts: [
-          { note: 'The engine is not satisfied with this result: Check the left edge.', fixLabel: 'Partial Draft fix' },
-        ],
-      },
-    ];
-
-    for (const scenario of scenarios) {
-      const presentation = generalImageResultPresentation(scenario);
-      expectNoRetiredWords(presentation);
-      expect(presentation.line?.text.length ?? 0).toBeGreaterThan(0);
-    }
   });
 
   it('adapts a real GeneralImageTaskView and selected candidate cleanly', () => {

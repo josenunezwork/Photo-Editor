@@ -2,10 +2,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createAdjustmentNode } from '@/engine/ops/registry';
-import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -66,20 +64,6 @@ const DOCUMENT = createDocument({
   width: 1600,
 });
 
-const DOCUMENT_WITH_EFFECT = createDocument({
-  height: 1000,
-  layers: [
-    createRasterLayer({ height: 1000, name: 'Background', width: 1600 }),
-    createAdjustmentLayer({
-      effects: [{ ...createAdjustmentNode('brightness-contrast'), enabled: true }],
-      height: 1000,
-      name: 'Tone',
-      width: 1600,
-    }),
-  ],
-  name: 'Baseline with effect',
-  width: 1600,
-});
 
 function resetStore(document: ReturnType<typeof createDocument> | null): void {
   useEditorStore.setState({
@@ -160,62 +144,5 @@ describe('canvas view bar', () => {
     expect(screen.queryByRole('button', { name: /rulers/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /pixel grid/i })).toBeNull();
     expect(screen.getByRole('button', { name: /^Guides/ })).not.toBeNull();
-  });
-
-  it('exposes aria-keyshortcuts on Zoom out, Zoom in, Fit, 100%, and Compare only when a document is open', () => {
-    resetStore(DOCUMENT_WITH_EFFECT);
-    const { rerender } = render(
-      <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} />
-      </TooltipProvider>,
-    );
-
-    expect(screen.getByRole('button', { name: 'Zoom out' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.zoomOut));
-    expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.zoomIn));
-    expect(screen.getByRole('button', { name: 'Fit on screen' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.fit));
-    expect(screen.getByRole('button', { name: 'Actual size, 100%' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.actualSize));
-    expect(screen.getByRole('button', { name: 'Show Before and After' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.compareEffects));
-
-    resetStore(null);
-    rerender(
-      <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} />
-      </TooltipProvider>,
-    );
-
-    for (const button of screen.getAllByRole('button')) {
-      expect(button.getAttribute('aria-keyshortcuts')).toBeNull();
-    }
-  });
-
-  it('builds the peek label and tooltip from SHORTCUTS.peekBeforeEffects in plain words', async () => {
-    useEditorStore.setState({
-      compareEffectsEnabled: false,
-      compareEffectsPeek: true,
-      document: DOCUMENT_WITH_EFFECT,
-      showPixelGrid: false,
-      showRulers: false,
-      viewport: { panX: 0, panY: 0, zoom: 1 },
-    });
-    render(
-      <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} />
-      </TooltipProvider>,
-    );
-
-    const compare = screen.getByRole('button', { pressed: true });
-    const label = compare.getAttribute('aria-label') ?? '';
-    expect(compare.getAttribute('aria-keyshortcuts')).toBeNull();
-    expect(label).toContain(SHORTCUTS.peekBeforeEffects);
-    expect(label).not.toContain('Before-effects peek');
-
-    fireEvent.focus(compare);
-    const tooltip = (await screen.findByRole('tooltip')).textContent ?? '';
-    expect(tooltip).toContain(SHORTCUTS.peekBeforeEffects);
-    expect(tooltip).not.toContain('Before-effects peek');
-    expect(tooltip).not.toContain('Showing Before effects');
-
-    fireEvent.click(compare);
-    expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
   });
 });

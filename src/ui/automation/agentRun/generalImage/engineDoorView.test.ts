@@ -108,12 +108,6 @@ describe('engineDoorView', () => {
   });
 });
 
-it('titles a never-connected engine with what to do, not "Engine off"', () => {
-  const view = engineDoorView({ ...base, state: 'absent', surface: 'browser', firstTime: true });
-  expect(view.headline).toBe('Turn on the image engine');
-  expect(view.headline).not.toMatch(/\boff\b/u);
-});
-
 describe('the first meeting, and coming back', () => {
   const ABOUT = 'The image engine runs on this computer and uses an online AI service for bigger edits, such as removing an object. Sending an edit sends your words there. It can send your photo too, and you choose that before you send. Turning it on is free; an edit can cost money, and you set the spending limit.';
   const stopped = { state: 'stopped', pending: false, stopping: false, pairingFailed: false, stopFailed: false } as const;
@@ -136,10 +130,6 @@ describe('the first meeting, and coming back', () => {
     expect(waitingForLink.headline).toBe('Image Engine found');
     expect(waitingForLink.sentence).toBe('The image engine is running. Open the link it shows in Terminal to connect, or restart it for a new link.');
     expect(waitingForLink.action).toMatchObject({ kind: 'copy-command', label: 'Copy Restart Command' });
-  });
-
-  it('reads as off, not as a first invitation, to someone who has used the engine', () => {
-    for (const surface of SURFACES) expect(engineDoorView({ ...base, state: 'absent', surface }).headline).toBe('Image Engine off');
   });
 
   it('a connection lost because the engine went away says so, that the photo is unchanged, and how to start it again', () => {

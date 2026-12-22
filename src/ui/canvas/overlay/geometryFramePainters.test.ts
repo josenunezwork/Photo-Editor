@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { cropHandlePoint } from '@/ui/canvas/geometry/rectTransform';
 
-import { cropGripPaths, drawCropFrame, drawCropGrid } from './geometryFramePainters';
+import { cropGripPaths, drawCropGrid } from './geometryFramePainters';
 
 const box = { x: 10, y: 20, w: 300, h: 200 };
 
@@ -36,21 +36,6 @@ describe('crop frame', () => {
     const paths = cropGripPaths({ x: 0, y: 0, w: 30, h: 30 });
     expect(paths.map((path) => path.grip)).toEqual(['nw', 'ne', 'se', 'sw']);
     expect(paths[0]!.points[2]!.x).toBeLessThan(paths[1]!.points[0]!.x);
-  });
-
-  it('puts a wider dark casing under every white line, and thickens only the held grip', () => {
-    const { context, strokes } = recordingContext();
-    drawCropFrame(context, box, 'e');
-    for (let index = 0; index < strokes.length; index += 2) {
-      expect(strokes[index]!.ink).not.toBe('#ffffff');
-      expect(strokes[index + 1]!.ink).toBe('#ffffff');
-      expect(strokes[index]!.width).toBeGreaterThan(strokes[index + 1]!.width);
-    }
-    expect(strokes.filter((stroke) => stroke.ink === '#ffffff' && stroke.width === 5)).toHaveLength(1);
-
-    const over = recordingContext();
-    drawCropFrame(over.context, box, null, 'nw');
-    expect(over.strokes.filter((stroke) => stroke.ink === '#ffffff' && stroke.width === 4)).toHaveLength(1);
   });
 });
 

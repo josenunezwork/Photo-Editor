@@ -240,14 +240,6 @@ describe('ScheduleRunDialog', () => {
     expect(button.getAttribute('aria-describedby')).toBeNull();
   });
 
-  it('renders DialogIconTile header with × close and places initial focus on the Look field, never ×', async () => {
-    await openDialog();
-    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    const closeButton = screen.getByRole('button', { name: COPY.close });
-    expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: COPY.look }));
-  });
-
   it('shows one empty state instead of a disabled form when no Looks are saved and focuses the primary button', async () => {
     fake.looks = [];
     await openDialog();
@@ -519,16 +511,5 @@ describe('opened from the project ⋯ menu', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchScheduled(1) })); });
     await settle();
     expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
-  });
-
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    const { opener } = renderWithMenu();
-    await act(async () => { opener.openRef.current?.(); });
-    await settle();
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
   });
 });

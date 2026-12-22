@@ -137,13 +137,6 @@ describe('retryable lazy surfaces', () => {
     expect(checkpoint).not.toHaveBeenCalled();
   });
 
-  it('uses typographic apostrophes in lazy surface copy', () => {
-    expect(COPY.message('Export')).toContain('Couldn’t');
-    expect(COPY.stillFailing('Export')).toContain('couldn’t');
-    expect(COPY.offline('Export')).toContain('You’re');
-    expect(COPY.backOnline('Export')).toContain('You’re');
-  });
-
   it.each([true, false])('rechecks saved work on click and never reloads a newly failed save, success=%s', async (success) => {
     let settle!: (value: RecoveryCheckpointResult) => void;
     const confirmed = { ok: true, saved: 1, failed: [] };

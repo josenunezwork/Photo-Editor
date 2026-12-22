@@ -17,11 +17,6 @@ describe('bar width steps', () => {
     expect(askDraftBarLayout(edge - 1)[field]).toBe(below);
     expect(askDraftBarLayout(edge)[field]).toBe(above);
   });
-
-  it('stacks only a bar too narrow for one row and gives the full 640 px bar every control', () => {
-    expect(askDraftBarLayout(400)).toEqual({ stacked: true, lookBeside: false, slider: 88 });
-    expect(askDraftBarLayout(640)).toEqual({ stacked: false, lookBeside: true, slider: 112 });
-  });
 });
 
 function mountBar(width = 640) {

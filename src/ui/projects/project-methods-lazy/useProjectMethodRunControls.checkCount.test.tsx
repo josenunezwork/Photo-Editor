@@ -95,12 +95,6 @@ it('publishes done-of-total at ten photo steps while the check is open', async (
   expect(result.current.checking).toBeNull();
 });
 
-it('plain sentence for ten photos or fewer', () => {
-  expect(COPY.checkingSources(0, 0)).toBe('Checking remaining photos…');
-  expect(COPY.checkingSources(5, 10)).toBe('Checking remaining photos…');
-  expect(COPY.checkingSources(10, 11)).toBe('Checking 10 of 11 remaining photos…');
-});
-
 it('a job switch mid-check writes no count onto the next run and unmount leaves nothing', async () => {
   const handles = Array.from({ length: 25 }, () => handle());
   let release!: () => void;

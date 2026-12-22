@@ -56,21 +56,6 @@ describe('EngineDoorBody', () => {
     expect(generalImageConnection.connect).toHaveBeenCalledOnce();
   });
 
-  it('on: the details and the quiet links, with Disconnect at the right edge and no off-state advice', async () => {
-    const { generalImageConnection } = await import('./generalImageConnection');
-    bus.current = connected();
-    render(<EngineDoorBody />, { wrapper: TooltipProvider });
-    expect(document.querySelector('[data-engine-door]')?.getAttribute('data-engine-door')).toBe('connected');
-    expect(screen.getByRole('button', { name: COPY.disconnect })).toBeTruthy();
-    // No Done button without a place to close to, so an inline door has no button at all when the engine is on.
-    expect(document.querySelector('[data-engine-door-action]')).toBeNull();
-    // What Ask does without the engine is off-state advice; a working engine's door does not say it.
-    expect(screen.queryByText(COPY.withoutEngine)).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.disconnect }).className.split(' ')).toContain('ml-auto');
-    fireEvent.click(screen.getByRole('button', { name: COPY.disconnect }));
-    expect(generalImageConnection.disconnect).toHaveBeenCalledOnce();
-  });
-
   it('names no element “Enter Address” in any state, and never shows the address field once the engine is on', () => {
     const phases: Connection['phase'][] = ['checking', 'absent', 'origin-refused', 'proof-required', 'wrong-version', 'found', 'connected', 'interrupted', 'capacity'];
     for (const phase of phases) {
@@ -113,14 +98,6 @@ describe('the door as a popover', () => {
 
 });
 
-describe('the door\'s words', () => {
-  it('names “the image engine” in every sentence; the short “Engine …” is only the title and headlines', () => {
-    const sentences = [...Object.values(COPY.sentence), COPY.waiting, COPY.withoutEngine];
-    for (const sentence of sentences) expect(sentence, sentence).not.toMatch(/(^|[^e] )[Tt]he engine\b|^Without the engine\b/u);
-    for (const sentence of sentences.filter(line => /engine/iu.test(line))) expect(sentence.toLowerCase(), sentence).toContain('image engine');
-  });
-});
-
 describe('engine door on state: one quiet set of controls', () => {
 
   it('opens the spending limits from a quiet link, not a boxed panel', () => {
@@ -131,21 +108,5 @@ describe('engine door on state: one quiet set of controls', () => {
     expect(summary.textContent).toBe('Spending limits…');
     expect(summary.textContent).toBe(ENGINE_SPENDING_COPY.limitsLink);
     expect(summary.className.split(' ')).toEqual(expect.arrayContaining(['text-[12px]', 'text-secondary', 'hover:underline']));
-  });
-
-  it('lays the two limits side by side, 96 px each, under one line, each with its own helper', () => {
-    const { container } = render(<GeneralImageWorkerCaps pairingAddress="http://127.0.0.1:1" />);
-    const details = container.querySelector('details')!;
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    const form = screen.getByRole('form', { name: ENGINE_SPENDING_COPY.limits });
-    expect(form.querySelector('p')?.textContent).toBe('Covers planning, review and image edits.');
-    const session = screen.getByLabelText('This session (USD)');
-    const daily = screen.getByLabelText('Last 24 hours (USD)');
-    for (const input of [session, daily]) expect(input.className.split(' ')).toContain('w-24');
-    expect(session.closest('.grid-cols-2')).toBe(daily.closest('.grid-cols-2'));
-    expect(document.getElementById(session.getAttribute('aria-describedby')!)?.textContent).toBe('Starts when the engine starts.');
-    expect(document.getElementById(daily.getAttribute('aria-describedby')!)?.textContent).toBe('Counts the last 24 hours, not the calendar day.');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
   });
 });

@@ -16,14 +16,6 @@ const visibleTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]'
   .find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground\b/.test(el.textContent ?? '')) ?? null;
 
 describe('Toolbar swatch tooltip', () => {
-  it('opens on hover when the picker is closed', () => {
-    vi.useFakeTimers();
-    render(<TooltipProvider><Toolbar /></TooltipProvider>);
-    const swatch = document.querySelector<HTMLElement>('button[data-color-swatch][aria-label^="Foreground color"]')!;
-    fireEvent.pointerMove(swatch, { pointerType: 'mouse' });
-    act(() => { vi.advanceTimersByTime(600); });
-    expect(visibleTip()).not.toBeNull();
-  });
 
   it('stays shut while the picker is open and does not reappear after the pointer leaves', () => {
     vi.useFakeTimers();

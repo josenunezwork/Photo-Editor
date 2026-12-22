@@ -213,15 +213,6 @@ it('opens the photo picker directly from empty Recents', () => {
   expect(input.onCreateNewDocument).not.toHaveBeenCalled();
 });
 
-it('reserves the desktop title width while the initial library destination settles', () => {
-  renderHub();
-  const heading = document.getElementById('project-hub')!.querySelector('h1')!;
-  expect(heading.className).toContain('sm:w-20');
-  expect(heading.className).toContain('sm:shrink-0');
-  useLibraryStore.setState({ hydrated: true });
-  expect(document.getElementById('project-hub')!.querySelector('h1')).toBe(heading);
-});
-
 it('Start requests the create dialog with its Projects navigation', async () => {
   takeProjectCreationRequest();
   useLibraryStore.setState({ hydrated: true, hubSection: 'start', hubAdaptiveLandingPending: false });

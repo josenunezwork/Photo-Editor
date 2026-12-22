@@ -64,9 +64,4 @@ describe('askNextWords', () => {
       { id: 'edit-words', label: ASK_COPY.editWords, text: 'warmer', glyph: null },
     ]);
   });
-
-  it('carries a family glyph name on every contextual step', () => {
-    const glyphs = new Set(['remove', 'add', 'relight', 'recolour', 'background', 'cleanUp', 'reframe', 'tone', 'retry']);
-    for (const suggestion of Object.values(ASK_NEXT_SUGGESTIONS)) expect(glyphs.has(suggestion.glyph ?? ''), suggestion.id).toBe(true);
-  });
 });

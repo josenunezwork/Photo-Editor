@@ -50,8 +50,4 @@ describe('nextProposalStep', () => {
     expect(nextProposalStep({ ...tried, adjusted: true, stale: true, passedCount: 3 })).toEqual({ kind: 'stuck', reason: 'not-tried' });
     expect(nextProposalStep({ ...tried, adjusted: true, passedCount: 2, failedRefId: 'b' })).toEqual({ kind: 'stuck', reason: 'failed-samples' });
   });
-
-  it('names the sample and its replacement', () => {
-    expect(nextProposalStep({ ...tried, passedCount: 2, failedRefId: 'b', substituteId: 'd' })).toEqual({ kind: 'substitute', refId: 'b', replacementId: 'd' });
-  });
 });

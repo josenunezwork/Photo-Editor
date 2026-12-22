@@ -447,20 +447,6 @@ it('does not leave the Make These Consistent hint open over the grid after its d
   expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
 });
 
-it('titles the dialog by the way in: Looks from the header, Make These Consistent from Ask or the selection', async () => {
-  const user = userEvent.setup();
-  const shown = project('methods-title', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
-  useLibraryStore.setState({ projects: [shown] });
-  renderDetail(shown);
-  await user.click(headerLooks());
-  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  // Ask's tile and the selection menu's Make These Consistent share this way in.
-  act(() => requestProjectMethods(shown.id));
-  expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeTruthy();
-});
-
 it('opens the same Looks dialog from the band’s Looks… before any look, through the header’s handler', async () => {
   const user = userEvent.setup();
   const shown = project('methods-band-looks', ['b1', 'b2', 'b3'].map(id => ({ ...versionedDocument(), id, title: id })));

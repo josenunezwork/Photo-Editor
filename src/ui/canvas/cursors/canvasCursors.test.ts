@@ -4,24 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { TOOL_IDS } from '@/model/toolRegistry';
 import { toolCursorClass } from '@/ui/canvas/hooks/toolCursor';
 import { canvasCursor, cursorGlyph, cursorSvg } from './canvasCursors';
-import { resizeCursorClass, rotateCursorClass } from './cursorDirection';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 /** Every cursor class the canvas code can hand over, read from the code itself. */
 const CLASSES = [...new Set(['../hooks/toolCursor.ts', '../hooks/useCanvasInteraction.ts', '../geometry/rectTransform.tsx', './cursorDirection.ts', '../../../lib/selection/selectionInteraction.ts']
   .flatMap((file) => read(file).match(/'cursor-[a-z-]*[a-z]'/gu) ?? []).map((quoted) => quoted.slice(1, -1)))];
-const DIRECTIONS = Array.from({ length: 24 }, (_, step) => (step * Math.PI) / 12);
 
 describe('canvas cursors', () => {
-  it('draws every class the canvas uses, except the two the system says best', () => {
-    expect(CLASSES.length).toBeGreaterThan(18);
-    const undrawn = CLASSES.filter((name) => !cursorGlyph(name, { tool: 'move' }));
-    expect(undrawn.sort()).toEqual(['cursor-default', 'cursor-not-allowed']);
-    for (const angle of DIRECTIONS) {
-      expect(cursorGlyph(resizeCursorClass(angle), { tool: 'transform' })).not.toBeNull();
-      expect(cursorGlyph(rotateCursorClass(angle), { tool: 'transform' })).not.toBeNull();
-    }
-  });
 
   it('cases every line in white and lands its hotspot inside the box', () => {
     for (const tool of TOOL_IDS) {

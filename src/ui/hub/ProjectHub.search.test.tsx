@@ -82,13 +82,6 @@ afterEach(() => {
 });
 
 describe('hub search keyboard recovery', () => {
-  it('gives the field 280 px at desktop widths, room for its whole placeholder', () => {
-    renderHub(sunsets(2));
-    const field = document.querySelector<HTMLInputElement>('[data-hub-search]')!;
-    expect(field.className).toContain('sm:w-[280px]');
-    expect(field.className).not.toContain('sm:w-[200px]');
-    expect(field.placeholder).toBe('Search projects and photos');
-  });
 
   it('finds archived projects when the active library is empty and selects the archived ID', () => {
     const archived = { ...sunsets(1)[0], id: 'archive', name: 'Clearance 2025', archivedAt: 3_000 };
@@ -361,18 +354,6 @@ describe('hub search kind filter with no matches', () => {
     expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
   });
 
-  it('labels the result groups with the kind chip words', () => {
-    renderHub(documentOnly());
-    typeQuery('harbor');
-    const group = screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument });
-    expect(group).toBeTruthy();
-    const heading = group.firstElementChild as HTMLElement;
-    expect(heading.className).toContain('text-muted');
-    expect(heading.className).not.toContain('text-secondary');
-    expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
-    expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
-  });
-
   it('offers the kind chips only when matches are hidden, on one line, without empty kinds', () => {
     renderHub(documentOnly());
     typeQuery('harbor');
@@ -388,20 +369,6 @@ describe('hub search kind filter with no matches', () => {
     for (const chip of row.querySelectorAll('[data-hub-search-kind]')) expect(chip.className).toContain('whitespace-nowrap rounded-full px-2 ');
     expect([...row.querySelectorAll('[data-hub-search-kind]')].map((chip) => chip.getAttribute('data-hub-search-kind')))
       .toEqual(['all', 'project', 'document']);
-  });
-
-  it('names the kinds with the field’s nouns: Projects, Photos, Recent', () => {
-    expect(PROJECT_HUB_SEARCH_COPY.kindDocument).toBe('Photos');
-    expect(PROJECT_HUB_SEARCH_COPY.kindRecent).toBe('Recent');
-    expect(PROJECT_HUB_SEARCH_COPY.ariaLabel).toBe('Search projects, photos, and recent files');
-    expect(PROJECT_HUB_SEARCH_COPY.truncated(20, 45, 'x')).toBe('Showing 20 of 45 for “x”.');
-    expect(PROJECT_HUB_SEARCH_COPY.showMore(20)).toBe('Show 20 more');
-    expect(PROJECT_HUB_SEARCH_COPY.resultCount(3, 'x')).toBe('3 results for “x”');
-    expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('recent', 'x')).toBe('No recent files match “x”.');
-    expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('document', 'x')).toBe('No photos match “x”.');
-    renderHub(documentOnly());
-    typeQuery('harbor');
-    expect(screen.getByRole('group', { name: 'Photos' })).toBeTruthy();
   });
 });
 

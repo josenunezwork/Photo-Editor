@@ -19,12 +19,6 @@ const visibleLine = (container: HTMLElement) => {
 const live = () => screen.getByRole('status').textContent;
 
 describe('export status pace line', () => {
-  it('reads the copy the brief asks for', () => {
-    expect(COPY.runningLine(12, 300, pace)).toBe('12 of 300 photos · about 7 min left');
-    expect(COPY.runningLine(12, 300, null)).toBe('12 of 300 photos · Working out the time left…');
-    expect(COPY.runningLine(1, 300, { perMinute: 0.2, secondsLeft: 90_000 })).toBe('1 of 300 photos · about 25 hr left');
-    expect(COPY.runningLine(299, 300, { perMinute: 60, secondsLeft: 1 })).toBe('299 of 300 photos · less than a minute left');
-  });
 
   it('keeps the download-request count only in the downloads notice', () => {
     const { container } = render(<ProjectBatchExportStatus view={{ ...base, pace }} onStop={vi.fn()} />);

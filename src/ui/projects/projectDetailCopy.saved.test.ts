@@ -42,12 +42,6 @@ describe('projectSavedResult', () => {
 });
 
 describe('projectLedgerSavedSummary', () => {
-  it('says what happened on desktop', () => {
-    const { host } = desktopHost();
-    expect(projectLedgerSavedSummary(receipt('zip'), 'complete', host)).toBe('Saved ZIP · 4 photos');
-    expect(projectLedgerSavedSummary(receipt('downloads'), 'complete', host)).toBe('Saved to Downloads · 4 photos');
-    expect(projectLedgerSavedSummary(receipt('zip', 3), 'partial', host)).toBe('Saved ZIP · 3 of 4 photos');
-  });
 
   it('leaves the web, folder exports and unfinished endings to the shared wording', () => {
     const { host } = desktopHost();

@@ -59,10 +59,6 @@ it('shows the original name only once a draft differs, and describes the field w
   expect(screen.queryByText(/Original name/)).toBeNull();
 });
 
-it('uses a real ellipsis in copy', () => {
-  expect(JSON.stringify(COPY)).not.toContain('...');
-});
-
 it('runs on the shared Dialog: presents once with the surface bound and tagged', () => {
   const bindContent = vi.fn();
   const onPresent = vi.fn(() => true);

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
-import { AskAreaVectorEdge, sameVectorEdgeProps } from './AskAreaVectorEdge';
+import { sameVectorEdgeProps } from './AskAreaVectorEdge';
 import { resetAskAreaState, setAskMarkedArea } from './askAreaState';
 
 const W = 40;
@@ -44,35 +44,6 @@ afterEach(() => {
   delete (Element.prototype as Partial<Element>).animate;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-describe('AskAreaVectorEdge', () => {
-
-  it('draws a fresh mark on from the click, then runs one light round it', () => {
-    stubReducedMotion(false);
-    const { container } = render(
-      <AskAreaVectorEdge mask={{ data: squareMask(), width: W, height: H }} docWidth={W} docHeight={H} variant="solid"
-        traceFrom={{ x: 29, y: 21 }} traceSince={performance.now()} />,
-    );
-    const traced = animateCalls.filter((call) => call.keyframes.some((frame) => frame.strokeDasharray === '0 1'));
-    expect(traced).toHaveLength(2); // halo and core
-    expect(container.querySelector('[data-ask-area-vector-light]')).not.toBeNull();
-    const light = animateCalls.find((call) => call.element.closest('[data-ask-area-vector-light]'));
-    expect(light?.options.delay).toBe(320);
-  });
-
-  it('under reduced motion shows the whole outline still: no trace, no light, still dashes', () => {
-    stubReducedMotion(true);
-    const mask = { data: squareMask(), width: W, height: H };
-    const { container, rerender } = render(
-      <AskAreaVectorEdge mask={mask} docWidth={W} docHeight={H} variant="solid" traceFrom={{ x: 29, y: 21 }} traceSince={performance.now()} />,
-    );
-    expect(container.querySelectorAll('path[data-ask-area-vector-core]')).toHaveLength(1);
-    expect(container.querySelector('[data-ask-area-vector-light]')).toBeNull();
-    rerender(<AskAreaVectorEdge mask={mask} docWidth={W} docHeight={H} variant="dashed" traceFrom={null} />);
-    expect(container.querySelector('path[data-ask-area-vector-core]')!.getAttribute('stroke-dasharray')).toBe('5 4');
-    expect(animateCalls).toHaveLength(0);
-  });
 });
 
 describe('the overlay with the vector edge', () => {

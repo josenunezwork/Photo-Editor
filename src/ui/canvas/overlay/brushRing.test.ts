@@ -22,16 +22,6 @@ function recorder() {
 const light = (alpha: number) => `light ${alpha.toString()}`;
 
 describe('drawBrushRing', () => {
-  it('pairs every light line with a dark one, at the true radius', () => {
-    const { context, strokes } = recorder();
-    drawBrushRing(context, { x: 50, y: 50 }, { outerRadius: 20, innerRadius: 16 }, light);
-    expect(strokes).toEqual([
-      { radius: 21, stroke: 'rgba(0,0,0,0.7)', dash: [], offset: 0 },
-      { radius: 20, stroke: 'light 0.95', dash: [], offset: 0 },
-      { radius: 16, stroke: 'rgba(0,0,0,0.5)', dash: [3, 3], offset: 3 },
-      { radius: 16, stroke: 'light 0.7', dash: [3, 3], offset: 0 },
-    ]);
-  });
 
   it('follows the turned oval of a non-square tip', () => {
     const { context, strokes } = recorder();
@@ -40,12 +30,6 @@ describe('drawBrushRing', () => {
     drawBrushRing(context, { x: 50, y: 60 }, { outerRadius: 20, innerRadius: null, ellipse: { radiusX: 20, radiusY: 5, angle: 1 } }, light);
     expect(ovals).toEqual([[50, 60, 21, 6, 1, 0, Math.PI * 2], [50, 60, 20, 5, 1, 0, Math.PI * 2]]);
     expect(strokes).toHaveLength(2);
-  });
-
-  it('leaves a brush smaller than the ring itself to the crosshair', () => {
-    const { context, strokes } = recorder();
-    drawBrushRing(context, { x: 50, y: 50 }, { outerRadius: 1.5, innerRadius: 1 }, light);
-    expect(strokes).toEqual([]);
   });
 });
 

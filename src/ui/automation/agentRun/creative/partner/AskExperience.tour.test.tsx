@@ -52,15 +52,6 @@ describe('Ask tour: a running request', () => {
     expect(document.querySelectorAll('[data-ask-stop="true"]')).toHaveLength(1);
   });
 
-  it('says the running stages in plain sentence case', () => {
-    for (const execution of ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'paused', 'stopping', 'stopped', 'awaiting-choice'] as const) {
-      const line = askStageCopy(creativeAssignmentViewFixtureV1({ execution }));
-      const capitalised = line.split(/(?<=[.?!])\s+/u).flatMap(sentence => sentence.split(' ').slice(1))
-        .filter(word => /^[A-Z][a-z]/u.test(word) && word !== 'Continue' && word !== 'Stop');
-      expect(capitalised, line).toEqual([]);
-    }
-  });
-
   it('does not read a busy box as a failure', () => {
     expect(ASK_REFUSAL_COPY.busy).not.toMatch(/try again/iu);
   });

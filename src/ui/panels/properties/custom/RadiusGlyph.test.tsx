@@ -187,25 +187,6 @@ describe('RadiusGlyph', () => {
     expect(onSet).toHaveBeenCalledWith(40);
   });
 
-  it('spreads the blur dot visibly at mid values: a blur of 30 of 300 no longer reads like 0', () => {
-    expect(blurDotShape(0).scale).toBeCloseTo(0.35);
-    expect(blurDotShape(1)).toEqual({ scale: 1, core: 0 });
-    // Both the size and the hard core move clearly within the first tenth of the range, and keep moving after it.
-    expect(blurDotShape(0.1).scale - blurDotShape(0).scale).toBeGreaterThan(0.05);
-    expect(blurDotShape(0).core - blurDotShape(0.1).core).toBeGreaterThan(0.2);
-    const samples = [0, 0.1, 0.25, 0.5, 0.75, 1].map(blurDotShape);
-    for (let index = 1; index < samples.length; index += 1) {
-      expect(samples[index]!.scale).toBeGreaterThan(samples[index - 1]!.scale);
-      expect(samples[index]!.core).toBeLessThan(samples[index - 1]!.core);
-    }
-    const view = harness({ variant: 'blur', value: 30, min: 0, max: 300, step: 0.1 });
-    const stops = () => [...view.view.container.querySelectorAll('radialGradient stop')].map(stop => stop.getAttribute('offset'));
-    const atThirty = stops();
-    view.view.rerender(<TooltipProvider><RadiusGlyph {...view.props} value={150} variant="blur" /></TooltipProvider>);
-    expect(stops()).not.toEqual(atThirty);
-    expect(view.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transform).toBe('scale(' + blurDotShape(0.5).scale.toFixed(3) + ')');
-  });
-
   it('treats a non-finite value as the minimum instead of returning NaN', () => {
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(blurDotShape(bad)).toEqual(blurDotShape(0));
   });

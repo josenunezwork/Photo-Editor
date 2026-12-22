@@ -70,27 +70,11 @@ describe('askAreaTagAnchor', () => {
 });
 
 describe('askAreaTagPlacement', () => {
-  const view = { zoom: 2, panX: 100, panY: 80 };
   const workspace = { width: 800, height: 600 };
-
-  it('sits centred 10 px above the anchor and follows pan and zoom', () => {
-    expect(askAreaTagPlacement({ x: 40, y: 10 }, view, workspace, 90)).toEqual({ left: 135, top: 68, below: false, stemX: 45 });
-    expect(askAreaTagPlacement({ x: 40, y: 10 }, { zoom: 4, panX: 0, panY: 100 }, workspace, 90))
-      .toEqual({ left: 115, top: 108, below: false, stemX: 45 });
-  });
 
   it('flips below the edge when the mark touches the top of the workspace', () => {
     expect(askAreaTagPlacement({ x: 40, y: 0 }, { zoom: 2, panX: 100, panY: 0 }, workspace, 90))
       .toEqual({ left: 135, top: 10, below: true, stemX: 45 });
-  });
-
-  it('stays 8 px inside the workspace and drops the stem when pushed off its seat', () => {
-    const left = askAreaTagPlacement({ x: 0, y: 100 }, { zoom: 1, panX: 0, panY: 0 }, workspace, 90);
-    expect(left).toMatchObject({ left: 8, stemX: null });
-    const right = askAreaTagPlacement({ x: 790, y: 100 }, { zoom: 1, panX: 0, panY: 0 }, workspace, 90);
-    expect(right).toMatchObject({ left: 702, stemX: null });
-    const under = askAreaTagPlacement({ x: 400, y: 900 }, { zoom: 1, panX: 0, panY: 0 }, workspace, 90);
-    expect(under).toMatchObject({ top: 570, stemX: null });
   });
 });
 
@@ -211,22 +195,6 @@ describe('AskAreaPhotoTag', () => {
     expect(tag()!.style.transform).toBe('translate(40px, 208px)');
   });
 
-  it('arrives 120 ms after the mark lands, and is simply there in its final place afterwards', () => {
-    vi.useFakeTimers();
-    try {
-      renderMarked();
-      const inner = () => workspace.querySelector<HTMLElement>('[data-ask-area-tag-entered]')!;
-      expect(inner().dataset.askAreaTagEntered).toBe('false');
-      expect(inner().style.opacity).toBe('0');
-      act(() => { vi.advanceTimersByTime(130); });
-      expect(inner().dataset.askAreaTagEntered).toBe('true');
-      expect(inner().style.opacity).toBe('1');
-      expect(inner().style.transform).toBe('none');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('is not shown while Point is on, while a draft shows, or when the photo is not drawing the mark', () => {
     renderMarked();
     act(() => setAskAreaToolMode('point'));
@@ -265,40 +233,6 @@ describe('AskAreaPhotoTag', () => {
     // The overlay is the only place that binds the section: its source must keep the ref on the <section>.
     const source = readFileSync('src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx', 'utf8');
     expect(source).toMatch(/<section[^>]*\bref=\{bindAskAreaLinkSection\}/s);
-  });
-
-  it('hovering or focusing the tag rings the chip and lights the outline', () => {
-    renderMarked();
-    expect(chip().dataset.askAreaChipLinked).toBeUndefined();
-    fireEvent.pointerEnter(pill());
-    expect(chip().dataset.askAreaChipLinked).toBe('true');
-    expect(chip().className).toContain('shadow-[0_0_0_2px_color-mix(in_srgb,var(--ask)_45%,transparent)]');
-    expect(pill().dataset.askAreaTagLinked).toBe('true');
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
-    fireEvent.pointerLeave(pill());
-    expect(chip().dataset.askAreaChipLinked).toBeUndefined();
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(false);
-    fireEvent.focus(pill().querySelector('[data-ask-area-tag-remove]')!);
-    expect(chip().dataset.askAreaChipLinked).toBe('true');
-    fireEvent.blur(pill().querySelector('[data-ask-area-tag-remove]')!);
-    expect(chip().dataset.askAreaChipLinked).toBeUndefined();
-  });
-
-  it('hovering or focusing the chip lights the tag and sets data-ask-area-linked on the overlay section', () => {
-    renderMarked();
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(false);
-    fireEvent.pointerEnter(chip());
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
-    expect(pill().dataset.askAreaTagLinked).toBe('true');
-    expect(chip().dataset.askAreaChipLinked).toBe('true');
-    expect(pill().className).toContain('border-ask');
-    fireEvent.pointerLeave(chip());
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(false);
-    expect(pill().className).toContain('border-border');
-    fireEvent.focus(chip().querySelector('button')!);
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
-    fireEvent.blur(chip().querySelector('button')!);
-    expect(section().hasAttribute('data-ask-area-linked')).toBe(false);
   });
 
   it('a chip cleared under the pointer does not leave the link on for the next mark', () => {

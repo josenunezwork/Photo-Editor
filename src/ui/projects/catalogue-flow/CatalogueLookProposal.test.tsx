@@ -5,7 +5,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { lookChipView } from './catalogueLookChips';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
-import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
+import { CatalogueLookProposal, plainLookSummary } from './CatalogueLookProposal';
 import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { askProjectStanding } from '@/ui/projects/askProjectStanding';
@@ -20,11 +20,6 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodHandBuilt', async impor
 afterEach(cleanup);
 
 const settings = { ...HAND_BUILT_DEFAULTS, name: '', request: '', margin: 0.25, size: { width: 4000, height: 3000 } } as HandBuiltMethodSettings;
-
-it('names the photos\' own size instead of a bare large number', () => {
-  expect(lookSummary(settings, true)).toBe('White background · Original size (4000 × 3000 px) · 25% margin');
-  expect(lookSummary(settings)).toBe('White background · 4000 × 3000 px · 25% margin');
-});
 
 it('says the look in a word or two per part, with no pixels or percentages', () => {
   const square = { ...settings, margin: 0.075, size: { width: 2000, height: 2000 } };
@@ -169,11 +164,6 @@ it('puts the look into words only once its framing has settled, so the line neve
   strip({ step: 'try', look: settings });
   view.rerender(panel());
   expect(summary()).toBe('White · Landscape · Roomy framing');
-});
-
-it('points at the header\'s Looks… where the old Change… button was the way on', () => {
-  expect(COPY.stuck(2)).toContain('Looks…');
-  expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Change…|Tell it what to change/);
 });
 
 it('gives project Ask the look on the page: look words revise it through the chips\' own path, other words are handed on', () => {

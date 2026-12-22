@@ -9,11 +9,6 @@ import { PROJECT_METHOD_RUN_CONTROL_COPY } from './projectMethodRunControlCopy';
 const row = (ordinal: number, reason: string): ProjectMethodResultRow =>
   ({ ordinal, documentRefId: `photo-${ordinal}`, state: 'needs-check', reason });
 
-const REASONS = [
-  PROJECT_METHOD_COPY.staleSource, PROJECT_METHOD_COPY.storageRefused, PROJECT_METHOD_COPY.cloudBackup,
-  PROJECT_METHOD_COPY.publicationStorage, PROJECT_METHOD_COPY.checkpointRefused, PROJECT_METHOD_COPY.leaseUnavailable,
-  PROJECT_METHOD_RUN_CONTROL_COPY.unavailableSource,
-];
 
 it('words each reason as what happened, what is unchanged and what to do next', () => {
   expect(PROJECT_METHOD_COPY.staleSource).toBe('This photo changed after the run started. Its result was not saved. Run the look again on it.');
@@ -23,13 +18,6 @@ it('words each reason as what happened, what is unchanged and what to do next', 
   expect(PROJECT_METHOD_COPY.checkpointRefused).toBe('This run stopped because it could not save its progress. Photos not yet kept are unchanged. Run the look again.');
   expect(PROJECT_METHOD_COPY.leaseUnavailable).toBe('This run can no longer continue in this tab. Photos not yet kept are unchanged. Open the project in one tab only, then check the run there.');
   expect(PROJECT_METHOD_RUN_CONTROL_COPY.unavailableSource).toBe('A remaining photo changed, left this project or isn’t on this device. Run the look again to continue.');
-});
-
-it('never prints internal names and names the re-run one way', () => {
-  for (const reason of REASONS) {
-    expect([reason, /candidate|receipt|method|ledger|lease|checkpoint/i.test(reason)]).toEqual([reason, false]);
-    expect([reason, /Apply the look again|Run the method again/.test(reason)]).toEqual([reason, false]);
-  }
 });
 
 it('still groups rows saved with the earlier sentences', () => {

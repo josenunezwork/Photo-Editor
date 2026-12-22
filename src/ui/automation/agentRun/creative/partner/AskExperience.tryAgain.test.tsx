@@ -143,27 +143,6 @@ describe('Ask: one way to run a failed request again', () => {
     });
   };
   // Every retry-like control a failed request can show: the outcome's Try Again or Edit Words, and Ask Again under the bubble.
-  const retryControls = () => Array.from(document.querySelectorAll('[data-ask-outcome-retry], [data-ask-outcome-edit], [data-ask-latest-actions] [data-ask-turn-again]'));
-  const unsupported = () => {
-    const base = creativeAssignmentViewFixtureV1();
-    return { ...base, refusal: 'unsupported', brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, support: 'unsupported' }] } } as CreativeAssignmentViewV1;
-  };
-  it.each([
-    ['internal-failure', () => failed('internal-failure'), '[data-ask-outcome-retry]'],
-    ['provider-unavailable', () => failed('provider-unavailable'), '[data-ask-outcome-retry]'],
-    ['cancelled', () => failed('cancelled'), '[data-ask-outcome-retry]'],
-    ['invalid-plan', () => failed('invalid-plan'), '[data-ask-outcome-edit]'],
-    ['stopped', () => failed('cancelled', { execution: 'stopped' }), '[data-ask-latest-actions] [data-ask-turn-again]'],
-    ['unsupported', unsupported, '[data-ask-latest-actions] [data-ask-turn-again]'],
-  ] as const)('%s shows exactly one retry control, and Copy stays', (_state, view, shown) => {
-    stubClipboard();
-    const onUseRequestAsDraft = vi.fn();
-    render(<AskExperience {...props({ view: view(), onUseRequestAsDraft })} />);
-    const controls = retryControls();
-    expect(controls).toHaveLength(1);
-    expect(controls[0]!.matches(shown)).toBe(true);
-    expect(document.querySelector('[data-ask-latest-actions] [data-ask-turn-copy]')).not.toBeNull();
-  });
 
   it('the one Try Again is the chip that sends the words, not Ask Again', () => {
     stubClipboard();

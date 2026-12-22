@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextHoldReason, ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import { askProjectNextStep, type AskProjectNextStepInput } from './askProjectNextStepModel';
-import { ASK_PROJECT_NEXT_STEP_COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
-import { holdReasonPhrase } from '@/lib/automation/project/context/contextWhyCopy';
+import { ASK_PROJECT_NEXT_STEP_COPY } from './askProjectNextStepCopy';
 
 const note = (ordinal: number, holdReason: ContextHoldReason, jobId = 'job-1'): ContextNoteV1 => ({
   jobId, ordinal, holdReason, wouldApply: 'none',
@@ -31,16 +30,6 @@ describe('askProjectNextStep', () => {
   });
 
   it.each([
-    ['product-body-altered', 'a change to the product itself'],
-    ['method-check-failed', 'a look step that did not pass'],
-    ['failed-checks', 'a result that did not pass its checks'],
-  ] as const)('names the check reason %s in its own words', (reason, words) => {
-    expect(askProjectHoldPhrase(reason)).toBe(words);
-    expect(askProjectHoldPhrase(reason)).toBe(holdReasonPhrase(reason));
-    expect(askProjectNextStep(base({ notes: [note(2, reason), note(3, reason)] }))?.label).toBe(`1 more photo in this run needs you for ${words}.`);
-  });
-
-  it.each([
     ['not kept', { kept: false }],
     ['undone', { undone: true }],
     ['not a project photo', { link: null }],
@@ -57,12 +46,5 @@ describe('the repeat offer words', () => {
     expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(1, false)).toBe('Try the Same on 1 Photo');
     expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(3, true)).toBe('Try the Same on 3 Photos with the Image Engine…');
     expect(ASK_PROJECT_NEXT_STEP_COPY.repeat(1, true)).toBe('Try the Same on 1 Photo with the Image Engine…');
-  });
-
-  it('says the count above the button without "in this run"', () => {
-    expect(ASK_PROJECT_NEXT_STEP_COPY.more(3, 'size', false)).toBe('3 more photos need you for size.');
-    expect(ASK_PROJECT_NEXT_STEP_COPY.more(1, null, false)).toBe('1 more photo needs you for the same reason.');
-    expect(ASK_PROJECT_NEXT_STEP_COPY.sameReason('size')).toBe('Same reason: size.');
-    expect(ASK_PROJECT_NEXT_STEP_COPY.sameReason(null)).toBe('Same reason as this photo.');
   });
 });

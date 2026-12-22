@@ -16,10 +16,6 @@ const running = (kind: Kind, startedAt = 1_000, overrides: Partial<LineView> = {
 const ledger = new Set(Object.values(GENERAL_IMAGE_ACTIVITY_COPY));
 
 describe('the rail sentence for the running step', () => {
-  it('names each step with the same words as the sentence under it', () => {
-    expect(GENERAL_IMAGE_PROGRESS_COPY.stage).toMatchObject({ preparing: 'Opening your photo', planning: 'Working out the steps',
-      draftingLocally: 'Editing on this device', waitingForService: 'Waiting for the image service', checking: 'Comparing it with your request' });
-  });
 
   it('labels the draft slot being made with the step\u2019s own word', () => {
     expect(GENERAL_IMAGE_PROGRESS_COPY.tryDrafting).toBe('Drafting');

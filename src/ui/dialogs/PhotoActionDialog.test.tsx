@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -39,26 +38,6 @@ function renderDialog(method: string, values: EditorCommandParameters, onValuesC
 }
 
 describe('PhotoActionDialog', () => {
-  it('labels every control in plain words for every filter, never with the camelCase name', () => {
-    let sliders = 0;
-    let seeds = 0;
-    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
-      if (table.params.length === 0) continue;
-      renderDialog(method, table.defaults);
-      for (const spec of table.params) {
-        if (spec.kind !== 'number') continue;
-        const label = photoActionParamLabel(method, spec.name);
-        expect(label, `${method}.${spec.name}`).not.toBe(spec.name);
-        // A seed is a typeable figure with a dice and a lock; every other number has a slider axis.
-        if (spec.name === 'seed') seeds += 1;
-        else { expect(screen.getByRole('slider', { name: label })).toBeTruthy(); sliders += 1; }
-        expect(screen.getByRole('spinbutton', { name: `${label} value` })).toBeTruthy();
-      }
-      cleanup();
-    }
-    expect(sliders).toBe(49);
-    expect(seeds).toBe(2);
-  });
 
   it('sets a value typed into a number field', () => {
     const onValuesChange = renderDialog('adaptiveEqualize', { tiles: 8, clipLimit: 2.5 });

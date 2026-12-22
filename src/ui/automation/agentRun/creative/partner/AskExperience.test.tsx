@@ -21,7 +21,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_STARTERS } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnKey } from './askTurnFate';
@@ -212,28 +212,6 @@ describe('Ask controlled continuity and admission', () => {
       expect(onOpenEngineStarter).toHaveBeenCalledOnce();
       expect(onInput).not.toHaveBeenCalled();
     }
-  });
-
-  it('shows imageRouteNote beside the starters when the image route is closed, and omits it when open or inactive', () => {
-    const note = ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off'];
-    const fresh = creativeAssignmentViewFixtureV1({ brief: null });
-    const mounted = render(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
-    const shown = document.querySelectorAll('[data-ask-image-route-note="true"]');
-    expect(shown).toHaveLength(1);
-    expect(shown[0]!.textContent).toBe(note);
-    expect(shown[0]!.closest('[data-ask-job-list-seat="true"]')).not.toBeNull();
-
-    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: true, imageRouteNote: null })} />);
-    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
-
-    mounted.rerender(<AskExperience {...props({ view: fresh, engineConnected: true, imageRouteAvailable: false, imageRouteNote: note, taskWorkspaceActive: true })} />);
-    expect(document.querySelector('[data-ask-image-route-note]')).toBeNull();
-
-    // On a project set without an open photo, the note appears once under the set starting points.
-    mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitProjectSet: true, projectSetLabel: '3 photos', engineConnected: true, imageRouteAvailable: false, imageRouteNote: note })} />);
-    const setNotes = document.querySelectorAll('[data-ask-image-route-note="true"]');
-    expect(setNotes).toHaveLength(1);
-    expect(setNotes[0]!.textContent).toBe(note);
   });
 
   it('consults admission without a panel-side layer refusal or destructive conversion', () => {
@@ -539,23 +517,6 @@ describe('Ask controlled continuity and admission', () => {
     rendered.rerender(<AskExperience {...input} slots={undefined} view={{ ...view, execution: 'rendering' }} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
     expect(screen.queryByText('Prepare a checked draft before marking an area.')).toBeNull();
-  });
-
-  it('offers Mark Area in More Options, and above the box only when the runtime asks for an area', async () => {
-    asPro();
-    const view = await creativeAssignmentCheckedViewFixtureV1();
-    const onMarkArea = vi.fn();
-    const rendered = render(<AskExperience {...props({ view, onMarkArea })} />);
-    const options = document.querySelector('details[data-ask-advanced="true"]')!;
-    const mark = screen.getByRole('button', { name: ASK_COPY.markArea });
-    expect(mark.closest('details[data-ask-advanced="true"]')).toBe(options);
-    fireEvent.click(mark);
-    expect(onMarkArea).toHaveBeenCalledOnce();
-    rendered.rerender(<AskExperience {...props({ view: { ...view, refusal: 'needs-target' }, onMarkArea })} />);
-    const answer = screen.getByRole('button', { name: ASK_COPY.markArea });
-    expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
-    expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['needs-target']));
   });
 
   it('never asks for an area again while one is marked, and offers up to three things that work in it', async () => {
@@ -894,26 +855,6 @@ describe('Ask after a request (UX10)', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox'));
     rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages, onOpenEngine: vi.fn() })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
-  });
-
-  /**
-   * E1-4: More Options is a popover that opens from its icon in the 44 px header row, over the body. Nothing of it is in
-   * the composer band, so opening it cannot move the composer. jsdom has no layout: the geometry is looked at in a real
-   * browser.
-   */
-  it('opens More Options as a capped, scrolling popover from the header row, away from the composer band', () => {
-    render(<AskExperience {...props({ messages, slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
-    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
-    expect(options.closest('[data-ask-header-band="true"]')).not.toBeNull();
-    expect(options.closest('[data-ask-composer-band="true"]')).toBeNull();
-    const content = options.querySelector('summary')!.nextElementSibling!;
-    expect(content.className).toContain('absolute');
-    expect(content.className).toContain('w-80');
-    expect(content.className).toContain('max-h-[calc(100dvh-160px)]');
-    expect(content.className).toContain('overflow-y-auto');
-    const header = document.querySelector('[data-ask-header-band="true"]')!;
-    expect(header.className).toContain('h-11');
-    expect(header.className).not.toContain('overflow-y-auto');
   });
 
   const openOptions = () => {

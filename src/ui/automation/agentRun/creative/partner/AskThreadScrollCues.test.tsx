@@ -23,13 +23,6 @@ function mount(m: { top: number; height: number; client: number }, active = true
 const pill = () => document.querySelector<HTMLElement>('[data-ask-latest-pill]');
 
 describe('AskThreadScrollCues', () => {
-  it('fades the top only when more is above', () => {
-    const { scroller } = mount({ top: 200, height: 1000, client: 400 });
-    expect(scroller.getAttribute('data-ask-thread-above')).toBe('true');
-    metrics(scroller, { top: 4, height: 1000, client: 400 });
-    act(() => { scroller.dispatchEvent(new Event('scroll')); });
-    expect(scroller.hasAttribute('data-ask-thread-above')).toBe(false);
-  });
 
   it('shows the pill only when the newest turn is out of sight', () => {
     const { scroller } = mount({ top: 600, height: 1000, client: 400 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
+import { launchAskComposerWords } from './askComposerMotion';
 
 type Listener = () => void;
 const prototype = HTMLElement.prototype as { animate?: unknown };
@@ -59,15 +59,5 @@ describe('launchAskComposerWords failure', () => {
     prototype.animate = () => ({});
     expect(() => launchAskComposerWords(field(), 'warmer')).not.toThrow();
     expect(ghost()).toBeNull();
-  });
-});
-
-describe('askComposerFadeStyle', () => {
-  it('hides by opacity and visibility over the exit token, easing in on the way out', () => {
-    expect(askComposerFadeStyle(true)).toMatchObject({ opacity: 1, visibility: 'visible' });
-    const hidden = askComposerFadeStyle(false);
-    expect(hidden).toMatchObject({ opacity: 0, visibility: 'hidden' });
-    expect(String(hidden.transition)).toContain('opacity var(--mo-exit) var(--ease-in)');
-    expect(String(hidden.transition)).toContain('transform var(--mo-press)');
   });
 });

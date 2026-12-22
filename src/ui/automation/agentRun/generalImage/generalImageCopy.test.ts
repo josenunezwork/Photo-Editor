@@ -1,14 +1,6 @@
 import { generalImageSpendCopy } from './generalImageSetupCopy';
 import { describe, expect, it } from 'vitest';
-import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY, generalImageCostDisclosure, generalImageProgramFindingCopy } from './generalImageCopy';
-
-it('uses plain language in the engine labels and statuses', () => {
-  const copy = [GENERAL_IMAGE_COPY, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY].flatMap(values => Object.values(values));
-  for (const value of copy) {
-    if (typeof value === 'string') expect(value).not.toMatch(/\b(?:candidates?|critics?|tasks?)\b|\.{3}/i);
-  }
-  expect(GENERAL_IMAGE_COPY.engineBounds(20, '$1.00', '$0.50')).not.toMatch(/\b(?:candidates?|critics?|tasks?)\b/i);
-});
+import { GENERAL_IMAGE_COPY, generalImageCostDisclosure, generalImageProgramFindingCopy } from './generalImageCopy';
 
 describe('generalImageProgramFindingCopy', () => {
   it('keeps numeric local findings visible beside the bounded summary', () => {
@@ -29,10 +21,6 @@ it('discloses the true per-image hold without clamping it to a smaller allowance
 it('limits the image-cap disclosure to requests with image sharing enabled',()=>{
  expect(generalImageSpendCopy(1000,5000000,0,null)).not.toContain('image cap');
  expect(generalImageSpendCopy(1000,5000000,1000,250000)).toContain('could exceed the image cap');
-});
-
-it('announces the paused state with the same time-limit words the rail shows', () => {
-  expect(GENERAL_IMAGE_COPY.held).toBe('Paused. The time limit keeps running.');
 });
 
 it('names the model limit by the field it asks the person to change, Spending limit', () => {

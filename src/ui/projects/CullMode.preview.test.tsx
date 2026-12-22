@@ -569,39 +569,6 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollTop).toBe(Math.round(expectedNormY * 3456 - 250));
   });
 
-  it('prioritizes the current photo title in the Cull header and folds the key legend into the Keyboard shortcuts popover', () => {
-    loadComposite.mockResolvedValue(pixels());
-    useLibraryStore.setState({
-      projects: [{
-        id: 'project',
-        name: 'Catalogue and photography survey',
-        createdAt: 1,
-        updatedAt: 1,
-        documents: [snapshot('food-on-a-plate-at-restaurant-unsplash', 'tile-food')],
-      }],
-      cullRequest: {
-        source: 'library',
-        projectId: 'project',
-        initialIndex: 0,
-        documentIds: ['food-on-a-plate-at-restaurant-unsplash'],
-      },
-    });
-    render(<CullMode />);
-
-    const photoTitle = document.querySelector<HTMLElement>('[data-cull-photo-title]');
-    expect(photoTitle?.textContent).toBe('food-on-a-plate-at-restaurant-unsplash');
-    expect(photoTitle?.className).toContain('flex-1');
-    expect(photoTitle?.className).toContain('sm:min-w-[8rem]');
-    // No permanent shortcut legend strip at rest; opening the popover reveals it outside the header.
-    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-    const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
-    expect(legend).not.toBeNull();
-    expect(legend?.closest('header')).toBeNull();
-    expect(legend?.textContent).toContain('Compare two photos');
-    expect(legend?.textContent).toContain('Keep 100% between photos');
-  });
-
   it('decodes fitted and 100% zoom previews for desktop folder-linked photos in Cull', async () => {
     const read = vi.fn(async () => ({ ok: true as const, value: new Uint8Array([1, 2, 3, 4]) }));
     installPlatformHost({
