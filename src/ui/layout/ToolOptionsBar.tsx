@@ -1717,7 +1717,7 @@ function textToolControls({
     .filter((preset) => !TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
     .map((preset) => ({ value: preset.id, label: preset.label }));
   const styleGroups = [
-    { label: 'Current', options: [{ value: 'manual', label: 'No preset' }] },
+    { label: 'Current', options: [{ value: 'manual', label: 'None' }] },
     { label: 'Built-in', options: builtInStyleOptions },
     ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
   ];
@@ -1726,20 +1726,6 @@ function textToolControls({
     <div className="flex items-center gap-2" onKeyDown={(event) => {
       if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement) onReturnFocus();
     }}>
-      {group('text-style-preset',
-        <div className="w-[122px]">
-          <Select
-            groups={styleGroups}
-            label="Type style preset"
-            onChange={(presetId) => {
-              if (presetId !== 'manual') {
-                onApplyStylePreset(presetId);
-              }
-            }}
-            value={selectedStylePresetId}
-          />
-        </div>,
-      )}
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
           <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Font</span>
@@ -1809,7 +1795,24 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />)}
-      <label className="flex w-[180px] items-center gap-2 text-[11px] text-secondary">
+      {group('text-style-preset',
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Style</span>
+          <div className="w-[122px]">
+            <Select
+              groups={styleGroups}
+              label="Type style preset"
+              onChange={(presetId) => {
+                if (presetId !== 'manual') {
+                  onApplyStylePreset(presetId);
+                }
+              }}
+              value={selectedStylePresetId}
+            />
+          </div>
+        </div>,
+      )}
+      <label className="flex w-[140px] items-center gap-2 text-[11px] text-secondary">
         <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
         <input
           className="focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"

@@ -526,7 +526,7 @@ describe('ToolOptionsBar overflow into More', () => {
       expect(barGroups()).toEqual(['text-color']);
       width = 1000;
       act(() => ResizeObserverMock.notify());
-      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height']);
+      expect(barGroups()).toEqual(['text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height', 'text-style-preset']);
       expect(screen.getByRole('textbox')).not.toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
@@ -1308,21 +1308,23 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // Text bar: Style, Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then the placeholder field.
-  it('orders the Text bar with the placeholder field last and names the unmatched preset "No preset"', () => {
+  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then Style and the placeholder field.
+  it('orders the Text bar with Style after Tracking, the placeholder field last, and the unmatched preset named "None"', () => {
     renderReadyBar('text');
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Text') });
     const all = Array.from(region.querySelectorAll('*'));
     const order = [
-      screen.getByRole('combobox', { name: 'Type style preset' }),
       screen.getByRole('button', { name: 'Text color' }),
       screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-line-height').ariaLabel }),
       screen.getByRole('spinbutton', { name: compactToolNumberMeta('text-letter-spacing').ariaLabel }),
+      screen.getByText('Style'),
+      screen.getByRole('combobox', { name: 'Type style preset' }),
       screen.getByRole('textbox', { name: textPlacementCopy.newTextDefaults }),
     ].map((element) => all.indexOf(element));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order.every((index) => index >= 0)).toBe(true);
-    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('No preset');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('None');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).not.toContain('No preset');
   });
 
   // Crop's five equal-weight text controls: Ratio, Custom, Flip, then one "Start from" pair in photo words.
