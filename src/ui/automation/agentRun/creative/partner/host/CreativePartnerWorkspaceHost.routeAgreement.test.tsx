@@ -56,6 +56,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
       <button type="button" onClick={() => props.onOpenChange?.(true)}>Open stub engine</button>
       <button type="button" onClick={() => seat?.onLiveTurn({ queue: effects.queue, stop: () => undefined })}>Start stub run</button>
       <button type="button" onClick={() => seat?.onLiveTurn(null)}>End stub run</button>
+      <button type="button" onClick={() => seat?.onPausedTurn?.({ goal: 'Replace the sign', status: 'Paused. The time limit keeps running.', spend: '$0.13 image generation · 1 try used' })}>Pause stub run</button>
+      <button type="button" onClick={() => seat?.onPausedTurn?.(null)}>Resume stub run</button>
     </div>;
   },
 }));
@@ -139,6 +141,7 @@ async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', p
 const stub = (name: string) => screen.getByRole('button', { name, hidden: true });
 const type = (composer: HTMLElement, value: string) => fireEvent.change(composer, { target: { value } });
 
+const initialExperienceMode = useEditorStore.getState().experienceMode;
 beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 afterEach(() => {
   cleanup();
@@ -146,7 +149,7 @@ afterEach(() => {
   effects.opened.length = 0;
   generalImageSessionSetup.clear();
   resetAskAreaState();
-  useEditorStore.setState({ document: null });
+  useEditorStore.setState({ document: null, experienceMode: initialExperienceMode });
   effects.dispatch.mockClear();
   effects.queue.mockClear();
   effects.capture.mockClear();
@@ -185,6 +188,24 @@ describe('Ask route with the engine panel open', () => {
     await press();
     expect(effects.queue).not.toHaveBeenCalled();
     expect(effects.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask Activity with a paused engine request', () => {
+  it('lists the paused request under Needs You with the engine\'s own words, and Open Request goes back to the conversation', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    await renderAsk('connected', true);
+    fireEvent.click(stub('Pause stub run'));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
+    expect(screen.getByText('Paused. The time limit keeps running.')).toBeTruthy();
+    expect(screen.getByText('$0.13 image generation · 1 try used')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Request Replace the sign' }));
+    expect((screen.getByRole('radio', { name: ASK_COPY.activity }) as HTMLElement).getAttribute('aria-checked')).toBe('false');
+    expect(effects.queue).not.toHaveBeenCalled();
+    expect(effects.dispatch).not.toHaveBeenCalled();
+    fireEvent.click(stub('Resume stub run'));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
+    expect(screen.queryByText('Paused. The time limit keeps running.')).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActivityPanel } from './ActivityPanel';
 import { ACTIVITY_COPY as COPY } from './activityCopy';
-import type { ActivityCardView } from './activityProjection';
+import { projectPausedEngineActivity, type ActivityCardView } from './activityProjection';
 afterEach(cleanup);
 function card(section: ActivityCardView['section']): ActivityCardView {
   return { key: section, review: { kind: 'job', id: section }, section, title: section, project: 'Portraits', direction: null, updatedAt: 1,
@@ -30,6 +30,22 @@ describe('Activity controlled navigation', () => {
     expect(screen.getByText(`${COPY.draft} · 3 of 12 photos done`)).toBeTruthy();
     expect(screen.queryByText('In this session')).toBeNull();
     expect(screen.getByText(COPY.partial)).toBeTruthy();
+  });
+  it('shows a paused engine request as Needs You with its sentence, its spend line and one Open Request button', () => {
+    const onOpenReview = vi.fn(); const onStop = vi.fn();
+    const paused = projectPausedEngineActivity({ goal: 'Replace the sign', status: 'Paused. The time limit keeps running.', spend: '$0.13 image generation · 1 try used' }, 2);
+    render(<ActivityPanel cards={[card('completed'), paused]} onOpenReview={onOpenReview} onStop={onStop} />);
+    const article = screen.getAllByRole('article')[0]!;
+    expect(screen.getAllByRole('heading', { level: 3 })[0]!.textContent).toBe(`${COPY.attention} (1)`);
+    expect(within(article).getByText('Paused. The time limit keeps running.')).toBeTruthy();
+    expect(within(article).getByText('$0.13 image generation · 1 try used').getAttribute('data-activity-spend')).toBe('true');
+    expect(within(article).getAllByRole('button').map(button => button.textContent)).toEqual(['Open Request']);
+    expect(within(article).queryByText(COPY.snapshotsUnavailable)).toBeNull();
+    fireEvent.click(within(article).getByRole('button', { name: 'Open Request Replace the sign' }));
+    expect(onOpenReview).toHaveBeenCalledWith({ kind: 'engine', id: 'paused' });
+    expect(onStop).not.toHaveBeenCalled();
+    // A card with no spend sentence on its own result gets no money line.
+    expect(screen.getAllByRole('article')[1]!.querySelector('[data-activity-spend]')).toBeNull();
   });
   it('still says From earlier for work from an earlier session', () => {
     render(<ActivityPanel cards={[card('completed')]} onOpenReview={vi.fn()} />);
