@@ -147,7 +147,8 @@ export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0
   }
   const finished = sections.find(section => section.id === 'history')?.jobs
     .find(candidate => candidate.plan.kind === 'project-method-v1');
-  if (!finished || now - finished.updatedAt > HUB_FINISHED_RUN_WINDOW_MS || finished.updatedAt > now) return null;
+  // The Hub's clock ticks once a minute, so a Look that finishes between ticks reads as slightly in the future: keep it.
+  if (!finished || Math.abs(now - finished.updatedAt) > HUB_FINISHED_RUN_WINDOW_MS) return null;
   return ACTIVITY_COPY.finishedLook(
     automationJobDisplayName(finished),
     activityLookRunSummary(finished.status, automationJobStatCounts(finished)),

@@ -334,6 +334,11 @@ describe('Hub Activity', () => {
     expect(HUB_FINISHED_RUN_WINDOW_MS).toBe(60 * 60 * 1000);
   });
 
+  it('names a Look that finished after the Hub clock last ticked', () => {
+    const look = finishedLook('succeeded', 10_030_000);
+    expect(hubActivityLine([look], 10_000_000)).toBe('Look · Clean White · 9 done · 3 need you');
+  });
+
   it('shows the newest finished Look, and work in progress before any finished one', () => {
     const older = finishedLook('succeeded', 1_000);
     const newer = finishedLook('cancelled', 2_000);
