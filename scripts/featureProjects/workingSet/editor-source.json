@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "06dd5dbcfa3b3f855de9e3f4d3ee7f2d14f796fd",
-  "editorRevision": "06dd5dbcfa3b3f855de9e3f4d3ee7f2d14f796fd",
+  "qualifiedBase": "f793fcfd390e9d8a46710d37934d9757484a147a",
+  "editorRevision": "f793fcfd390e9d8a46710d37934d9757484a147a",
   "files": [
     {
       "path": "index.html",
@@ -12066,8 +12066,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "888347294c0031564c248f071a093db899ce24a954fefbebdb7db7384c1e2800",
-      "bytes": 66280
+      "sha256": "7c575388f9ea6b1cc41078e722e740acd0aad6feee4414dae9a040686d530255",
+      "bytes": 66965
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -15696,13 +15696,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "c45803d6115e7c4e7295c9987c1d47a916d46ca872c71e405b8d92452ee3a208",
-      "bytes": 19872
+      "sha256": "e993bc45228691370cba7f13212f533f04733fbc732c5c7a050447117b09be9e",
+      "bytes": 21079
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "63ec949f89c2d6e0e29670dd7eed74cd23e511bda2140ed60aeca4fa8028225c",
-      "bytes": 17062
+      "sha256": "c264dc275a72f43a3cbb6a44b84ff26aa2cfa286f0256afc01c195a39d10fec8",
+      "bytes": 17249
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -15786,8 +15786,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "9c7458e620e386820ffb8181eed38e537b0b3b69b3618b7e31e6381744abd823",
-      "bytes": 395718
+      "sha256": "a2477808d35be7d0224328fa2ec01384b210367aef3c219b1e06dd02115edcd3",
+      "bytes": 397056
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15886,8 +15886,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useStraightPaintGesture.ts",
-      "sha256": "52e0262873a65e81a64b11091b8d95ee4ca43cba18717ba91e53dee8ad2aaa2d",
-      "bytes": 14370
+      "sha256": "4117f5a8d61aa737e34a60ade86b753256e8865bc2c65db4f741b8cbcd1b6474",
+      "bytes": 14148
     },
     {
       "path": "src/ui/canvas/hooks/useSubjectSelectionCommand.ts",
@@ -16156,8 +16156,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/bucketFillCoverage.ts",
-      "sha256": "80fb9479e168a9eebaf6447874607cc8f97006997d0e4e58ffc5e2797cf3fdf0",
-      "bytes": 7562
+      "sha256": "69d2f403d154e7d66804f5dacbf5c14c5751d1a076a5232d3f2209be73d0706e",
+      "bytes": 7633
     },
     {
       "path": "src/ui/canvas/pixelOps/bucketFillRegion.ts",
@@ -16316,8 +16316,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "9138d514f4da49b07f78340a4a29f3eadfdfabffd96ce6d9bcb26a7b54ca8788",
-      "bytes": 23968
+      "sha256": "e88793c1d66d6b3c4126514e94241da428a87ef603f4ba1af3676f9035151c78",
+      "bytes": 24018
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
@@ -17771,8 +17771,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "e0a29e4a7b6f15b506e0b4aa9404c729dea225ba66e08901c8e3f16622537cb1",
-      "bytes": 128970
+      "sha256": "41bb8453a6a677ac4373c3765e6d11513f399dcb2a15e9281b283b06c422f48b",
+      "bytes": 129024
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
