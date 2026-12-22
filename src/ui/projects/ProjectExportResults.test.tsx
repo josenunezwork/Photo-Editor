@@ -101,7 +101,7 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(onRemove).toHaveBeenCalledOnce();
 });
 
-it('lays the selection bar out as one floating tool: close, count button, hairline, Ask, Export…, More', async () => {
+it('lays the selection bar out as one floating tool: close, count button, hairline, Select, Ask, Export…, More', async () => {
   const user = userEvent.setup();
   const onSelectShown = vi.fn();
   const onMakeConsistent = vi.fn();
@@ -124,25 +124,24 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   const order = [...bar.children].map(child => child.getAttribute('aria-label') ?? child.getAttribute('data-project-selection-hairline') ?? child.textContent);
   expect(order).toEqual([
     SELECTION_COPY.clearSelection, PROJECT_SELECTION_INSPECTOR_COPY.title, 'true',
-    SELECTION_COPY.ask, SELECTION_COPY.export, SELECTION_COPY.moreLabel,
+    SELECTION_COPY.selectAll, SELECTION_COPY.ask, SELECTION_COPY.export, SELECTION_COPY.moreLabel,
   ]);
   expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.selected(2, 1));
-  // Ask is the only coral control; nothing else on the bar sits on the dark field inset.
-  expect(bar.querySelectorAll('.bg-ask-muted')).toHaveLength(1);
+  // Ask is the bar's one solid button; nothing else on the bar sits on the dark field inset.
+  expect([...bar.querySelectorAll('.bg-ask-action, .bg-action')].map(button => button.textContent)).toEqual([SELECTION_COPY.ask]);
   expect(bar.querySelectorAll('.bg-input, .border-control')).toHaveLength(0);
-  expect(screen.queryByRole('button', { name: SELECTION_COPY.selectShown })).toBeNull();
   expect(screen.queryByRole('button', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
 
   const more = screen.getByRole('button', { name: SELECTION_COPY.moreLabel });
   await user.click(more);
   const menu = await screen.findByRole('menu', { name: SELECTION_COPY.moreLabel });
   const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
-  expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
+  expect(items.slice(0, 2)).toEqual([SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
   // Three group labels, in order, and the separator sits between the selecting rows and the first photo action.
   const labels = ['Selection', 'Photos', 'Project'].map(word => within(menu).getByText(word));
   const kids = [...menu.children];
   expect(labels.map(label => kids.indexOf(label))).toEqual([...labels.map(label => kids.indexOf(label))].sort((a, b) => a - b));
-  expect(kids.indexOf(labels[0]!)).toBeLessThan(kids.indexOf(menu.querySelector('[data-project-selection-select-shown]')!));
+  expect(kids.indexOf(labels[0]!)).toBeLessThan(kids.indexOf(menu.querySelector('[role="menuitem"]')!));
   const photosLabel = kids.indexOf(labels[1]!);
   expect(kids[photosLabel - 1]!.getAttribute('role')).toBe('separator');
   expect(kids[photosLabel - 2]!.textContent).toBe(SELECTION_COPY.reveal);
@@ -154,8 +153,7 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   expect(onMakeConsistent).not.toHaveBeenCalled();
   await user.click(within(menu).getByRole('menuitem', { name: SELECTION_COPY.reveal }));
   expect(onReveal).toHaveBeenCalledOnce();
-  await user.click(more);
-  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.selectShown }));
+  await user.click(screen.getByRole('button', { name: SELECTION_COPY.selectAll }));
   expect(onSelectShown).toHaveBeenCalledOnce();
 
   rerender(<ProjectDocumentSelectionToolbar {...props} hidden={0} total={3} />);
@@ -168,7 +166,7 @@ it('lays the selection bar out as one floating tool: close, count button, hairli
   expect(document.activeElement).toBe(more);
 });
 
-it('keeps Select Shown reachable from More while selecting with nothing selected yet', async () => {
+it('offers Select All on the bar while selecting with nothing selected yet', async () => {
   const user = userEvent.setup();
   const onSelectShown = vi.fn();
   render(<ProjectDocumentSelectionToolbar
@@ -178,8 +176,7 @@ it('keeps Select Shown reachable from More while selecting with nothing selected
     onExport={vi.fn()} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
     onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
     onSelectShown={onSelectShown} shown={5} total={0} triggerRef={createRef<HTMLButtonElement>()} />);
-  await user.click(screen.getByRole('button', { name: SELECTION_COPY.moreLabel }));
-  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.selectShown }));
+  await user.click(screen.getByRole('button', { name: SELECTION_COPY.selectAll }));
   expect(onSelectShown).toHaveBeenCalledOnce();
 });
 

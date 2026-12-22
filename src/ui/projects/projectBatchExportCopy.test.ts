@@ -11,7 +11,6 @@ it('names what a project exports, rates and filters "photos", not "documents"', 
   expect(COPY.progress(3, 12, 3)).toContain('3 of 12 photos processed');
   expect(PROJECT_DOCUMENT_SELECTION_COPY.rating).toBe('Rating for selected photos');
   expect(PROJECT_PHOTO_QUERY_COPY.titlePlaceholder).toBe('Find a photo in this project…');
-  expect(PROJECT_PHOTO_QUERY_COPY.empty).toBe('No photos match these filters.');
 });
 
 it('leaves a finished export or results band with "Done"', () => {

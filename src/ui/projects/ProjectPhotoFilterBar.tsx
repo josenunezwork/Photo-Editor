@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Select } from '@/ui/primitives';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
@@ -7,10 +7,11 @@ import {
   type ProjectPhotoShape, type ProjectPhotoSize,
 } from './projectPhotoQueryModel';
 import {
-  PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
+  PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
+import { PROJECT_PHOTO_QUICK_FILTERS, projectPhotoActiveFilters, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
@@ -44,6 +45,9 @@ const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-cont
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
 const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 
+/** A filter that is on: the pressed quick chip's look, with the × that ends it. */
+const ACTIVE_CHIP = 'focus-ring mo-press inline-flex h-6 max-w-[260px] items-center gap-1 whitespace-nowrap rounded-full bg-accent-surface pl-2.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'
     || (typeof query.rating === 'number' && query.rating !== 4)
@@ -53,23 +57,6 @@ function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
     || query.source !== 'any'
     || query.structure !== 'any'
     || query.versions !== 'any';
-}
-
-/** Number of active filters hidden inside the collapsed Filters drawer (excludes always-visible quick chips). */
-export function activeNonTitleFilterCount(query: ProjectPhotoQuery): number {
-  let count = 0;
-  if (query.size !== 'any' && query.size !== 'under-1000') count += 1;
-  if (query.shape !== 'any') count += 1;
-  if (query.lookState !== 'any' && query.lookState !== 'needs-check') count += 1;
-  if (query.flag === 'unflagged') count += 1;
-  if (typeof query.rating === 'number' && query.rating !== 4) count += 1;
-  if (query.camera !== 'any') count += 1;
-  if (query.capture !== 'any') count += 1;
-  if (query.from !== '' || query.fromInvalid || query.to !== '' || query.toInvalid) count += 1;
-  if (query.source !== 'any') count += 1;
-  if (query.structure !== 'any') count += 1;
-  if (query.versions !== 'any') count += 1;
-  return count;
 }
 
 interface ProjectPhotoFilterBarProps {
@@ -83,6 +70,8 @@ interface ProjectPhotoFilterBarProps {
   shown: number;
   total: number;
   photosOnly: boolean;
+  /** How many photos a query would show; the quick chips print it. */
+  countPhotos: (query: ProjectPhotoQuery) => number;
   titleInputRef: RefObject<HTMLInputElement>;
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
@@ -92,7 +81,7 @@ interface ProjectPhotoFilterBarProps {
   children?: ReactNode;
 }
 
-export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
+export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly, countPhotos,
   titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
@@ -105,10 +94,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   }
   const dateHelpId = useId();
   const dateErrorId = useId();
-  const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
-  const activeFilterCount = activeNonTitleFilterCount(query);
-  const summaryShown = summary !== '' && activeFilterCount > 0;
+  // The search field shows its own words, and the open drawer shows its own pressed chips.
+  const quickKeys = new Set(expanded ? PROJECT_PHOTO_QUICK_FILTERS.filter(filter => projectPhotoQuickFilterPressed(query, filter))
+    .flatMap(filter => Object.keys(filter.on)) : []);
+  const activeChips = projectPhotoActiveFilters(query).filter(filter => filter.key !== 'title' && !quickKeys.has(filter.key));
   const lookStateOptions = query.lookState === 'left-alone'
     ? [...LOOK_STATE_OPTIONS, { value: 'left-alone', label: COPY.leftAloneLook }]
     : query.lookState === 'usual-choice'
@@ -150,14 +140,6 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
             data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
-            {!expanded && activeFilterCount > 0 ? (
-              <span
-                className="numeric inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent-surface px-1 text-[11px] font-medium leading-none text-primary"
-                data-project-photo-filter-count="true"
-              >
-                {activeFilterCount}
-              </span>
-            ) : null}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
           </button>
           {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
@@ -170,13 +152,10 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </div>
         {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
-      {summaryShown ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
-      {/* The summary line already names every pressed chip, so the pressed-chip row is drawn only without it. */}
-      {expanded || summaryShown ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
       <div hidden={!expanded} id={disclosureId}>
-        <ProjectPhotoQuickFilters onChange={onChange} query={query} />
+        {expanded ? <ProjectPhotoQuickFilters count={countPhotos} onChange={onChange} query={query} /> : null}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
@@ -230,6 +209,20 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           </div>
         </div>
       </div>
+      {/* Below the drawer, so turning a filter on never moves the control just pressed. */}
+      {activeChips.length > 0 ? <div aria-label={COPY.activeFilters} className="flex flex-wrap items-center gap-1.5" data-project-photo-active-filters="true" role="group">
+        {activeChips.map(filter => <button aria-label={COPY.clearOne(filter.label)} className={ACTIVE_CHIP} key={filter.key}
+          onClick={event => {
+            // The chip goes with its filter, so focus moves on before it does.
+            const chip = event.currentTarget;
+            const next = chip.nextElementSibling ?? chip.previousElementSibling;
+            if (next instanceof HTMLElement) next.focus();
+            else titleInputRef.current?.focus();
+            onChange(filter.clear);
+          }} title={COPY.clearOne(filter.label)} type="button">
+          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+        </button>)}
+      </div> : null}
     </div>
   );
 }

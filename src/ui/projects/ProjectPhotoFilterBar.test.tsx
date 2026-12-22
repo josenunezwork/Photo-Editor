@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
-import { createRef, useState } from 'react';
+import { createRef, useState, type RefObject } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { activeNonTitleFilterCount, ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
-import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoFilterSummary, projectPhotoShownCount } from './projectPhotoQueryCopy';
+import { projectPhotoActiveFilters, projectPhotoHidingFilter } from './projectPhotoActiveFilters';
+import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 afterEach(cleanup);
 
-function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [] }: {
+/** A quick chip by its label; its number follows the name. */
+const chip = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label.replace(/[&★]/gu, '.')} \\d+$`, 'u') });
+const activeChips = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>('[data-project-photo-active-filters] button')];
+
+function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [], titleInput = createRef<HTMLInputElement>() }: {
+  titleInput?: RefObject<HTMLInputElement>;
   photosOnly?: boolean;
   shown?: number;
   docs?: readonly LibraryDocumentRef[];
@@ -23,8 +29,8 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
   const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
   return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={cameraOptions} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
-    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
-    titleInputRef={createRef<HTMLInputElement>()} total={2} />;
+    countPhotos={other => filterProjectPhotos(docs, other).length} onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
+    titleInputRef={titleInput} total={2} />;
 }
 
 describe('compact photo filters', () => {
@@ -60,40 +66,63 @@ describe('compact photo filters', () => {
     expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
   });
 
-  it('keeps the quick chips inside Filters: collapsed shows only pressed chips, and none when none is pressed', () => {
+  it('keeps the quick chips inside Filters; collapsed, the filters that are on stay named', () => {
     const first = render(<Filters />);
     expect(screen.getByRole('button', { name: COPY.filters }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('button', { name: COPY.picks })).toBeNull();
     expect(screen.queryByRole('group', { name: COPY.quickFilters })).toBeNull();
+    expect(screen.queryByRole('group', { name: COPY.activeFilters })).toBeNull();
     first.unmount();
-    render(<Filters initialQuery={{ flag: 'pick' }} />);
-    expect(screen.getByRole('button', { name: COPY.picks }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('button', { name: COPY.rejects })).toBeNull();
+    const { container } = render(<Filters initialQuery={{ flag: 'pick', shape: 'square' }} />);
+    expect(activeChips(container).map(item => item.textContent)).toEqual(['Picks', 'Square']);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    // The drawer shows Picks pressed, so only Square is still named below it.
+    expect(chip(COPY.picks).getAttribute('aria-pressed')).toBe('true');
+    expect(activeChips(container).map(item => item.textContent)).toEqual(['Square']);
   });
 
-  it('draws the summary line or the pressed chips, never both: the line already names the chips', () => {
-    const only = render(<Filters initialQuery={{ flag: 'pick' }} />);
-    expect(only.container.querySelector('[data-project-photo-summary]')).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.picks })).toBeTruthy();
-    only.unmount();
-    const both = render(<Filters initialQuery={{ flag: 'pick', shape: 'square' }} />);
-    expect(both.container.querySelector('[data-project-photo-summary]')?.textContent).toContain('Pick');
-    expect(screen.queryByRole('button', { name: COPY.picks })).toBeNull();
-    fireEvent.click(both.container.querySelector('[data-project-photo-disclosure]') as HTMLElement);
-    expect(screen.getByRole('button', { name: COPY.picks }).getAttribute('aria-pressed')).toBe('true');
-    expect(both.container.querySelector('[data-project-photo-summary]')).not.toBeNull();
+  it('ends one filter per chip and hands focus on: to the next chip, then to the search', () => {
+    const titleInput = createRef<HTMLInputElement>();
+    const { container } = render(<Filters initialQuery={{ flag: 'pick', shape: 'square' }} titleInput={titleInput} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.clearOne('Picks') }));
+    expect(activeChips(container).map(item => item.textContent)).toEqual(['Square']);
+    expect(document.activeElement).toBe(activeChips(container)[0]);
+    fireEvent.click(activeChips(container)[0]!);
+    expect(activeChips(container)).toEqual([]);
+    expect(document.activeElement).toBe(titleInput.current);
   });
 
-  it('calls the title field a name: the search label and the summary say name, never title', () => {
+  it('numbers each quick chip with what the grid would show with it on, and follows the photos and the other filters', () => {
+    const photo = (id: string, extra: Partial<LibraryDocumentRef>): LibraryDocumentRef => ({
+      id, title: id, width: 2000, height: 2000, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id }, ...extra });
+    const docs = [photo('a', { flag: 'pick', rating: 5 }), photo('b', { flag: 'pick' }), photo('c', { flag: 'reject', rating: 4 })];
+    const { rerender } = render(<Filters docs={docs} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    const number = (label: string) => chip(label).querySelector('[data-project-photo-chip-count]')?.textContent;
+    expect([number(COPY.picks), number(COPY.rejects), number(COPY.fourStars), number(COPY.unrated)]).toEqual(['2', '1', '2', '1']);
+    fireEvent.click(chip(COPY.fourStars));
+    expect([number(COPY.picks), number(COPY.rejects), number(COPY.fourStars)]).toEqual(['1', '1', '2']);
+    rerender(<Filters docs={[...docs, photo('d', { flag: 'pick', rating: 4 })]} />);
+    expect([number(COPY.picks), number(COPY.fourStars)]).toEqual(['2', '3']);
+  });
+
+  it('names a half-typed date and blames the filter whose removal brings back the most photos', () => {
+    const halfTyped = { ...EMPTY_PROJECT_PHOTO_QUERY, fromInvalid: true };
+    expect(projectPhotoActiveFilters(halfTyped).map(item => item.label)).toEqual([COPY.dates]);
+    const both = { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'x', flag: 'pick' as const };
+    expect(projectPhotoHidingFilter(both, other => other.flag === 'any' ? 4 : 1)).toMatchObject({ filter: { key: 'flag' }, photos: 4 });
+    expect(projectPhotoHidingFilter(both, () => 0)).toBeNull();
+    expect(projectPhotoHidingFilter({ ...both, title: '' }, () => 9)).toBeNull();
+  });
+
+  it('calls the title field a name: the search label says name, never title', () => {
     expect(COPY.titleLabel).toBe('Find by name');
-    expect(projectPhotoFilterSummary({ ...EMPTY_PROJECT_PHOTO_QUERY, title: 'shoe' })).toBe('Name contains “shoe”');
   });
 
   it('names the Look filter values as the tile does: Kept, Ready, Fixed; Held also finds what was set aside', () => {
     expect([COPY.anyLookState, COPY.keptLook, COPY.readyLook, COPY.heldLook, COPY.needsCheckLook, COPY.fixedLook, COPY.noLookYet])
       .toEqual(['Any', 'Kept', 'Ready', 'Held or set aside', 'Needs you', 'Fixed', 'No look yet']);
     const { container } = render(<Filters initialQuery={{ lookState: 'kept' }} />);
-    expect(container.querySelector('[data-project-photo-summary]')?.textContent).toBe('Look: Kept');
+    expect(activeChips(container).map(item => item.textContent)).toEqual(['Kept']);
   });
 
   it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {
@@ -123,13 +152,13 @@ describe('compact photo filters', () => {
   it('combines and toggles flag and rating chips without opening the form', () => {
     render(<Filters />);
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
-    const picks = screen.getByRole('button', { name: COPY.picks });
-    const stars = screen.getByRole('button', { name: COPY.fourStars });
+    const picks = chip(COPY.picks);
+    const stars = chip(COPY.fourStars);
     fireEvent.click(picks);
     fireEvent.click(stars);
     expect(picks.getAttribute('aria-pressed')).toBe('true');
     expect(stars.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: COPY.rejects }));
+    fireEvent.click(chip(COPY.rejects));
     expect(picks.getAttribute('aria-pressed')).toBe('false');
     expect(stars.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(stars);
@@ -164,15 +193,15 @@ describe('compact photo filters', () => {
     expect(screen.getByRole('combobox', { name: COPY.shape })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: COPY.lookState })).toBeTruthy();
 
-    const smallChip = screen.getByRole('button', { name: COPY.under1000 });
-    const needsCheckChip = screen.getByRole('button', { name: COPY.needsCheckLook });
+    const smallChip = chip(COPY.under1000);
+    const needsCheckChip = chip(COPY.needsCheckLook);
     fireEvent.click(smallChip);
     fireEvent.click(needsCheckChip);
     expect(smallChip.getAttribute('aria-pressed')).toBe('true');
     expect(needsCheckChip.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[data-project-photo-count]')?.textContent).toBe(projectPhotoShownCount(1, 2));
-    // Quick chips already show their own pressed state, so they print no summary line.
-    expect(container.querySelector('[data-project-photo-summary]')).toBeNull();
+    // The open drawer's pressed chips are not named a second time.
+    expect(activeChips(container)).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: COPY.clear }));
     expect(smallChip.getAttribute('aria-pressed')).toBe('false');
@@ -214,48 +243,13 @@ describe('compact photo filters', () => {
     expect(lookTrigger.textContent).toContain(label);
   });
 
-  it('excludes always-visible quick chips from the Filters badge and auto-opens More Filters when a More Filters criterion is active', () => {
-    expect(activeNonTitleFilterCount({
-      ...EMPTY_PROJECT_PHOTO_QUERY,
-      flag: 'pick',
-      rating: 4,
-      size: 'under-1000',
-      lookState: 'needs-check',
-    })).toBe(0);
-    expect(activeNonTitleFilterCount({
-      ...EMPTY_PROJECT_PHOTO_QUERY,
-      flag: 'reject',
-      rating: 'unrated',
-    })).toBe(0);
-    expect(activeNonTitleFilterCount({
-      ...EMPTY_PROJECT_PHOTO_QUERY,
-      shape: 'square',
-      flag: 'unflagged',
-      rating: 5,
-      size: 'under-500',
-      lookState: 'left-alone',
-      camera: 'camera:Canon',
-    })).toBe(6);
-
-    const { container, unmount } = render(<Filters />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.picks }));
-    expect(container.querySelector('[data-project-photo-filter-count]')).toBeNull();
-    unmount();
-
-    const shapeOnly = render(<Filters initialQuery={{ shape: 'square' }} />);
-    expect(shapeOnly.container.querySelector('[data-project-photo-filter-count]')?.textContent).toBe('1');
-    fireEvent.click(shapeOnly.container.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
-    expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
-    shapeOnly.unmount();
-
+  it('auto-opens More Filters when a More Filters criterion is active', () => {
     const withCamera = render(
       <Filters
         cameraOptions={[{ value: 'camera:Canon', label: 'Canon' }]}
         initialQuery={{ camera: 'camera:Canon' }}
       />,
     );
-    expect(withCamera.container.querySelector('[data-project-photo-filter-count]')?.textContent).toBe('1');
     fireEvent.click(withCamera.container.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
     expect(screen.getByRole('group', { name: COPY.group })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: COPY.camera }).textContent).toContain('Canon');
@@ -269,6 +263,7 @@ describe('compact photo filters', () => {
       <ProjectPhotoFilterBar
         active={false}
         cameraOptions={[]}
+        countPhotos={() => 0}
         dateError={null}
         expanded={false}
         onChange={() => undefined}
@@ -287,6 +282,7 @@ describe('compact photo filters', () => {
       <ProjectPhotoFilterBar
         active
         cameraOptions={[]}
+        countPhotos={() => 0}
         dateError={null}
         expanded
         onChange={() => undefined}
@@ -309,7 +305,7 @@ describe('compact photo filters', () => {
 });
 
 describe('the grid toolbar row', () => {
-  const bar = (stack: boolean) => <ProjectPhotoFilterBar active={false} cameraOptions={[]} dateError={null} expanded={false} onChange={() => undefined}
+  const bar = (stack: boolean) => <ProjectPhotoFilterBar active={false} cameraOptions={[]} countPhotos={() => 0} dateError={null} expanded={false} onChange={() => undefined}
     onClear={() => undefined} onExpandedChange={() => undefined} photosOnly query={{ ...EMPTY_PROJECT_PHOTO_QUERY }} resetVersion={0} shown={2}
     sourceInventory={projectSourceInventory([])} stackGridControls={stack} titleInputRef={createRef<HTMLInputElement>()} total={2}>
     <div data-right-group="true"><button type="button">Select Photos</button></div>

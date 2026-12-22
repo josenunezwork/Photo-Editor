@@ -174,6 +174,7 @@ import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
@@ -182,7 +183,7 @@ import {
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
 } from './projectToolbarStyles';
 import { projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
@@ -963,6 +964,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
+  // What the grid would show under another query, counted inside the same triage list `visibleDocuments` keeps to.
+  const matchingPhotos = photoQuery.matching;
+  const countPhotos = useCallback((query: ProjectPhotoQuery) => {
+    const matching = matchingPhotos(query);
+    if (!triageResult || triageResult.request.kind === 'eyes') return matching.length;
+    const listed = new Set(triageResult.photos.map(photo => photo.id));
+    return matching.filter(ref => listed.has(ref.id)).length;
+  }, [matchingPhotos, triageResult]);
   // With a filter on, Cull takes only the shown photos; the button says how many.
   const cullFilterOn = projectPhotoQueryActive(photoQuery.query);
   const cullLabel = cullFilterOn ? PROJECT_DETAIL_COPY.cullShown(visibleDocuments.length) : 'Cull';
@@ -3993,7 +4002,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           {project.documents.length > 0 ? (
             <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
               dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-              total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
+              total={project.documents.length} photosOnly={photosOnly} countPhotos={countPhotos} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
               stackGridControls={titleRow.layout === 'stacked'}>
@@ -4386,14 +4395,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         </div>
       ) : visibleDocuments.length === 0 ? (
-        <div className="mt-2 flex flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-doc-filter-empty="true">
-          <Search aria-hidden="true" className="mb-3 size-6 text-muted" />
-          <p className="max-w-md break-words">{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
-          <button className={`${SECONDARY} mt-4`}
-            onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
-            {PROJECT_PHOTO_QUERY_COPY.clear}
-          </button>
-        </div>
+        <ProjectPhotoFilterEmpty count={countPhotos} message={triageResult ? PHOTO_TRIAGE_COPY.empty : undefined} photosOnly={photosOnly} query={photoQuery.query}
+          onChange={patch => { photoQuery.titleInputRef.current?.focus(); photoQuery.change(patch); }}
+          onClear={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} />
       ) : grid.scope.groupByProduct ? (<>
         {renderNeedYouBlock()}
         <Suspense fallback={<ProjectGridWait size={grid.size} />}>

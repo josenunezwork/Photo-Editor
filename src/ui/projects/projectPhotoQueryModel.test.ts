@@ -6,7 +6,7 @@ import {
   projectPhotoCameraOptions, projectPhotoDateError, projectPhotoHitNeedsReset, projectPhotoQueryActive,
   type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
-import { projectPhotoFilterSummary } from './projectPhotoQueryCopy';
+import { projectPhotoActiveFilters } from './projectPhotoActiveFilters';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import { projectTileCullViewKey } from './projectTileCullModel';
 
@@ -204,9 +204,9 @@ describe('the photos left alone as a look filter', () => {
     expect(filterProjectPhotos(refs, query(), states, set)).toEqual(refs);
   });
 
-  it('is named for what it is in the grid\'s own filter summary, not as photos with no look yet', () => {
-    expect(projectPhotoFilterSummary(query({ lookState: 'left-alone' }))).toBe('Look: Left alone');
-    expect(projectPhotoFilterSummary(query({ lookState: 'none' }))).toBe('Look: No look yet');
+  it('is named for what it is in the grid\'s own filter chip, not as photos with no look yet', () => {
+    expect(projectPhotoActiveFilters(query({ lookState: 'left-alone' }))[0]?.label).toBe('Left alone');
+    expect(projectPhotoActiveFilters(query({ lookState: 'none' }))[0]?.label).toBe('No look yet');
   });
 
   it('asks for a reset when a search hit is not among the photos left alone', () => {
@@ -227,7 +227,7 @@ describe('changed-since-export photo filter', () => {
     expect(filterProjectPhotos(refs, changed, states, new Set(['a']), new Set())).toEqual([]);
     expect(filterProjectPhotos(refs, changed, states, new Set(['a']))).toEqual([]);
     expect(projectPhotoQueryActive(changed)).toBe(true);
-    expect(projectPhotoFilterSummary(changed)).toBe('Changed since last export');
+    expect(projectPhotoActiveFilters(changed)[0]?.label).toBe('Changed since last export');
   });
 
   it('asks for a reset when a search hit is not among the changed photos', () => {

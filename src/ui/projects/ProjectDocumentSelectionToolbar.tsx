@@ -22,7 +22,8 @@ import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
-import { ASK, GHOST, ICON_GHOST, RESERVE_LABEL, SECONDARY_LIFTED } from './projectButtonStyles';
+import { BUTTON_ASK } from '@/ui/primitives/buttonStyles';
+import { GHOST, ICON_GHOST, PRIMARY, RESERVE_LABEL, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 const SELECT_LIST_UNMATCHED_CAP = 50;
@@ -129,6 +130,10 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     : refusal === PROJECT_EDITOR_NOT_READY_REFUSAL ? notReadyId : undefined;
   const refusedProps = (refusal: string | null) => busy ? { disabled: true, title: busyTitle }
     : { 'aria-disabled': refusal !== null || undefined, 'aria-describedby': describedBy(refusal), title: refusal ?? undefined };
+  // Named for what it takes: every photo, or only those the filters leave on the page.
+  const narrowed = documents !== undefined && shown !== undefined && shown < documents.length;
+  const selectShownId = useId();
+  const selectShownRefusal = shown === 0 ? COPY.noneShown : shown !== undefined && total - hidden >= shown ? COPY.allShownSelected : null;
   const needsMorePhotos = total > 0 && total < 3;
   // While busy the menu is shut, so a row in an open menu is refused only for want of a selection.
   const noneSelected = selectionRefusal ? selectFirstId : undefined;
@@ -173,9 +178,13 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
       </> : null}
       {active ? <>
-        {onAskSet && !awaitingSelection ? <button className={ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
-          onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" className="text-ask" />{COPY.ask}</button> : null}
-        {awaitingSelection ? null : <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" {...refusedProps(exportRefusal)}
+        <button className={GHOST} data-project-selection-select-shown="true" {...refusedProps(selectShownRefusal)}
+          aria-describedby={!busy && selectShownRefusal !== null ? selectShownId : undefined}
+          onClick={() => { if (!busy && selectShownRefusal === null) onSelectShown(); }} type="button">{narrowed ? COPY.selectShown : COPY.selectAll}</button>
+        {/* One solid button on the bar: Ask where this build has it, else Export. */}
+        {onAskSet && !awaitingSelection ? <button className={BUTTON_ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
+          onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" />{COPY.ask}</button> : null}
+        {awaitingSelection ? null : <button aria-label={COPY.export} className={onAskSet ? SECONDARY_LIFTED : PRIMARY} data-project-selection-export="true" {...refusedProps(exportRefusal)}
           onClick={() => { if (!busy && exportRefusal === null) onExport(); }} type="button">{COPY.exportShort}</button>}
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
@@ -199,9 +208,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {selectionRefusal}
               </DropdownMenu.Label> : null}
               <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupSelection}</DropdownMenu.Label>
-              <SelectionMenuRow data-project-selection-select-shown="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectShown)}>
-                <RowLabel>{COPY.selectShown}</RowLabel>
-              </SelectionMenuRow>
               {onInvertSelection ? <SelectionMenuRow data-project-selection-invert="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onInvertSelection)}>
                 <RowLabel>{SELECTION_TOOLS_COPY.invert}</RowLabel>
               </SelectionMenuRow> : null}
@@ -291,6 +297,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     </section>
     {/* Descriptions for the refused buttons; kept outside the bar so its row holds only controls. */}
     <span hidden id={selectFirstId}>{COPY.selectFirst}</span>
+    <span hidden id={selectShownId}>{selectShownRefusal}</span>
     <span hidden id={notReadyId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span>
     {listOpen && documents && onSelectIds ? (
       <SelectFromListDialog
