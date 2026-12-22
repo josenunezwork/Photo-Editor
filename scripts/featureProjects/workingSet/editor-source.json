@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "43dda993b2b06ad2cd9ac478e547a8736bf66898",
-  "editorRevision": "43dda993b2b06ad2cd9ac478e547a8736bf66898",
+  "qualifiedBase": "bc98e7b97b29b3615027a551ae82e4701b0e687e",
+  "editorRevision": "bc98e7b97b29b3615027a551ae82e4701b0e687e",
   "files": [
     {
       "path": "index.html",
@@ -10736,8 +10736,8 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "ff076106e53ed4d2e6cbc97e19617fa6b56fb44a561587aa3bd8f62cc1b92426",
-      "bytes": 134203
+      "sha256": "2d204a178c52b7163dbc0a8abf291836455e9374d5bcb9aa6f83d1c702d2c268",
+      "bytes": 136421
     },
     {
       "path": "src/lib/project/photoshopAdjustmentImport.ts",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/contextRestoreSource.ts",
-      "sha256": "aa38422a2c131ab506040197bb5232ccc278b4cdbd82cb2144077ac995f93219",
-      "bytes": 16874
+      "sha256": "d8ed95cdc3bf8a0e6082ac1561dc91fb224d2afa5cd27bb00349716470a0843b",
+      "bytes": 16976
     },
     {
       "path": "src/ui/canvas/hooks/cropPreviewEntryCopy.ts",
@@ -15801,8 +15801,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "1ff8a7c8e89da626b2ea16c7ee7cbf05f09f716b1fabe317f0e0e7f91f0c49aa",
-      "bytes": 244044
+      "sha256": "1b80ad10018caae784b5153ddd6a64fbf2d418dd57abb6facbe6e29d5de85066",
+      "bytes": 244395
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -18046,8 +18046,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "0abf7d13f172e91ae2455ebe08bcbf7cd58e6a9742135be8f75fe1ea0d64b6e8",
-      "bytes": 195741
+      "sha256": "9e47fa6c053ca3556d2cecaefd87c04e5b203294cd16a3553348cfb1053d8b3a",
+      "bytes": 196672
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
