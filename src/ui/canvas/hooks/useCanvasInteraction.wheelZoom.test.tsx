@@ -37,7 +37,7 @@ function Canvas() {
   };
   const interaction = useCanvasInteraction(ports);
   return (
-    <section aria-label="Canvas" onPointerDown={interaction.onPointerDown} onPointerMove={interaction.onPointerMove} onPointerUp={interaction.onPointerUp} ref={containerRef}>
+    <section aria-label="Canvas" onPointerDown={interaction.onPointerDown} onPointerMove={interaction.onPointerMove} ref={containerRef}>
       <div data-canvas-tool-surface="true" data-testid="photo" />
       <div aria-label="View controls" role="toolbar"><button type="button">Fit</button></div>
     </section>
