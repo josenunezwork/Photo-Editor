@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { PersistentPhotoWorker } from './batchSupervisor';
 
 // Synthetic workers only. 'hang' drops its IPC channel mid-photo and stays alive (a timer keeps it running), so neither
@@ -79,6 +79,23 @@ it('gives a photo the worker never took to a fresh worker, once', async () => {
     expect(next.pid).not.toBe(first.pid);
     expect(alive(first.pid)).toBe(false);
   } finally { await worker.close(); }
+}, 20_000);
+
+it.each(['ESRCH', 'EPERM'])('takes %s from killing a worker that has just exited as gone, not as a failed photo', async code => {
+  const worker = new PersistentPhotoWorker<Work, Result>('test-photo', 30_000, join(root, 'worker.mjs'));
+  const kill = process.kill.bind(process);
+  let answered = 0;
+  const spy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    kill(pid, signal);
+    if (pid < 0) { answered++; throw Object.assign(new Error('kill ' + code), { code }); }
+    return true;
+  });
+  try {
+    const first = await worker.request({ kind: 'send-then-disconnect', photo: 'kept' });
+    await expect(worker.request({ kind: 'ok', photo: 'after' })).resolves.toMatchObject({ photo: 'after' });
+    expect(answered).toBeGreaterThan(0);
+    expect(alive(first.pid)).toBe(false);
+  } finally { spy.mockRestore(); await worker.close(); }
 }, 20_000);
 
 it('settles a normal close() once without killing the worker', async () => {
