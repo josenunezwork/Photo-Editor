@@ -22,7 +22,7 @@ const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
 const { RECOVERY_REVIEW_COPY: copy, RECOVERY_STARTUP_NOTICE_COPY: noticeCopy } = await import('@/ui/canvas/recoverySessionCopy');
 const { RecoveryReviewDialog } = await import('./RecoveryReviewDialog');
 
-const NEWER = 'Newer than the saved photo.';
+const NEWER = 'Has edits made after your last save.';
 
 function tiled(tabId: string, name: string, lastDocumentSaveAt?: number): StoredSession {
   const savedAt = Date.now() - 60_000;

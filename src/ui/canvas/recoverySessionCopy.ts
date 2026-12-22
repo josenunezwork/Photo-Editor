@@ -90,7 +90,7 @@ export function recoveryReviewCount(count: number): string {
 const olderRecoveryCopy = 'This copy may be missing your latest edits.';
 
 /** A review row's note for a copy written after its document was last saved; the strip says the same. */
-const newerRecoveryRowCopy = 'Newer than the saved photo.';
+const newerRecoveryRowCopy = 'Has edits made after your last save.';
 
 export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, newerThanSave = false): string {
   const notes = [newerThanSave ? newerRecoveryRowCopy : '', mayMissLatestEdits ? olderRecoveryCopy : ''].filter(Boolean);
@@ -172,7 +172,7 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   restoreNote: RESTORE_NOTE,
   restoreHint: 'Opens it in the editor. Undo history starts empty.',
   /** Several copies, some written after their document was saved. */
-  newerCopies: 'Some have edits newer than the saved photo.',
+  newerCopies: 'Some have edits made after your last save.',
   olderCopy: olderRecoveryCopy,
   olderCopies: 'Some copies may be missing your latest edits.',
   missing: (count: number) => `No recovery copy was found for ${countNoun(count, 'document')} with unsaved work when you left.`,
