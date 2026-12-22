@@ -38,7 +38,8 @@ import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnerg
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
-import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
+import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
+import { MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -691,19 +692,25 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   </>;
 }
 
-/** A slow scan line inside the doubt box: transform only, so it costs no layout or paint of the photo. */
-function DoubtScan() {
+/**
+ * A slow scan line inside the doubt box: transform only, so it costs no layout or paint of the photo. It keeps passing
+ * while the engine is fixing that place and pauses in a hidden tab; for a place only being pointed at it passes twice
+ * and leaves the still box.
+ */
+function DoubtScan({ working }: Readonly<{ working: boolean }>) {
   const line = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = line.current;
     if (!element || typeof element.animate !== 'function') return undefined;
-    const animation = element.animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }], { duration: DOUBT_SCAN_MS, iterations: Infinity, easing: 'linear' });
-    return () => animation.cancel();
-  }, []);
+    const frames = [{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }];
+    const animation = working ? playLoop(element, frames) : element.animate(frames, { duration: MOTION_MS.tempo, iterations: DOUBT_LOOK_PASSES, easing: 'linear' });
+    return () => animation?.cancel();
+  }, [working]);
   return <div ref={line} aria-hidden="true" data-general-image-doubt-scan="true" className="absolute inset-0"
-    style={{ background: 'linear-gradient(to bottom, transparent 80%, color-mix(in srgb, var(--warn) 45%, transparent) 99%, var(--warn) 100%)' }} />;
+    // Out of the box at rest: the line is seen only while it passes.
+    style={{ transform: 'translateY(-100%)', background: 'linear-gradient(to bottom, transparent 80%, color-mix(in srgb, var(--warn) 45%, transparent) 99%, var(--warn) 100%)' }} />;
 }
-const DOUBT_SCAN_MS = 2_400;
+const DOUBT_LOOK_PASSES = 2;
 
 /** How strongly a draft shows while its keep check is pending: present, but not yet the answer. */
 const DRAFT_PENDING_OPACITY = 0.82;
@@ -966,10 +973,10 @@ function GeneralImageCanvasLoupe({
         <button
           type="button"
           aria-label={COPY.loupeClose}
-          className="focus-ring rounded px-1.5 py-0.5 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
           onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
         >
-          ×
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round"><path d={ASK_BARE_CROSS_PATH} /></svg>
         </button>
       </div>
       {snapshot && currentUrl ? (
@@ -1315,17 +1322,17 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
           width: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.right - focusedDoubt.box.left) / 100)))}%`,
           height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
         }}
-      >{reducedMotion ? null : <DoubtScan />}</div> : null}
+      >{reducedMotion ? null : <DoubtScan working={resultLineInput?.stillImproving === true} />}</div> : null}
       {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
     </div>
-    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl" style={{
+    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
       <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
-      {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
+      {keepProgress !== null && keepProgress > 0 ? <span className="numeric ml-auto tabular-nums text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
     {/* The device's bar: what changed, Before, Discard, Keep, with versions, corrections and one line stacked beside it.
         Keep, Discard and Before call this layer's own handlers; Keep is refused unless the panel's keep rule allows it. */}

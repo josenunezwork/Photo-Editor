@@ -403,6 +403,9 @@ describe('GeneralImageProgress', () => {
       const rendered = render(<ProgressLine view={view({ phase: 'held', activeRequest: null, holdPoint })} worker={null} now={() => 31_000} />);
       const held = screen.getByText(`${sentence} The time limit keeps running.`);
       expect(held.className).toBe('text-[12px] leading-4 text-primary');
+      const paused = rendered.container.querySelectorAll('[data-general-image-paused-mark]');
+      expect(paused).toHaveLength(1);
+      expect(paused[0]!.querySelector('animate, animateTransform')).toBeNull();
       // The sentence already says Paused; the bare word is not stacked above it.
       expect(screen.queryByText(COPY.stage.paused, { exact: true })).toBeNull();
       expect(rendered.container.textContent).not.toMatch(/\bHeld\b|\bhold\b/);

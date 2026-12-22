@@ -1,3 +1,4 @@
+import { GeneralImageThreadContext } from './generalImageThreadSeat';
 import { generalImageSpendCopy } from './generalImageSetupCopy';
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
@@ -1321,6 +1322,36 @@ describe('GeneralImageTaskPanel', () => {
       // Where the layer cannot mount (another document is open), the panel shows the attempt itself.
       act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Other'), id: 'other' } }));
       await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('draws the turn’s Stop on the photo’s line only while Ask’s column is hidden, so there is always exactly one', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:attempt'), revokeObjectURL: vi.fn() }));
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    try {
+      const task = liveController({ ...idle });
+      const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+      const seated = (columnShown: boolean) => <GeneralImageThreadContext.Provider value={{ onLiveTurn, composerHoldsWords: false, columnShown }}><TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => source)} captureCurrentPhoto={capturePhoto} /></TooltipProvider></GeneralImageThreadContext.Provider>;
+      const onLiveTurn = vi.fn();
+      const capturePhoto = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }));
+      const view = render(seated(true));
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(pairWorker).toHaveBeenCalled());
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(capturePhoto).toHaveBeenCalled());
+      act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'experimenting', source, activeRequest: { kind: 'experiment', startedAt: Date.now() }, candidates: [candidate], selectedCandidateId: candidate.id }));
+      await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result-bar]')).not.toBeNull());
+      // On screen, the column's send seat holds the Stop it was handed; the photo's line draws none.
+      expect(onLiveTurn).toHaveBeenLastCalledWith(expect.objectContaining({ stop: expect.any(Function) }));
+      const lineStops = () => workspace.querySelectorAll<HTMLButtonElement>('[data-general-image-line-stop]');
+      expect(lineStops()).toHaveLength(0);
+      view.rerender(seated(false));
+      expect(lineStops()).toHaveLength(1);
+      fireEvent.click(lineStops()[0]!);
+      expect(task.controller.stop).toHaveBeenCalledTimes(1);
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 

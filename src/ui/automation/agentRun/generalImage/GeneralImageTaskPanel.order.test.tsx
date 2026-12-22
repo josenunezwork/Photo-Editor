@@ -60,6 +60,8 @@ describe('the result panel reads what changed, then what to check, then the acti
     // A plain finished result has no recovery or follow-up in the body, so that part leaves no element behind.
     expect(part('actions')).toBeNull();
     const headline = one('[data-general-image-result-headline]');
+    // The answer arrives once, by the shared entrance whose tokens collapse under reduced motion.
+    expect(headline.className.split(' ')).toContain('mo-reveal');
     expect(changed.contains(headline)).toBe(true);
     expect(changed.querySelectorAll('[data-general-image-result-headline]')).toHaveLength(1);
     expect(headline.textContent).toBe(reviewed.reviewSummary);

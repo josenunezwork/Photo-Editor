@@ -13,7 +13,7 @@ const ASK = read('src/ui/automation/agentRun/creative/partner/AskExperience.tsx'
 it('hands the rail the same "box holds words" test that turns the send seat back into Send', () => {
   expect(ASK).toContain('props.engineTurn ? taskWorkspaceActive && draft.text.trim() ? null : props.engineTurn.onStop');
   expect(HOST).toContain('const composerHoldsWords = draft.text.trim().length > 0;');
-  expect(HOST).toContain('({ onLiveTurn: setEngineLiveTurn, composerHoldsWords }), [composerHoldsWords]');
+  expect(HOST).toContain('({ onLiveTurn: setEngineLiveTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]');
   expect(HOST).toContain('engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}');
   expect(HOST).toContain('taskWorkspaceActive={generalImageOpen}');
   expect(PANEL).toContain('const composerHoldsWords = threadSeat?.composerHoldsWords ?? false;');
