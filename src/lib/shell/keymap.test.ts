@@ -43,6 +43,7 @@ import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, too
 // IMP53 removed, and it would go stale the next time a tool is added.
 import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 
 

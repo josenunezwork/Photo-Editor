@@ -806,11 +806,10 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
   const at = (x: number, y: number) => ({ x, y });
   it.each([
     ['pen', 'pen', { type: 'pen', anchors: [at(10, 10), at(50, 10)], closed: false, cursor: null }],
-    ['magneticLasso', 'lasso', { type: 'magneticLasso', anchors: [at(10, 10), at(50, 10)], segments: [[at(10, 10), at(50, 10)]], livePath: [], livePathFallback: false, cursor: null }],
+    ['magneticLasso', 'magneticLasso', { type: 'magneticLasso', anchors: [at(10, 10), at(50, 10)], segments: [[at(10, 10), at(50, 10)]], livePath: [], livePathFallback: false, cursor: null }],
   ] satisfies ReadonlyArray<readonly [string, EditorState['activeTool'], CanvasInteraction]>)('takes back %s points one by one', (type, tool, draft) => {
     openEditor(tool);
     cleanup();
-    if (type === 'magneticLasso') useEditorStore.getState().updateToolOptions({ lassoMode: 'magnetic' });
     // Mounting drops a magnetic trace left from another tool, so the draft arrives after it.
     const { rerender } = render(<Editor />);
     rerender(<Editor draft={draft} />);
