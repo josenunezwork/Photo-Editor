@@ -50,7 +50,7 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
     withdraw: declineAskAreaFinder,
   };
   return <div className={ASK_LINE_ROOM} onClickCapture={dropSecondPress}>
-    <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} />
+    <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} quiet />
     {sendHeld ? <p role="alert" className="pt-1 text-[12px] leading-4 text-primary" data-ask-area-finder="send-held">{ASK_AREA_COPY.finderSendHeld}</p> : null}
   </div>;
 }
