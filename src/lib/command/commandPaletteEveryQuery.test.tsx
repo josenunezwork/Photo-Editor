@@ -56,7 +56,7 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['type tool', 'Tools > Text'],
   ['hand tool', 'Tools > Hand'],
   ['dodge', 'Tools > Dodge / Burn'],
-  ['quick selection', 'Tools > Magic Wand'],
+  ['quick selection', 'Tools > Quick Selection'],
   ['marquee', 'Tools > Marquee'],
   ['eyedropper', 'Tools > Color Picker'],
   ['spot healing brush', 'Tools > Healing Brush'],

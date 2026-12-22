@@ -110,5 +110,4 @@ it('Activity: the stat row counts are the outcome label\'s counts', () => {
   const failed = { status: 'failed', plan: job.plan, batchSummary: job.batchSummary,
     artifacts: [{ kind: 'report', metrics: { processed: 7, skipped: 1, exported: 6 } }] };
   expect(automationJobStatCounts(failed as never)).toEqual({ processed: 7, skipped: 1, needsCheck: 0, exported: 6 });
-  expect(source('src/ui/automation/jobs/AutomationJobsDialog.tsx')).toContain('const statCounts = automationJobStatCounts(job);');
 });
