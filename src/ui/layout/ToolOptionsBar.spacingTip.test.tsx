@@ -100,6 +100,7 @@ it('returns focus to the brush-tip control after a custom tip is deleted', async
   const trigger = screen.getByRole('button', { name: toolOptionsBarCopy.brushTipTrigger('Round') });
 
   await user.click(trigger);
+  expect(screen.getByText('1 of 24 imported')).not.toBeNull();
   await user.click(screen.getByRole('button', { name: 'Delete brush tip “Gone tip”' }));
   await user.click(screen.getByRole('button', { name: 'Delete Tip' }));
 

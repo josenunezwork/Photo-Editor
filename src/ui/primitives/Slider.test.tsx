@@ -127,6 +127,32 @@ describe('Slider', () => {
     fireEvent.keyDown(thumb, { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith(5.95);
   });
+
+  it('eased: the pointer reads the eased track while keys and aria keep the real value', () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    const { container } = render(<Slider eased label="Size" max={1000} min={1} onChange={onChange} onCommit={onCommit} value={48} />);
+    const thumb = screen.getByRole('slider', { name: 'Size' });
+    expect(thumb.getAttribute('aria-valuenow')).toBe('48');
+    expect(thumb.getAttribute('aria-valuemax')).toBe('1000');
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith(49);
+    fireEvent.keyDown(thumb, { key: 'ArrowLeft', shiftKey: true });
+    expect(onChange).toHaveBeenLastCalledWith(38);
+    fireEvent.keyDown(thumb, { key: 'PageUp' });
+    expect(onChange).toHaveBeenLastCalledWith(58);
+    fireEvent.keyDown(thumb, { key: 'End' });
+    expect(onChange).toHaveBeenLastCalledWith(1000);
+    fireEvent.keyUp(thumb, { key: 'End' });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+
+    const root = container.firstElementChild as HTMLElement;
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(root, { button: 0, clientX: 100, clientY: 10, pointerId: 1 });
+    // Halfway along the track is a quarter of the range, not half of it.
+    expect(onChange).toHaveBeenLastCalledWith(251);
+  });
+
   describe('value bubble', () => {
     const bubbleOf = (container: HTMLElement) => container.querySelector('[data-slider-bubble]') as HTMLElement | null;
 

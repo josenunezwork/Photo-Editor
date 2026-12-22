@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
-import { sliderDetent, sliderDisabledLabel, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
+import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
 import { Tooltip } from './Tooltip';
 
 interface SliderProps {
@@ -30,6 +30,12 @@ interface SliderProps {
    * range is far wider than the useful one. The value itself (and `aria-valuenow`) is never clamped to it.
    */
   trackSpan?: readonly [number, number];
+  /**
+   * Gives the low end of a wide range most of the track (a 1-1000 px brush: 250 sits halfway), so a short track
+   * can still pick a small value. Pointer only: keys step the value itself, and `aria-valuenow` is the value.
+   * Not for use with `origin` or `trackSpan`.
+   */
+  eased?: boolean;
   /** Shift held during a pointer drag moves the value at a quarter of the pointer's speed. */
   fineDrag?: boolean;
   /** Double-click on the thumb. */
@@ -109,6 +115,7 @@ export function Slider({
   valueText,
   origin,
   trackSpan,
+  eased = false,
   fineDrag = false,
   onThumbDoubleClick,
   describedBy,
@@ -128,9 +135,12 @@ export function Slider({
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
   const heldKeys = useRef(new Set<string>());
   const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
-  const trackMin = trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
-  const trackMax = trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
-  const shownValue = Math.min(trackMax, Math.max(trackMin, value));
+  // Everything named `track*`, `shownValue` and the pointer state is in track units: the value's own, unless eased.
+  const trackMin = eased ? 0 : trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
+  const trackMax = eased ? SLIDER_EASED_TRACK : trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
+  const trackStep = eased ? 1 : step;
+  const fromTrack = (position: number) => (eased ? roundToStep(sliderEasedValue(position, min, max), step, min) : position);
+  const shownValue = Math.min(trackMax, Math.max(trackMin, eased ? sliderEasedPosition(value, min, max) : value));
   const fill = origin === undefined
     ? { left: 0, width: sliderFillPercent(value, trackMin, trackMax) }
     : sliderOriginFill(value, origin, trackMin, trackMax);
@@ -206,8 +216,8 @@ export function Slider({
         // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
         // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
         const rect = event.currentTarget.getBoundingClientRect();
-        const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : value;
-        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), step, trackMin), virtual: value };
+        const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : eased ? shownValue : value;
+        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), trackStep, trackMin), virtual: eased ? shownValue : value };
       }}
       onPointerMoveCapture={(event) => {
         drag.current.shift = event.shiftKey;
@@ -219,14 +229,18 @@ export function Slider({
       onValueCommit={(next) => {
         endPointer();
         if (!disabled) {
-          onCommit?.(next[0] ?? value);
+          onCommit?.(next[0] === undefined ? value : fromTrack(next[0]));
         }
       }}
       onValueChange={(next) => {
         if (disabled) return;
-        const raw = next[0] ?? value;
+        const raw = next[0] ?? shownValue;
         const state = drag.current;
         if (!state.active) {
+          if (eased) {
+            onChange?.(fromTrack(raw));
+            return;
+          }
           // A keyboard step from a value outside the soft span moves the real value by Radix's step instead of
           // jumping it onto the span's end (+6 EV with a ±4 track: ArrowLeft gives 5.95, not 3.95).
           onChange?.(value === shownValue ? raw : Math.min(max, Math.max(min, roundToStep(value + raw - shownValue, step, min))));
@@ -238,7 +252,7 @@ export function Slider({
           ? raw
           : sliderFineDragValue(state.virtual, raw - state.lastRaw, fineDrag && state.shift, trackMin, trackMax);
         state.lastRaw = raw;
-        onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
+        onChange?.(fromTrack(sliderDetent(roundToStep(state.virtual, trackStep, trackMin), origin, trackMin, trackMax)));
       }}
       onBlurCapture={() => {
         heldKeys.current.clear();
@@ -252,6 +266,16 @@ export function Slider({
             clearLinger();
             setBubbleOpen(true);
           }
+        }
+        // A key steps the value, not the eased track: one arrow press is one pixel at 5 px and at 900 px alike.
+        if (eased && !disabled && keyboardSteps.includes(event.key)) {
+          event.preventDefault();
+          const up = event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp';
+          const big = event.shiftKey || event.key.startsWith('Page');
+          const target = event.key === 'Home' ? min : event.key === 'End' ? max
+            : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * step * (big ? 10 : 1), step, min)));
+          if (target !== value) onChange?.(target);
+          return;
         }
         // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
         // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
@@ -269,7 +293,7 @@ export function Slider({
         if (
           !disabled
           && !deferKeyboardCommit
-          && ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home'].includes(event.key)
+          && (eased ? keyboardSteps : ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home']).includes(event.key)
         ) {
           // Radix can replace the controlled thumb after onValueChange. Commit
           // from the surviving root's keyup so keyboard previews always close
@@ -277,7 +301,7 @@ export function Slider({
           onCommit?.(value);
         }
       }}
-      step={step}
+      step={trackStep}
       value={[shownValue]}
     >
       <SliderPrimitive.Track data-slider-track="" className={TRACK_CLASS}>

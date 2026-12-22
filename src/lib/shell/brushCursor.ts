@@ -2,7 +2,8 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>;
+type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>
+  & Partial<Pick<ToolOptionsState, 'brushTipId' | 'eraserTipId'>>;
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
@@ -25,7 +26,10 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
   const diameter = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : Math.max(1, options.brushSize);
   const outerRadius = Math.max(0.5, (diameter * safeZoom) / 2);
 
-  if (activeTool === 'pencil') {
+  // An image tip brings its own edge, so Hardness (and its ring) says nothing about the stroke.
+  const usesImageTip = (activeTool === 'brush' && Boolean(options.brushTipId)) || (activeTool === 'eraser' && Boolean(options.eraserTipId));
+
+  if (activeTool === 'pencil' || usesImageTip) {
     return { innerRadius: null, outerRadius };
   }
 

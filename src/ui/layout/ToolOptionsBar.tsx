@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -637,9 +637,6 @@ export function ToolOptionsBar() {
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
           ) : null}
-          {activeTool === 'eraser' && paintFixedBehavior && !quickMaskReroutesTool ? (
-            <FixedBehaviorPill behavior={paintFixedBehavior} />
-          ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
             <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
           ) : null}
@@ -647,8 +644,8 @@ export function ToolOptionsBar() {
             <>
               <ToggleGroup
                 items={[
-                  { value: 'dodge', label: 'Dodge', tooltip: 'Lighten pixels in the selected tonal range' },
-                  { value: 'burn', label: 'Burn', tooltip: 'Darken pixels in the selected tonal range' },
+                  { value: 'dodge', label: 'Dodge', tooltip: 'Lighten' },
+                  { value: 'burn', label: 'Burn', tooltip: 'Darken' },
                 ]}
                 label="Dodge or burn mode"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnMode: value as DodgeBurnMode })}
@@ -656,15 +653,15 @@ export function ToolOptionsBar() {
               />
               <ToggleGroup
                 items={[
-                  { value: 'shadows', label: 'Shadows', tooltip: 'Concentrate the effect in dark tones' },
-                  { value: 'midtones', label: 'Midtones', tooltip: 'Concentrate the effect in middle tones' },
-                  { value: 'highlights', label: 'Highlights', tooltip: 'Concentrate the effect in bright tones' },
+                  { value: 'shadows', label: 'Shadows', tooltip: 'Mostly the dark tones' },
+                  { value: 'midtones', label: 'Midtones', tooltip: 'Mostly the middle tones' },
+                  { value: 'highlights', label: 'Highlights', tooltip: 'Mostly the bright tones' },
                 ]}
                 label="Dodge and burn tonal range"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
                 value={options.dodgeBurnRange}
               />
-              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="Strength of the dodge or burn transform" value={options.dodgeBurnExposure} />
+              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} />
             </>
           ) : null}
           {activeTool === 'sponge' ? (
@@ -675,7 +672,7 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
                 value={options.spongeMode}
               />
-              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="Strength of the saturation change" value={options.spongeRate} />
+              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} />
             </>
           ) : null}
           {activeTool === 'blurSharpen' ? (
@@ -690,10 +687,7 @@ export function ToolOptionsBar() {
             </>
           ) : null}
           {activeTool === 'smudge' ? (
-            <>
-              <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
-              {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
-            </>
+            <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
             <div className="flex w-[124px] items-center gap-2">
@@ -740,7 +734,7 @@ export function ToolOptionsBar() {
                     max={16}
                     min={2}
                     onValue={(symmetrySegments) => updateToolOptions({ symmetrySegments })}
-                    tooltip="Number of rotational copies around the canvas center, from 2 to 16"
+                    tooltip="Copies around the center, from 2 to 16"
                     value={options.symmetrySegments}
                   />
                 </div>
@@ -752,13 +746,13 @@ export function ToolOptionsBar() {
                       {
                         ariaLabel: 'Use rotations only',
                         label: 'Rotations',
-                        tooltip: 'Paint one copy in each radial segment',
+                        tooltip: 'Repeat the stroke in each segment',
                         value: 'rotations',
                       },
                       {
                         ariaLabel: 'Mirror each radial symmetry segment',
                         label: 'Mirrored',
-                        tooltip: 'Reflect each radial segment for a classic mandala',
+                        tooltip: 'Mirror the stroke in each segment, like a mandala',
                         value: 'mirrored',
                       },
                     ]}
@@ -776,7 +770,7 @@ export function ToolOptionsBar() {
             readout printed values this control could not represent and one
             ArrowDown on it halved the brush.
           */}
-          <SliderField {...toolSliderMeta('brush-size')} unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
@@ -817,10 +811,10 @@ export function ToolOptionsBar() {
         <>
           <ToggleGroup
             items={[
-              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction' },
-              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center' },
-              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center' },
-              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center' },
+              { value: 'push', label: 'Push', tooltip: 'Push pixels the way you drag' },
+              { value: 'grow', label: 'Grow', tooltip: 'Swell what is under the brush' },
+              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch what is under the brush' },
+              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl what is under the brush' },
             ]}
             label="Liquify mode"
             onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
@@ -828,6 +822,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify brush size"
+            eased
             unit="px"
             defaultValue={120}
             label="Size"
@@ -1973,7 +1968,13 @@ function AspectRatioSelect<T extends CropAspectRatioPreset | 'custom'>({
 
 // ── 6. Brush Tip Library ───────────────────────────────────────────────────────
 
-function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip }) {
+/** The round tip at its real softness, so the picker shows what Hardness does. */
+function RoundTipThumbnail({ hardness, size }: { hardness: number; size: string }) {
+  const core = Math.min(98, Math.max(0, hardness)).toString();
+  return <span aria-hidden="true" className={'block rounded-full ' + size} style={{ backgroundImage: `radial-gradient(closest-side, #ececf0 ${core}%, transparent)` }} />;
+}
+
+function BrushTipThumbnail({ dataUrl, size = 'h-8 w-8', tip }: { dataUrl?: string; size?: string; tip?: BrushTip }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!tip || !ref.current) return;
@@ -1993,8 +1994,8 @@ function BrushTipThumbnail({ dataUrl, tip }: { dataUrl?: string; tip?: BrushTip 
     context.putImageData(image, 0, 0);
   }, [tip]);
   return dataUrl && !tip
-    ? <img alt="" className="h-8 w-8 rounded object-contain" src={dataUrl} />
-    : <canvas aria-hidden="true" className="h-8 w-8 rounded object-contain" ref={ref} />;
+    ? <img alt="" className={size + ' rounded object-contain'} src={dataUrl} />
+    : <canvas aria-hidden="true" className={size + ' rounded object-contain'} ref={ref} />;
 }
 
 function BrushTipPicker({
@@ -2089,7 +2090,7 @@ function BrushTipPicker({
   /*
    * The trash button that opened the confirmation lives in the row it deletes,
    * so the dialog's opener is gone after Delete Tip and focus fell to the
-   * canvas. Return to the "Round (default)" choice while the popover is still
+   * canvas. Return to the "Round" choice while the popover is still
    * open, else to the popover's trigger, which is always mounted.
    */
   const tipTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2114,20 +2115,25 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
-            <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{activeName}</span>
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
+            <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
+              {activeId === null
+                ? <RoundTipThumbnail hardness={options.brushHardness} size="h-3.5 w-3.5" />
+                : <BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" tip={activeTip} />}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
+            <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
           </button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
-              <span className="numeric text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+              {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto pb-1">
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
+                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
               </button>
               {starters.map((tip) => (
                 <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
@@ -2157,8 +2163,8 @@ function BrushTipPicker({
       </Popover.Root>
       {activeId ? (
         <>
-          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
-          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
+          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Turn the tip" value={angle} />
+          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
         </>
       ) : null}
       {pendingDeleteId !== null ? (
@@ -2484,6 +2490,7 @@ function SliderField({
   max = 100,
   step = 1,
   defaultValue,
+  eased = false,
   onChange,
   unit,
 }: {
@@ -2495,6 +2502,8 @@ function SliderField({
   max?: number;
   step?: number;
   defaultValue?: number;
+  /** For a brush size: small sizes get most of the short track. */
+  eased?: boolean;
   onChange: (value: number) => void;
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
@@ -2505,7 +2514,7 @@ function SliderField({
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{label}</span>
-          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
+          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} eased={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
         </div>
       </Tooltip>
       {/*
