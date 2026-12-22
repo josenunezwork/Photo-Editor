@@ -77,9 +77,9 @@ Each row is a five-cell grid:
    show a placeholder icon. When it is the active target the border turns accent-coloured and the
    tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
-3. **Name** — click to select, double-click (or press **F2** with the name focused) to rename.
+3. **Name** — click to select, double-click (or press **Enter** or **F2** with the row focused) to rename.
    A pencil button at the right end of the row starts the same rename; it appears when you hover
-   the row or focus it from the keyboard, and it is drawn over the row rather than in it, so it
+   the row, and it is drawn over the row rather than in it, so it
    spends no width on a name that needs it. On a touch device, where there is no hover, it stays
    visible. Under the name is a metadata line.
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**

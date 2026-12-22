@@ -198,11 +198,15 @@ focused row:
 | Move to the previous or next layer (and make it active) | ↑ ↓ |
 | Extend the multi-selection to the previous or next layer | Shift+↑ ↓ |
 | Add or remove this layer from the multi-selection | Cmd/Ctrl+Space |
+| Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock) | → |
+| Close an open group; otherwise go to the parent group | ← |
+| Rename this layer | Enter / F2 |
 | Commit a rename | Enter |
 | Cancel a rename | Esc |
 
-Each row's grid cells — visibility, target, rename, and mask controls — remain independently
-reachable and operable, so a multi-selection never hides a per-row control behind the row itself.
+The list is one Tab stop, on the active layer's row. Among a row's controls, **←** and **→** move
+along the row, **↑** and **↓** go to the same control on the next row, and **Esc** returns to the row.
+None of these change which layer is active.
 
 Because `role="row"` is one of the roles the editor treats as a shortcut boundary, single-letter tool
 shortcuts do not fire while you are navigating the stack.

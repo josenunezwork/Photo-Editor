@@ -221,7 +221,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
-      { action: 'Rename focused layer', shortcut: 'F2' },
+      { action: 'Rename focused layer', shortcut: 'F2 / Enter' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
       { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },

@@ -79,3 +79,28 @@ describe('one Tab stop, arrows inside', () => {
     expect(document.activeElement).toBe(within(row('Base')).getByRole('button', { name: /^Hide layer Base/ }));
   });
 });
+
+describe('renaming from the row', () => {
+  it('Enter opens the name, Enter saves it and Esc cancels, each time back on the row', () => {
+    openStack([raster('Base'), raster('Hero')], 'Hero');
+    focusRow('Hero');
+    fireEvent.keyDown(row('Hero'), { key: 'Enter' });
+    const field = within(row('Hero')).getByRole('textbox', { name: 'Rename Hero' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: 'Shadow' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(store().document?.layers.map((layer) => layer.name)).toEqual(['Base', 'Shadow']);
+
+    fireEvent.keyDown(row('Shadow'), { key: 'Enter' });
+    const again = within(row('Shadow')).getByRole('textbox', { name: 'Rename Shadow' });
+    fireEvent.change(again, { target: { value: 'Nope' } });
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(row('Shadow')).toBeTruthy();
+  });
+
+  it('ignores a held Enter', () => {
+    openStack([raster('Base')], 'Base');
+    fireEvent.keyDown(row('Base'), { key: 'Enter', repeat: true });
+    expect(screen.queryByRole('textbox', { name: 'Rename Base' })).toBeNull();
+  });
+});

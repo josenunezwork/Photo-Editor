@@ -525,7 +525,7 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Select layer above | Alt+] |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
-| Rename focused layer | F2 |
+| Rename focused layer | F2 / Enter |
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 

@@ -1687,7 +1687,9 @@ export function LayersPanel() {
       return;
     }
 
-    if (event.key === 'F2') {
+    // Enter renames, as in Finder and in Photoshop's Layers panel. A held key must not commit the name it just opened.
+    if (event.key === 'F2' || (event.key === 'Enter'
+      && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)) {
       const renameTarget = document?.layers.find((candidate) => candidate.id === layerId);
       if (!renameTarget) return;
       event.preventDefault();
