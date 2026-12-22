@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
@@ -513,7 +514,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
             {looks === null ? (
-              <p className="py-6 text-center text-[12px] text-secondary" role="status">{COPY.loadingLooks}</p>
+              <WaitRows local className="py-2" name="your saved Looks" rows={3} status={COPY.loadingLooks} />
             ) : !canSchedule ? (
               <>
                 {scheduledSection}

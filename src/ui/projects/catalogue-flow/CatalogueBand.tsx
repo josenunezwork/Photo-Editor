@@ -84,6 +84,7 @@ const ExportRecordSheet = retryableSurface(
   () => import('@/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet'),
   'Exported Files',
   'dialog',
+  { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 5, title: null },
 );
 
 /** What "Show Files" needs: the recorded last export and the project's photos now, which name each file's photo. */

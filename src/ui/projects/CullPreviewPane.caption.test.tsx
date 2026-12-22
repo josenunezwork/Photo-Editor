@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 vi.mock('./CullPreviewCanvas', () => ({ CullPreviewCanvas: () => <canvas data-test-canvas="true" /> }));
-vi.mock('./useLibraryThumbnailSource', () => ({ useLibraryThumbnailSource: () => null }));
+vi.mock('./useLibraryThumbnailSource', () => ({ useLibraryThumbnail: () => ({ source: null, pending: false }) }));
 
 import { CullPreviewPane } from './CullPreviewPane';
 import type { useCullPaneZoom } from './useCullPaneZoom';

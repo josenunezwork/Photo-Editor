@@ -18,7 +18,7 @@ const ProjectProductListDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/organization-lazy/ProjectProductListDialog');
   loadedSavedNoticeComponent = module.ProjectProductListSavedNotice;
   return { default: module.ProjectProductListDialog };
-}, 'Match to a Product List');
+}, 'Match to a Product List', 'dialog', { widthClass: 'w-[min(880px,calc(100vw-2rem))]', rows: 6 });
 
 export function useProjectProductListWorkflow(
   project: LibraryProject,

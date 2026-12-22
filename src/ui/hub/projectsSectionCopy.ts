@@ -30,6 +30,7 @@ const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
 export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
+  loadingLong: 'Still reading your projects on this device.',
   emptyTitle: 'No projects yet',
   emptyDescription: 'A project is a set of product photos you edit together. Drop a folder here to start one.',
   newProject: 'New Project…',

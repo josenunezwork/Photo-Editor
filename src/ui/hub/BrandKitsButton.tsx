@@ -7,7 +7,7 @@ import { BRAND_KITS_COPY } from './brandKitsCopy';
 /** The dialog reads saved looks through the Make a Consistent Set modules, so it loads only when opened. */
 const BrandKitsDialogLazy = retryableSurface(async () =>
   ({ default: (await import('./BrandKitsDialog')).BrandKitsDialog }),
-  'Brand Kits');
+  'Brand Kits', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-2rem))]', rows: 4 });
 
 /** Hub toolbar entry point for device-local brand kits: an icon-only control, named by its label and tooltip. */
 export function BrandKitsButton() {

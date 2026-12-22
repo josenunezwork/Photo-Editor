@@ -15,6 +15,7 @@ const ShortcutsDialog = retryableSurface(
   async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }),
   'Keyboard Shortcuts',
   'dialog',
+  { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10 },
 );
 
 export interface ProjectQuickLookProps {

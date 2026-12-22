@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import type { OtherProjectSavedLook } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
@@ -37,7 +38,7 @@ export function ProjectMethodOtherProjectsView({
     <h3 className="text-[13px] font-semibold text-primary" id="project-methods-other-projects">{COPY.otherProjectsTitle}</h3>
     <p className="text-[12px] text-secondary">{COPY.otherProjectsHelp}</p>
     {failed ? <p className="text-[12px] text-primary" role="status">{COPY.otherProjectsFailed}</p>
-      : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.otherProjectsLoading}</p>
+      : looks === null ? <WaitRows local className="" name="your other projects' Looks" rows={3} status={COPY.otherProjectsLoading} />
         : !looks.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.otherProjectsEmpty}</p>
           : <ul className="grid gap-2">
             {looks.map(look => {

@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Palette, Trash2 } from 'lucide-react';
 import {
@@ -341,7 +342,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
       <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
     </div>
-      : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p> : null}
+      : looks === null ? <WaitRows local className="" name="your saved Looks" rows={2} status={COPY.looksLoading} /> : null}
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.swatchesLabel}
       <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}

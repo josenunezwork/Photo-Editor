@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
@@ -563,7 +564,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                 ) : null}
               </>
             ) : looks === null ? (
-              <p className="py-6 text-center text-[12px] text-secondary" role="status">{UI.loadingLooks}</p>
+              <WaitRows local className="py-2" name="your saved Looks" rows={3} status={UI.loadingLooks} />
             ) : !canWatch ? (
               readError ? (
                 <div role="alert">

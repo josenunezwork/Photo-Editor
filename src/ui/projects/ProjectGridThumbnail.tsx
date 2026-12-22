@@ -1,3 +1,4 @@
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useRef, useState } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -173,6 +174,8 @@ export function ProjectGridThumbnail({
           ref={image}
           src={source}
         />
+      ) : waitingForDurable ? (
+        <div className="wait-quiet h-full w-full"><WaitBlock className="h-full" /></div>
       ) : (
         <div className="grid h-full w-full place-items-center text-muted">
           <ImageIcon aria-hidden="true" className="h-7 w-7" />

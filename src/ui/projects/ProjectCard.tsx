@@ -1,3 +1,4 @@
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -15,7 +16,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_B
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
@@ -64,7 +65,7 @@ function farFromCoverAspect(aspect: number | null): boolean {
 function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   coverProjectId?: string; document: LibraryDocumentRef; showWholePhoto: boolean;
 }) {
-  const source = useLibraryThumbnailSource(document.thumbnail);
+  const { source, pending } = useLibraryThumbnail(document.thumbnail);
   // Stored size first so an extreme photo does not jump on load; the loaded thumbnail wins.
   const [loadedAspect, setLoadedAspect] = useState(null as number | null);
   const aspect = loadedAspect ?? coverAspect(document.width, document.height);
@@ -72,7 +73,7 @@ function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   return source ? (
     <img alt="" className={`block h-full w-full ${fitWhole ? 'object-contain' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async"
       onLoad={(event) => setLoadedAspect(coverAspect(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))} src={source} />
-  ) : null;
+  ) : pending ? <div className="wait-quiet h-full"><WaitBlock className="h-full !rounded-none" /></div> : null;
 }
 
 function ProjectCardMosaic({ cover, projectId, showWholePhoto }: {
