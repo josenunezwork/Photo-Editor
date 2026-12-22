@@ -1861,6 +1861,7 @@ export function AskExperience(props: AskExperienceProps) {
           cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
           stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
+          unsentEngineTurn={props.unsentEngineTurn ?? null}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}

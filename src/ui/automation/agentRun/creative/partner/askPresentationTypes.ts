@@ -266,6 +266,8 @@ export interface AskExperienceProps {
   readonly onEngineFollowUp?: (text: string) => boolean;
   /** The engine's panel shows the card that starts its request, so the box may point at it. */
   readonly engineStartShown?: boolean;
+  /** The turn whose Send card closed unsent; `onReopen` shows that card again and sends nothing. */
+  readonly unsentEngineTurn?: Readonly<{ messageId: string; onReopen: () => void }> | null;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];

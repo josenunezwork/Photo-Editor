@@ -668,9 +668,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const heldHandOffRef = useRef<HeldEngineHandOff | null>(null);
   heldHandOffRef.current = heldHandOff;
   const heldHandOffIds = useRef(0);
-  /** Any new turn from the person drops a held hand-off: it belongs to the request that made it. */
-  const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); };
+  // The request the engine's panel was opened with, and the turn whose Send card then closed unsent. Closing drops the
+  // panel with its request, so that turn keeps a visible Ask Again, which opens the card again and never sends.
+  const engineCardGoal = useRef<string | null>(null);
+  const [unsentEngineTurn, setUnsentEngineTurn] = useState<Readonly<{ messageId: string; goal: string }> | null>(null);
+  /** Any new turn from the person drops a held hand-off, and an unsent card's: they belong to the request that made them. */
+  const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); setUnsentEngineTurn(null); };
   useEffect(() => {
+    engineCardGoal.current = null;
+    setUnsentEngineTurn(null);
     heldHandOffRef.current = null;
     setHeldHandOff(null);
     setEngineSetupRequest(0);
@@ -2598,6 +2604,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [changePeek, regionReview]);
   /** Makes a hand-off: the one place each request reaches the engine's panel or its setup. */
   const deliverHandOff = (handOff: EngineHandOff) => {
+    const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
+    engineCardGoal.current = handOff.sink === 'setup' || onDevice ? null : handOff.goal;
     if (handOff.sink === 'setup') {
       setConnectionGoal(handOff.goal);
       setEngineSetupRequest(value => value + 1);
@@ -2718,8 +2726,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     void generalImageConnection.discover();
     handOffToEngine({ sink: 'review', goal: text }, 'automatic');
   };
+  /** Ask Again on a turn whose Send card closed unsent: the same request, always stopping at the card. */
+  const reopenUnsentCard = (goal: string) => {
+    if (generalImageOpen) return;
+    void generalImageConnection.discover();
+    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), 'person', 'recorded');
+  };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
     if (!open) {
+      const goal = engineCardGoal.current, latest = latestUserMessageRef.current;
+      engineCardGoal.current = null;
+      setUnsentEngineTurn(goal !== null && engineStartShown && !localUpscaleOpen && latest?.engine?.on === 'engine' ? { messageId: latest.id, goal } : null);
       setConnectionGoal(null);
       setEngineOpenRequest(previous => previous?.localFrameCapture ? { id: previous.id, goal: previous.goal } : previous);
     }
@@ -3150,6 +3167,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
+        unsentEngineTurn={unsentEngineTurn && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: () => reopenUnsentCard(unsentEngineTurn.goal) } : null}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
@@ -3230,7 +3248,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             setKeptRepeat(admitted && result.request && currentDocumentId ? { documentId: currentDocumentId, request: { ...result.request, madeBy: 'engine' } } : null);
             setUndone(false);
             if (!result.again) changeDraft({ text: '', context: null });
-          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} undoAnswered={undone} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /></GeneralImageThreadContext.Provider> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded bg-panel-raised p-3">
+          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} undoAnswered={undone} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setUnsentEngineTurn(null); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /></GeneralImageThreadContext.Provider> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded bg-panel-raised p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

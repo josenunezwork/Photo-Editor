@@ -663,6 +663,53 @@ describe('Connect Image Engine is the person\'s own click (round 5)', () => {
   });
 });
 
+describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () => {
+  const again = () => document.querySelector<HTMLButtonElement>('[data-ask-latest-actions] [data-ask-turn-again]');
+  const card = () => document.querySelector('[data-general-image-send-card]');
+  const closeCard = async () => {
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
+    await settle();
+    expect(card()).toBeNull();
+  };
+  for (const name of ['auto-open', 'glass', 'offer without a remembered setup']) {
+    it(`${name}: stays visible on that turn, and shows the card again without sending`, async () => {
+      const family = FAMILIES.find(each => each.name === name)!, words = family.words.at(-1)!;
+      await run(family, false);
+      await closeCard();
+      expect(again()).not.toBeNull();
+      expect(again()!.closest('[data-ask-request]')?.textContent).toContain(words);
+      expect(again()!.closest('[data-ask-latest-actions]')!.className).not.toContain('opacity-0');
+      const bubbles = document.querySelectorAll('[data-ask-turn-bubble]').length;
+      fireEvent.click(again()!);
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      await settle(20);
+      expect(handOffs()).toEqual([`open:${words}`, `open:${words}`]);
+      expect(started()).toBe(false);
+      expect(document.querySelectorAll('[data-ask-turn-bubble]')).toHaveLength(bubbles);
+      // Closed again, the way back is there again; the next request takes it away.
+      await closeCard();
+      expect(again()!.closest('[data-ask-latest-actions]')!.className).not.toContain('opacity-0');
+      await sendWords('Make it warmer');
+      await settle();
+      expect(document.querySelector('[data-ask-latest-actions]:not([class*="opacity-0"])')).toBeNull();
+    });
+  }
+
+  it('a request that would start at once with the remembered setup stops at the card when it is asked again', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    await closeCard();
+    act(() => { generalImageSessionSetup.set(remembered); });
+    await settle();
+    fireEvent.click(again()!);
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    await settle(20);
+    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a beach']);
+    expect(started()).toBe(false);
+  });
+});
+
 describe('a request the engine takes is a turn in the thread', () => {
   const latestTurn = () => [...document.querySelectorAll<HTMLElement>('[data-ask-now] [data-ask-request]')].at(-1);
   const said = (turn: Element | undefined) => turn?.querySelector('[data-ask-turn-bubble], [data-ask-turn-pill]')?.textContent;
