@@ -14,7 +14,7 @@ export const ACTIVITY_COPY = {
   openReview: 'Review Results', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
   liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
   liveStopUnavailable: 'Nothing is left to stop in this series.',
-  live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,
+  metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,
   snapshotsUnavailable: 'Earlier previews weren’t kept. Opening this won’t restart anything.',
   partial: 'Part of what you asked for isn’t done yet.', draft: STATUS.draftReady,
   kept: 'Kept on your photo', developingDraft: STATUS.draftOnTheWay, saved: STATUS.saved, stopped: 'Stopped',
