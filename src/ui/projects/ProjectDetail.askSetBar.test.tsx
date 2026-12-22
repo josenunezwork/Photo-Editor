@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
@@ -7,7 +8,11 @@ import { publishAskSetGrid, type AskSetGridPublication } from '@/ui/automation/a
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
+import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectMethodsFlow, requestProjectMethods } from './projectMethodsRequest';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
+import { PROJECT_BUSY_REFUSAL, PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
+import { chooseProjectOption, installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
 // Project Ask's drafts on the project grid: the one bar across the top, and the suggested look folded under it.
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
@@ -199,6 +204,42 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     fireEvent.doubleClick(document.querySelector<HTMLElement>('[data-project-photo-target]')!);
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  it('while its photos are being kept, starting a run, a recipe or Looks, and deleting the project, wait with the reason', async () => {
+    const user = userEvent.setup(), showToast = vi.fn();
+    const shown = threePhotos();
+    const remove = vi.fn(async () => undefined);
+    useLibraryStore.setState({ projects: [shown], deleteProject: remove, projectAutomationProjectId: null });
+    renderDetail(shown, { canAddDocumentTab: true, showToast } as unknown as CanvasActions);
+    await waitFor(() => expect(stub()).not.toBeNull());
+    // Open before the Keep starts, answered while it runs.
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
+    const dialog = await screen.findByRole('alertdialog', { name: PROJECT_LIFECYCLE_COPY.deleteTitle });
+    const confirm = within(dialog).getByRole('button', { name: PROJECT_LIFECYCLE_COPY.deleteConfirm });
+    let end = () => undefined as void;
+    act(() => { end = beginHubKeep(); });
+    await user.click(confirm);
+    await within(dialog).findByText(PROJECT_CHANGE_STILL_FINISHING);
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    for (const attribute of ['data-project-automation-open', 'data-project-run-automation']) {
+      await user.click(screen.getByRole('button', { name: 'Project options' }));
+      const item = await waitFor(() => { const found = document.querySelector<HTMLElement>(`[${attribute}]`); expect(found).not.toBeNull(); return found!; });
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(item);
+      await user.keyboard('{Escape}');
+    }
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => requestProjectMethods(shown.id));
+    expect(openProjectMethodsFlow(shown.id)).toBeNull();
+    expect(showToast.mock.calls.filter(call => call[0] === PROJECT_BUSY_REFUSAL).length).toBeGreaterThanOrEqual(2);
+    expect(stub()!.closest('[inert]')).not.toBeNull();
+    act(() => end());
+    expect(stub()!.closest('[inert]')).toBeNull();
   });
 
   it('Undo on the page after a Keep points at the way to undo it, and undoes nothing itself', async () => {

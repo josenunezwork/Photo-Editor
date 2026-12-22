@@ -411,7 +411,8 @@ export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorag
  * flow. Keep its entry point closed while bulk ingest can still add documents,
  * otherwise that snapshot could omit late-arriving files.
  */
-function recipeRefusalReason(documentCount: number, ingestBusy: boolean): string | null {
+function recipeRefusalReason(documentCount: number, ingestBusy: boolean, keepingDrafts: boolean): string | null {
+  if (keepingDrafts) return PROJECT_BUSY_REFUSAL;
   if (ingestBusy) return PROJECT_DETAIL_COPY.recipeIngestBusy;
   return documentCount === 0 ? PROJECT_DETAIL_COPY.recipeNeedsPhotos : null;
 }
@@ -675,12 +676,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const openLooksDialogRef = useRef<() => void>(() => undefined);
   const exportReturnRef = useRef<ReviewExportReturn | null>(null);
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
+  /** Ask is writing these photos behind the page: anything else that would write them says so and waits. */
+  const waitsForKeep = useCallback((): boolean => {
+    if (!hubKeepRunning()) return false;
+    actions?.showToast(PROJECT_BUSY_REFUSAL, 'info');
+    return true;
+  }, [actions]);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
+    if (value && waitsForKeep()) return;
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
     setMethodsOpenState(value);
-  }, [project.id]);
+  }, [project.id, waitsForKeep]);
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
@@ -866,7 +874,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [actions, project, remembered]);
   const startForget = useCallback((fixId: string) => {
     const choice = remembered.active.find(entry => entry.fixId === fixId)?.override ?? null;
-    if (!actions || !choice || forgetBusy.current) return;
+    if (!actions || !choice || forgetBusy.current || waitsForKeep()) return;
     if (remembered.applying) { actions.showToast(REMEMBER_FORGET_WAIT, 'info'); return; }
     forgetBusy.current = true;
     void (async () => {
@@ -875,10 +883,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
       else setForgetting({ choice, opening, progress: null });
     })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });
-  }, [actions, project, remembered, settleForget]);
+  }, [actions, project, remembered, settleForget, waitsForKeep]);
   const runForgetChoice = (putBack: boolean) => {
     const current = forgetting;
-    if (!current || current.progress) return;
+    if (!current || current.progress || waitsForKeep()) return;
     setForgetting({ ...current, progress: { done: 0, total: current.opening.plan.drafts.length + current.opening.plan.kept.length } });
     void settleForget(current.opening, putBack, (done, total) => setForgetting(open => open ? { ...open, progress: { done, total } } : open))
       .catch(() => actions?.showToast(REMEMBER_FORGET_FAILED, 'error'))
@@ -1761,12 +1769,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
 
   const openDeleteDialog = () => {
+    if (waitsForKeep()) return;
     setDeleteBusy(false);
     setDeleteOpen(true);
   };
 
   const confirmDelete = async () => {
-    if (deleteBusy) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    if (deleteBusy || hubKeepRunning()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     setDeleteBusy(true);
     try {
       await deleteProject(project.id);
@@ -2888,7 +2897,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
   const keepReadyFromBand = (jobId: string, total: number) => {
-    if (!actions) return;
+    if (!actions || waitsForKeep()) return;
     // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
     // while the pass works), never more than the count the pressed button named, even if one passed since it was
     // drawn. Any other run keeps the ready drafts the record lets join, read at the press (the same rule), and at
@@ -3171,7 +3180,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ?.focus({ preventScroll: true });
     }
   }, [lookHiddenForSelection]);
-  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
+  const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy, keepingDrafts);
   // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
@@ -3326,7 +3335,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
       refused: recipeRefusal !== null,
       onSelect: () => {
-        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        if (waitsForKeep() || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
         rememberProjectPhotoSelection(project.id, [...selection.ids]);
         openProjectAutomation(project.id);
       },
@@ -3337,7 +3346,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
       refused: recipeRefusal !== null,
       onSelect: () => {
-        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+        if (waitsForKeep() || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
         rememberDialogOpener(archiveExportTriggerRef.current);
         setRunAutomationOpen(true);
       },
@@ -3853,7 +3862,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={() => resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned} waitReason={keepingDrafts ? PROJECT_BUSY_REFUSAL : null}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
             onOpenFullReview={(photoId, opener) => openFullReview({ kind: 'review', jobId: resultRunId, section: 'checks' }, opener, photoId)}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
@@ -4309,7 +4318,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onClick={() => { setLookFoldedFor(null); if (lookHiddenForSelection) setLookRevealedForSelection(true); }} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
       {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts ? { inert: '' } : {})} hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
