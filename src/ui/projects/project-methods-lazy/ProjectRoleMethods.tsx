@@ -45,6 +45,8 @@ import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { PRIMARY as KIT_PRIMARY } from './projectMethodsStyles';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 
 /**
  * The project run's people check on one photo's working frame, delegated to the subject-cutout worker
@@ -395,6 +397,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const stopButton = useRef<HTMLButtonElement>(null);
   /** The last control focused in a run panel; when it leaves the page, focus goes to the control that took its place. */
   const lastFocus = useRef<Element | null>(null);
+  const [stopFocused, setStopFocused] = useState(false);
+  // Stop hands its focus to Export or Run when a run ends, so a late key on it is held; a late click finds an empty seat.
+  const heldAfterStop = useStartHeldAfterStop(busy && stopFocused);
   /** Thumbnails made during a run from the pixels it handed over, keyed by that run's row object (never matches another run). */
   const batchThumbs = useRef(new WeakMap<ProjectRoleBatchRow, RowThumbs>());
   const activity = useRef<AbortController | null>(null);
@@ -721,11 +726,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const trial = tried && resume && recipeReady.length === 1 && recipeRows.length === 1 ? recipeReady[0]! : null;
     const trialThumbs = trial ? recipeThumbs.current.get(trial) : undefined;
     // Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it.
-    const exportButton = recipeReady.length && !running ? <button className={finished ? PRIMARY : BUTTON} type="button" aria-disabled={busy || undefined}
+    const exportButton = recipeReady.length && !running ? <button className={finished ? PRIMARY : BUTTON} type="button" aria-disabled={busy || heldAfterStop || undefined}
       key="export" ref={finished ? primaryButton : undefined}
-      onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><Download {...GLYPH} />{COPY.exportReady}</button> : null;
+      onClick={() => { if (!busy && !heldAfterStop) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><Download {...GLYPH} />{COPY.exportReady}</button> : null;
     const runButton = running ? null : <button className={finished && recipeReady.length ? BUTTON : PRIMARY} type="button" key="run"
-      ref={finished && recipeReady.length ? undefined : primaryButton} disabled={busy || total === 0} onClick={() => void runRecipe(!resume)}>
+      ref={finished && recipeReady.length ? undefined : primaryButton} disabled={busy || total === 0} {...busyRefusal(heldAfterStop, () => void runRecipe(!resume))}>
       <Play {...GLYPH} />{!resume ? finished ? RUN_COPY.recipeAgain : RUN_COPY.recipeRun
         : tried ? RUN_COPY.recipeRunOthers(recipeLeft) : RUN_COPY.recipeContinue(recipeLeft)}</button>;
     return <section className="grid gap-3 rounded bg-panel p-3" aria-label={COPY.heading}
@@ -746,8 +751,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       <div className="flex flex-wrap items-center gap-2">
         {finished ? [exportButton, runButton] : [runButton, exportButton]}
         {!running && !recipeRows.length && total > 1 ? <button className={BUTTON} type="button" disabled={busy}
-          onClick={() => void runRecipe(true, 1)}>{RUN_COPY.recipeTryOne}</button> : null}
-        {busy ? <button className={BUTTON} type="button" ref={stopButton} onClick={() => activity.current?.abort()}>
+          {...busyRefusal(heldAfterStop, () => void runRecipe(true, 1))}>{RUN_COPY.recipeTryOne}</button> : null}
+        {/* At the far end, never where Export and Run arrive: a late press on Stop must not start one. */}
+        {busy ? <button className={`${BUTTON} ml-auto`} type="button" ref={stopButton} onBlur={() => setStopFocused(false)} onFocus={() => setStopFocused(true)} onClick={() => activity.current?.abort()}>
           <X {...GLYPH} />{running ? RUN_COPY.recipeStop : RUN_COPY.recipeCancel}</button> : null}
       </div>
       {trial ? <div className="grid w-fit max-w-full gap-1 text-[12px]" data-run-trial="">
@@ -883,12 +889,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   };
 
   const roleExport = method && ready.length && !roleRunning ? <button className={roleFinished ? PRIMARY : BUTTON} type="button" key="export"
-    ref={roleFinished ? primaryButton : undefined} aria-disabled={busy || undefined}
-    onClick={() => { if (!busy) void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER); }}>
+    ref={roleFinished ? primaryButton : undefined} aria-disabled={busy || heldAfterStop || undefined}
+    onClick={() => { if (!busy && !heldAfterStop) void exportReady(rows, row => reproduceApprovedRoleOutput(method, row, read), EDITED_PHOTOS_FOLDER); }}>
     <Download {...GLYPH} />{COPY.exportReady}</button> : null;
   const roleRunButton = roleRunning ? null : <button className={roleFinished && ready.length ? BUTTON : PRIMARY} type="button" key="run"
     ref={roleFinished && ready.length ? undefined : primaryButton} disabled={busy || targets.length === 0}
-    onClick={() => void runRole(!roleResume)}>{roleResume ? COPY.continueRun(roleLeft) : roleFinished ? COPY.runAgain : COPY.run}</button>;
+    {...busyRefusal(heldAfterStop, () => void runRole(!roleResume))}>{roleResume ? COPY.continueRun(roleLeft) : roleFinished ? COPY.runAgain : COPY.run}</button>;
   return <section className="grid gap-2 rounded bg-panel p-3" aria-label={COPY.heading} onFocus={event => { lastFocus.current = event.target; }}>
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
@@ -1015,7 +1021,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           : <p className={SCOPE}>{!targets.length ? COPY.batchNone : selectedSet.size ? COPY.batchScopeSelected(targets.length) : COPY.batchScope(targets.length)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {roleFinished ? [roleExport, roleRunButton] : [roleRunButton, roleExport]}
-        {busy ? <button className={BUTTON} type="button" ref={stopButton} onClick={() => activity.current?.abort()}>
+        {/* At the far end, never where Export and Run arrive: a late press on Stop must not start one. */}
+        {busy ? <button className={`${BUTTON} ml-auto`} type="button" ref={stopButton} onBlur={() => setStopFocused(false)} onFocus={() => setStopFocused(true)} onClick={() => activity.current?.abort()}>
           <X {...GLYPH} />{roleRunning ? RUN_COPY.recipeStop : RUN_COPY.recipeCancel}</button> : null}
         {roleRunning ? null : <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>}
       </div>

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LifeBuoy } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { START_HELD_AFTER_STOP_MS } from '@/ui/primitives/startHeldAfterStop';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectSourceRecoveryBody } from './ProjectSourceRecoveryBody';
 import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
@@ -92,6 +93,29 @@ describe('ProjectSourceRecoveryBody', () => {
     expect(stop.className).not.toContain('bg-action');
     fireEvent.click(stop);
     expect(controller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no new read on a late press aimed at Stop', () => {
+    vi.useFakeTimers();
+    let view: SourceRecoveryView = { phase: 'running', rows: [row('a', 'running', true)], message: COPY.running, stopping: false };
+    let changed = () => {};
+    const controller = { getSnapshot: () => view, subscribe: (listener: () => void) => { changed = listener; return () => {}; },
+      toggle: vi.fn(), run: vi.fn(), review: vi.fn(), stop: vi.fn(), open: vi.fn(), dispose: vi.fn() };
+    render(<ProjectSourceRecoveryBody controller={controller as unknown as SourceRecoveryController} />);
+    const footer = screen.getByTestId('source-recovery-footer');
+    const stop = screen.getByRole('button', { name: COPY.stop });
+    expect(footer.firstElementChild).toBe(stop);
+    stop.focus();
+    act(() => { view = { ...view, phase: 'settled', rows: [row('a', 'confirmed')] }; changed(); });
+    const again = screen.getByRole('button', { name: COPY.review });
+    expect(footer.lastElementChild).toBe(again);
+    expect(document.activeElement).toBe(again);
+    fireEvent.click(again);
+    expect(controller.review).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(START_HELD_AFTER_STOP_MS); });
+    fireEvent.click(again);
+    expect(controller.review).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('shows the empty state inside a status region', () => {
