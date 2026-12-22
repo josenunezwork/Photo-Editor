@@ -7,6 +7,8 @@ import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hoo
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   RECOVERY_REVIEW_COPY as copy,
+  recoveryReviewNotes,
+  recoverySummaryParts,
   recoveryDismissalNote,
   RECOVERY_SELECTED_DELETE_COPY as deleteCopy,
   RECOVERY_RESTORE_BATCH_COPY as batchCopy,
@@ -31,6 +33,18 @@ interface RecoveryReviewDialogProps {
   onReviewDeletion: () => void;
   onLeaveDeletion: () => void;
   onConfirmDeletion: () => void;
+}
+
+/** One copy's facts, the same in the list, the restore progress and the Delete step: name, then age and size, then notes. */
+function CopyFacts({ summary, age, mayMissLatestEdits, newerThanSave }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'mayMissLatestEdits' | 'newerThanSave'>>) {
+  const { name, size } = recoverySummaryParts(summary);
+  return <>
+    <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
+    <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted">{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
+    {recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => (
+      <span className={'mt-0.5 block text-[11px] leading-4 ' + (note.warn ? 'text-warn' : 'text-secondary')} key={note.text}>{note.text}</span>
+    ))}
+  </>;
 }
 
 export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onReviewAllDeletion, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
@@ -91,8 +105,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             {deletion.rows.map((row) => <li className="flex items-start gap-3 rounded-floating bg-control-fill px-3 py-2" key={row.key}>
               {docTile}
               <div className="min-w-0">
-                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                <span className="mt-0.5 block text-[11px] tabular-nums text-muted">{copy.autosave(row.age)}</span>
+                <CopyFacts age={row.age} summary={row.summary} />
                 <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
               </div>
             </li>)}
@@ -124,8 +137,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
               {docTile}
               <div className="min-w-0">
-                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                <span className="mt-0.5 block text-[11px] tabular-nums text-muted">{copy.autosave(row.age)}</span>
+                <CopyFacts age={row.age} summary={row.summary} />
                 <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
               </div>
             </li>)}
@@ -149,8 +161,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     <>
                       {docTile}
                       <span className="min-w-0">
-                        <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                        <span className={'mt-0.5 block text-[11px] tabular-nums ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                        <CopyFacts age={row.age} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
                       </span>
                     </>
                   );

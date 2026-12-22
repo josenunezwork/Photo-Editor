@@ -87,13 +87,27 @@ export function recoveryReviewCount(count: number): string {
   return recoveryCopies(count);
 }
 
+/** The stored one-line summary as a name and its size, so a row can lead with the name. A name may itself hold ` · `. */
+export function recoverySummaryParts(summary: string): { name: string; size: string } {
+  const match = /^(.*) · (\d+ × \d+(?: · \d+ layers?)?)$/su.exec(summary);
+  return match ? { name: match[1]!, size: match[2]! } : { name: summary, size: '' };
+}
+
 const olderRecoveryCopy = 'This copy may be missing your latest edits.';
 
 /** A review row's note for a copy written after its document was last saved; the strip says the same. */
 const newerRecoveryRowCopy = 'Has edits made after your last save.';
 
+/** What sets a copy apart: a reason to restore it first, then a warning about what it may lack. */
+export function recoveryReviewNotes(mayMissLatestEdits = false, newerThanSave = false): { text: string; warn: boolean }[] {
+  return [
+    ...(newerThanSave ? [{ text: newerRecoveryRowCopy, warn: false }] : []),
+    ...(mayMissLatestEdits ? [{ text: olderRecoveryCopy, warn: true }] : []),
+  ];
+}
+
 export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, newerThanSave = false): string {
-  const notes = [newerThanSave ? newerRecoveryRowCopy : '', mayMissLatestEdits ? olderRecoveryCopy : ''].filter(Boolean);
+  const notes = recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => note.text);
   return 'Autosaved ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
 }
 
