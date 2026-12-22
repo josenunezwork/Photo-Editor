@@ -211,7 +211,7 @@ summary shows `x, y · w×h`. Expanded, it offers:
 - Centre buttons, a 3×3 canvas anchor pad and a 3×3 selection anchor pad, and alignment rows for
   canvas and selection.
 - A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
-  before you copy it — the same output as **Layer ▸ Specialist Tools ▸ Handoff ▸ Copy Layer Position CSS / HTML /
+  before you copy it — the same output as **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Position CSS / HTML /
   HTML and CSS** (Pro menu; Command Palette in Essentials).
 
 Disabled controls explain themselves on hover: *"Select a layer first"*, *"Select a raster or text

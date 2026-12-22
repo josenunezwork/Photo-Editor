@@ -3684,7 +3684,7 @@ export function MenuBar() {
                 ],
               },
               {
-                label: 'Handoff',
+                label: 'Copy as Code',
                 children: [
                   { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
                   {

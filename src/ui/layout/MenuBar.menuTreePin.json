@@ -951,12 +951,6 @@
             "opensDialog": true
           },
           {
-            "label": "New Group…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
             "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
@@ -1156,16 +1150,11 @@
             "label": "-"
           },
           {
-            "label": "Clipping & Scope",
-            "children": [
-              {
-                "label": "Create Clipping Mask",
-                "shortcut": "Ctrl+Alt+G",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.create-clipping-mask"
-              }
-            ]
+            "label": "Create Clipping Mask",
+            "shortcut": "Ctrl+Alt+G",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.create-clipping-mask"
           },
           {
             "label": "Transform",
@@ -1452,6 +1441,12 @@
           {
             "label": "Groups",
             "children": [
+              {
+                "label": "New Group…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
               {
                 "label": "Group Layer",
                 "disabled": true,
@@ -3797,12 +3792,6 @@
             "opensDialog": true
           },
           {
-            "label": "New Group…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
             "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
@@ -3988,6 +3977,14 @@
                 "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Stamp Visible",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
               }
             ]
           },
@@ -3999,24 +3996,14 @@
             "sideEffect": "destructive"
           },
           {
-            "label": "Stamp Visible",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
             "label": "-"
           },
           {
-            "label": "Clipping & Scope",
-            "children": [
-              {
-                "label": "Create Clipping Mask",
-                "shortcut": "Ctrl+Alt+G",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.create-clipping-mask"
-              }
-            ]
+            "label": "Create Clipping Mask",
+            "shortcut": "Ctrl+Alt+G",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.create-clipping-mask"
           },
           {
             "label": "Transform",
@@ -4428,7 +4415,7 @@
                 ]
               },
               {
-                "label": "Handoff",
+                "label": "Copy as Code",
                 "children": [
                   {
                     "label": "Copy Layer Stack Summary",
@@ -4494,6 +4481,12 @@
           {
             "label": "Groups",
             "children": [
+              {
+                "label": "New Group…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
               {
                 "label": "Group Layer",
                 "disabled": true,
@@ -6638,11 +6631,6 @@
             "opensDialog": true
           },
           {
-            "label": "New Group…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
             "label": "Layer via Copy",
             "shortcut": "Ctrl+J",
             "disabled": true,
@@ -6821,6 +6809,14 @@
                 "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Stamp Visible",
+                "disabled": true,
+                "disabledReason": "Show at least one layer first"
               }
             ]
           },
@@ -6832,24 +6828,14 @@
             "sideEffect": "destructive"
           },
           {
-            "label": "Stamp Visible",
-            "disabled": true,
-            "disabledReason": "Show at least one layer first"
-          },
-          {
             "label": "-"
           },
           {
-            "label": "Clipping & Scope",
-            "children": [
-              {
-                "label": "Create Clipping Mask",
-                "shortcut": "Ctrl+Alt+G",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.create-clipping-mask"
-              }
-            ]
+            "label": "Create Clipping Mask",
+            "shortcut": "Ctrl+Alt+G",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.create-clipping-mask"
           },
           {
             "label": "Transform",
@@ -7261,7 +7247,7 @@
                 ]
               },
               {
-                "label": "Handoff",
+                "label": "Copy as Code",
                 "children": [
                   {
                     "label": "Copy Layer Stack Summary",
@@ -7327,6 +7313,11 @@
           {
             "label": "Groups",
             "children": [
+              {
+                "label": "New Group…",
+                "disabled": false,
+                "opensDialog": true
+              },
               {
                 "label": "Group Layer",
                 "disabled": true,

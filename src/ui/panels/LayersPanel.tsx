@@ -443,33 +443,33 @@ function contextMenuItems(
       {
         action: 'adjustment-scope-backdrop',
         checked: layer.adjustmentScope === 'backdrop',
-        label: 'Scope: Backdrop',
+        label: 'Backdrop',
       },
       {
         action: 'adjustment-scope-group',
         disabled: !parentIsGroup,
         disabledReason: !parentIsGroup ? 'Move into a group first' : undefined,
         checked: layer.adjustmentScope === 'group',
-        label: 'Scope: Parent Group',
+        label: 'Parent Group',
       },
       {
         action: 'adjustment-scope-clipping-base',
         disabled: !canClip,
         disabledReason: !canClip ? 'Needs a raster or group below' : undefined,
         checked: layer.adjustmentScope === 'clipping-base',
-        label: 'Scope: Clipping Base',
+        label: 'Clipping Base',
       },
     ] : [{
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release Clip' : 'Clip to Layer Below',
+      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
       shortcut: SHORTCUTS.toggleClippingMask,
     }]),
     { label: '-' },
     { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group Layer', action: 'group', shortcut: SHORTCUTS.groupLayer },
     {
-      label: 'Ungroup',
+      label: 'Ungroup Layer',
       action: 'ungroup',
       disabled: layer.type !== 'group',
       disabledReason: layer.type !== 'group' ? 'Select a group layer first' : undefined,
@@ -501,7 +501,7 @@ function contextMenuItems(
     },
     { label: '-' },
     {
-      label: 'Rasterize Text',
+      label: 'Rasterize Text Layer',
       action: 'rasterize-text',
       disabled: !layer.text || layer.locked,
       disabledReason: !layer.text
@@ -681,7 +681,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Rotate 90° Left',
+      label: 'Rotate Layer 90° Left',
       action: 'rotate-layer-90-ccw',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
@@ -690,7 +690,7 @@ function contextMenuItems(
           : undefined),
     },
     {
-      label: 'Rotate 90° Right',
+      label: 'Rotate Layer 90° Right',
       action: 'rotate-layer-90-cw',
       disabled: layer.type !== 'raster' || layer.locked,
       disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
@@ -795,13 +795,13 @@ function contextMenuItems(
     },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
-      // Every neighbouring family in this menu already names the selection.
+      // The Labels submenu says what the row is, so one layer reads "Red"; several layers keep the count.
       // The tick is suppressed under a multi-selection on purpose: this
       // component is handed `selectedLayerCount` but not `selectedLayerIds`, so
       // "every selected layer already carries this label" cannot be computed
       // truthfully here, and a tick derived from the right-clicked row alone
       // would claim a state for five layers on the evidence of one.
-      label: (batchSelection ? 'Label ' + selectedLayerCountLabel + ': ' : 'Label: ') + option.label,
+      label: (batchSelection ? 'Label ' + selectedLayerCountLabel + ': ' : '') + option.label,
       // A checkable item, not a text tick; absent under a multi-selection (see above).
       ...(batchSelection ? {} : { checked: layer.colorLabel === option.value }),
       action: layerColorAction(option.value),
@@ -843,19 +843,19 @@ function contextMenuItems(
     { label: 'Show Mask Alone', action: 'mask-alone', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask },
     { label: 'Show Mask Overlay', action: 'mask-overlay', disabled: !layer.hasMask, disabledReason: MASK_COMMAND_COPY.noMask, shortcut: SHORTCUTS.peekBeforeEffects },
     {
-      label: layer.maskEnabled ? 'Disable Mask' : 'Enable Mask',
+      label: layer.maskEnabled ? 'Disable Layer Mask' : 'Enable Layer Mask',
       action: 'mask-toggle',
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
     {
-      label: 'Apply Mask',
+      label: 'Apply Layer Mask',
       action: 'mask-apply',
       disabled: maskApplyDisabledReason !== undefined,
       disabledReason: maskApplyDisabledReason,
     },
     {
-      label: 'Delete Mask',
+      label: 'Delete Layer Mask',
       action: 'mask-delete',
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
@@ -975,7 +975,7 @@ function contextMenuItems(
     ...common.slice(0, 5),
     { label: '-' },
     ...common.slice(5),
-    ...submenu('Clipping', clippingAndScope),
+    ...submenu('Adjustment Scope', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
     ...submenu('Align & Snap', alignAndSnap),

@@ -794,8 +794,8 @@ describe('LayersPanel document and row presentation', () => {
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Blue' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();
@@ -1256,7 +1256,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     const before = useEditorStore.getState();
     await openContextMenu(group.name);
     await openContextSubmenu('Groups');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup Layer' }));
     const review = useLayerUngroupReviewStore.getState().review;
     expect(review).toMatchObject({ groupId: group.id, phase: 'review' });
     expect(review?.origin?.panel.deref()?.contains(review.origin.filters.deref() ?? null)).toBe(true);
@@ -1276,7 +1276,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
     expect(selectedIds()).toEqual(new Set([group.id]));
     await openContextSubmenu('Groups');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup Layer' }));
     expect(useEditorStore.getState().history).toBe(history);
     act(() => confirmLayerUngroupReview());
     expect(useLayerUngroupReviewStore.getState().review?.phase).toBe('applied');
@@ -1503,7 +1503,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const before = useEditorStore.getState();
     await openContextMenu(neighbor.name);
     await openContextSubmenu('Text');
-    await user.click(screen.getByRole('menuitem', { name: 'Rasterize Text' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rasterize Text Layer' }));
 
     expect(hasInlineTextDraft.mock.calls).toEqual([[before.document?.id], [before.document?.id]]);
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -1878,7 +1878,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Layer Mask' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
@@ -1919,7 +1919,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Layer Mask' }));
     const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
     expect(copyMask).not.toHaveBeenCalled();
     expect(deleteMask).not.toHaveBeenCalled();
@@ -1941,7 +1941,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     expect(screen.getByRole('menuitem', { name: 'Reveal Selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
     // No mask yet: the mask-only commands are not listed at all, instead of 15 greyed rows.
-    for (const gone of ['Disable Mask', 'Apply Mask', 'Delete Mask', 'Invert Mask', 'Copy Mask']) {
+    for (const gone of ['Disable Layer Mask', 'Apply Layer Mask', 'Delete Layer Mask', 'Invert Mask', 'Copy Mask']) {
       expect(screen.queryByRole('menuitem', { name: new RegExp('^' + gone) })).toBeNull();
     }
     expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
@@ -1954,10 +1954,10 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
 
-    const apply = screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
+    const apply = screen.getByRole('menuitem', { name: 'Apply Layer Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
     expect(apply.getAttribute('aria-disabled')).toBe('true');
     // The store refuses every mask edit on a locked layer, so Delete gives the same reason.
-    expect(screen.getByRole('menuitem', { name: 'Delete Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete Layer Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {
@@ -2081,10 +2081,10 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
 
     await openContextMenu('Tone');
-    await openContextSubmenu('Clipping');
-    const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Scope: Backdrop' });
+    await openContextSubmenu('Adjustment Scope');
+    const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Backdrop' });
     expect(backdrop.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: /^Scope: Parent Group/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemcheckbox', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 

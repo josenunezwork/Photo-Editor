@@ -363,7 +363,7 @@ labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of
   eligible below, and the button is disabled.
 
 The same toggle is **Layer ▸ Create Clipping Mask** / **Release Clipping Mask**
-(**Cmd/Ctrl+Alt+G**), and **Clip to Layer Below** / **Release Clip** in a row's context menu.
+(**Cmd/Ctrl+Alt+G**), also in a row's context menu.
 
 Rules worth knowing:
 
@@ -407,8 +407,7 @@ What an adjustment layer *reaches* is its **scope**. When an adjustment layer is
 | **Clipping base** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
 
 The same three are **Layer ▸ Adjustment Scope ▸ Backdrop / Parent Group / Clipping Base**, and
-appear as `Scope: Backdrop`, `Scope: Parent Group`, `Scope: Clipping Base` in the row context menu
-with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
+the row context menu has the same **Adjustment Scope** submenu, with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
 "Move into a group first", "Needs a raster or group below", or "Current scope"; the **Layer** menu
 spells the same two out longer — "Move the adjustment into a group first" and "Place the adjustment
 above a raster layer or group first".
@@ -578,8 +577,7 @@ controls offer the same action without dragging, with keyboard-accessible destin
 
 ### Disabling, applying, deleting
 
-- **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
-  **Enable mask**).
+- **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask**, also in the row context menu.
 - **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
   the editable mask. It includes live inversion, feather, density and mask placement. It is available for raster layers only. A disabled mask’s stored coverage is
   still applied; enabled effects can look different when coverage becomes part of their source.
@@ -943,10 +941,10 @@ collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 
-The same is **Layer ▸ Specialist Tools ▸ Handoff ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
+The same is **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Stack Summary** (Pro menu; Command Palette in Essentials), or Cmd+K searches such as
 `layer stack handoff` or `copy layer hierarchy`.
 
-The **Specialist Tools ▸ Handoff** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
+The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's geometry as **Copy Layer Position CSS**,
 **Copy Layer Position HTML**, or **Copy Layer Position HTML and CSS**, and — for text layers —
 **Copy Text Content**, **Copy Text CSS**, **Copy Text HTML**, **Copy Text HTML and CSS**, and
 **Copy Text SVG**. All are also in the row context menu under **Handoff**.
@@ -957,9 +955,10 @@ Right-clicking a row opens the largest single surface for layer work. Opening it
 the action target. Its top level is:
 
 Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
-Show only this layer · Show all layers — then the submenus **Clipping**, **Transform**,
+Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
+adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
-**Handoff**, **Groups**, **Labels**, and **Masks**.
+**Copy as Code**, **Groups**, **Labels**, and **Masks**.
 
 Type-inapplicable entries are hidden rather than shown broken — a group row has no Transform or
 Selection submenu — and entries that are merely unavailable right now stay visible with their reason
@@ -1019,7 +1018,7 @@ row to switch back to pixels.
 and the tooltip says "enable the mask to affect compositing". Shift-click the mask thumbnail, or use
 **Layer ▸ Masks ▸ Enable Layer Mask**.
 
-**Apply Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
+**Apply Layer Mask is unavailable.** It bakes mask into pixels and therefore needs pixels: for a group or
 adjustment layer the reason reads "Select a raster layer with a mask first".
 
 **The blend-mode menu is disabled with several layers selected.** "Remove adjustment layers from the

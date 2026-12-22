@@ -1645,7 +1645,7 @@ describe('menu information architecture', () => {
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
-    expect(blocked).toHaveLength(22);
+    expect(blocked).toHaveLength(21);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
     expect(referencePicker()).toMatchObject({ disabled: false });
@@ -1735,12 +1735,12 @@ describe('menu information architecture', () => {
       'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
     expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 22 rows fit 1280×720 without scrolling.
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
     expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
     expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(22);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
-      'Text', 'Smart Object', 'Vector', 'Handoff',
+      'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);
     expect(layer.find(item => item.label === 'Visibility & Locking')?.children).toHaveLength(4);
     expect(capturedMenu('View').find(item => item.label === 'Guides')?.children).toHaveLength(4);
