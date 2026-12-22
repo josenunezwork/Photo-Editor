@@ -18,7 +18,7 @@ export const PROJECT_DETAIL_COPY = {
   showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
-  emptyDropBody: 'Add 3 or more photos and GIMPshop suggests a look: one background, size and framing for all of them. Your original files stay where they are.',
+  emptyDropBody: 'Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.',
   /** While files hover the page: which project the drop adds to. */
   dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */

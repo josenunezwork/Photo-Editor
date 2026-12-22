@@ -107,7 +107,23 @@ describe('Project header menus: one place to add photos', () => {
     await user.keyboard('{Escape}');
     const empty = document.querySelector('[data-project-documents-empty]')!;
     expect(empty.querySelector('[data-project-add-photos]')).not.toBeNull();
-    expect(empty.textContent).toContain('Add 3 or more photos and GIMPshop suggests a look: one background, size and framing for all of them. Your original files stay where they are.');
+    expect(empty.textContent).toContain('Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.');
+  });
+
+  it('in the empty box Add Photos… is the one solid button and Add Folder… is a borderless text button on the same row', () => {
+    vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
+    renderDetail(project('project-1', []));
+    const empty = document.querySelector('[data-project-documents-empty]')!;
+    const add = empty.querySelector('[data-project-add-photos]') as HTMLElement;
+    const folder = empty.querySelector('[data-project-ingest-add-folder]') as HTMLElement;
+    expect(add.className).toContain('bg-action');
+    expect(folder.className.split(/\s+/u)).toContain('underline');
+    expect(folder.className).not.toContain('bg-');
+    expect(folder.className).not.toContain('border');
+    expect(folder.querySelector('svg')).toBeNull();
+    expect(folder.parentElement).toBe(add.closest('div'));
+    expect(folder.parentElement?.className).toContain('gap-3');
+    expect(folder.getAttribute('aria-label')).toBe(PROJECT_DETAIL_COPY.addFolder);
   });
 
   it('choosing Add Photos… in Add opens the file picker once', async () => {
