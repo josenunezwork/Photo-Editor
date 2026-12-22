@@ -10473,7 +10473,7 @@ export function CanvasView() {
       state.assertDocumentTransitionIdle();
       state.applySelection(selection, mode, label);
     } catch {
-      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
       return false;
     }
     setCircleItRegion(null);
@@ -12208,7 +12208,7 @@ export function CanvasView() {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
                 } else {
-                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
                 }
                 return false;
               }
@@ -12238,7 +12238,7 @@ export function CanvasView() {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info'); return false; }
+            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error'); return false; }
             showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />
