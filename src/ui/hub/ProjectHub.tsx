@@ -1,3 +1,4 @@
+import { countText } from '@/lib/shell/copyFormat';
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
@@ -1109,7 +1110,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       }}
                       type="button"
                     >
-                      {label} <span className="numeric text-secondary">{total}</span>
+                      {label} <span className="numeric text-secondary">{countText(total)}</span>
                     </button>
                   ))}
                 </div>

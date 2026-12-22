@@ -1,3 +1,4 @@
+import { countText } from '@/lib/shell/copyFormat';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectHoldGlyphFamily } from '@/ui/projects/projectHoldGlyphs';
 
@@ -47,7 +48,7 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
 
 /** Copy for the project grid's pinned "need you" section and its per-reason group headers. */
 export const NEED_YOU_COPY = {
-  heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
+  heading: (count: number) => count === 1 ? '1 needs you' : `${countText(count)} need you`,
   /** The visible title of the panel of held photos, and the line beside it; the counted `heading` stays for screen readers. */
   title: 'Needs you',
   /** Left out when nothing is ready to keep; while a run holds the decisions, why they wait stands here instead. */

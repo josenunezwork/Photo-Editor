@@ -7,6 +7,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
+import { countText } from '@/lib/shell/copyFormat';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react';
@@ -1632,7 +1633,7 @@ export function ProjectMethodNeedCheckGroups({
                 summary?.scrollIntoView?.({ block: 'start' });
               }} type="button">
               <span>{group.title}</span>
-              <span className="numeric text-secondary">{group.rows.length}</span>
+              <span className="numeric text-secondary">{countText(group.rows.length)}</span>
             </button>)}
           </div> : null}
           <button aria-label={REVIEW_COPY.downloadAllCheckLists} className={`${GHOST} ml-auto shrink-0 gap-1.5`}
@@ -1803,7 +1804,7 @@ export function ProjectMethodNeedCheckGroups({
               role={group.kind === 'peer-busy' ? 'status' : undefined}>
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
               <span aria-hidden="true" className="min-w-0 truncate">{group.title}</span>
-              <span aria-hidden="true" className="numeric font-normal text-secondary">{group.rows.length}</span>
+              <span aria-hidden="true" className="numeric font-normal text-secondary">{countText(group.rows.length)}</span>
               <span className="sr-only">{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
             </summary>
             {bodyMounted ? <div className="grid gap-2 pt-1">

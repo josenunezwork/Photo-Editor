@@ -49,8 +49,13 @@ export function arrowText(before: string, after: string): string {
  * proof rots the first time someone changes the filter upstream.
  */
 export function countNoun(count: number, singular: string, plural: string = singular + 's'): string {
-  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-  return safeCount.toLocaleString('en-US') + ' ' + (safeCount === 1 ? singular : plural);
+  const text = countText(count);
+  return text + ' ' + (text === '1' ? singular : plural);
+}
+
+/** `'12,000'`: a count that stands without its noun ("300 of 12,000"), grouped and clamped as `countNoun` does. */
+export function countText(count: number): string {
+  return (Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0).toLocaleString('en-US');
 }
 
 /**

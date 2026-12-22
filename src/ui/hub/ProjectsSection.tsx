@@ -59,7 +59,7 @@ import {
   libraryLoadErrorCanRetry,
   type HubProjectRollupKind,
 } from './projectsSectionCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -1661,7 +1661,7 @@ export function ProjectsSection() {
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
                         <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
-                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
+                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{countText(count)}</span>
                       </button>
                     );
                   })}

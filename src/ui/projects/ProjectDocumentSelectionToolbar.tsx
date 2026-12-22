@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -44,7 +44,7 @@ const SELECTION_TOOLS_COPY = {
     return unmatched > 0 ? `${matchedPart} ${countNoun(unmatched, 'item')} not found.` : matchedPart;
   },
   listNotFoundHeading: (count: number) => `Not found (${count.toString()})`,
-  listNotFoundTruncated: (shown: number, total: number) => `Showing ${shown.toString()} of ${total.toString()}`,
+  listNotFoundTruncated: (shown: number, total: number) => `Showing ${countText(shown)} of ${countText(total)}`,
   listCancel: 'Cancel',
   listConfirm: (count: number) => count > 0 ? `Select ${countNoun(count, 'Photo', 'Photos')}` : 'Select Photos',
 } as const;

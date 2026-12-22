@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /**
  * The words of the left-alone line under the suggested look. The line only counts what the person chose: it never
@@ -16,12 +16,12 @@ export const LEFT_ALONE_COPY = {
     : `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} left alone.`,
   /** Narrows the grid to the photos left alone. */
   show: (count: number) => count === 1 ? 'Show It' : 'Show Them',
-  showing: (count: number) => `Showing the ${count} left alone.`,
+  showing: (count: number) => `Showing the ${countText(count)} left alone.`,
   /** Brings every photo left alone back under the look. Not named `use…`: the hooks lint reads such a call as a React hook. */
   lookOnThese: (count: number) => count === 1 ? 'Use the Look on This Too' : 'Use the Look on These Too',
   showAll: 'Show All',
   /** The short form beside the ready heading after a run. */
-  compact: (count: number) => `${count} left alone`,
+  compact: (count: number) => `${countText(count)} left alone`,
   compactShow: 'Show',
   /** A control's accessible name: its own label first (so speech input still finds it), then the count it acts on. */
   named: (label: string, count: number) => `${label} (${count})`,
