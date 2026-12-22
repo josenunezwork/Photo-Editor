@@ -3,7 +3,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { ACTIVITY_COPY } from './activity/activityCopy';
-import { ASK_COPY } from './askCopy';
+import { ASK_COPY, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
+import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 
 describe('Ask words', () => {
@@ -23,5 +25,14 @@ describe('Ask words', () => {
     expect(ASK_SET_REVIEW_COPY.retryLabel(2, 'Photo 2')).toBe('Try #2 Photo 2 again with the image engine');
     expect(ASK_SET_REVIEW_COPY.retryPrepLabel(2, 'Photo 2')).toBe('Try #2 Photo 2 again');
     expect(ASK_SET_REVIEW_COPY.noteStoppedDraft).toBe('Stopped before this draft was finished. Try again to finish it.');
+  });
+
+  it('spells labels the American way, while the request text and id that are sent stay as they were', () => {
+    const pop = ASK_SUBJECT_STARTERS.find(starter => starter.id === 'colour-pop');
+    expect(pop?.label).toBe('Color pop');
+    expect(pop?.text).toBe('Colour pop');
+    expect(ASK_REFINE_ROW_COPY.reasons.colour.label).toBe('Color');
+    expect(ASK_REFINE_ROW_COPY.reasons.colour.text).toMatch(/^The colour is not right/);
+    expect(ASK_DRAFT_PARTS_COPY.recoloured('the coat')).toBe('Recolored the coat');
   });
 });
