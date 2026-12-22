@@ -3001,7 +3001,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
     watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
-    watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
+    watched?.state === 'watching' && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
     ...rememberedBandLines,
     watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
       saving={lastKeep.saving} onRetry={recheckWatched} /> : null,
@@ -4059,7 +4059,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onForget={startForget} /></Suspense> : null,
           'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={<div className="min-h-7" />}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
           away: (watched && unattendedTick.on) || roomShown ? <div className="space-y-1 text-[11px] text-secondary" data-project-away-details="true">
-            {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{UNATTENDED_COPY.detailsOn(watched.name)}</span>
+            {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{watched.state === 'watching' ? UNATTENDED_COPY.detailsOn(watched.name) : UNATTENDED_COPY.detailsPaused(watched.name)}</span>
               <button type="button" className={RESULT_FULL_REVIEW_BUTTON} aria-disabled={unattendedTick.busy || undefined}
                 onClick={() => { if (!unattendedTick.busy) unattendedTick.onChange(false); }}>{UNATTENDED_COPY.turnOff}</button></p> : null}
             {roomShown ? roomLine : null}

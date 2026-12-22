@@ -1,7 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { FolderOpen, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   HOT_FOLDER_DEFAULT_OUTPUT,
@@ -22,7 +22,7 @@ import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
-import { IconButton, Select } from '@/ui/primitives';
+import { IconButton, Select, Tooltip } from '@/ui/primitives';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -71,14 +71,15 @@ const UI = {
   activityHeading: 'Photos',
   stateWatching: 'Watching',
   statePaused: 'Paused',
-  statQueued: 'In queue',
+  stateStopped: 'Stopped',
+  stateMissing: 'Missing',
+  statQueued: 'Not saved yet',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
-  subtitleWatching: (projectName: string, outputSubfolder: string) =>
+  subtitleActive: (projectName: string, outputSubfolder: string) =>
     `${projectName} · saves to ${outputSubfolder}`,
-  subtitlePaused: (projectName: string) => `${projectName} · paused`,
 } as const;
 
 function findEnabledLooksLauncher(): HTMLButtonElement | null {
@@ -161,8 +162,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       }).map(item => item.documentId));
       recordKeptFiles(stale.size === 0 ? project : { ...project, documents: project.documents.filter(ref => !stale.has(ref.id)) }, written);
     },
-    async runLook(documentIds) {
-      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+    async runLook(documentIds, watching) {
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
         import('@/lib/library/projectPhotoPrepStore'),
@@ -178,25 +179,40 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       if (!newIds) return 'not-turned-on';
       // The person already ran the look on all of them: nothing starts, and their kept files are still written.
       if (!candidates.some(id => newIds.has(id))) return 'started';
+      const identity = await watchedFolderIdentity(grantId);
       const gate = await unattendedStart({
-        project: projectKey(project), startedBy: 'watch-folder', identity: await watchedFolderIdentity(grantId),
+        project: projectKey(project), startedBy: 'watch-folder', identity,
         targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
       });
       if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
       const ids = gate.targets;
+      if (!watching()) return 'not-turned-on';
+      // Reading the photos can take minutes: a pause or an untick meanwhile stops it, and no run starts.
+      let halted = false;
+      const halt = () => {
+        halted = true;
+        const reading = projectMethodRunStart(projectId);
+        if (reading?.state === 'reading') reading.controller.abort();
+      };
       // On this device, drafts to review: the reason a run nobody started cannot send or pay.
       const outcome = await startProjectMethodRun(projectId, ids.length, async (progress, signal) => {
-        const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, progress, {
+        const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, (done) => { if (watching()) progress(done); else halt(); }, {
           browserOnly: true,
           reviewDrafts: true,
           ...(entry.markLearningDocumentIds?.length ? { markLearningDocumentIds: entry.markLearningDocumentIds } : {}),
           ...(entry.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
         }, signal, readValidPhotoPreps, ensureReadPermission);
+        if (!await readUnattended(projectKey(project), identity) || !watching()) halt();
         signal.throwIfAborted();
         const result = await submit(submission);
         if (result.status === 'conflict') throw new Error('conflict');
         return { jobId: result.job.id, unreadable };
       });
+      // The photos wait as they were; the page shows no failure for a run the person stopped themselves.
+      if (outcome && outcome.state !== 'submitted' && halted) {
+        consumeProjectMethodRunStart(projectId, outcome);
+        return 'not-turned-on';
+      }
       if (outcome?.state === 'submitted') {
         await bindUnattendedRun({
           project: projectKey(project), jobId: outcome.jobId, lookMethodId: methodId, lookContentDigest: entry.version.contentDigest,
@@ -248,7 +264,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting || a.asking !== b.asking) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -276,7 +292,8 @@ export function hotFolderAvailable(): boolean {
 /** Renders nothing unless the desktop shell offers folders. */
 export function HotFolderPanel({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
   const folders = getPlatformHost().folders;
-  return folders ? <HotFolderPanelBody folders={folders} opener={opener} project={project} /> : null;
+  // Keyed: the saved folder is read once per project, and one project's folder must never show on another.
+  return folders ? <HotFolderPanelBody folders={folders} key={project.id} opener={opener} project={project} /> : null;
 }
 
 function HotFolderPanelBody({ folders, project, opener }: {
@@ -349,6 +366,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
       return;
     }
     if (looks && looks.length > 0) {
+      // A remembered folder needs only the one click, so the focus is already on it.
+      if (saved && grant) { primaryActionRef.current?.focus(); return; }
       ((grant ? lookTriggerRef.current : chooseFolderButtonRef.current) ?? primaryActionRef.current)?.focus();
       return;
     }
@@ -358,7 +377,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
     }
     // While saved Looks are still loading, keep focus on the popover surface — never on ×.
     popoverContentRef.current?.focus();
-  }, [isActive, looks, grant]);
+  }, [isActive, looks, grant, saved]);
 
   // Once saved Looks finish loading, hand focus from the container to the primary field or button without stealing user focus.
   useEffect(() => {
@@ -423,7 +442,11 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
   // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
   const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
-  const folderGone = status.kind === 'paused' && status.reason === 'gone';
+  // Not found, or no longer readable (a lost permission arrives as a plain failure): picking it again may be the way back.
+  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'failed');
+  const stateLabel = status.kind === 'watching' ? UI.stateWatching
+    : status.kind === 'paused' && status.reason === 'gone' ? UI.stateMissing
+      : status.kind === 'paused' && status.reason !== undefined && status.reason !== 'person' ? UI.stateStopped : UI.statePaused;
 
   // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
   const chooseAgain = async () => {
@@ -435,24 +458,35 @@ function HotFolderPanelBody({ folders, project, opener }: {
     else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
   };
 
-  const subtitle = active && status.kind === 'watching'
-    ? UI.subtitleWatching(project.name, active.outputSubfolder)
-    : active && status.kind === 'paused'
-      ? UI.subtitlePaused(project.name)
-      : UI.subtitleSetup(project.name);
+  const subtitle = active && isActive ? UI.subtitleActive(project.name, active.outputSubfolder) : UI.subtitleSetup(project.name);
 
   const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
-  // Opened from ⋯, the header button shows only while a watch is on (watching or paused), with today's label.
-  const headerShown = !opener || status.kind !== 'off';
+  // Opened from ⋯, the header button shows once the project has a folder, and says what it is doing. A folder left over
+  // from before the app closed shows too: nothing watches it until the person starts it, and that must not be silent.
+  const headerShown = !opener || status.kind !== 'off' || saved !== null;
+
+  // A folder that could not be opened, or whose record could not be read, says nothing about its photos.
+  const countsUnknown = status.kind === 'paused' && status.queued + status.done + status.failed === 0
+    && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
+
+  const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
+  const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
 
   return (
     <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
       {headerShown ? <Popover.Trigger asChild>
-        <button aria-label={hotFolderLaunchLabel(status)} className={GHOST} type="button">
-          <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-          {hotFolderLaunchLabel(status)}
+        <button className={GHOST} data-watch-folder-open="" type="button">
+          <FolderOpen aria-hidden="true" className={`h-3.5 w-3.5 ${status.kind === 'watching' ? 'text-success' : status.kind === 'paused' ? 'text-warn' : ''}`} />
+          {hotFolderLaunchLabel(status, saved !== null)}
         </button>
       </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}
+      {/* One button for both, so focus stays on it. A folder that stopped on a problem needs the panel, not a switch. */}
+      {switchable ? <Tooltip content={switchLabel} side="bottom">
+        <IconButton label={switchLabel} size="sm"
+          onClick={() => { const folder = runningHotFolder(project.id); void (status.kind === 'watching' ? folder?.pause() : folder?.start()); }}>
+          {status.kind === 'watching' ? <Pause aria-hidden="true" className="h-3.5 w-3.5" /> : <Play aria-hidden="true" className="h-3.5 w-3.5" />}
+        </IconButton>
+      </Tooltip> : null}
       <Popover.Portal>
         <Popover.Content
           align="end"
@@ -506,7 +540,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${status.kind === 'paused' ? 'bg-warn-surface text-warn' : 'bg-success-surface text-success'}`}
                       >
-                        {status.kind === 'paused' ? UI.statePaused : UI.stateWatching}
+                        {stateLabel}
                       </span>
                     </div>
                     {status.kind === 'paused' ? (
@@ -519,7 +553,10 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ) : null}
                     {tick.on === false && status.waiting > 0 ? (
                       <p className="text-[12px] leading-5 text-primary">{UNATTENDED_COPY.waiting(status.waiting)}</p>
+                    ) : tick.on === false && status.kind === 'watching' ? (
+                      <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
+                    {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}
@@ -528,7 +565,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       onChange={tick.onChange}
                       variant="popover"
                     />
-                    {folderGone ? (
+                    {mayChooseAgain ? (
                       <div className="pt-0.5">
                         <button
                           className={INLINE_CONTROL_BUTTON_CLASS}
@@ -543,19 +580,21 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   </div>
                 </section>
 
-                <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
+                {countsUnknown ? null : <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
                   <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.activityHeading}</h3>
-                  <DialogStatRow
+                  {status.queued + status.done + status.failed === 0 ? (
+                    <p className="text-[12px] leading-5 text-muted">{COPY.noPhotosYet}</p>
+                  ) : <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
                       { label: UI.statQueued, value: String(status.queued) },
                       { label: UI.statSaved, value: String(status.done) },
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
-                  />
+                  />}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
                   <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
-                </section>
+                </section>}
 
                 {activeAlert ? (
                   <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
@@ -576,7 +615,17 @@ function HotFolderPanelBody({ folders, project, opener }: {
               )
             ) : (
               <>
-                <p className="text-[12px] leading-5 text-secondary">{COPY.intro}</p>
+                {saved && grant?.id === saved.grantId ? (
+                  <p className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
+                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    <span>{COPY.notWatched(saved.grantName)}</span>
+                  </p>
+                ) : (
+                  <div className="space-y-1 text-[12px] leading-5 text-secondary">
+                    <p>{COPY.intro}</p>
+                    <p>{COPY.whileOpen}</p>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{UI.folderHeading}</span>
