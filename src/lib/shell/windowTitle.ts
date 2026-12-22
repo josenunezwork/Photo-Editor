@@ -22,9 +22,9 @@ export interface WindowTitleInput {
 
 /**
  * The browser tab's title names what is on screen: the project (or the hub) while the hub is open, otherwise the
- * active photo with `*` for unsaved changes. The hub reads first so a photo left open behind it never names the tab.
+ * active photo with a leading dot for unsaved changes: a narrow browser tab cuts the end of a title, never its start. The hub reads first so a photo left open behind it never names the tab.
  */
 export function windowTitle({ hubOpen, hubProjectName, hubSection = 'projects', photoTitle, dirty }: WindowTitleInput): string {
   if (hubOpen) return `${(hubSection === 'projects' && hubProjectName) || WINDOW_TITLE_HUB_SECTION[hubSection]} — ${APP_NAME}`;
-  return photoTitle !== null ? `${photoTitle}${dirty ? '*' : ''} — ${APP_NAME}` : APP_NAME;
+  return photoTitle !== null ? `${dirty ? '• ' : ''}${photoTitle} — ${APP_NAME}` : APP_NAME;
 }
