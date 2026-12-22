@@ -140,7 +140,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';

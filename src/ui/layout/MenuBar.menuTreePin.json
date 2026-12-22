@@ -57,6 +57,15 @@
             "humanOnly": true
           },
           {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2838,6 +2847,15 @@
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true
@@ -5751,6 +5769,14 @@
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Document Info…",
+            "disabled": false,
+            "commandId": "editor.file.document-info",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true

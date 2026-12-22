@@ -214,7 +214,7 @@ describe('storedRunReason', () => {
   });
 
   it('withholds saved text that names a folder on this computer, and shows any other text exactly', () => {
-    for (const text of ['ENOENT /Users/ana/shoes/a.png', 'open "/home/ana/a.png"', 'file:///x/a.js', 'C:\\Users\\ana\\a.png', '~/shop/a.png', '/Volumes/Shop/a.png'])
+    for (const text of ['ENOENT /Users/alice/shoes/a.png', 'open "/home/ana/a.png"', 'file:///x/a.js', 'C:\\Users\\ana\\a.png', '~/shop/a.png', '/Volumes/Shop/a.png'])
       expect(storedTextForDetails(text)).toBe(STORED_TEXT_WITHHELD);
     for (const text of ['EPIPE 32', 'Failed to fetch https://example.com/model.onnx', 'Project: Cups (p1)\nCompleted: 2026-12-22T10:00:00.000Z', 'at 1/2 and/or 3:4'])
       expect(storedTextForDetails(text)).toBe(text);

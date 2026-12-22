@@ -45,9 +45,12 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   /** Ends an export. A run going over photos is stopped: the photos it finished stay. */
   recipeCancel: 'Cancel',
   recipeStop: 'Stop',
-  /** Both are true because the run and its rows live only in the open window. */
+  /**
+   * Both are true because the run and its rows live only in the open window. "No photo", not "nothing": a method and
+   * its review list are kept once the person saves them.
+   */
   whileRunning: 'Closing this window stops the run.',
-  afterRun: 'Nothing is saved until you export. Closing this window clears these results.',
+  afterRun: 'No photo is saved until you export. Closing this window clears these results.',
   /** After a stop: runs only the photos that have no result yet; the finished ones stay. */
   recipeContinue: (left: number) => `Continue (${left} left)`,
   /** Under More after a stop: clears the results and runs every photo again. */

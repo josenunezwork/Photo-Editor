@@ -53,6 +53,15 @@ import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan
 import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Props and drag payloads — What the project page passes in, and the photo id a drag carries.
+//   2. Product tiles           — One photo's tile, redrawn only when its own inputs change.
+//   3. Product grid            — Windowed product groups, keyboard and pointer moves, naming and Undo.
+// Search for "── N." to jump. Readers that parse this file as text: productFamilyCopy.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Props and drag payloads ───────────────────────────────────────────────
+
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
@@ -136,6 +145,8 @@ function readDraggedPhotoId(event: DragEvent, expectedProjectId: string): string
   }
 }
 
+// ── 2. Product tiles ─────────────────────────────────────────────────────────
+
 /** Everything one tile is drawn from. */
 interface FamilyTile {
   readonly photo: LibraryDocumentRef;
@@ -163,6 +174,8 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
 }) {
   return draw.current(tile);
 });
+
+// ── 3. Product grid ──────────────────────────────────────────────────────────
 
 export function ProjectProductFamiliesGrid({
   projectId,

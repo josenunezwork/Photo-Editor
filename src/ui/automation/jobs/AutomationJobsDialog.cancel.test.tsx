@@ -150,7 +150,7 @@ it('does not give a stored exception as the reason a run failed, and keeps it cl
 });
 
 it('keeps a stored exception that names a personal folder off screen, Details included', async () => {
-  useAutomationJobsStore.setState({ jobs: [batch('failed', 'ENOENT /Users/ana/private-shop/a.png')] });
+  useAutomationJobsStore.setState({ jobs: [batch('failed', 'ENOENT /Users/alice/private-shop/a.png')] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   await screen.findByText(ACTIVITY_COPY.more);
   expect(document.body.textContent).not.toContain('private-shop');
