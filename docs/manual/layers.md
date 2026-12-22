@@ -210,11 +210,11 @@ adjustment-scope changes appear before creation. Mixed-parent or separated roots
 appearance when grouped. **Create Group** makes the named group in one History step and replaces
 the form with a compact success message and **Close** button (refused or uncertain outcomes remain
 available for review); **Cancel** leaves the stack as it was. Existing immediate grouping commands
-and shortcuts remain available. If filters hide the structure, use **Clear Filters to Organize**
+and shortcuts remain available. If filters hide the structure, clear them
 before reviewing it. A changed selection or document requires a fresh review.
 
 - **New layer** (plus icon) — adds an empty raster layer immediately.
-- **Group Options** (folder-plus icon): **New Empty Group** or **Group Selection…**.
+- **New group** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
 - **Duplicate layer** (copy icon).
 - **Delete layer** (trash icon) — always asks for confirmation.
