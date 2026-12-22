@@ -26,6 +26,8 @@ import {
   isSelectionTool,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
+  resolvePolygonAngleLock,
+  snapPointToAngle,
   selectionCursorClass,
   stepMarqueeDrag,
   type LassoGestureState,
@@ -2487,6 +2489,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     mode: LassoTraceMode;
     vertices: readonly PointShape[] | null;
   } | null>(null);
+  /** Where the pointer really is while Shift holds the Polygon Lasso preview on a 45° line. */
+  const polygonPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
@@ -2512,9 +2516,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [activeTool]);
 
+  /** The next Polygon Lasso corner: Shift snaps it to 45°, except on the first corner's close target. */
+  const polygonCorner = useCallback((points: readonly PointShape[], pointer: LocalPoint, shiftKey: boolean): LocalPoint => {
+    const last = points[points.length - 1];
+    const snaps = resolvePolygonAngleLock(lassoGestureRef.current, shiftKey);
+    if (!last || !snaps || (points.length >= 3 && lassoStartVertexClose(points[0], pointer, viewport.zoom))) return pointer;
+    return snapPointToAngle(last, pointer);
+  }, [viewport.zoom]);
+
   useEffect(() => {
     const refreshMarqueeForModifiers = (shiftKey: boolean, altKey: boolean) => {
       const live = interactionRef.current;
+      if (live?.type === 'lasso' && live.mode === 'polygon' && polygonPointerRef.current) {
+        live.preview = polygonCorner(live.points, polygonPointerRef.current, shiftKey);
+        if (brushCursorRef.current) brushCursorRef.current = { ...brushCursorRef.current };
+        return;
+      }
       if (live?.type !== 'marquee' || live.drag?.kind !== 'draw') {
         return;
       }
@@ -2561,7 +2578,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, polygonCorner, toolOptions.marqueeAspectRatio]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -5555,6 +5572,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lassoGestureRef.current = null;
     lassoTracePressRef.current = null;
     lassoTraceClickRef.current = null;
+    polygonPointerRef.current = null;
     interactionRef.current = null;
     setInteraction(null);
   }, [interactionRef, setInteraction]);
@@ -5569,11 +5587,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
-    const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
-      lassoGestureRef.current,
-      modifierKeysRef.current,
-      toolOptions.selectionMode,
-    ), Boolean(currentDocument?.selection?.bounds));
+    const combineMode = combineModeWithSelection(
+      lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode,
+      Boolean(currentDocument?.selection?.bounds),
+    );
     finishLassoTrace();
     if (!currentDocument || points.length < 3) return;
 
@@ -5611,11 +5628,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           height: currentDocument.height,
           antialias: true,
         });
-        const combineMode = combineModeWithSelection(effectiveLassoCombineMode(
-          lassoGestureRef.current,
-          modifierKeysRef.current,
-          toolOptions.selectionMode,
-        ), Boolean(currentDocument.selection?.bounds));
+        const combineMode = combineModeWithSelection(
+          lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode,
+          Boolean(currentDocument.selection?.bounds),
+        );
         if (selection.bounds) {
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
@@ -5672,8 +5688,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
         return;
       }
-      const points = [...(polygonDraft?.points ?? []), point];
-      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
+      const corner = polygonCorner(polygonDraft?.points ?? [], point, press.modifiers.shiftKey);
+      const points = [...(polygonDraft?.points ?? []), corner];
+      polygonPointerRef.current = point;
+      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: corner });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
       return;
     }
@@ -8170,7 +8188,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (liveInteraction?.type === 'lasso') {
       if (liveInteraction.mode === 'polygon') {
-        liveInteraction.preview = docPoint;
+        polygonPointerRef.current = docPoint;
+        liveInteraction.preview = polygonCorner(liveInteraction.points, docPoint, event.shiftKey);
         event.preventDefault();
         return;
       }

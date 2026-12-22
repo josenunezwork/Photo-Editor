@@ -100,8 +100,8 @@ The **Freehand / Polygon / Circle** toggle chooses the mode.
 
 - **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
 - **Polygon**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
-  the canvas also closes it once at least three points exist. **Esc** abandons the in-progress
-  polygon.
+  the canvas also closes it once at least three points exist. Hold **Shift** to snap the next edge to 45°.
+  **Backspace** removes the last corner; **Esc** abandons the in-progress polygon.
 - **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
   it becomes a selection.
 
@@ -192,7 +192,8 @@ The same four modes appear, with fuller labels, in three other places:
   Layer Bounds from Selection", and so on).
 
 The mode stays where you leave it until you change it. With a selection already on the photo, holding
-**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click.
+**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click. The mode is set
+by the first click of a Polygon or Magnetic Lasso trace; keys pressed later in the trace do not change it.
 
 ## Feather and antialiasing
 

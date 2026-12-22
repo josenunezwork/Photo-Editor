@@ -4,6 +4,9 @@ import {
   beginMarqueeSelectionGesture,
   combineModeWithSelection,
   effectiveLassoCombineMode,
+  resolvePolygonAngleLock,
+  selectionGestureCombineMode,
+  snapPointToAngle,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
   selectionBoundsFromPoints,
@@ -169,6 +172,30 @@ describe('selectionInteraction', () => {
         spacePressed: false, interactionType: null,
       }), activeTool).toBe('cursor-crosshair');
     }
+  });
+
+  it('keeps the mode of the first click through a Polygon or Magnetic Lasso trace, where Shift snaps to 45°', () => {
+    const plain = beginLassoSelectionGesture(null, false, false, 'replace', true);
+    const view = {
+      defaultMode: 'replace', hasActiveSelection: true, shiftKey: true, altKey: false, spacePressed: false, lassoGesture: plain,
+    } as const;
+    expect(selectionGestureCombineMode({ ...view, activeTool: 'lasso', interactionType: 'lasso', lassoMode: 'polygon' })).toBe('replace');
+    expect(selectionGestureCombineMode({ ...view, activeTool: 'magneticLasso', interactionType: 'magneticLasso' })).toBe('replace');
+    expect(selectionCursorClass({ ...view, activeTool: 'lasso', interactionType: 'lasso', lassoMode: 'polygon' })).toBe('cursor-select-constrain');
+
+    const added = beginLassoSelectionGesture(null, true, false, 'replace', true);
+    expect(resolvePolygonAngleLock(added, true)).toBe(false);
+    expect(resolvePolygonAngleLock(added, false)).toBe(false);
+    expect(resolvePolygonAngleLock(added, true)).toBe(true);
+    expect(added.latchedMode).toBe('add');
+  });
+
+  it('snaps a point to the nearest 45° line through the last corner', () => {
+    expect(snapPointToAngle({ x: 10, y: 10 }, { x: 50, y: 14 })).toEqual({ x: 50, y: 10 });
+    const diagonal = snapPointToAngle({ x: 0, y: 0 }, { x: 40, y: 30 });
+    expect(diagonal.x).toBeCloseTo(35);
+    expect(diagonal.y).toBeCloseTo(35);
+    expect(snapPointToAngle({ x: 5, y: 5 }, { x: 5, y: 5 })).toEqual({ x: 5, y: 5 });
   });
 
   it('computes live bounding boxes for lasso point traces', () => {

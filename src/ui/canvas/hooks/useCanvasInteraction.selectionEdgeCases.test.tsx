@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -142,8 +143,8 @@ function pointerEvent(
   });
 }
 
-function clickCanvas(canvas: HTMLElement, point: LocalPoint, detail = 1) {
-  pointerEvent(canvas, 'pointerdown', point);
+function clickCanvas(canvas: HTMLElement, point: LocalPoint, detail = 1, modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {}) {
+  pointerEvent(canvas, 'pointerdown', point, modifiers);
   pointerEvent(canvas, 'pointerup', point);
   act(() => {
     fireEvent.click(canvas, { detail, clientX: point.x, clientY: point.y });
@@ -235,6 +236,25 @@ describe('Drawing with nothing selected', () => {
     pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
     pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
     expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+  });
+});
+
+describe('Polygon Lasso keys', () => {
+  function polygon() {
+    const { canvas } = mountEditor('lasso');
+    act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon' }));
+    return canvas;
+  }
+  const enter = () => act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+
+  it('Shift snaps a corner to 45° and does not turn the trace into Add', () => {
+    const canvas = polygon();
+    act(() => useEditorStore.getState().applySelection(rasterizeRectangle({ x: 150, y: 100, w: 20, h: 20 }, { width: 200, height: 150 }), 'replace'));
+    clickCanvas(canvas, { x: 10, y: 10 });
+    clickCanvas(canvas, { x: 60, y: 14 }, 1, { shiftKey: true });
+    clickCanvas(canvas, { x: 60, y: 50 });
+    enter();
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 50, h: 40 });
   });
 });
 
