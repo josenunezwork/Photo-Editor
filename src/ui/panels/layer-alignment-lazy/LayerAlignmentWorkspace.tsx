@@ -8,6 +8,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
   type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
@@ -32,7 +33,7 @@ export interface LayerAlignmentWorkspaceProps {
 }
 const STRIP_MAX = 6;
 const TARGET_ICON = { canvas: Frame, selection: BoxSelect } as const;
-const CARD = 'focus-ring-within flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-floating border border-transparent bg-control-fill px-2 py-2.5 text-[12px] text-secondary transition-colors duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:checked]:text-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const CARD = CHOICE_CARD_LABEL + ' flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-floating px-2 py-2.5 text-[12px] text-secondary has-[:checked]:text-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** A 40 x 28 diagram: two boxes of different sizes moved to the chosen edge or centre of the frame. */
 function AlignDiagram({ kind }: { kind: LayerAlignKind }) {

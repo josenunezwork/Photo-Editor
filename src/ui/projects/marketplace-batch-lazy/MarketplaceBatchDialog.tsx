@@ -1,3 +1,4 @@
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
@@ -32,8 +33,8 @@ const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = BUTTON_SECONDARY_LARGE;
 const quietIcon = 'btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro focus-ring-has ' +
-  (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
+const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left ' +
+  (unavailable && !selected ? 'focus-ring-has cursor-default bg-control-fill text-muted' : choiceCardLabel(selected));
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
 const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
 const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;

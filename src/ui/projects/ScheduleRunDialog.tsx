@@ -534,7 +534,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
-                    className="h-8 w-full px-2.5 text-[13px]"
+                    className="h-8 w-full text-[13px]"
                     label={COPY.look}
                     onChange={(next) => { setMethodId(next); setMessage(null); }}
                     options={[...looks]}

@@ -2,6 +2,7 @@ import { useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode 
 
 import { ArrowRight, Check, ChevronRight, Circle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { choiceCard } from './choiceCard';
 import { Spot, type SpotName, type SpotSize } from './Spot';
 
 /*
@@ -131,11 +132,7 @@ export function DialogChoiceCards<T extends string>({
               aria-checked={selected}
               aria-disabled={choice.disabled || undefined}
               className={
-                'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' +
-                'transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
-                (selected
-                  ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                  : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]') +
+                'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(selected) +
                 (choice.disabled ? ' cursor-not-allowed opacity-40 active:scale-100' : '')
               }
               key={choice.value}

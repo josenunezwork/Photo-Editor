@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { PaintBucket } from '@/ui/icons/toolIcons';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { choiceCard } from '@/ui/primitives/choiceCard';
 import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -173,11 +174,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
                 <button
                   aria-checked={selected}
                   className={
-                    'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' +
-                    'transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
-                    (selected
-                      ? 'bg-accent-surface-strong'
-                      : 'bg-control-fill hover:bg-control-fill-hover')
+                    'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(selected)
                   }
                   key={choice.value}
                   onClick={() => {

@@ -481,6 +481,28 @@
     animation: check-draw var(--motion-base) var(--ease-out);
   }
 
+  /*
+   * A check on a photo is two lines, as every mark over a photo is: a white box in a dark casing over a dark veil, so it
+   * shows on a white backdrop, a black one and a busy one, in both appearances. The row's own hover tint would smudge the
+   * photo, so the box answers instead.
+   */
+  .on-photo-check > label:hover {
+    background-color: transparent;
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(0, 0, 0, 0.28);
+    box-shadow: inset 0 0 0 1.5px #fff, 0 0 0 1px rgba(0, 0, 0, 0.5);
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
+    box-shadow: 0 0 0 1px var(--canvas-ink-casing);
+  }
+
   /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */
   :where(input[type='checkbox'][role='switch']) {
     display: inline-flex;
@@ -1020,6 +1042,16 @@
     :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
       outline: 1px solid var(--border-control);
       outline-offset: -1px;
+    }
+
+    /* A Select stands beside those fields, so it is outlined with them. */
+    :root [role='combobox'].bg-button-fill:not(:focus-visible, [aria-invalid='true']) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
+    }
+
+    /* A choice card and a removable chip are told from the surface by fill alone. A chosen card keeps its ink edge. */
+    :root :is(.choice-card.bg-control-fill:not(:has(:checked)), .peer:not(:checked) ~ .choice-card, .chip-removable) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
     }
 
     :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .bg-panel, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),

@@ -77,6 +77,13 @@ export const BUTTON_CHIP = `${CHIP} ${BUTTON_FILL.secondary}`;
 export const BUTTON_CHIP_GHOST = `${CHIP} ${BUTTON_FILL.ghost}`;
 /** A filter chip: no fill until it is on. */
 export const BUTTON_CHIP_TOGGLE = `${BUTTON_CHIP_GHOST} ${ON}`;
+/**
+ * A chip a person saved, so it can be removed: one pill of the same fill and height, holding the chip's action and a
+ * small ×. The two parts are bare; the pill lifts under the pointer as a whole.
+ */
+export const CHIP_REMOVABLE = 'chip-removable inline-flex h-6 shrink-0 items-center rounded-full bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
+export const CHIP_REMOVABLE_ACTION = 'btn btn-ghost focus-ring mo-press h-full whitespace-nowrap rounded-full pl-2.5 pr-1';
+export const CHIP_REMOVABLE_REMOVE = 'btn btn-ghost focus-ring mo-press grid h-full w-6 place-items-center rounded-full text-secondary transition-colors duration-150 ease-pro hover:text-ai-error-raised [@media(pointer:coarse)]:w-11';
 
 /**
  * One choice of a few, side by side: `SEGMENT_TRACK` holds `BUTTON_SEGMENT`s. The chosen one is raised on `--segment-thumb`;

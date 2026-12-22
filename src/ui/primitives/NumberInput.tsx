@@ -62,7 +62,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 // The enabled face is kept apart from the shape: Tailwind orders classes by name, not by use, so a disabled fill named
 // beside an enabled one could lose to it.
 const SHAPE_CLASS = {
-  field: 'h-7 w-full min-w-0 rounded px-2',
+  // The bottom padding puts the figure, and the name beside it, on the baseline of the labels and buttons in the row.
+  field: 'h-7 w-full min-w-0 rounded px-2 pb-0.5',
   inline: 'h-6 w-[7ch] min-w-[4.5ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1.5',
 } as const;
 const FACE_CLASS = {

@@ -4367,7 +4367,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={ingestBusy || undefined}
                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
-                  className={TEXT_LINK}
+                  className={SECONDARY}
                   data-project-ingest-add-folder="true"
                   onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
                   type="button"
@@ -4381,7 +4381,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={ingestBusy || undefined}
                   aria-label={refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-                  className={TEXT_LINK}
+                  className={SECONDARY}
                   data-project-import-photos="true"
                   onClick={(event) => { if (!ingestBusy) void handleImportFromPhotos(event.nativeEvent); }}
                   type="button"

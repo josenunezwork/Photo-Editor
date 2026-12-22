@@ -403,7 +403,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
       {noLooksToPick ? <p className="text-[13px] text-primary" id={noLooksId} role="status">{COPY.noLooks}</p> : <Select
-        className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
+        className="h-auto min-h-8 w-full bg-control-fill text-[13px] hover:bg-control-fill-hover"
         describedBy={error?.field === 'look' ? errorId : undefined}
         disabled={busy || (looks === null && !form.editing)}
         invalid={error?.field === 'look'}

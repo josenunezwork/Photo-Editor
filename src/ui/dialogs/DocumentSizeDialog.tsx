@@ -10,6 +10,7 @@ import {
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
+import { choiceCard } from '@/ui/primitives/choiceCard';
 import { Dialog, DraftNumberInput, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -162,12 +163,7 @@ export function DocumentSizeDialog({
               return (
                 <button
                   aria-pressed={active}
-                  className={[
-                    'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]',
-                    active
-                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
-                  ].join(' ')}
+                  className={'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(active)}
                   key={preset.label}
                   onClick={() => applySize(preset)}
                   type="button"
