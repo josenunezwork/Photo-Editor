@@ -634,13 +634,20 @@ Controls:
 
 - **Fill** and **Stroke** on/off buttons, each reading `On` or `Off`.
 - **Fill color** and **Stroke color** swatches, showing the hex value.
-- **Gradient** on/off, a **Gradient kind** menu (Linear or Radial), **Gradient start** and
-  **Gradient end** swatches, and an **Angle** field (0–359, linear only).
+- **Gradient** on/off while the fill is on. Turning it on adds a **Gradient kind** menu (Linear
+  or Radial), **Gradient start** and **Gradient end** swatches, and an **Angle** field (0–359,
+  linear only).
+
+With the stroke on:
+
 - **Width** — stroke width, 0–512.
-- **Stroke align** (Center, Inside, Outside), **Stroke cap** (Round, Butt, Square), and
-  **Stroke join** (Round, Miter, Bevel).
+- **Align** (Center, Inside, Outside), **Cap** (Round, Butt, Square), and **Join** (Round,
+  Miter, Bevel).
 - **Dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
-- **Vector path to selection** and **Rasterize vector layer** buttons.
+
+Always:
+
+- **To selection** and **Rasterize** buttons.
 
 Turning **Gradient** on seeds a two-stop ramp from the fill colour fading to black; both ends
 are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
@@ -656,7 +663,7 @@ silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
 reads the first entry and writes an even on/off pair. A richer pattern that arrived through
-interchange survives untouched until you edit that field.
+interchange survives untouched until you edit that field, and the panel says so.
 
 Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:
 the store validates vector content all-or-nothing and silently does nothing on a value it

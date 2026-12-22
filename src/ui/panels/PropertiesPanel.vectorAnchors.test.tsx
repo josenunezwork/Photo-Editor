@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
+import { VECTOR_STYLE_COPY } from './properties/vectorSectionCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -282,6 +283,37 @@ describe('Inspector vector gradient and stroke properties', () => {
     const gradient = primaryShape()?.fill.gradient;
 
     expect(gradient?.kind === 'linear' ? gradient.angleDeg : null).toBe(135);
+  });
+
+  it('shows gradient controls only for a painted fill and stroke details only for a painted stroke', () => {
+    renderInspectorWithShapeLayer();
+    expect(screen.queryByLabelText('Gradient kind')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+    expect(screen.getByLabelText('Gradient kind')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill enabled' }));
+    expect(screen.queryByLabelText('Gradient kind')).toBeNull();
+    // Hidden, not lost: turning the fill back on finds the same gradient.
+    expect(primaryShape()?.fill.gradient).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stroke enabled' }));
+    expect(screen.queryByRole('spinbutton', { name: 'Stroke width' })).toBeNull();
+    expect(screen.queryByLabelText('Stroke cap')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stroke color' })).toBeTruthy();
+    expect(primaryShape()?.stroke.width).toBe(2);
+  });
+
+  it('warns that Dash replaces a pattern only when the stroke has one it cannot show', () => {
+    renderInspectorWithShapeLayer();
+    expect(screen.queryByText(VECTOR_STYLE_COPY.dashScope)).toBeNull();
+
+    const layer = activeVectorLayer();
+    const only = primaryShape();
+    if (!layer || !only) throw new Error('Expected a shape');
+    act(() => useEditorStore.getState().updateVectorContent(layer.id, {
+      shapes: [{ ...only, stroke: { ...only.stroke, dash: { pattern: [8, 2], offset: 0 } } }],
+    }, 'Custom dash'));
+    expect(screen.getByText(VECTOR_STYLE_COPY.dashScope)).toBeTruthy();
   });
 
   it('hides the angle field for a gradient that has no angle', () => {
