@@ -34,7 +34,7 @@ export interface HubPhotoEntryProps {
   onImportFolderAsProject?: () => void;
   /** When given, the sample row has a project tile; it runs before the sample project is requested. */
   onSampleProject?: () => void;
-  /** The person's own recent files. They take the sample row's place, and the samples move into More. */
+  /** The person's own recent files, or their projects when no file is recent. They take the sample row's place, and the samples move into More. */
   recent?: ReactNode;
   /** When given, More holds "Open Sample Document". */
   onCreateSample?: () => void;
@@ -63,7 +63,7 @@ function MoreGroup({ title, children, after }: { title: string; children: ReactN
 
 /**
  * Start's one door: a drop target with Choose…, one row to try a sample (one photo, one project),
- * and everything else under More. Someone with recent files sees those in the sample row's place.
+ * and everything else under More. Someone with recent files or projects sees those in the sample row's place.
  */
 export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, onImportFolderAsProject, onSampleProject, onCreateSample, recent, moreOpen, onMoreOpenChange, moreGroups, prominent = true }: HubPhotoEntryProps) {
   const paste = emptyCanvasActionMeta('paste');

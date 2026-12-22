@@ -3,12 +3,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import type { LibraryProject } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 import { FIRST_RUN_COPY } from './firstRunCopy';
+import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from './hubSampleProductSpecs';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
@@ -78,4 +80,42 @@ it('offers Show All only past three files, and hands focus to the Recents rail i
   fireEvent.click(all);
   expect(useLibraryStore.getState().hubSection).toBe('recents');
   expect(document.activeElement).toBe(document.querySelector('[data-hub-nav="recents"]'));
+});
+
+const project = (id: string, change: Partial<LibraryProject> = {}): LibraryProject => ({ id, name: id, createdAt: 1, updatedAt: 1,
+  documents: [{ id: `${id}-1`, title: 'One.jpg', addedAt: 1, source: { kind: 'handle' } }], ...change } as unknown as LibraryProject);
+const projectRow = () => document.querySelector<HTMLElement>('[data-start-project-row="true"]');
+const projectIds = () => [...projectRow()!.querySelectorAll<HTMLElement>('[data-start-project]')].map((card) => card.dataset.startProject);
+
+it('shows the three projects last worked in when no file is recent, and opens one on click', () => {
+  useLibraryStore.setState({ projects: [project('old', { updatedAt: 2 }), project('edited', { updatedAt: 40 }), project('opened', { updatedAt: 3, lastOpenedAt: 50 }),
+    project('third', { updatedAt: 30 }), project('archived', { updatedAt: 90, archivedAt: 90 }), project('deleted', { updatedAt: 99, deletedAt: 99 })] });
+  renderHub([]);
+  expect(sampleRow()).toBeNull();
+  expect(projectIds()).toEqual(['opened', 'edited', 'third']);
+  fireEvent.click(within(projectRow()!).getByRole('button', { name: RECENTS_SECTION_COPY.openProjectLabel('edited') }));
+  expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'projects', hubProjectId: 'edited' });
+});
+
+it('leaves the place to recent files, and Show All to more than three projects', () => {
+  useLibraryStore.setState({ projects: ['a', 'b', 'c'].map((id) => project(id)) });
+  renderHub([image('a.jpg', 1)]);
+  expect(projectRow()).toBeNull();
+  cleanup();
+  renderHub([]);
+  expect(screen.queryByRole('button', { name: RECENTS_SECTION_COPY.showAllProjectsLabel })).toBeNull();
+  cleanup();
+  useLibraryStore.setState({ projects: ['a', 'b', 'c', 'd'].map((id) => project(id)) });
+  renderHub([]);
+  fireEvent.click(screen.getByRole('button', { name: RECENTS_SECTION_COPY.showAllProjectsLabel }));
+  expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'projects', hubProjectId: null });
+  expect(document.activeElement).toBe(document.querySelector('[data-hub-nav="projects"]'));
+});
+
+it('keeps offering the samples to someone whose only project is the sample one', () => {
+  useLibraryStore.setState({ projects: [project('sample', { name: SAMPLE_PRODUCT_FOLDER_NAME,
+    documents: SAMPLE_PRODUCT_SPECS.map((spec, index) => ({ id: String(index), title: spec.file, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'x' } })) as unknown as LibraryProject['documents'] })] });
+  renderHub([]);
+  expect(projectRow()).toBeNull();
+  expect(sampleRow()).not.toBeNull();
 });

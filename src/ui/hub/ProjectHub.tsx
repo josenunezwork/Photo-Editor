@@ -42,6 +42,7 @@ import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryChec
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
+import { StartProjectRow, useStartRecentProjects } from './StartProjectRow';
 import { RecentsSection, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -791,6 +792,13 @@ export function ProjectHub(props: ProjectHubProps) {
     if (useLibraryStore.getState().hubSection === 'recents') desktopRailRefs.current.get('recents')?.focus({ preventScroll: true });
   };
 
+  const ownProjects = useStartRecentProjects();
+  const showAllProjects = () => {
+    selectHubProject(null);
+    navigate('projects');
+    if (useLibraryStore.getState().hubSection === 'projects') desktopRailRefs.current.get('projects')?.focus({ preventScroll: true });
+  };
+
   // File's hub rows call these exact handlers through the latest render's closures.
   const hubFileMenuHandlers = useRef({ startNewProject, importFolderAsProject });
   hubFileMenuHandlers.current = { startNewProject, importFolderAsProject };
@@ -1297,7 +1305,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 quickCanvasRequest={props.quickCanvasRequest}
                 recent={ownRecents.length > 0 ? (
                   <StartRecentRow entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} />
-                ) : undefined}
+                ) : ownProjects.length > 0 ? <StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /> : undefined}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
               />
