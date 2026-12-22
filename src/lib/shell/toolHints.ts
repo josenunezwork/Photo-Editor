@@ -177,10 +177,10 @@ export function askAreaHintText(
     return 'Click an object or background on the photo · Esc cancels';
   }
   if (!state.hasMark) {
-    return 'Drag to mark an area · Esc to finish';
+    return 'Brush over the part to change · Esc finishes';
   }
   const key = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
-  return 'Drag to add · ' + key + '-drag to remove · Esc to finish';
+  return 'Drag to add · ' + key + '-drag to take away · Esc finishes';
 }
 
 function canEditRasterLayer(context: ToolHintContext): boolean {

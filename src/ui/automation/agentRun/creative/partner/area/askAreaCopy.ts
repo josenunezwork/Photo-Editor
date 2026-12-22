@@ -18,7 +18,8 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasOverlayRegion: 'Marked area on photo',
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc cancels',
-  brushHint: 'Drag across the photo to brush an area · [ ] size · Alt takes away · Esc cancels',
+  /** Esc puts Brush down and keeps the area, so every Brush line says it finishes; Point's Esc cancels. */
+  brushHint: 'Brush over the part to change · [ ] size · Esc finishes',
   clearedBySize: 'This area was cleared because the photo changed size.',
   composerQuestion: 'What should change here?',
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
@@ -28,8 +29,8 @@ export const ASK_AREA_COPY = Object.freeze({
   selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
-  /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
-  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
+  /** Brush's sentence, said on the marking surface while it has keyboard focus, and as its accessible name. */
+  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc finishes',
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
   keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
@@ -55,5 +56,5 @@ export const ASK_AREA_COPY = Object.freeze({
   menuBrushAdd: 'Brush to add to this area',
   menuBrushTakeAway: 'Brush to take away from this area',
   /** The one line inside the tag while its brush is on. */
-  menuBrushHint: '[ ] size · Esc done',
+  menuBrushHint: '[ ] size · Esc finishes',
 });

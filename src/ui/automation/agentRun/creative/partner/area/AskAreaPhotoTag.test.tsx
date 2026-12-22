@@ -199,7 +199,7 @@ describe('AskAreaPhotoTag', () => {
     expect(getAskAreaRawState().toolMode).toBe('brush');
     expect(getAskAreaBrushSign()).toBe('add');
     expect(brush('add').getAttribute('aria-pressed')).toBe('true');
-    expect(pill().querySelector('[data-ask-area-tag-hint]')!.textContent).toBe('[ ] size · Esc done');
+    expect(pill().querySelector('[data-ask-area-tag-hint]')!.textContent).toBe('[ ] size · Esc finishes');
     expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
     fireEvent.click(brush('take-away'));
     expect(getAskAreaRawState().toolMode).toBe('brush');
