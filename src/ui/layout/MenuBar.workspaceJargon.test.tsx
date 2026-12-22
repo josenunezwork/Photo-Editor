@@ -57,7 +57,6 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
-import { commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
