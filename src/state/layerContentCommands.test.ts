@@ -39,6 +39,35 @@ describe('layer commands act on the visible shape', () => {
     expect(seen()).toEqual([40, 50, 80, 60]);
   });
 
+  it.each([
+    ['upright paint in its own pixels, leaving the frame where it is', {}, true],
+    ['turned paint by its frame', { rotation: Math.PI / 6 }, false],
+    ['masked paint by its frame, so the mask goes with it', { hasMask: true }, false],
+    ['paint with free corners by its frame', { quad: { corners: [{ x: 10, y: 0 }, { x: 400, y: 0 }, { x: 390, y: 300 }, { x: 0, y: 290 }] } }, false],
+  ] as const)('flips %s', (_, change, inside) => {
+    const box = { x: 40, y: 50, w: 80, h: 60 };
+    const paint = { ...createRasterLayer({ id: 'paint', name: 'Paint', width: 400, height: 300 }), ...change } as Layer;
+    const calls: unknown[][] = [];
+    // The frame's pixels mirror whole unless a part is named, so the paint lands on the other side of the source.
+    let pixels = box;
+    useEditorStore.getState().setResourceBridge({
+      readLayerPixelBounds: () => pixels,
+      flipLayer: (...args: unknown[]) => { calls.push(args); if (!args[3]) pixels = { ...pixels, x: 400 - pixels.x - pixels.w }; },
+    } as unknown as LayerResourceBridge);
+    open(paint);
+    const before = seen();
+    useEditorStore.getState().flipLayer('paint', 'horizontal');
+    expect(calls).toEqual([inside ? ['paint', true, false, box] : ['paint', true, false]]);
+    const after = seen();
+    // Free corners mirror with the drawing; everything else keeps its exact bounds.
+    before.forEach((value, index) => expect(after[index]).toBeCloseTo(value, 4));
+    if (inside) expect(activeLayerOf(useEditorStore.getState().document)!.offset).toEqual({ x: 0, y: 0 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(calls[1]).toEqual(calls[0]);
+    expect(seen()).toEqual(before);
+  });
+
   it('selects the bounds of the shape, not the canvas', () => {
     open(shape);
     useEditorStore.getState().layerBoundsToSelection('shape');

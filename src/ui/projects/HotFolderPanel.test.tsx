@@ -594,6 +594,13 @@ describe('a watched folder\'s run', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it('submits nothing when the look is deleted while the photos are being read', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    fake.whileReading = async () => { fake.read.mockResolvedValueOnce({ methods: [] }); };
+    expect(await deps().runLook(ids, () => true)).toBe('failed');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('runs only the photos without a result and answers started when none are new', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     fake.newIds = ids.slice(0, 5);

@@ -128,11 +128,11 @@ The same actions exist as menu commands (Pro menu; Search Commands in Essentials
 ## The Color Picker tool
 
 Press `I` or choose the pipette in the toolbar. Click the canvas to sample, or
-press and drag to watch the colour change and release on the one you want.
-`Esc` during a drag puts the old colour back.
+press and drag to watch the color change and release on the one you want.
+`Esc` during a drag puts the old color back.
 
 A loupe beside the pointer magnifies the pixels around it. The outlined pixels
-are the ones a click averages. The ring shows the colour you would pick (top)
+are the ones a click averages. The ring shows the color you would pick (top)
 over the one it replaces (bottom), with its HEX and RGB below. Over fully
 see-through pixels it reads **Transparent** and a click picks nothing. Where an
 average covers partly see-through pixels, each counts by its opacity.
@@ -652,7 +652,7 @@ No document is open, or the compositor is unavailable.
 **Clipboard failures.** Copy and paste actions report a specific cause where they
 have one: *"No color found in the clipboard. Copy a HEX or CSS color such as #ff8000 or rgb(255, 128, 0)."*, *"The
 palette has no HEX colors. Choose or add a color and try again."*, *"That isn’t a HEX color. Use one like #1a2b3c."*, or
-*"Copying text to the clipboard is not supported in this browser."* If the
+*"This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access."* If the
 browser reports the document is not focused, the message adds *"Click inside the
 editor and try again."*
 

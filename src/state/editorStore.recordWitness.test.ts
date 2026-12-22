@@ -8,7 +8,7 @@ import {
 import { mintHistoryRecipeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { rasterizeEllipse, rasterizeRectangle } from '@/model/Selection';
 import type { Command } from '@/state/history';
 
@@ -98,6 +98,22 @@ describe('recorded witnesses through the production store actions', () => {
     expect(payloadOf(top())?.payload).toMatchObject({ selectionKind: 'invert', mode: 'replace' });
     store().selectNone();
     expect(payloadOf(top())?.payload).toEqual({ kind: 'selection', selectionKind: 'select-none', mode: 'replace', bbox: null, subjectKind: null });
+  });
+
+  it.each(['look', 'group'])('automated Canvas Size refuses a %s with a mask before anything changes', kind => {
+    const size = { width: WIDTH, height: HEIGHT }, before = store().document!;
+    const layer = kind === 'look' ? { ...createAdjustmentLayer({ id: 'masked', name: 'Look', ...size, effects: [] }), hasMask: true }
+      : createGroupLayer({ id: 'masked', name: 'Group', ...size, hasMask: true });
+    const document = { ...before, layers: [...before.layers, layer] };
+    useEditorStore.setState({ document });
+    const history = store().history, token = store().acquireDocumentIsolation(document.id, { mode: 'strict' });
+    try {
+      expect(() => store().resizeCanvas(300, 120, 'center', { isolationToken: token })).toThrow('mask');
+      expect(store().document).toBe(document);
+      expect(store().history).toBe(history);
+      // The size it already has moves no mask.
+      expect(() => store().resizeCanvas(WIDTH, HEIGHT, 'center', { isolationToken: token })).not.toThrow();
+    } finally { store().releaseDocumentIsolation(token, () => true); }
   });
 
   it('resize canvas records width, height and anchor', () => {

@@ -123,7 +123,7 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute min-h-2.5 min-w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-accent shadow-[0_0_0_1px_var(--mark-casing)]"
+          className="pointer-events-none absolute min-h-2.5 min-w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
           data-photo-action-loupe-marker="true"
           style={{
             height: `${String((region.h / photo.height) * 100)}%`,

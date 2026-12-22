@@ -59,6 +59,8 @@ export interface EngineDoorBodyProps {
   readonly recheckOnFocus?: boolean;
   /** The popover door: a Terminal command shows only when the person asks for it, or when copying it fails. */
   readonly commandOnAsk?: boolean;
+  /** The view already has its one filled button, so this door's action is drawn as a plain one. */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -67,7 +69,8 @@ export interface EngineDoorBodyProps {
  * with the person's click, the pairing Connect, Reconnect, the Accounts dialog, the clipboard); nothing here pairs,
  * signs in or spends on its own. Discovery after a copied command only finds the engine; pairing stays behind Connect.
  */
-export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true, commandOnAsk = false }: EngineDoorBodyProps) {
+export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true, commandOnAsk = false, quiet = false }: EngineDoorBodyProps) {
+  const filled = quiet ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const stored = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const state = phaseOverride === undefined || phaseOverride === stored.phase ? stored : { ...stored, phase: phaseOverride, worker: phaseOverride === 'connected' ? stored.worker : null };
   const desktopEngine = useDesktopEngine();
@@ -223,14 +226,14 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const confirming = confirmRestart && action.kind === 'restart-engine';
   const primary = arrived ? null
     : action.kind === 'copy-command'
-      ? <EngineCopyCommand primary command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
+      ? <EngineCopyCommand primary={!quiet} command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
         hideCommand={commandOnAsk && !commandAsked}>{commandOnAsk && !commandAsked
           ? <button type="button" data-engine-show-command="true" className={ASK_CONTROL_CLASS} onClick={() => setCommandAsked(true)}>{COPY.action.showCommand}</button>
           : null}</EngineCopyCommand>
       : action.kind === 'open-page'
-        ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
+        ? <a className={`${filled} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
-          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} relative w-fit`} data-engine-door-action={action.kind}
+          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : filled} relative w-fit`} data-engine-door-action={action.kind}
             aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
             onClick={event => run(action, event)}>{action.busy ? <span aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
             <span className={action.busy ? BUSY_UNDER : undefined}>{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</span></button>;
@@ -238,7 +241,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
   const pairingAddress = view.on ? generalImageSessionAddress() : null;
   const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className={BUTTON_ICON}
     aria-label={ENGINE_CONNECTION_COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
-  const quiet = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
+  const linkClass = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
 
   return <div data-engine-door={view.state} data-engine-connection={view.state} className="grid min-w-0 gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -266,11 +269,11 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     {view.on ? <div className="grid gap-1" data-engine-door-links="true">
       {pairingAddress ? <GeneralImageWorkerCaps pairingAddress={pairingAddress} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {accounts ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{COPY.accounts}</button> : null}
-        <button type="button" className={`${quiet} ml-auto`} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
+        {accounts ? <button type="button" className={linkClass} onClick={() => setAccountsOpen(true)}>{COPY.accounts}</button> : null}
+        <button type="button" className={`${linkClass} ml-auto`} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
       </div>
     </div> : setupLines && accounts && action.kind !== 'open-accounts'
-      ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
+      ? <button type="button" className={linkClass} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
     {!view.on ? <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p> : null}
     {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
