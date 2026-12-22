@@ -432,16 +432,16 @@ container captures roughly 11–12 effective bits after sRGB encoding — better
 Three instruments computed live from the composite. Pick one with the toggle at
 the top of the panel:
 
-- **Waveform** — "Luminance per image column". Caption: *"Luma waveform —
-  exposure and contrast across the frame."* X is the image column, Y is signal
+- **Waveform** — caption: *"Brightness across the photo, left to right. The top
+  is white."* X is the image column, Y is signal
   level with bright at the top and black at the bottom, like a hardware waveform
   monitor. Graticule lines are drawn at 0 / 25 / 50 / 75 / 100.
-- **Parade** — "Red / green / blue waveforms". Caption: *"RGB parade — diagnose
-  color casts and white balance."* Three side-by-side waveforms, one per channel;
+- **Parade** — caption: *"Red, green and blue side by side. One that sits higher
+  is a color cast."* Three side-by-side waveforms, one per channel;
   a channel sitting consistently higher or lower than its neighbours in a tonal
   band is the cast.
-- **Vector** — "Hue (angle) and saturation (radius)". Caption: *"Vectorscope —
-  hue is angle, saturation is radius."* The centre is neutral; the graticule
+- **Vector** — the vectorscope. Caption: *"Angle is hue. Distance from the center
+  is saturation."* The centre is neutral; the graticule
   draws saturation rings at 0.5 and 0.75 of the radius, a centre cross, and
   target marks for red, magenta, blue, cyan, green, and yellow at their standard
   chroma angles. Plotted points are tinted with their own source colour.
@@ -453,17 +453,6 @@ All three accumulate density additively, so overlapping samples build a glow.
 and parade, 200 × 200 for the vectorscope) and CSS-scaled to the panel width.
 Scopes recompute once per animation frame when the document revision changes, so
 a slider drag produces one readback per frame rather than one per value.
-
-Below the scope is a sample chip reading, for example, `Sample 256 × 160` on the
-left and `Scope 256 × 168` on the right. The copy button beside it puts a short
-summary on the clipboard:
-
-```
-Scope sample summary
-Mode: Luma waveform
-Composite sample: 256 × 160
-Scope output: 256 × 168
-```
 
 With no document open the panel reads *"Open a document to read its waveform,
 parade, and vectorscope."*
