@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ArrowRight, Check, ChevronRight, Circle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react';
 
@@ -292,23 +292,31 @@ export function DialogChecklist({
   );
 }
 
-/** Nothing here yet: an icon circle, one line and one action. Never a sentence in a black well. */
+/**
+ * Nothing here yet, in the Hub's shape at dialog scale: a plain 24 px icon, an optional title, one short
+ * line and one action 16 px below. Never a sentence in a black well. Panels keep their own smaller block
+ * because the dock is 288 px wide.
+ */
 export function DialogEmptyState({
   action,
   icon: Icon,
   message,
+  title,
+  titleProps,
 }: {
   action?: ReactNode;
   icon: LucideIcon;
   message: string;
+  title?: string;
+  /** For a title the dialog moves focus to: its id and `tabIndex`. */
+  titleProps?: Pick<HTMLAttributes<HTMLHeadingElement>, 'id' | 'tabIndex'>;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-4 py-6 text-center">
-      <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full bg-accent-surface text-accent">
-        <Icon className="h-7 w-7" strokeWidth={2} />
-      </span>
-      <p className="text-[13px] text-secondary">{message}</p>
-      {action ?? null}
+    <div className="flex flex-col items-center px-4 py-6 text-center">
+      <Icon aria-hidden="true" className="h-6 w-6 text-muted" />
+      {title ? <h2 {...titleProps} className="mt-3 text-[13px] font-semibold text-primary">{title}</h2> : null}
+      <p className={`${title ? 'mt-1' : 'mt-3'} max-w-[34ch] text-[12px] text-secondary`}>{message}</p>
+      {action ? <div className="mt-4 flex flex-col items-center">{action}</div> : null}
     </div>
   );
 }

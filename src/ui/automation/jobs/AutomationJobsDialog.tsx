@@ -48,7 +48,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
@@ -3333,28 +3333,23 @@ export function AutomationJobsDialog({
               </div>
             ) : null}
             {!loading && !error && jobCount === 0 ? (
-              <section className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center">
-                <Clock3 aria-hidden="true" className="h-6 w-6 text-muted" />
-                <h2
-                  className="mt-3 text-[13px] font-semibold"
-                  id="automation-jobs-empty-heading"
-                  tabIndex={-1}
-                >
-                  {emptyPresentation.heading}
-                </h2>
-                <p className="mt-1 max-w-sm text-[12px] leading-5 text-secondary">
-                  {emptyPresentation.body}
-                </p>
-                {activeProjectId === null ? (
-                  <button
-                    className="btn btn-solid focus-ring mo-press mt-4 inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-                    onClick={handleOpenProjects}
-                    type="button"
-                  >
-                    Open Projects
-                  </button>
-                ) : null}
-              </section>
+              <div className="flex min-h-44 flex-col justify-center">
+                <DialogEmptyState
+                  action={activeProjectId === null ? (
+                    <button
+                      className="btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+                      onClick={handleOpenProjects}
+                      type="button"
+                    >
+                      Open Projects
+                    </button>
+                  ) : undefined}
+                  icon={Clock3}
+                  message={emptyPresentation.body}
+                  title={emptyPresentation.heading}
+                  titleProps={{ id: 'automation-jobs-empty-heading', tabIndex: -1 }}
+                />
+              </div>
             ) : null}
             {!loading && !error && jobCount > 0 ? (
               <>
