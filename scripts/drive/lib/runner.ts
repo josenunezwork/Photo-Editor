@@ -2,6 +2,7 @@
 // runner is tested without a browser (runner.test.ts); `browser.ts` provides the Playwright one.
 import { join } from 'node:path';
 
+import { EgressLog } from './egress';
 import { Pointer, realClock, type DriveClock, type DriveMouse } from './pointer';
 import type { DriveScenario, DriveStep, DriveTarget } from './scenario';
 
@@ -72,13 +73,15 @@ export interface DrivePage {
 export interface RunEvents {
   readonly pageErrors: string[];
   readonly consoleErrors: string[];
-  readonly nonLoopbackRequests: string[];
+  /** What tried to leave this machine, and the hosts this run may reach. */
+  readonly egress: EgressLog;
   /** Native pickers, file choosers and dialogs this script refused or dismissed so the take could not hang. */
   readonly nativeDialogs: string[];
 }
 
-export function emptyRunEvents(): RunEvents {
-  return { pageErrors: [], consoleErrors: [], nonLoopbackRequests: [], nativeDialogs: [] };
+/** Fresh events for one run. With no `allowHosts`, nothing may leave this machine. */
+export function emptyRunEvents(allowHosts: readonly string[] = []): RunEvents {
+  return { pageErrors: [], consoleErrors: [], egress: new EgressLog(allowHosts), nativeDialogs: [] };
 }
 
 export interface StepRecord {
@@ -103,11 +106,15 @@ export interface RunRecord {
   readonly shots: readonly string[];
   readonly marks: readonly FrameMark[];
   readonly frames: number;
-  readonly allowNetwork: 'models' | null;
+  readonly allowHosts: readonly string[];
   readonly pageErrors: readonly string[];
   readonly consoleErrors: readonly string[];
   readonly driverErrors: readonly unknown[];
-  readonly nonLoopbackRequests: readonly string[];
+  /** Host + path of each blocked address, never a query string. Any entry fails the run. */
+  readonly blockedRequests: readonly string[];
+  readonly allowedRequests: readonly string[];
+  /** Hosts Chrome itself tried and was refused; these do not fail the run. */
+  readonly browserOwnBlocked: readonly string[];
   readonly nativeDialogs: readonly string[];
 }
 
@@ -293,8 +300,8 @@ class Run {
 
 /**
  * Plays `scenario`. Never throws for a step failure: the record says what failed and the exit code is
- * 2 when the app has no driver, 1 when a step failed, the page threw, or a request left this machine
- * (unless the scenario allows model downloads), else 0.
+ * 2 when the app has no driver, 1 when a step failed, the page threw, or the app tried to reach a
+ * host outside this machine that the run does not allow, else 0.
  */
 export async function runScenario(scenario: DriveScenario, ctx: RunContext): Promise<RunRecord> {
   const run = new Run(ctx);
@@ -355,8 +362,9 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     failure = `the page threw ${events.pageErrors.length.toString()} error(s): ${events.pageErrors[0]!}`;
     exitCode = 1;
   }
-  if (exitCode === 0 && events.nonLoopbackRequests.length > 0 && scenario.allowNetwork !== 'models') {
-    failure = `${events.nonLoopbackRequests.length.toString()} request(s) left this machine (first: ${events.nonLoopbackRequests[0]!}); a scenario that downloads on-device models must say "allowNetwork": "models"`;
+  const blockedRequests = events.egress.blocked();
+  if (exitCode === 0 && blockedRequests.length > 0) {
+    failure = `blocked ${blockedRequests.length.toString()} address(es) outside this machine (first: ${blockedRequests[0]!}); a host the take needs goes in the scenario's "allowHosts" or --allow-host`;
     exitCode = 1;
   }
   return {
@@ -371,11 +379,13 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
     shots: run.shots,
     marks: run.marks,
     frames: run.frames,
-    allowNetwork: scenario.allowNetwork ?? null,
+    allowHosts: events.egress.allowHosts,
     pageErrors: [...events.pageErrors],
     consoleErrors: [...events.consoleErrors],
     driverErrors,
-    nonLoopbackRequests: [...new Set(events.nonLoopbackRequests)],
+    blockedRequests,
+    allowedRequests: events.egress.allowed(),
+    browserOwnBlocked: events.egress.browserOwn(),
     nativeDialogs: [...events.nativeDialogs],
   };
 }
