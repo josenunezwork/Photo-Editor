@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from './askCopy';
-import { AskNextWords, type AskNextWordsProps } from './AskNextWords';
+import { AskNextWords, resetAskKeptInTabNoteForTests, type AskNextWordsProps } from './AskNextWords';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
 import type { AskKeptOffer } from './askKeptStep';
 
@@ -15,6 +15,7 @@ const animate = vi.fn();
 const reducedMotion = (matches: boolean) => vi.stubGlobal('matchMedia', vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 
 beforeEach(() => {
+  resetAskKeptInTabNoteForTests();
   animate.mockReset();
   (HTMLElement.prototype as { animate?: unknown }).animate = animate;
   reducedMotion(false);
@@ -213,5 +214,33 @@ describe('AskNextWords after Keep on a saved run photo with nothing to repeat', 
     expect(screen.getByText('All photos in this run are done.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
     expect(back.onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AskNextWords kept in this tab', () => {
+  it('after Keep on a photo with no project, says once above the Next row that the file is unchanged until Export', () => {
+    const first = render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn() })} />);
+    const note = screen.getByText(ASK_COPY.keptInThisTab);
+    expect(note.className).toContain('text-[11px]');
+    expect(note.className).toContain('text-muted');
+    expect(note.nextElementSibling).toBe(screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group }));
+    first.rerender(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn() })} />);
+    expect(screen.getByText(ASK_COPY.keptInThisTab)).toBeTruthy();
+    cleanup();
+    render(<AskNextWords {...props({ turnId: 'session:2', onExport: vi.fn() })} />);
+    expect(screen.queryByText(ASK_COPY.keptInThisTab)).toBeNull();
+    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto })).toBeTruthy();
+  });
+
+  it('never says kept in this tab on a project photo, after Discard, or without Export, and saves the once for the first shown', () => {
+    render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), exportQuiet: true })} />);
+    cleanup();
+    render(<AskNextWords {...props({ turnId: 'session:2', moment: 'discarded', discardedWords: 'warmer', onExport: vi.fn() })} />);
+    cleanup();
+    render(<AskNextWords {...props({ turnId: 'session:3' })} />);
+    expect(screen.queryByText(ASK_COPY.keptInThisTab)).toBeNull();
+    cleanup();
+    render(<AskNextWords {...props({ turnId: 'session:4', onExport: vi.fn() })} />);
+    expect(screen.getByText(ASK_COPY.keptInThisTab)).toBeTruthy();
   });
 });

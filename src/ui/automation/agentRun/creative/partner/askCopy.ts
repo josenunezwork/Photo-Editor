@@ -223,7 +223,7 @@ export const ASK_COPY = Object.freeze({
   keys: 'Keys',
   beforeHeld: 'Showing the photo before this draft. Release to see the draft again.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone.',
-  /** Shown once, on the first Keep of a session (wave 2 wires it). */
+  /** Shown once a session, above the kept Next row of a photo with no project (AskNextWords). */
   keptInThisTab: 'Kept in this tab. Export to save a file.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',

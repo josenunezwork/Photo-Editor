@@ -3,7 +3,7 @@ import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { AskReturnArrow } from './AskProjectArrival';
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
-import { ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { askKeptStep, type AskKeptControl, type AskKeptOffer, type AskKeptOffers } from './askKeptStep';
 import { askNextWords } from './askNextWordsChoice';
@@ -20,6 +20,17 @@ const NO_OFFERS: AskKeptOffers = Object.freeze({});
 
 /** Maximum edit suggestion chips in the single Next row after Keep: one, so the two that finish the job lead. */
 export const ASK_KEPT_NEXT_EDIT_LIMIT = 1;
+
+/**
+ * The turn that showed "Kept in this tab." this page load, or null before the first one. Module scope, not state, so the
+ * sentence appears once per session across remounts and Ask sessions; storing it would add a saved key, so it stays in memory.
+ */
+let keptInTabTurn: string | null = null;
+
+/** Tests only: forget which turn showed the kept-in-this-tab sentence. */
+export function resetAskKeptInTabNoteForTests(): void {
+  keptInTabTurn = null;
+}
 
 export type AskNextWordsProps = Readonly<{
   /** The turn these steps answer. The entrance plays when it changes, never on an ordinary re-render. */
@@ -99,6 +110,12 @@ export function AskNextWords({
   const showExport = kept && Boolean(onExport) && drawn('export');
   const hasKeptItems = chips.length > 0 || showSameOnOtherPhotos || showExport || step !== null || runOnly !== null;
   const hasContent = moment !== 'draft' && hasKeptItems;
+  // A photo with no project keeps only in this tab: say so once, above the row whose Export saves the file.
+  const keptInTabNote = showExport && !exportQuiet && step === null && runOnly === null
+    && (keptInTabTurn === null || keptInTabTurn === turnId);
+  useLayoutEffect(() => {
+    if (keptInTabNote && keptInTabTurn === null) keptInTabTurn = turnId;
+  }, [keptInTabNote, turnId]);
 
   const row = useRef<HTMLDivElement | null>(null);
   const playedFor = useRef<string | null>(null);
@@ -166,7 +183,10 @@ export function AskNextWords({
       {chip.label}
     </button>)}
   </div>;
-  if (!runOnly) return nextRow;
+  if (!runOnly) return keptInTabNote ? <div className="grid min-w-0 gap-1">
+    <p data-ask-kept-in-tab="true" className="px-1 text-[11px] leading-4 text-muted">{ASK_COPY.keptInThisTab}</p>
+    {nextRow}
+  </div> : nextRow;
   return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1">
     <p data-ask-kept-step-note="true" className="px-1 text-[11px] leading-4 text-muted">{runOnly.sentence}</p>
     {chips.length > 0 || showSameOnOtherPhotos || showExport ? nextRow : null}
