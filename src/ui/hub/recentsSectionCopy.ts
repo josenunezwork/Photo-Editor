@@ -11,6 +11,10 @@ export const RECENTS_SECTION_COPY = {
   startHeading: 'Recent',
   showAll: 'Show All',
   showAllLabel: 'Show All Recent Files',
+  /** Start's row when there are projects and no recent files. */
+  startProjectsHeading: 'Recent projects',
+  showAllProjectsLabel: 'Show All Projects',
+  openProjectLabel: (name: string) => `Open ${name}`,
   /** Under a card whose file must be chosen again; the card itself does that on click. */
   pickAgainNote: 'Choose again to open',
   reopenLabel: (name: string) => `Reopen ${name}`,

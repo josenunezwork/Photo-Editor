@@ -17,6 +17,11 @@ export const WandSparkles = createIcon('wand', [
   ['path', { d: 'M2.5 13.5L8.75 7.25' }],
   ['path', { d: 'M10.5 1.75V3.25M14.25 5.5H12.75M13.25 2.75L12.5 3.5M7.75 2.75L8.5 3.5M13.25 8.25L12.5 7.5' }],
 ]);
+export const QuickSelect = createIcon('quick-select', [
+  ['path', { d: 'M9.6 2.5A5.25 5.25 0 1 0 13.5 8.25', strokeDasharray: '2.1 2' }],
+  ['path', { d: 'M14 2L10.5 5.5' }],
+  ['path', { d: 'M9.1 5.4c-1.25 0-1.95.85-1.95 1.9 0 .8-.3 1.3-.9 1.75 2.15.85 4.75.2 4.75-1.75a1.9 1.9 0 0 0-1.9-1.9Z', ...SOLID }],
+]);
 export const Brush = createIcon('brush', [
   ['path', { d: 'M13.5 2.5L8.25 7.75' }],
   ['path', { d: 'M5.75 7.5c-2 0-3.1 1.35-3.1 3.05 0 1.2-.5 2-1.4 2.7 3.4 1.35 7.5.35 7.5-2.8a3 3 0 0 0-3-2.95Z', ...SOLID }],

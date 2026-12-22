@@ -1,7 +1,7 @@
 /**
  * Camera RAW (DNG) on the editor's open path: sniffed ahead of TIFF routing, handed to the decode worker like a
  * HEIC, and answered by the worker job with the same reply shapes. The decoder binary is served to the test the way
- * the page gets it (a fetch of the on-demand `raw-wasm/` root), so the loader's real path runs.
+ * the page gets it (a fetch of the file the build emits), so the loader's real path runs.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -34,6 +34,10 @@ describe('camera RAW routing', () => {
     // Renamed, it is still a DNG: the content decides, so the TIFF decoder never opens its IFD0 preview.
     expect(await sniffForeignImageFile(new File([await dngFile().arrayBuffer()], 'shot.tif'))).toBe('raw');
     expect(await sniffForeignImageFile(formatFile('tiff-lzw.tif'))).toBeNull();
+    // Under a RAW name a TIFF container goes to the RAW decoder, which refuses what it does not know; the TIFF decoder
+    // would open the thumbnail.
+    expect(await sniffForeignImageFile(new File([await formatFile('tiff-lzw.tif').arrayBuffer()], 'shot.CR2'))).toBe('raw');
+    expect(await sniffForeignImageFile(new File([await formatFile('jpeg-srgb.jpg').arrayBuffer()], 'shot.nef'))).toBeNull();
     expect(await sniffForeignImageFile(formatFile('heic.heic'))).toBe('heic');
     expect(await sniffForeignImageFile(formatFile('jpeg-srgb.jpg'))).toBeNull();
   });
@@ -62,27 +66,38 @@ describe('camera RAW routing', () => {
     vi.doUnmock('./rawImageDecode');
   });
 
+  it('takes the worker\'s refusal of a RAW as the answer, without decoding it again on the page', async () => {
+    const refusal = Object.assign(new Error('This camera RAW file could not be decoded.'), { name: 'RawImageDecodeError', code: 'damaged' });
+    vi.doMock('./decodeWorkerClient', () => ({ decodeForeignImageInWorker: async () => { throw refusal; } }));
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('Worker', function Worker() { /* stand-in: the client is mocked */ });
+    const { decodeForeignImageSurface, toBrowserDecodableImageFile } = await import('./foreignImageFormat');
+    await expect(decodeForeignImageSurface(dngFile(), undefined)).rejects.toBe(refusal);
+    await expect(toBrowserDecodableImageFile(dngFile())).rejects.toBe(refusal);
+  });
+
   it('the worker job answers a DNG with upright sRGB pixels and no profile, or the lossless PNG', async () => {
     const fetch = serveDecoder(async () => new Response(wasm as Uint8Array<ArrayBuffer>));
     const { decodeForeignImageForOpen } = await import('./foreignImageDecode');
     const reply = await decodeForeignImageForOpen({ foreign: 'surface', file: dngFile() });
     if (!('pixels' in reply)) throw new Error('expected pixels');
     expect(reply.foreign).toEqual({ width: 32, height: 32, iccProfile: null });
-    const at = (8 * 32 + 8) * 4;
-    expect(Array.from(reply.pixels.data.subarray(at, at + 4)).map((v, i) => Math.abs(v - [...PATCHES[0]!, 255][i]!))
-      .every(diff => diff <= 3)).toBe(true);
+    // The finished rendering, with the sharper demosaic.
+    const { decodeRawImage } = await import('./rawImageDecode');
+    const developed = await decodeRawImage(new Uint8Array(await dngFile().arrayBuffer()), { maxPixels: 1024, wasm, demosaic: 'rcd', rendering: 'photo' });
+    expect(reply.pixels.data).toEqual(developed.data);
     const png = await decodeForeignImageForOpen({ foreign: 'png', file: dngFile() });
     if (!('png' in png)) throw new Error('expected a PNG');
     expect([png.png.name, png.png.type, png.png.lastModified, png.width, png.height]).toEqual(['shot.dng', 'image/png', 7, 32, 32]);
-    expect(String(fetch.mock.calls[0]![0])).toBe('http://127.0.0.1/raw-wasm/raw_decoder.wasm');
+    expect(String(fetch.mock.calls[0]![0])).toMatch(/native\/raw-wasm\/raw_decoder\.wasm$/u);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('an offline first use refuses the DNG with a plain reason instead of hanging', async () => {
     serveDecoder(async () => { throw new TypeError('Failed to fetch'); });
-    const { decodeForeignImageForOpen, ForeignImageDecodeError } = await import('./foreignImageDecode');
+    const { decodeForeignImageForOpen } = await import('./foreignImageDecode');
     const opened = decodeForeignImageForOpen({ foreign: 'surface', file: dngFile() });
-    await expect(opened).rejects.toBeInstanceOf(ForeignImageDecodeError);
+    await expect(opened).rejects.toMatchObject({ name: 'RawDecoderUnavailableError', code: 'unavailable' });
     await expect(opened).rejects.toThrow('The camera RAW decoder could not be loaded: it is downloaded on first use and the network is unavailable.');
   });
 });

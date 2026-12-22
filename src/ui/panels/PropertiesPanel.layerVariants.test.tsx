@@ -31,10 +31,22 @@ afterEach(() => {
 });
 
 describe('layer kinds', () => {
-  it.each(['group', 'adjustment'] as const)('replaces the transform controls of a %s layer with one sentence', (type) => {
-    show([raster('Card', { type })]);
-    expect(screen.getByText(transformGeometryCopy.noTransform(type))).toBeTruthy();
-    expect(screen.queryByRole('spinbutton', { name: /^Layer width/ })).toBeNull();
+  it('replaces the transform controls of an adjustment layer with one sentence', () => {
+    show([raster('Card', { type: 'adjustment' })]);
+    expect(screen.getByText(transformGeometryCopy.noTransform)).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: /width/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset layer transform' })).toBeNull();
+  });
+
+  it('shows the frame around a group’s layers and moves them together from it', () => {
+    show([raster('Card', { parentId: 'Set', offset: { x: 10, y: 0 } }), raster('Fixed', { parentId: 'Set', locked: true }), raster('Set', { type: 'group' })], 'Set');
+    const x = screen.getByRole('spinbutton', { name: transformGeometryCopy.set.x }) as HTMLInputElement;
+    expect(x.value).toBe('10');
+    expect(screen.getByText('1 locked layer stays put')).toBeTruthy();
+    fireEvent.focus(x);
+    fireEvent.change(x, { target: { value: '25' } });
+    fireEvent.blur(x);
+    expect(useEditorStore.getState().document!.layers.map((layer) => layer.offset.x)).toEqual([25, 0, 0]);
     expect(screen.queryByRole('button', { name: 'Reset layer transform' })).toBeNull();
   });
 

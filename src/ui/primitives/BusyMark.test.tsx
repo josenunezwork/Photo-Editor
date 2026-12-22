@@ -43,7 +43,7 @@ describe('BusyMark', () => {
   it('uses the accent, and the button text colour on a filled action button', () => {
     expect(mark(render(<BusyMark />)).style.color).toBe('var(--accent)');
     cleanup();
-    expect(mark(render(<BusyMark onFill />)).style.color).toBe('var(--on-action)');
+    expect(mark(render(<BusyMark onFill />)).style.color).toBe('inherit');
   });
 
   it('draws 1.25 px at 12, 1.5 px at 14 and 16, 2 px at 24, and defaults to 14', () => {

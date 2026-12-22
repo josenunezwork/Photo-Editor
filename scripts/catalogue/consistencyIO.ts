@@ -16,9 +16,10 @@ import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE
 import type { HeroSpecReport } from './heroSpec';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
-import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
+import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, type BatchJournal, type BatchRow } from './batchJournal';
+import { withContinuedBatch, type BatchContinueOptions, type BatchRun } from './batchContinue';
 import { directory } from './storage';
-import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
+import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
@@ -170,14 +171,17 @@ async function sources(
   }
   return files;
 }
-async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
+async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({
     ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
     // Pre-ceiling candidates need a new size grade when Fix resumes.
     ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
   });
-  return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const { result, files } = await worker.request(work).catch((error: unknown) => {
+  const retriesBefore = worker.retryCount;
+  let reused = true;
+  const row: BatchRow<WorkResult> = await journal.run(key, work.expectedHash ?? null, config, stage, async () => {
+    reused = false;
+    const { result, files } = await worker.request(work, key).catch((error: unknown) => {
       // The worker sends error text over IPC. Restore the fatal classification before journaling.
       if (work.anchorAdjustment && error instanceof Error && error.message === HARDWARE_CLIPPING_ERROR) {
         throw new CatalogueUsageError(HARDWARE_CLIPPING_ERROR);
@@ -190,7 +194,9 @@ async function journalWork(journal: BatchJournal<WorkResult>, worker: Persistent
       outputs.push({ path, sha256: hash(bytes) });
     }
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
-  });
+  }, !run.fresh);
+  run.record(key, { reused, retries: worker.retryCount - retriesBefore, failed: row.result ? null : row.reason ?? 'Image worker failed' });
+  return row;
 }
 
 // The original CLI prefixes a child error and wraps it in an Error in the host.
@@ -378,7 +384,7 @@ export async function dryRunReportCatalogue(
 
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
   presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency,
-  inputFormats: ConsistencyInputFormats = 'png-jpeg') {
+  inputFormats: ConsistencyInputFormats = 'png-jpeg', continuing: Omit<BatchContinueOptions, 'resume'> = {}) {
   validatePolicy(policy, !!presentation);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
@@ -388,9 +394,16 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   const views = viewFile?.labels;
   const out = await batchOutputRoot(outPath, input);
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
-  return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
-    out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+  const settings = {
+    '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--tone-scope': toneScope,
+    '--tone-anchors': hardware ? 'hardware' : 'off',
+    '--hero contents': presentation ? batchDigest({ spec: presentation.spec, evidence: presentation.evidence }) : null,
+    '--comparable-views contents': comparableViewsPath ? hash(await batchRead(comparableViewsPath)) : null,
+  };
+  return withContinuedBatch<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
+    out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
@@ -400,7 +413,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         const label = views?.get(item.path.split(sep).join('/'));
         const source = join(input, item.path), start = performance.now();
         const digest = await batchRead(source).then(hash, () => null);
-        const row = await journalWork(journal, workers[slot]!, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
+        const row = await journalWork(journal, run, workers[slot]!, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
         return { item, label, digest, row, processWallMs: performance.now() - start };
       });
       for (const { item, label, digest, row, processWallMs } of receipts) {
@@ -461,7 +474,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       await batchJson(out, 'report.json', report);
       await batchJson(out, 'tone-references.json', toneReferences);
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
-      await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => {
+      const triage = report.rows.map((row): TriagePhoto => {
         const viewReason = approvalReason(row.comparableViewApproval);
         return {
           photo: row.path, before: join(input, row.path),
@@ -470,7 +483,9 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...row.flags.map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(row.flags),
         };
-      }), localTriage);
+      });
+      run.judge(triage);
+      await writeBatchTriage(out, 'Catalogue Consistency', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0),
         errors: rows.filter(row => row.error !== null).length,
@@ -595,7 +610,8 @@ export async function dryRunFixCatalogue(reportPath: string, outPath: string) {
   };
 }
 
-export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency) {
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency,
+  continuing: Omit<BatchContinueOptions, 'resume'> = {}) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope, report.inputFormats ?? 'png-jpeg')).map(file => [file.path, file.product]));
@@ -637,10 +653,17 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
-    out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
+  // A report measured again after photos were added is the same run: each photo's own digest covers the targets it moved.
+  const settings = {
+    'the report\'s width': report.policy.width, 'the report\'s height': report.policy.height, 'the report\'s margin': report.policy.margin,
+    'the report\'s tone scope': report.toneScope ?? null, 'the report\'s hardware tone anchors': plan !== null,
+    'the report\'s hero look contents': report.spec ? batchDigest(report.spec) : null,
+  };
+  return withContinuedBatch<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
+    out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
-    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
@@ -648,10 +671,13 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       const outputFindings = new Map<string, Finding[]>();
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
       const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
-        if (stale.has(row.path)) return null;
+        if (stale.has(row.path)) {
+          run.record(row.path, { reused: false, retries: 0, failed: row.error });
+          return null;
+        }
         const start = performance.now();
         const target = targets.get(row.path) ?? report.sets[row.product]!;
-        const receipt = await journalWork(journal, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        const receipt = await journalWork(journal, run, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
         return { target, receipt, processWallMs: performance.now() - start };
       });
       for (const [index, row] of report.rows.entries()) {
@@ -721,6 +747,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           severity: flagSeverity(afterFlags),
         };
       });
+      run.judge(triage);
       await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       const corrections = [...results.values()];

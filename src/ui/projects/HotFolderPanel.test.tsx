@@ -17,7 +17,7 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
-import type { ProjectMenuOpener } from './projectMenuOpener';
+import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
 import { DANGER_GHOST } from './projectButtonStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -717,6 +717,15 @@ describe('a watched folder\'s re-shot files and written files', () => {
       await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
       await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await vi.waitFor(() => expect(document.activeElement).toBe(menu));
+    });
+
+    it('opens once loaded when the menu item was picked before the panel arrived', async () => {
+      localStorage.clear();
+      const opener: ProjectMenuOpener = { openRef: { current: null }, menuTriggerRef: createRef<HTMLButtonElement>() };
+      openFromProjectMenu(opener.openRef);
+      render(<HotFolderPanel opener={opener} project={project} />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
     });
 
     it('after a restart, shows in the header that the saved folder is not watched, and starts nothing', () => {

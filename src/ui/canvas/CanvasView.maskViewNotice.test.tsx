@@ -42,6 +42,11 @@ describe('MaskViewNotice', () => {
     expect(overlayHud).not.toBeNull();
     expect(overlayHud?.textContent).toContain('Mask overlay · Product cutout');
     expect(screen.getByText('Red is hidden')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Green' }));
+    expect(screen.getByText('Green is hidden')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Green' }).getAttribute('aria-pressed')).toBe('true');
+    expect(window.localStorage.getItem('gimpshop:maskTint:v1')).toBe('green');
+    fireEvent.click(screen.getByRole('button', { name: 'Red' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
     expect(useMaskViewStore.getState().mode).toBeNull();

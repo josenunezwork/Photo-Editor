@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -51,6 +52,27 @@ describe('the icon family', () => {
       return svg.slice(svg.indexOf('>') + 1);
     });
     expect(new Set(drawings).size).toBe(drawings.length);
+  });
+
+  it('weighs an icon by the size it is drawn at, however that size is set', () => {
+    const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8');
+    // jsdom cannot match an escaped class such as `h-2\\.5`, so both sides write the dot as `_`.
+    const rule = (weight: string) => css.match(new RegExp(`(\\.lucide:is\\([^{]*) \\{\\s*stroke-width: ${weight.replace('.', '\\.')}px;`, 'u'))?.[1]?.trim().replaceAll('\\.', '_') ?? '';
+    const thin = rule('1.25');
+    const thick = rule('1.75');
+    // Not only the sizes in use today: the next one must not fall back to the wrong line.
+    const weigh = (width: number, className = ''): string => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', `lucide lucide-switch-camera${className && ` ${className.replaceAll('.', '_')}`}`);
+      svg.setAttribute('width', String(width));
+      return svg.matches(thick) ? '1.75' : svg.matches(thin) ? '1.25' : '1.5';
+    };
+    const want = (px: number) => (px <= 12 ? '1.25' : px >= 24 ? '1.75' : '1.5');
+    for (const px of [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64]) expect(weigh(px), `size={${String(px)}}`).toBe(want(px));
+    for (const step of [2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 16]) {
+      expect(weigh(24, `h-${String(step)} w-${String(step)}`), `h-${String(step)}`).toBe(want(step * 4));
+      expect(weigh(24, `shrink-0 size-${String(step)}`), `size-${String(step)}`).toBe(want(step * 4));
+    }
   });
 
   it('sets the weight once, in screen pixels', () => {

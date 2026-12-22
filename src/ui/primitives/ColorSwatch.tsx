@@ -37,6 +37,8 @@ interface ColorSwatchProps {
   onOpenChange?: (open: boolean) => void;
   /** The trigger is a plain colour fill that fills its parent (the parent sets size, border and radius). */
   fill?: boolean;
+  /** Says what the swatch is, in place of its bare hex. A parent never wraps the swatch in a second tooltip. */
+  tooltip?: { content: string; side: 'right' | 'top' };
 }
 
 const SWATCH_COPY = {
@@ -50,7 +52,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter in a value field, keeps the new
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). Focus returns to the swatch.
  */
-export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -88,7 +90,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   };
 
   const shown = normalizeHex(value, alpha) ?? value;
-  const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-40')}>{label}</span>;
+  const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-dim')}>{label}</span>;
   const appRow = (
     <label className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', fill ? 'h-full w-full' : 'min-h-7', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
       <Popover.Trigger asChild>
@@ -98,7 +100,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           aria-label={hideLabel ? label : undefined}
           className={clsx(
             fill ? 'focus-ring h-full w-full rounded-[inherit]' : 'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
-            disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
+            disabled ? 'cursor-not-allowed opacity-dim' : 'cursor-pointer',
             // One ring at a time: accent while the picker is open, the control edge (stronger on hover) otherwise.
             fill ? ['relative', open && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_2px_var(--accent)]'] : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--control-edge)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--border-control)]'),
           )}
@@ -116,7 +118,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const row = (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
       {/* One stable wrapper so opening the popover never remounts the trigger; the hex tip hides while it is open. */}
-      <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side="top">{appRow}</Tooltip>
+      <Tooltip content={reason ?? (mixed ? SWATCH_COPY.mixed : tooltip?.content ?? <span className="numeric font-mono uppercase">{shown}</span>)} open={!reason && (open || disabled) ? false : undefined} side={tooltip?.side ?? 'top'}>{appRow}</Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"

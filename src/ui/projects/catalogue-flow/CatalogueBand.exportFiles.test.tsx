@@ -124,4 +124,14 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     const { result } = renderHook(() => useCatalogueDelivery(project, refs));
     expect(result.current?.record).toBe(last);
   });
+
+  it('useCatalogueDelivery offers no files beside an interrupted export, whose newest record is an earlier export', () => {
+    const project = { id: 'library-project-interrupted', createdAt: 3 };
+    recordProjectExportReceipt({ id: 'receipt-2', projectId: project.id, projectCreatedAt: project.createdAt, at: 9, delivery: 'folder',
+      total: 3, requested: 1, failed: 0, unrequested: 2, outcome: 'interrupted' });
+    recordView.last = last;
+    const refs: LibraryDocumentRef[] = [];
+    const { result } = renderHook(() => useCatalogueDelivery(project, refs));
+    expect(result.current).toMatchObject({ status: 'interrupted', record: null });
+  });
 });

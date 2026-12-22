@@ -15,7 +15,10 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
+import type { OversizedKind } from '@/lib/project/oversizedDocument';
+import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
@@ -130,7 +133,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -166,6 +169,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -235,8 +239,16 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
   return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because the document changed: ${shown}${more}.`;
 }
 
+/** A file refused only for its size, which `openOversizedCopy` may still open in part. By name, like the one above. */
+function sizeRefusal(error: unknown): SizeRefusal | null {
+  return error instanceof Error && error.name === 'ArchiveLimitError' && (error as Error & SizeRefusal).code !== 'entry-count-limit'
+    ? error as Error & SizeRefusal
+    : null;
+}
+
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof FileOpenRefusal && error.reason) return error.reason;
+  if (sizeRefusal(error)) return 'oversized';
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
@@ -945,7 +957,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { viewport, canvasSize } = useEditorStore.getState();
       const placement = options.pasted
         ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
-        : centredPlacement(currentDocument, layer.size);
+        : centredPlacement(currentDocument, layer.size, undefined, options.placeWithin);
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
@@ -1763,6 +1775,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       failureAction?: (error: unknown) => ToastAction | undefined;
       /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
       onFailure?: (error: unknown) => void;
+      /** Returns true when the caller answers this failure itself, once the tab has been rolled back. */
+      takesFailure?: (error: unknown) => boolean;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1920,7 +1934,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && options.onFailure) {
         options.onFailure(error);
-      } else if (!storageFailure) {
+      } else if (!storageFailure && !options.takesFailure?.(error)) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(
           error,
@@ -2370,22 +2384,37 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return branchResult;
   }, [acquireTabBusy, activeDocumentTabIdRef, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  /** Offers a copy of what fits. True when the copy opened. */
+  const openWhatFits = useCallback(async (file: File, kind: OversizedKind, refusal: SizeRefusal): Promise<boolean> => {
+    try {
+      const { openOversizedCopy } = await import('./oversizedOpen');
+      return await openOversizedCopy(file, kind, refusal, {
+        compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showToast: showInstalledDocumentToast,
+      });
+    } catch (error) {
+      showToast(fileOpenFailure(error, IO_COPY.openTab, file.name), 'error');
+      return false;
+    }
+  }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, setViewport, showInstalledDocumentToast, showToast]);
+
   const openProjectInDocumentTab = useCallback(async (
     file: File,
     options: BatchOpenFileOptions = {},
     writableHandle?: FileSystemFileHandle,
   ): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
+    const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
       origin: { kind: 'project', name: file.name },
       allowSessionByteCeiling: true,
       onFailure: options.onOpenFailure,
+      takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });
-    if (!opened) return false;
+    if (!opened) return refused.size ? openWhatFits(file, 'project', refused.size) : false;
 
     // Bind the exact capability only after this successful transition has
     // published the new tab/session. Never infer it from a name or from an
@@ -2399,21 +2428,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
     flushOpenPublicationEffects(publicationEffects);
     return true;
-  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, openWhatFits, runAsNewDocumentTab]);
 
   const openOpenRasterInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
+    const refused: { size: SizeRefusal | null } = { size: null };
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       origin: { kind: 'opened-file', name: file.name },
       onFailure: options.onOpenFailure,
+      takesFailure: (error) => !options.executionGateAlreadyOwned && (refused.size = sizeRefusal(error)) !== null,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
-    return opened;
-  }, [openOpenRaster, runAsNewDocumentTab]);
+    return refused.size ? openWhatFits(file, 'openraster', refused.size) : opened;
+  }, [openOpenRaster, openWhatFits, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -2552,6 +2583,38 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } }));
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+
+  // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
+  // its own History and no project or file link. It opens unsaved, so closing it asks first.
+  const duplicateDocumentTab = useCallback(async (tabId: string): Promise<void> => {
+    if (activeDocumentTabIdRef.current !== tabId) {
+      await switchDocumentTab(tabId);
+      if (activeDocumentTabIdRef.current !== tabId) return;
+    }
+    const compositor = compositorRef.current;
+    const document = useEditorStore.getState().document;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!compositor || !document || !tab) return;
+    if (fullResolutionBlockReason(document.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(document.id); }
+      catch { showToast(FULL_RESOLUTION_COPY.failed, 'error'); return; }
+    }
+    const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
+    const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
+    let copy: File | null = null;
+    await runAsNewDocumentTab(name, async (transitionToken) => {
+      await openProject(copy!, { dirty: true, savedProjectName: null, recordRecent: false, announce: false, transitionToken });
+    }, {
+      allowSessionByteCeiling: true,
+      // Read before the new tab exists: opening it pages the source's pixels out of the renderer.
+      beforePending: async (_token, source) => {
+        if (source.tabId !== tabId) throw new Error('The active tab changed before it could be duplicated.');
+        acquireTabBusy();
+        copy = await captureDocumentCopy(compositor, tabId, name);
+      },
+      onFailure: () => showToast(DOCUMENT_TAB_MENU_COPY.duplicateFailed(tab.title), 'error'),
+    });
+  }, [acquireTabBusy, activeDocumentTabIdRef, compositorRef, documentTabsRef, openProject, runAsNewDocumentTab, showToast, switchDocumentTab]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
@@ -3080,7 +3143,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const parentDocument = useEditorStore.getState().document;
 
     if (!compositor || !parentDocument) {
-      throw new Error('Open a document before editing Smart Object contents.');
+      throw new Error('Open or create a document before editing Smart Object contents.');
     }
 
     const targetId = layerId ?? parentDocument.activeLayerId;
@@ -3447,6 +3510,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let cleanupFailureReported = false;
     let transitionToken: DocumentTransitionToken | null = null;
     let editFenceHeld = false;
+    let statusSaysSaving = false;
     let saveStage: 'admission' | 'prepare' | 'permission' | 'archive' | 'create-writable' | 'write' | 'close' | 'publish' = 'admission';
 
     try {
@@ -3489,6 +3553,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (writableHandle && !(await ensureReadWritePermission(writableHandle))) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
+      }
+      // A write to disk can take seconds, and only the status bar says so. A project photo's status is its project's.
+      if (writableHandle && !getProjectDocumentLink(initialDocument.id)) {
+        statusSaysSaving = true;
+        recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
       }
       // A progressively opened photo still shows its 2048 px preview. Wait for
       // the full pixels (after the permission prompt, which needs the user
@@ -3732,6 +3801,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     } catch (error) {
       cleanupFailureReported = true;
+      // Thrown while the archive is built, so no file was opened for writing and no download was asked for.
+      if (error instanceof DocumentFileRefusal) return refuse(error.message, 'error');
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
       if (fileWrite?.lost && delivery === 'on-disk') return refuse(projectSaveOvertakenReason(fileWrite.handle.name, liveTabIsDirty(savingTabId)), 'error');
       // The bytes landed before this error, so the save must not read as failed.
@@ -3751,6 +3822,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               : null;
       return refuse(recovery ?? (delivery === 'download-unconfirmed' ? IO_COPY.downloadUnconfirmed : IO_COPY.save), 'error');
     } finally {
+      if (statusSaysSaving) recordLinkedProjectSaveAttempt(initialDocument, null);
       let cleanupFailed = false;
       try {
         if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
@@ -3912,7 +3984,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (mode === 'photoshop') {
         const photoshop = await loadPhotoshop();
         assertSource();
-        const result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+        let result: ReturnType<typeof photoshop.createPhotoshopDocument>;
+        try {
+          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+        } catch (error) {
+          if (photoshop.isPhotoshopExportSizeRefusal(error)) throw new LayeredExportPreflightRefusal(error.message, 'error');
+          throw error;
+        }
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
         encoded = { data: result.data, fileName: photoshop.photoshopDownloadName({ name: requestedBaseName || sourceDocument.name }),
           mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };
@@ -3938,7 +4016,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
       prepared = Object.freeze({ blob, details, warningSummary: encoded.warningSummary });
     } catch (error) {
-      preparationError = error;
+      preparationError = error instanceof DocumentFileRefusal ? new LayeredExportPreflightRefusal(error.message, 'error') : error;
     } finally {
       // Keep native admission closed while observable busy flags are released.
       if (editFenceHeld) {
@@ -3972,9 +4050,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           : error instanceof PhotoshopSupportUnavailableError ? photoshopSupportCopy.unavailable
             : LAYERED_EXPORT_COPY.failed;
         const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
-        if (tone) {
+        // The export dialog shows the reason itself; a notice behind it would only say it twice.
+        if (tone && !reviewPrepared) {
           try {
-            if (error instanceof PhotoshopSupportUnavailableError && !reviewPrepared) {
+            if (error instanceof PhotoshopSupportUnavailableError) {
               showToast(reason, tone, { label: photoshopSupportCopy.retry, run: () => { void exportLayered(mode, requestedFileName, options); } });
             } else showToast(reason, tone);
           } catch { /* Notification cannot change the native refusal. */ }
@@ -4022,6 +4101,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     createNewDocumentInTab,
     createSample,
     createSampleInTab,
+    duplicateDocumentTab,
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
@@ -4258,10 +4338,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
+  // Every pick here opens in a tab of its own, so a full strip says so before the person hunts for a file.
+  const refuseAtTabLimit = useCallback((): boolean => {
+    const active = documentTabsRef.current.find((tab) => tab.id === activeDocumentTabIdRef.current);
+    if (active?.kind === 'empty' || hasDocumentTabCapacity(documentTabsRef.current)) return false;
+    showToast(documentTabLimitMessage(), 'error');
+    return true;
+  }, [activeDocumentTabIdRef, documentTabsRef, showToast]);
+
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
   // picker so Safari/Firefox still get a bulk-open flow.
   const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (refuseAtTabLimit()) return;
     if (!supportsDirectoryPicker()) {
       filePickerModeRef.current = 'open';
       fileInputRef.current?.click();
@@ -4311,7 +4400,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } catch {
       showToast(IO_COPY.openFolder, 'error');
     }
-  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, showToast]);
+  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, refuseAtTabLimit, showToast]);
 
   // Open one or more files. On Chromium the File System Access picker captures a
   // re-grantable handle per file (carried through one opaque open token to its
@@ -4319,6 +4408,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // whose change handler routes through openPickedFiles. Several picked files
   // open into tabs exactly as openPickedFiles opens them, keeping each handle.
   const openFilePicker = useCallback(async () => {
+    if (refuseAtTabLimit()) return;
     if (supportsFileSystemAccess()) {
       try {
         const picked = await pickOpenFiles(OPEN_FILE_ACCEPT_TYPES);
@@ -4347,7 +4437,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
-  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, showToast]);
+  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, refuseAtTabLimit, showToast]);
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
@@ -4684,7 +4774,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } = await loadProjectDocuments();
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
     }
 
     // The capacity gate deliberately comes before *any* readback. In particular,
@@ -4698,21 +4788,21 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (capacity.decision === 'storage-unavailable') {
         throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
       }
-      throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
+      throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'There isn’t room on this device to save this version. Free space on this device, or use Save Project As to keep it as a file.');
     }
 
     const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
       isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
     }
 
     // Fence every GPU readback and the durable write entry point. The storage
     // helper reads synchronously through these callbacks before its first await.
     const assertCaptureStillMatches = (): void => {
       if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-        throw new Error('The document changed while the Library snapshot was being captured. Save it again to capture the latest revision.');
+        throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
       }
     };
 
@@ -4914,7 +5004,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
-      throw new FileOpenRefusal('Open a document before replacing layer contents.');
+      throw new FileOpenRefusal('Open or create a document before replacing layer contents.');
     }
 
     if (!isSupportedImageFile(file) || isPhotoshopFileCandidate(file)) {

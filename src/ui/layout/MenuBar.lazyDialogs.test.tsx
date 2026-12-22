@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -165,6 +166,15 @@ describe('MenuBar lazy dialog group', () => {
     expect(rareDialogLoads.preferences).toBe(1);
   });
 
+  it('refuses a new canvas at the tab limit before the form opens', async () => {
+    const showToast = vi.fn();
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), canAddDocumentTab: false, showToast } as unknown as typeof canvasActionsMock.current;
+    const user = renderEditorMenuBar();
+    await user.click(screen.getByRole('button', { name: 'New Canvas…' }));
+    expect(showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'error');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('retains the attempted Save As name after refusal and closes after a successful retry', async () => {
     const saveProject = vi.fn<(fileName?: string, onRefusal?: (reason: string) => void) => Promise<boolean>>()
       .mockResolvedValueOnce(false)
@@ -232,7 +242,7 @@ describe('MenuBar lazy dialog group', () => {
     await user.clear(width);
     await user.type(width, '12');
     await user.tab();
-    expect(sized.getByText('New size')).toBeTruthy();
+    expect(sized.getByRole('group', { name: 'New size' })).toBeTruthy();
     expect(sized.queryByText('Scale output')).toBeNull();
   });
 

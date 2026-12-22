@@ -40,9 +40,9 @@ describe('a single file the decoder refuses with a plain reason', () => {
     expect(text).toContain('The file is unchanged.');
   });
 
-  it('tells a camera RAW (including DNG) to convert to JPEG, PNG or TIFF', async () => {
-    const raw = new Error('Camera RAW (NEF) is not supported yet; convert it to DNG first.');
-    const { io, showToast } = documentIO(async () => { throw new Error('This camera RAW file could not be decoded.', { cause: raw }); });
+  it('tells a camera RAW the decoder does not read to convert, and a damaged one to be checked', async () => {
+    const refusal = (code: string) => Object.assign(new Error('This camera RAW file could not be decoded.'), { name: 'RawImageDecodeError', code });
+    const { io, showToast } = documentIO(async () => { throw refusal('unsupported'); });
     await io.current.openPickedFiles([new File(['II*'], 'shot.nef', { type: 'image/x-nikon-nef' })], 'open');
     const text = toastText(showToast);
     expect(text).toContain('“shot.nef” is a camera RAW file the editor can’t read yet.');
@@ -50,14 +50,10 @@ describe('a single file the decoder refuses with a plain reason', () => {
     expect(text).not.toContain('DNG');
     expect(text).not.toContain('opened elsewhere');
 
-    const dng = documentIO(async () => { throw bigTiff(); });
+    const dng = documentIO(async () => { throw refusal('damaged'); });
     await dng.io.current.openPickedFiles([new File(['II*'], 'shot.dng', { type: 'image/x-adobe-dng' })], 'open');
     const dngText = toastText(dng.showToast);
-    expect(dngText).toContain('“shot.dng” is a camera RAW file the editor can’t read yet.');
-    expect(dngText).toContain('Convert it to JPEG, PNG or TIFF');
-    expect(dngText).not.toContain('TIFF layout');
-    expect(dngText).not.toContain('Try a');
-    expect(dngText).not.toContain('DNG');
+    expect(dngText).toBe('“shot.dng” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again.');
   });
 
   it('keeps the generic advice for a damaged TIFF', async () => {
@@ -82,7 +78,8 @@ describe('a single file the decoder refuses with a plain reason', () => {
   it('names the reasons in a batch', async () => {
     const { io, showToast } = documentIO(async (file) => {
       if (file.name === 'scan.tif') throw bigTiff();
-      if (file.name === 'shot.nef' || file.name === 'shot.dng') throw new Error('decode failed');
+      if (file.name === 'shot.nef') throw Object.assign(new Error('x'), { name: 'RawImageDecodeError', code: 'unsupported' });
+      if (file.name === 'shot.dng') throw Object.assign(new Error('x'), { name: 'RawImageDecodeError', code: 'damaged' });
     });
     await io.current.openPickedFiles([
       new File(['II+'], 'scan.tif', { type: 'image/tiff' }),
@@ -92,6 +89,6 @@ describe('a single file the decoder refuses with a plain reason', () => {
     const text = toastText(showToast);
     expect(text).toContain('scan.tif (file type not supported)');
     expect(text).toContain('shot.nef (camera RAW: convert to JPEG, PNG or TIFF)');
-    expect(text).toContain('shot.dng (camera RAW: convert to JPEG, PNG or TIFF)');
+    expect(text).toContain('shot.dng (may be damaged)');
   });
 });

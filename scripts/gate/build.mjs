@@ -60,7 +60,8 @@ function main() {
     return;
   }
   const before = buildInputDigest(root);
-  const result = spawnSync(process.execPath, [builder.bin, 'build'], { cwd: root, stdio: 'inherit', env: process.env });
+  // Terser's result for an unchanged chunk and Tailwind's scan of an unchanged file are reused (scripts/build-cache.ts); the emitted bytes are the same.
+  const result = spawnSync(process.execPath, [builder.bin, 'build'], { cwd: root, stdio: 'inherit', env: { GIMPSHOP_BUILD_CACHE: '1', ...process.env } });
   const status = result.status ?? 1;
   if (status === 0) {
     const after = buildInputDigest(root);

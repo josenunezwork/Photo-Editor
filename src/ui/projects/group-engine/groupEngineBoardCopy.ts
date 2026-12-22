@@ -1,5 +1,5 @@
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { NO_TIME, shortDateText } from '@/lib/shell/timeFormat';
 
 /*
@@ -21,7 +21,7 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
     return sent > 0 ? `The image engine is working on ${which}` : `Sending ${which} to the image engine`;
   },
   restWorking: (sent: number, count: number, back: number) =>
-    `Sent ${sent.toString()} of ${count.toString()} to the image engine · ${back.toString()} back`,
+    `Sent ${countText(sent)} of ${countText(count)} to the image engine · ${back.toString()} back`,
   firstBack: (count: number) => `The first of ${count.toString()} is back. ${count === 2 ? 'The other one waits' : 'The rest wait'} for your word in Ask.`,
   made: (leftToKeep: number, kept: number, notKept: number) => {
     const total = kept + leftToKeep + notKept;
@@ -29,7 +29,7 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
       // "3 of 5 left" alone reads as two kept: a result skipped or undone is named, never folded into the kept ones.
       const rest = notKept > 0 ? ` · ${notKept.toString()} not kept` : '';
       return total > 1
-        ? `Made by the image engine · ${leftToKeep.toString()} of ${total.toString()} left to keep${rest}`
+        ? `Made by the image engine · ${countText(leftToKeep)} of ${countText(total)} left to keep${rest}`
         : `Made by the image engine · ${leftToKeep.toString()} left to keep`;
     }
     if (notKept > 0) return `Made by the image engine · ${kept.toString()} kept · ${notKept.toString()} not kept`;
@@ -37,7 +37,7 @@ export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
       ? `Made by the image engine · all ${kept.toString()} kept`
       : `Made by the image engine · ${kept.toString()} kept`;
   },
-  stopped: (back: number, count: number) => `The image engine stopped · ${back.toString()} of ${count.toString()} back`,
+  stopped: (back: number, count: number) => `The image engine stopped · ${countText(back)} of ${countText(count)} back`,
   /** The stored spent row counts unconfirmed calls so the record is never too low; the wording says so. */
   lastSend: (count: number, when: string | null, spentMicros: number | null) => [
     `Sent ${countNoun(count, 'photo')} to the image engine${when === null ? '' : ` on ${when}`}`,

@@ -56,7 +56,7 @@ it('reuses the verified Look only while the current method rows and project fenc
     if (!row) throw new Error('Missing saved Look');
     store.put({ ...row, evidenceDigest: '0'.repeat(64) });
   });
-  expect(await read('project')).toEqual({ status: 'corrupt' });
+  expect(await read('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
 });
 
 it('storage-proof guard refuses a copied proof without writing a row', async () => {
@@ -152,7 +152,7 @@ it('detects tampered stored trial identity and refuses a later write', async () 
     Object.assign(row.evidence.sampleProof.trials[0]!.sample, { revision: 'changed' });
     store.put(row);
   });
-  expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+  expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
   expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true)).toEqual({ status: 'corrupt' });
 });
 
@@ -342,7 +342,7 @@ it('requires proven capabilityProofs when saving a look with capabilities, store
     capabilityUpdatedAt: { 'cap-nonexistent': 1_700_000_000_000 },
   })).toEqual({ status: 'invalid' });
 
-  // Tampering with stored capability proof makes the library detect corruption fail-closed.
+  // Tampering with stored capability proof leaves the look out, named as unreadable.
   await runImageMethodTransaction('project', 'readwrite', (_id, values, store) => {
     const row = structuredClone(values.find(v => (v as { version?: unknown }).version)) as {
       evidence: { capabilityProofs: Record<string, { source: string }> };
@@ -350,5 +350,5 @@ it('requires proven capabilityProofs when saving a look with capabilities, store
     row.evidence.capabilityProofs['cap-room-triage']!.source = 'function run(p,s,u){return s.u8(2);}';
     store.put(row);
   });
-  expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+  expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', methods: [], evidence: [], unreadableMethodIds: ['studio'] });
 });

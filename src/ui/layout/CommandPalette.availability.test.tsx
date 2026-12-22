@@ -137,6 +137,22 @@ describe('CommandPalette quick-action availability', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it('says why when Enter or a click lands on an unavailable command, and stops saying it once the words change', () => {
+    const { disabled, runnable, unavailableRun } = commands();
+    const { onOpenChange } = renderPalette([disabled, runnable]);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'delete layer' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const line = '“Delete Layer” can’t run now: Select an unlocked raster layer first.';
+    expect(footerText()).toContain(line);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(unavailableRun).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'delete' } });
+    expect(footerText()).not.toContain(line);
+    fireEvent.click(screen.getByRole('option', { name: /Delete Layer/ }));
+    expect(footerText()).toContain(line);
+  });
+
   it('keeps runnable favorite chips activatable', () => {
     vi.useFakeTimers();
     const { runnable, runnableRun } = commands();
@@ -257,7 +273,7 @@ describe('CommandPalette Essentials contextual home', () => {
 
 describe('CommandPalette unavailable-reason chip', () => {
   it('dims the title, the group and the chord without dimming the reason', () => {
-    // The palette twin of Dropdown's split. A disabled row set `opacity-55` on
+    // The palette twin of Dropdown's split. A disabled row set `opacity-dim` on
     // the whole `<li>`, compositing the chip that explains the refusal down
     // with everything else - the exact defect the menu fixed and documented at
     // Dropdown.tsx:70-74.
@@ -272,12 +288,12 @@ describe('CommandPalette unavailable-reason chip', () => {
     // Rows spell the chord through the sheet's formatter, so the cap reads the viewer's platform.
     const shortcut = screen.getByText(shortcutGlyphLabel(disabled.shortcut ?? ''));
 
-    expect(row.className).not.toContain('opacity-55');
+    expect(row.className).not.toContain('opacity-dim');
     expect(row.className).toContain('cursor-not-allowed');
     for (const dimmed of [title, group, shortcut]) {
-      expect(dimmed.className).toContain('opacity-55');
+      expect(dimmed.className).toContain('opacity-dim');
     }
-    expect(chip.className).not.toContain('opacity-55');
+    expect(chip.className).not.toContain('opacity-dim');
     expect(chip.className).not.toContain('text-muted');
     expect(chip.className).toContain('text-secondary');
     expect(chip.className).toContain('max-w-[240px]');

@@ -41,6 +41,11 @@ describe('Tooltip hit testing and menu ownership', () => {
     await waitFor(() => expect(screen.getByRole('tooltip')).not.toBeNull());
   });
 
+  it('stays out of the way of an open select list', () => {
+    render(<TooltipProvider><Tooltip content={CONTENT} open><button aria-expanded role="combobox" type="button">Blend</button></Tooltip></TooltipProvider>);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('retires delayed hover intent when a menu opens and permits a later fresh focus', async () => {
     const view = render(<Host />);
     act(() => screen.getByRole('button').focus());

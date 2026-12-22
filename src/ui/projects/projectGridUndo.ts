@@ -10,6 +10,7 @@ const MESSAGES: Readonly<Record<ProjectChangeField, { readonly done: string; rea
   flag: MARKS,
   title: { done: COPY.namesUndone, again: COPY.namesNothingToUndo },
   product: { done: COPY.productDetailsUndone, again: COPY.productDetailsNothingToUndo },
+  products: { done: COPY.productDetailsUndone, again: COPY.productDetailsNothingToUndo },
   productFamily: { done: COPY.groupingUndone, again: COPY.groupingNothingToUndo },
   name: { done: COPY.projectNameUndone, again: COPY.projectNameNothingToUndo },
   delivery: { done: COPY.deliveryUndone, again: COPY.deliveryNothingToUndo },
@@ -31,7 +32,7 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
  * back whole goes to Redo: after a partial one, Redo could not tell the photos it restored from those it left alone.
  */
 export async function undoProjectGridChange(change: ProjectChange): Promise<string> {
-  const outcome = change.kept ? change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
+  const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
   if (outcome.restored > 0 && outcome.changedSince + outcome.missing === 0) takeBackProjectChange(change);
   else if (outcome.status !== 'deleted') retireProjectChange(change);
@@ -41,7 +42,7 @@ export async function undoProjectGridChange(change: ProjectChange): Promise<stri
 /** Makes a taken-back change again, whole or not at all, and returns what to tell the person. The caller holds the project's turn. */
 export async function redoProjectGridChange(change: ProjectChange): Promise<string> {
   if (change.kept) {
-    const again = change.kept.redo();
+    const again = await change.kept.redo();
     settleProjectRedo(change, again ?? undefined);
     return again ? COPY.redone(projectChangeName(change)) : COPY.redoChanged;
   }

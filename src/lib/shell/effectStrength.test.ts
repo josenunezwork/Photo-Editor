@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 
-import { EFFECT_STRENGTH_CONTROLS, effectStrengthControl, steppedEffectParams } from './effectStrength';
+import { EFFECT_STRENGTH_CONTROLS, effectStrengthControl, effectStrengthText, steppedEffectParams } from './effectStrength';
 
 describe('filter strength choices', () => {
   it.each(Object.keys(EFFECT_STRENGTH_CONTROLS) as AdjustmentOpType[])('%s uses real numeric parameters within the Inspector range', (type) => {
@@ -49,6 +49,18 @@ describe('filter strength choices', () => {
   it('fewer posterize levels means a stronger effect', () => {
     const node = createAdjustmentNode('posterize');
     expect(steppedEffectParams(node, effectStrengthControl(node)!, 'more')).toEqual({ levels: 7 });
+  });
+
+  it('prints a share in percent, as the panel does, and leaves lengths and stops alone', () => {
+    const text = (type: Parameters<typeof createAdjustmentNode>[0], params: Record<string, number>) => {
+      const base = createAdjustmentNode(type);
+      const node = { ...base, params: { ...base.params, ...params } };
+      return effectStrengthText(node, effectStrengthControl(node)!);
+    };
+    expect(text('brightness-contrast', { contrast: 0.3 })).toBe('Contrast 30%');
+    expect(text('glow', { strength: 1.25 })).toBe('Strength 125%');
+    expect(text('exposure', { exposure: 0.25 })).toBe('0.25 stops');
+    expect(text('tilt-shift', { blur: 14 })).toBe('Blur 14 px');
   });
 
   it('uses opacity for operations without a meaningful strength', () => {

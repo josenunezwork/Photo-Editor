@@ -122,7 +122,7 @@ it('pins one tile as Reference, moves the pin, and puts the pinned tile in the f
   await waitFor(() => expect(tileNames()[0]).toBe('Photo c'));
   expect(tileNames()).toEqual(['Photo c', 'Photo a', 'Photo b', 'Photo d', 'Photo e', 'Photo f']);
   expect(badges()).toEqual(['c']);
-  expect(pinButton('c').textContent).toBe(REVIEW_COPY.unpinReference);
+  expect(pinButton('c').getAttribute('aria-label')).toBe(REVIEW_COPY.unpinReference);
   expect(pinButton('c').getAttribute('aria-pressed')).toBe('true');
   // A second pin moves it: still one Reference.
   fireEvent.click(pinButton('d'));

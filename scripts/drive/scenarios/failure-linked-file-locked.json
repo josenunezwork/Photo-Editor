@@ -1,0 +1,20 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-linked-file-locked",
+  "description": "A photo linked to a file that was locked again: the browser no longer gives permission.",
+  "steps": [
+    { "step": "folder", "name": "Studio", "files": ["samples/scene.png", "samples/colorchart.png"] },
+    { "step": "goto", "screen": "hub" },
+    { "step": "pause", "ms": 500 },
+    { "step": "click", "role": "button", "name": "Import Folder", "exact": false },
+    { "step": "wait", "text": "2 photos added", "timeoutMs": 30000 },
+    { "step": "pause", "ms": 1500 },
+    { "step": "clearToasts" },
+    { "step": "fault", "fault": "linked-file-locked" },
+    { "step": "click", "role": "button", "name": "scene", "exact": false, "timeoutMs": 5000 },
+    { "step": "key", "key": "Enter" },
+    { "step": "wait", "text": "was not opened", "timeoutMs": 30000 },
+    { "step": "pause", "ms": 500 },
+    { "step": "views", "name": "linked-locked" }
+  ]
+}

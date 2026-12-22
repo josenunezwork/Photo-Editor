@@ -67,6 +67,11 @@ export interface ProjectMethodNewPhotoScope {
 }
 export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'checks';
 
+/** A look another project owns, or a brand kit's, that this project was started with. */
+export type ProjectStartLook =
+  | { readonly kind: 'project'; readonly projectId: string; readonly projectCreatedAt: number; readonly methodId: string }
+  | { readonly kind: 'brand-kit'; readonly kitId: string };
+
 export interface OpenProjectMethodsFlow {
   readonly repeatGoal?: string;
   /** Run Automation… chose a recipe-batch recorded automation: its id (names are not unique). */
@@ -75,11 +80,15 @@ export interface OpenProjectMethodsFlow {
   readonly reviewSection?: ProjectMethodReviewSection;
   /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
   readonly reviewPhotoId?: string;
+  /** Review opens its results in Storefront Grid, Most Different First. */
+  readonly reviewTogether?: true;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];
   /** Change… on the page's suggested look: the dialog opens on its settings step with these samples and settings. */
   readonly lookProposal?: ProjectLookProposalHandoff;
+  /** Try Look… on a project started from a template: the dialog opens on its samples with this look's settings. */
+  readonly startLook?: ProjectStartLook;
   /** Opened from a Make These Consistent entry (selection, Check Set, a product family, Ask): the dialog is titled so. */
   readonly makeConsistent?: true;
 }
@@ -163,4 +172,24 @@ export function takeProjectRunAutomation(projectId: string): string | null {
 export function subscribeProjectRunAutomation(listener: () => void): () => void {
   runAutomationListeners.add(listener);
   return () => { runAutomationListeners.delete(listener); };
+}
+
+let pendingInstructions: string | null = null;
+const instructionsListeners = new Set<() => void>();
+
+/** Edit beside Ask's instructions: the project page unfolds Instructions for Ask and brings it into view. */
+export function requestProjectInstructions(projectId: string): void {
+  pendingInstructions = projectId;
+  for (const listener of instructionsListeners) listener();
+}
+
+export function takeProjectInstructionsRequest(projectId: string): boolean {
+  if (pendingInstructions !== projectId) return false;
+  pendingInstructions = null;
+  return true;
+}
+
+export function subscribeProjectInstructionsRequest(listener: () => void): () => void {
+  instructionsListeners.add(listener);
+  return () => { instructionsListeners.delete(listener); };
 }

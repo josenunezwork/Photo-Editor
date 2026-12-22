@@ -223,7 +223,7 @@ describe('raster session-machine behavior wiring', () => {
       'definition.motion.advance',
       'documentToSourcePoint(target.layer, docPoint)',
       'strokeAxisLocker(session, event.shiftKey',
-      'smoothSample',
+      'smoothPath',
       'definition.motion.applySample',
     ]);
     expectInOrder(finish, [

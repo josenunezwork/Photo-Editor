@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 const REASONS: Readonly<Record<string, string>> = {
   'people-unchecked': 'This device could not check for people.',
@@ -54,9 +54,9 @@ export const PROJECT_ROLE_METHOD_COPY = {
   pickAnother: 'Pick Another Photo',
   more: 'More',
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
-  checking: (done: number, total: number) => `Checked ${done} of ${countNoun(total, 'photo')}…`,
-  stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
-  summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
+  checking: (done: number, total: number) => `Checked ${countText(done)} of ${countNoun(total, 'photo')}…`,
+  stoppedAfter: (done: number, total: number) => `Stopped after ${countText(done)} of ${countNoun(total, 'photo')}.`,
+  summary: (ready: number, held: number) => `${countText(ready)} ready · ${countText(held)} held for review`,
   batchScope: (count: number) => `Checks ${countNoun(count, 'photo')} in this project, not counting the samples.`,
   /** The same, when photos were selected in the project first. */
   batchScopeSelected: (count: number) => `Checks ${countNoun(count, 'selected photo')}, not counting the samples.`,
