@@ -672,13 +672,20 @@ export function Toolbar() {
               trigger={(
                 <IconButton
                   active={document !== null && activeMoreTool !== null}
-                  className={clsx(askAreaArmed && activeMoreTool !== null && '!border-strong !bg-transparent !shadow-none')}
+                  className={clsx('relative', askAreaArmed && activeMoreTool !== null && '!border-strong !bg-transparent !shadow-none')}
                   label={moreToolsLabel}
                   onFocus={(event) => handleStopFocus(TOOLBAR_MORE_STOP_KEY, event.currentTarget)}
                   ref={registerStop(TOOLBAR_MORE_STOP_KEY)}
                   tabIndex={tabbableStopKey === TOOLBAR_MORE_STOP_KEY ? 0 : -1}
                 >
-                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                  {activeMoreTool ? (
+                    <>
+                      <activeMoreTool.icon aria-hidden="true" className="h-4 w-4" />
+                      <MoreHorizontal aria-hidden="true" className="absolute bottom-0.5 right-0.5 h-2 w-2 text-muted" />
+                    </>
+                  ) : (
+                    <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                  )}
                 </IconButton>
               )}
               triggerDisabled={document === null}

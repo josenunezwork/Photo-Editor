@@ -342,6 +342,8 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().activeTool).toBe('wand');
     const more = screen.getByRole('button', { name: 'More tools, Magic Wand selected' });
     expect(more.getAttribute('aria-pressed')).toBe('true');
+    // The rail says which tool is in hand: its own icon, with a small "⋯" corner mark.
+    expect(more.querySelectorAll('svg')).toHaveLength(2);
   });
 
   it('pins the Essentials More-tools trigger to the bottom of the scrolling rail', () => {
