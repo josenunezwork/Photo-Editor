@@ -63,7 +63,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, ImagePlus, Pin, Search, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -3522,6 +3522,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
                 onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
             ) : null}
+            <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Photo Info'} shortcut={working ? undefined : 'I'} side="top">
+              <button
+                aria-label={refusedProjectControlName('Photo Info', working ? PROJECT_BUSY_REFUSAL : null)}
+                aria-disabled={working || undefined}
+                className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                data-project-doc-info={ref.id}
+                onClick={() => { if (!working) grid.openInfo(ref); }}
+                type="button"
+              >
+                <Info aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
             {!isPlaceholder ? (
               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
                 <button

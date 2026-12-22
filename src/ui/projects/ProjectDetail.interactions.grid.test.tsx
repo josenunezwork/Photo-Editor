@@ -300,6 +300,13 @@ describe('photo manager grid', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('opens Photo Info from a photo’s details', async () => {
+    renderDetail(project());
+    await userEvent.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Photo Info' }));
+    expect(await screen.findByRole('dialog', { name: 'Photo Info' })).toBeTruthy();
+  });
+
   it('keeps filters, sort and selection across an editor visit and remount', async () => {
     const shown = project();
     const view = renderDetail(shown);
