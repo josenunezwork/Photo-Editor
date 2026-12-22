@@ -437,8 +437,7 @@ selection, so exporting one row from a larger queue preserves the reviewed suffi
   row's suffix.
 - The counter reads `n/8`. At least one size always remains.
 
-Two queue rules are enforced before you can export: *"Each queued export must use a different
-scale."* and *"Each queued export must resolve to a unique file name."* These rules apply to the
+Two queue rules are enforced before you can export: *"Two sizes use the same scale. Give each a different one."* and *"Two files would have the same name. Give each size a different suffix."* These rules apply to the
 complete queue, including excluded sizes. An impossible target size
 reports the underlying limit instead (see "What can go wrong"). Invalid rows remain visible and
 editable, including duplicate scales or names. Removing or editing one row keeps the other rows
@@ -853,16 +852,17 @@ an exported, flattened, copied, or snapshotted image:
 **"Open or create a document to configure export dimensions"** — The Export dialog has no document.
 Open or create a document to enable **Export Image**.
 
-**"Each queued export must use a different scale."** / **"Each queued export must resolve to a unique
-file name."** — Two rows collide. Change a scale, or give one row a distinct suffix. The export
+**"Two sizes use the same scale. Give each a different one."** / **"Two files would have the
+same name. Give each size a different suffix."** — Two rows collide. Change a scale, or give one row a distinct suffix. The export
 button stays disabled until the queue is valid.
 
-**"Export target dimensions (WxH) require NNN MB of RGBA memory. Maximum supported is 512MB."** — The
+**"This export size is too large for this device. Choose a smaller size."** — The
 requested output is too large. Individual sides are capped at 32,767 px and the buffer at 512 MB
 (1 GB for 16-bit). Reduce the scale.
 
 **"Preview unavailable"** — The preview panel shows this heading with a specific cause underneath:
-*"The compositor preview hook is still starting. Try again in a moment."*, or *"The compositor did not return an export preview."* Close and reopen the dialog; if the WebGL
+*"The export tools are still loading. Your photo is unchanged. Try again in a moment."*, or *"The compositor did not
+return an export preview."* Close and reopen the dialog; if the WebGL
 context was lost, the canvas must recover first.
 
 **"Make a selection before exporting the selection."** / **"Select a layer before exporting the

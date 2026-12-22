@@ -1012,7 +1012,7 @@ portable export rather than failing the whole archive.
 the original file to the project again."** The photo's saved data is gone (for example, browser
 storage was cleared, or the original file behind a reference moved). Add the original file again.
 
-**"This Library snapshot is unavailable on this device."** / **"The Library snapshot is
+**"This photo’s saved copy is not on this device."** / **"The Library snapshot is
 corrupt."** Opening stops with an error instead of pretending the document is editable or
 silently flattening it. Snapshot headers are checked before any large raster allocation, so
 a damaged record fails safely.
@@ -1022,7 +1022,7 @@ a damaged record fails safely.
 budget."* Free some space or make the document smaller. If the browser has no storage available:
 *"Library snapshot storage is unavailable in this browser."*
 
-**"The active document changed before the flattened snapshot was confirmed."** A flattened
+**"The photo changed before you confirmed, so nothing was added. Review it and try again."** A flattened
 capture is bound to the exact document revision it was assessed against. Review the
 document and try again.
 

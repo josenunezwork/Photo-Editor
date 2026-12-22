@@ -492,7 +492,7 @@ These are the app's real messages and what they mean.
 - *The document changed during import. The LUT was not added. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
 - *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
-  needs both. *Red-eye removal needs a small, axis-aligned selection on an affine raster layer.* means
+  needs both. *Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.* means
   the selected source region is empty or over one million pixels, or the layer is rotated or uses a
   perspective quad. *No red-eye pixels were found in the selection.* means no pixel met the local
   red-dominance test, so nothing changed.
@@ -506,19 +506,18 @@ These are the app's real messages and what they mean.
 
 **During the action**
 
-- *The active document changed before the operation could begin.* / *…before the operation could be
-  applied.* You switched documents, layers, or edited while the operation was queued behind its
+- *The photo changed before this edit could start, so it was not applied. Try again.* / *…before this
+  edit could finish…* You switched documents, layers, or edited while the operation was queued behind its
   two-frame yield. Nothing was changed. Run it again.
-- *Could not read the active layer.* / *Could not read the layers.* The GPU readback failed. Nothing
+- *This layer could not be read. Your photo is unchanged. Try again.* The GPU readback failed. Nothing
   was changed.
 
 **After the action**
 
-- *Could not verify the whole-layer operation output.* The algorithm returned a buffer whose size
-  does not match the layer. The result is discarded rather than uploaded.
-- *Could not apply the whole-layer operation.* The transaction failed and the layer's original
-  pixels were restored byte-exactly before the message appeared.
-- *Could not confirm the whole-layer operation publication.*  The edit could not be proved to have produced exactly one correctly-fenced
+- *This edit could not be applied. Your photo is unchanged. Try again.* The algorithm returned a
+  buffer whose size does not match the layer, so it was discarded, or the transaction failed and the
+  layer's original pixels were restored byte-exactly before the message appeared.
+- *Could not confirm this edit. Check the photo and History before trying again.* The edit could not be proved to have produced exactly one correctly-fenced
   history state.
 
 The transaction behind every photo action is deliberately strict: it snapshots the layer, uploads

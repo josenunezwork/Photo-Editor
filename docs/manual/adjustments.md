@@ -954,9 +954,9 @@ to create a new effect before using Solo preview.
 **A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
 adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.
 
-**Pixel provenance is unavailable.** The inspector reports *"The renderer is unavailable, so this
-pixel cannot be inspected."* if the compositor is not running, and *"Pixel inspection could not
-complete."* if the inspection itself fails. On a very deep document the report will also say how many
+**Pixel provenance is unavailable.** The inspector reports *"The photo display is unavailable right
+now, so this pixel can’t be inspected. Try again in a moment."* if the compositor is not running, and
+*"This pixel could not be inspected. Your photo is unchanged. Try another point."* if the inspection itself fails. On a very deep document the report will also say how many
 of the 64 checkpoints were omitted.
 
 **A merge quietly flattened your work.** It did not do it quietly — the confirmation named the exact

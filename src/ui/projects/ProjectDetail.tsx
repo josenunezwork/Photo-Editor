@@ -1983,7 +1983,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!choice) return;
       const file = await projectEditExportFile(project.id, ref, choice, actions, resolveProjectDocumentFile);
       if (!file) {
-        actions.showToast('This document’s pixels are no longer available.', 'error');
+        actions.showToast('This photo could not be read on this device, so it was not exported.', 'error');
         return;
       }
       downloadBlob(file, file.name);
@@ -4887,7 +4887,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setFlattenedAddPending(null);
           if (!pending || pending.projectId !== project.id) return;
           if (pending.document !== activeDocument || !pendingSnapshotMatches(pending, activeDocument)) {
-            actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
+            actions?.showToast('The photo changed before you confirmed, so nothing was added. Review it and try again.', 'error');
             return;
           }
           void saveCurrentSnapshot('flattened');

@@ -305,7 +305,7 @@ Closing the last tab returns you to the Project Hub with an empty tab ready.
 Tab operations fail closed rather than half-finishing. You may see:
 
 - `Another document tab is still loading.`
-- `Finish the active raster edit before changing document tabs.`
+- `Finish the edit on the canvas before changing document tabs.`
 - `Finish or cancel the active edit before changing document tabs.`
 - `The editor could not switch tabs. Your current work is still open. Try switching again.`
 - `The editor could not confirm the tab closed. Check which tabs are open and save your work before

@@ -38,7 +38,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   moreFiles: (count: number) => countNoun(count, 'more file'),
   subtitleContext: (result: ProjectImportResult) => `“${result.projectName.text}” · ${PROJECT_IMPORT_RESULT_COPY.route(result.route)}`,
   resultOption: (result: ProjectImportResult) => `${result.id} · ${PROJECT_IMPORT_RESULT_COPY.notice(result)}`,
-  loading: 'Loading import results…', loadingUpgrade: 'Loading matching photos…', unavailable: 'Import results could not be opened. The retained result is still available; review it again when the optional view can load.',
+  loading: 'Loading import results…', loadingUpgrade: 'Loading matching photos…', unavailable: 'Import results could not open. They are still here; choose View Import Results… to try again.',
   details: 'Details', resolved: 'Files found', added: 'Photos added', skipped: 'Skipped', tail: 'Not reached',
   unknown: 'Unknown', returned: 'Photos added', replacedStatus: 'Photos replaced', undoneStatus: 'Replace undone', alreadyInProjectStatus: 'Already in project', stopped: 'Import stopped', incomplete: 'Import interrupted',
   filename: 'Filename', outcome: 'Result', reason: 'Reason',

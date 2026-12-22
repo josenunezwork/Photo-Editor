@@ -9,7 +9,7 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   reviewTabsComposing: 'Available once you finish typing.',
   reviewTabsNoDocuments: 'Open a document to review tabs.',
   loading: 'Opening document finder…',
-  loadFailure: 'The document finder could not load.',
+  loadFailure: 'The document finder could not load. Your documents are still open.',
   dismissLoadFailure: 'Dismiss document finder notice',
   dismiss: 'Dismiss',
   open: 'Find an open document',
@@ -28,7 +28,7 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   switching: 'Switching documents…',
   unconfirmed: 'This document did not become active. Keep browsing or try again.',
   unavailable: 'This document is no longer open.',
-  selectionLost: 'The inspected document is no longer in these results. Use the arrow keys or choose a document to continue.',
+  selectionLost: 'That document is no longer in these results. Choose another with the arrow keys or pointer.',
   /** One platform's spelling, read when the finder renders: Command on a Mac, Ctrl elsewhere. */
   get keyboardHint(): string {
     const modifier = shortcutPlatform() === 'mac' ? 'Command' : 'Ctrl';

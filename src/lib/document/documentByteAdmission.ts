@@ -117,7 +117,7 @@ const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (predictedBytes: nu
     return `This change would grow the document to about ${predicted}, above the ${ceiling} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`;
   },
   'document-bytes-not-estimable': () =>
-    'The memory this change would retain could not be estimated safely, so nothing was changed.',
+    'The editor could not tell whether this change fits in memory, so nothing was changed.',
 };
 
 function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number, ceilingBytes: number): DocumentByteAdmissionVerdict {

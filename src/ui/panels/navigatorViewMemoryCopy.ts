@@ -18,7 +18,7 @@ export const navigatorViewMemoryCopy = {
   canvasUnavailable: 'The canvas is not ready yet. Try Return to View again in a moment.',
   retired: 'The remembered view was cleared because the document changed or Navigator was closed.',
   returned: 'Returned to the remembered view.',
-  unconfirmed: 'Return could not be confirmed. Inspect the current view before returning again.',
+  unconfirmed: 'Could not confirm the view changed. Check the canvas before trying again.',
   superseded: 'Navigation changed during Return to View. Inspect the current view before returning again.',
   forgotten: 'Forgot the remembered view.',
 } as const;

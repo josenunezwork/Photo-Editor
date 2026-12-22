@@ -3,16 +3,19 @@ import type { TextInputRejectionReason } from '@/lib/text/textInputSplice';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 export function textInputRefusalMessage(reason: TextInputRejectionReason): string {
-  if (reason === 'invalid-selection') return 'The text selection changed before the edit could be applied. The draft was restored.';
-  if (reason === 'unsupported-input-type') return 'This text input is not supported here. The draft was restored.';
-  return 'That text input could not be represented exactly. The draft was restored.';
+  if (reason === 'invalid-selection') return 'The text selection changed first, so that edit was not applied. Your draft was restored.';
+  if (reason === 'unsupported-input-type') return 'That kind of text entry doesn’t work here. Your draft was restored.';
+  return 'That text could not be entered exactly as typed. Your draft was restored.';
 }
 
+/** The editor closes here, so this must not say the draft is still open. */
+export const textDraftClosedMessage = 'The text you were editing is no longer open, so your draft was closed without being applied.';
+
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
-  if (status === 'publication-unconfirmed') return 'The text edit could not be confirmed. The draft is still open.';
+  if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
   if (status === 'document-stale' || status === 'content-stale') return 'The text changed while you were editing. Review the draft and try again.';
-  return 'The text edit could not be applied. The draft is still open.';
+  return 'The text edit could not be applied. Your draft is still open. Try again.';
 }
 
 export const textPlacementCopy = {

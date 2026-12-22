@@ -80,7 +80,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -102,6 +102,7 @@ import {
   type RectShape,
   type Selection,
 } from '@/model/Selection';
+import { PIXEL_EDIT_FAILURE_COPY, selectionApplyFailureMessage } from './pixelEditFailureCopy';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import {
   rendererFirstUseFailure,
@@ -559,12 +560,12 @@ class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirst
     if (!this.state.failed) return this.props.children;
     return (
       <Dialog
-        description="This optional local model must load successfully before GIMPshop Web can read the composite for review."
+        description="The on-device selection tool could not load."
         onOpenChange={(open) => { if (!open) this.props.onDismiss(); }}
         open
         title="Load Local Selection"
       >
-        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
+        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. Your photo is unchanged. Try again when this device has a connection; after the first use it works offline.</p>
         <div className={DIALOG_FOOTER_CLASS}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={this.props.onRetry} type="button">Try Again</button>
@@ -2454,13 +2455,13 @@ export function CanvasView() {
     const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
     if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
-      inlineTextToastRef.current(textCommitRefusalMessage('document-stale'), 'error');
+      inlineTextToastRef.current(textDraftClosedMessage, 'error');
       setInlineTextEdit(null);
       return;
     }
 
     if (!layer?.text) {
-      inlineTextToastRef.current(textCommitRefusalMessage('target-unavailable'), 'error');
+      inlineTextToastRef.current(textDraftClosedMessage, 'error');
       setInlineTextEdit(null);
       return;
     }
@@ -5679,7 +5680,7 @@ export function CanvasView() {
     if (!compositor) {
       setPixelProvenanceResult({
         status: 'renderer-unavailable',
-        message: 'The renderer is unavailable, so this pixel cannot be inspected.',
+        message: 'The photo display is unavailable right now, so this pixel can’t be inspected. Try again in a moment.',
       });
       return;
     }
@@ -7456,7 +7457,7 @@ export function CanvasView() {
     );
 
     if (!nextViewport) {
-      showToast('Selection cannot be fit in the current viewport.', 'error');
+      showToast('The view could not zoom to the selection. Try zooming by hand.', 'error');
       return;
     }
 
@@ -7802,7 +7803,7 @@ export function CanvasView() {
         showProgress(label);
         const engine = await import('./pixelOps/selectionFillWorkerFactory').catch(() => null);
         if (!engine) {
-          noOpReason = 'The fill could not load. Check your connection and try again.';
+          noOpReason = 'The fill could not load. Your photo is unchanged. Check your connection and try again.';
           showToast(noOpReason, 'error');
           return;
         }
@@ -7823,7 +7824,7 @@ export function CanvasView() {
         };
         const liveLayer = readLiveLayer();
         if (!liveLayer) {
-          noOpReason = 'The active document changed before the operation could begin.';
+          noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
           return;
         }
         // Read only after the fence has established the live document, layer and bridge and the
@@ -7883,7 +7884,7 @@ export function CanvasView() {
           const whole = compositor.readLayerPixelsSrgb(liveLayer);
           if (!whole || whole.width !== layerSize.w || whole.height !== layerSize.h) {
             resourceBridge.disposeBackup(backupId);
-            noOpReason = 'Could not read the active layer.';
+            noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
             showToast(noOpReason, 'error');
             return;
           }
@@ -8019,7 +8020,7 @@ export function CanvasView() {
       // document/layer fence, and no concurrent raster edit session.
       const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
       if (!sourcePixels) {
-        noOpReason = 'Could not read the active layer.';
+        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
         return;
       }
 
@@ -8171,7 +8172,7 @@ export function CanvasView() {
 
       const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
       if (!sourcePixels) {
-        noOpReason = 'Could not read the active layer.';
+        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
         return;
       }
       const result = applyOpaqueCoverReviewedMask(currentLayer, sourcePixels, snapshot);
@@ -8323,7 +8324,7 @@ export function CanvasView() {
         return;
       }
       const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) { noOpReason = 'Could not read the active layer.'; return; }
+      if (!sourcePixels) { noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable; return; }
       // Retain the post-readback check as a defensive fence against a stale or
       // malformed compositor resource dimension.
       if (!regionalGaussianBlurSourceFitsBound(sourcePixels.width, sourcePixels.height)) {
@@ -8426,8 +8427,8 @@ export function CanvasView() {
     }
     const plan = redEyeSelectionRegion(layer, document.selection);
     if (!plan) {
-      showToast('Red-eye removal needs a small, axis-aligned selection on an affine raster layer.', 'info');
-      return canvasActionNoOp('Red-eye removal needs a small, axis-aligned selection on an affine raster layer.', document.revision);
+      showToast('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', 'info');
+      return canvasActionNoOp('Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.', document.revision);
     }
     const { removeRedEyeRegion } = await import('@/tools/paint/redEye');
     if (useEditorStore.getState().document !== document || sourceDocumentEditIsActive()) return canvasActionNoOp(featureLoadDocumentChanged, document.revision);
@@ -8435,8 +8436,8 @@ export function CanvasView() {
     // 8-bit buffer is created or later re-uploaded.
     const original = compositor.readLayerRegionPixelsSrgb(layer, plan.rect);
     if (!original) {
-      showToast('Could not read the selected pixels for red-eye removal.', 'error');
-      return canvasActionNoOp('Could not read the selected pixels for red-eye removal.', document.revision);
+      showToast(PIXEL_EDIT_FAILURE_COPY.unreadable, 'error');
+      return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.unreadable, document.revision);
     }
     const expected = { ...original, data: removeRedEyeRegion(original, plan.coverage) };
     let changed = false;
@@ -8452,10 +8453,11 @@ export function CanvasView() {
     const liveLayer = activeRasterLayer(live.document);
     if (live.document !== document || live.document.revision !== document.revision || live.resourceBridge !== bridge
       || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked) {
-      showToast('The active document changed before red-eye removal could begin.', 'info');
-      return canvasActionNoOp('The active document changed before red-eye removal could begin.', document.revision);
+      showToast(PIXEL_EDIT_FAILURE_COPY.changedBeforeStart, 'info');
+      return canvasActionNoOp(PIXEL_EDIT_FAILURE_COPY.changedBeforeStart, document.revision);
     }
     const sourceSize = layerSourceSize(layer);
+    let committed = false;
     try {
       const commitWitness = commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: document.id,
@@ -8475,6 +8477,7 @@ export function CanvasView() {
           return committed ? { documentId: committed.id, revision: committed.revision } : null;
         },
       });
+      committed = true;
       dirtyRef.current = true;
       showDocumentEditSuccess(showToast, 'Red-eye removal applied', live);
       return canvasActionAppliedAtRevision('Red-eye removal', document.revision, commitWitness.revision);
@@ -8483,8 +8486,10 @@ export function CanvasView() {
       // that into a harmless no-op receipt; the caller/error boundary must
       // quarantine it as an integrity failure.
       if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
-      showToast('Could not apply red-eye removal without changing the layer.', 'error');
-      return canvasActionNoOp('Could not apply red-eye removal without changing the layer.', document.revision);
+      // Only an error before the commit was rolled back and checked.
+      const reason = committed ? PIXEL_EDIT_FAILURE_COPY.unconfirmed : PIXEL_EDIT_FAILURE_COPY.failed;
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, document.revision);
     }
   }, [commitLayerTileCommand, showToast, sourceDocumentEditIsActive]);
 
@@ -8547,13 +8552,13 @@ export function CanvasView() {
           const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
           host = createWholeLayerFilterWorkerHost();
         } catch {
-          const reason = 'Could not start the background filter worker.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
         if (wholeLayerWorkerClosedRef.current) {
           host.dispose();
-          const reason = 'The active document changed before the operation could begin.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
           return canvasActionNoOp(reason, revisionBefore);
         }
         wholeLayerWorkerHostRef.current ??= host;
@@ -8561,7 +8566,7 @@ export function CanvasView() {
       }
       const workerHost = host;
       if (workerHost.busy) {
-        const reason = 'Another whole-layer operation is already running.';
+        const reason = PIXEL_EDIT_FAILURE_COPY.busy;
         showToast(reason, 'info');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -8658,7 +8663,7 @@ export function CanvasView() {
             || !liveLayer
             || liveLayer.id !== layer.id
             || hasActiveRasterEditSession(liveLayer.id)) {
-            noOpReason = 'The active document changed before the operation could begin.';
+            noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
             return;
           }
 
@@ -8689,7 +8694,7 @@ export function CanvasView() {
               return;
             }
             assertCanvasMutationActive(options);
-            noOpReason = 'Could not read the active layer.';
+            noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
             return;
           }
           // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
@@ -8708,7 +8713,7 @@ export function CanvasView() {
 
         const sourcePixels = staged.original;
         if (noOpReason || !sourcePixels) {
-          const reason = noOpReason ?? 'Could not read the active layer.';
+          const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -8737,7 +8742,7 @@ export function CanvasView() {
         if (outcome.width !== sourcePixels.width
           || outcome.height !== sourcePixels.height
           || outcome.data.byteLength !== sourcePixels.byteLength) {
-          const reason = 'Could not verify the whole-layer operation output.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -8792,7 +8797,7 @@ export function CanvasView() {
             || !mutationLayer
             || mutationLayer.id !== layer.id
             || hasActiveRasterEditSession(mutationLayer.id)) {
-            const reason = 'The active document changed before the operation could be applied.';
+            const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
             showToast(reason, 'error');
             return canvasActionNoOp(reason, revisionBefore);
           }
@@ -8801,7 +8806,7 @@ export function CanvasView() {
           // only that rect, and verify the same rect. Undo/redo then never touch texels outside it.
           const regionOriginal = regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
           if (regionPlan && regionExpected && (!regionOriginal || wholeLayerPixelOpReadbackMatches(regionExpected, regionOriginal))) {
-            const reason = regionOriginal ? 'The filter did not change the selected area.' : 'Could not read the active layer.';
+            const reason = regionOriginal ? 'The filter did not change the selected area.' : PIXEL_EDIT_FAILURE_COPY.unreadable;
             showToast(reason, regionOriginal ? 'info' : 'error');
             return canvasActionNoOp(reason, revisionBefore);
           }
@@ -8866,7 +8871,7 @@ export function CanvasView() {
               historyOwnsSnapshots = true;
               throw error;
             }
-            const reason = 'Could not apply the whole-layer operation.';
+            const reason = PIXEL_EDIT_FAILURE_COPY.failed;
             showToast(reason, 'error');
             return canvasActionNoOp(reason, revisionBefore);
           }
@@ -8881,7 +8886,7 @@ export function CanvasView() {
             topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
           };
           if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-            const reason = 'Could not confirm the whole-layer operation publication.';
+            const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
             showToast(reason, 'error');
             return canvasActionNoOp(reason, revisionBefore);
           }
@@ -9033,7 +9038,7 @@ export function CanvasView() {
         const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
         host = createWholeLayerFilterWorkerHost();
       } catch {
-        const reason = 'Could not start the background filter worker.';
+        const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -9049,7 +9054,7 @@ export function CanvasView() {
     }
     const workerHost = host;
     if (workerHost.busy) {
-      const reason = 'Another whole-layer operation is already running.';
+      const reason = PIXEL_EDIT_FAILURE_COPY.busy;
       showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -9131,7 +9136,7 @@ export function CanvasView() {
           || !liveRef
           || hasActiveRasterEditSession(liveLayer.id)
           || hasActiveRasterEditSession(liveRef.id)) {
-          noOpReason = 'The active document changed before the operation could begin.';
+          noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
           return;
         }
 
@@ -9150,7 +9155,7 @@ export function CanvasView() {
             return;
           }
           assertCanvasMutationActive(options);
-          noOpReason = 'Could not read the layers.';
+          noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
           return;
         }
         // Both readbacks' own buffers cross to the worker; neither is read here again.
@@ -9171,7 +9176,7 @@ export function CanvasView() {
       const targetCopy = staged.targetCopy;
       const refCopy = staged.refCopy;
       if (noOpReason || !targetPixels || !targetCopy || !refCopy) {
-        const reason = noOpReason ?? 'Could not read the layers.';
+        const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -9193,7 +9198,7 @@ export function CanvasView() {
       if (outcome.width !== targetPixels.width
         || outcome.height !== targetPixels.height
         || outcome.data.byteLength !== targetPixels.byteLength) {
-        const reason = 'Could not verify the whole-layer operation output.';
+        const reason = PIXEL_EDIT_FAILURE_COPY.failed;
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -9230,7 +9235,7 @@ export function CanvasView() {
           || !mutationLayer
           || mutationLayer.id !== layer.id
           || hasActiveRasterEditSession(mutationLayer.id)) {
-          const reason = 'The active document changed before the operation could be applied.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -9276,7 +9281,7 @@ export function CanvasView() {
             historyOwnsSnapshots = true;
             throw error;
           }
-          const reason = 'Could not apply Match Color.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -9291,7 +9296,7 @@ export function CanvasView() {
           topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
         };
         if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-          const reason = 'Could not confirm the Match Color publication.';
+          const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -10462,7 +10467,7 @@ export function CanvasView() {
       state.assertDocumentTransitionIdle();
       state.applySelection(selection, mode, label);
     } catch {
-      showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
+      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
       return false;
     }
     setCircleItRegion(null);
@@ -11395,7 +11400,7 @@ export function CanvasView() {
     <EditorNotice>
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
-          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
+          <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics could not load. Check your connection and try again.</span>
           <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
         </div>
       ) : null}
@@ -11435,7 +11440,7 @@ export function CanvasView() {
       {pixelProvenanceResult ? (
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
-            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance is unavailable offline until it has been opened once. Your document remains open.</span>
+            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance could not load. Your document is still open. Check your connection, then open it again.</span>
             <button className={QUIET_ACTION_CLASS} onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
           </div>
         ) : PixelProvenanceInspector ? (
@@ -12174,12 +12179,12 @@ export function CanvasView() {
           captureSource={captureLocalSegmentationSource}
           initialKind={localSegmentationSelection}
           onClose={() => { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); }}
-          onPreparationFailure={() => showToast('The local selection source is unavailable for this document.', 'error')}
+          onPreparationFailure={() => showToast('This photo could not be read for the selection. Try again, or use the manual selection tools.', 'error')}
           publishAcceptedSelection={(expected: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding, coverage, label, next) => {
               const state = useEditorStore.getState();
               const live = state.document;
               if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
-                showToast('The document changed. Generate and review a fresh local candidate.', 'info');
+                showToast('The photo changed. Find the selection again.', 'info');
                 return false;
               }
               try {
@@ -12196,7 +12201,7 @@ export function CanvasView() {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
                 } else {
-                  showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
+                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
                 }
                 return false;
               }
@@ -12226,7 +12231,7 @@ export function CanvasView() {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(samSelectionEntryCopy.busy, 'info'); return false; }
+            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info'); return false; }
             showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />
@@ -12247,7 +12252,7 @@ export function CanvasView() {
               const state = useEditorStore.getState();
               if (!binding || !removeBackgroundReviewIsCurrent(binding, state.document, canvasGeneration, state.resourceBridge)) {
                 setRemoveBackgroundReview(null);
-                showToast('The document, active layer, or reviewed selection changed. Generate a fresh Subject candidate.', 'info');
+                showToast('The photo, layer or selection changed. Select the subject again, then remove the background.', 'info');
                 return;
               }
               try {
@@ -12260,7 +12265,7 @@ export function CanvasView() {
                   showToast('A document tab is still loading. Wait before turning this reviewed selection into a mask.', 'info');
                   return;
                 }
-                showToast('The canvas backing store changed before the reviewed selection could be turned into a layer mask.', 'error');
+                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
                 return;
               }
               const published = useEditorStore.getState().document;
@@ -12269,7 +12274,7 @@ export function CanvasView() {
                 showDocumentEditSuccess(showToast, 'Added a reversible background-removal mask from the reviewed Subject selection.', state);
               } else {
                 setRemoveBackgroundReview(null);
-                showToast('The reviewed selection could not be turned into a layer mask.', 'error');
+                showToast('The layer mask could not be added. Check Layers, then try again.', 'error');
               }
             }}
             type="button"

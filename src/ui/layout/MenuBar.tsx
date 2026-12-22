@@ -4693,7 +4693,7 @@ export function MenuBar() {
     controls: ExportBatchControls,
   ) => {
     if (!actions) {
-      throw new Error('The canvas export engine is still starting. Try again in a moment.');
+      throw new Error('The export tools are still loading. Your photo is unchanged. Try again in a moment.');
     }
 
     const { scope, sourceExpectation, targets } = submission;

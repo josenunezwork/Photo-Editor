@@ -279,7 +279,7 @@ describe('bounded Color Picker wiring', () => {
     expect(runPickerSource.slice(0, boundary)).not.toContain('readLayerPixelsSrgb');
     const fallback = runPickerSource.slice(boundary);
     expect(fallback).toContain('readLayerPixelsSrgb');
-    expect(fallback).toContain("report?.('Could not sample the active layer.', 'error')");
+    expect(fallback).toContain("report?.(EDITOR_ERROR.sample, 'error')");
     // The hover swatch refuses the whole-layer fallback before it starts.
     expect(fallback.indexOf('if (!fullReadback) return null;')).toBeGreaterThan(-1);
     expect(fallback.indexOf('if (!fullReadback) return null;')).toBeLessThan(fallback.indexOf('readLayerPixelsSrgb'));

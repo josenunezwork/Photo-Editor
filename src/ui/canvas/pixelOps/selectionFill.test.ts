@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { createRasterLayer } from '@/model/Layer';
@@ -129,7 +130,7 @@ describe('selection fill region', () => {
     const full = prepared(prepareSelectionFill(layer, () => photo(), chosen, 'smooth'));
     expect([...full.pixels]).toEqual([...prepared(prepareSelectionFill(layer, photo(), chosen, 'smooth')).pixels]);
     for (const answer of [null, { data: new Uint8Array(16), width: 2, height: 2 }]) {
-      expect(prepareSelectionFill(layer, () => answer, chosen, 'smooth')).toEqual({ skip: { message: 'Could not read the active layer.', tone: 'error' } });
+      expect(prepareSelectionFill(layer, () => answer, chosen, 'smooth')).toEqual({ skip: { message: PIXEL_EDIT_FAILURE_COPY.unreadable, tone: 'error' } });
     }
   });
 

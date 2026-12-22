@@ -79,7 +79,7 @@ describe('LocalSegmentationSelectionHost readiness fence', () => {
     await waitFor(() => expect(onPreparationFailure).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/No image pixels were read or changed/)).toBeNull();
+    expect(screen.queryByText(/not read or changed/)).toBeNull();
   });
 
   it('shows immediate loading feedback with Cancel for Select Sky and disposes the runtime before capture on Cancel', async () => {

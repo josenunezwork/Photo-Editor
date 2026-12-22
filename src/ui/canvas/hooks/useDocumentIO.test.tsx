@@ -2258,7 +2258,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     await expect(result.current.saveProject('painted.gimpshop')).resolves.toBe(false);
     expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(archiveCallsBefore);
-    expect(ports.showToast).toHaveBeenCalledWith('Finish the active raster edit before saving.', 'info');
+    expect(ports.showToast).toHaveBeenCalledWith('Finish the edit on the canvas before saving.', 'info');
 
     pointerupStillOwnsPixels = false;
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));

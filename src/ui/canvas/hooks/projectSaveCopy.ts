@@ -45,12 +45,12 @@ export function revealSavedFileAction(
 
 /** Capacity refusals from the Library snapshot gate; the button name matches the dialog's confirm label. */
 export const SNAPSHOT_CAPACITY_COPY = {
-  offerFlattened: 'This editable snapshot is too large for this device. Choose Save Flattened to continue.',
+  offerFlattened: 'This photo is too large to save with its layers on this device. Choose Save Flattened to continue.',
   /** Read per use: the desktop app has no browser to blame. */
   storageUnavailable(host: PlatformHost = getPlatformHost()): string {
     return savesGoStraightToDownloads(host)
-      ? 'Library snapshot storage is unavailable right now. Restart the app and try again.'
-      : 'Library snapshot storage is unavailable in this browser.';
+      ? 'Projects can’t save on this device right now. Restart the app and try again.'
+      : 'Projects can’t save in this browser. Use Save Project As… to keep a file.';
   },
 };
 

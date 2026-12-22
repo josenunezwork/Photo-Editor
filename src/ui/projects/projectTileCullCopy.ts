@@ -21,7 +21,7 @@ export function projectTileCullMessage(outcome: ProjectTileCullOutcome): string 
     case 'changed': return `Saved ${name} as ${metadataValue(outcome, true)}.`;
     case 'no-op': return `${name} is already ${metadataValue(outcome, true)}.`;
     case 'absent': return `${name} is no longer in this project.`;
-    case 'missing': return `The project was not found; this edit was not saved.`;
-    case 'unconfirmed': return `The edit to ${name} is unconfirmed. It may have been saved; review the photo before editing again.`;
+    case 'missing': return `The project was not found, so this was not saved.`;
+    case 'unconfirmed': return `Could not confirm the change to ${name}. It may have been saved; check the photo before trying again.`;
   }
 }

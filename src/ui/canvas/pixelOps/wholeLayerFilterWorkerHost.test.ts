@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
 import type {
   WholeLayerFilterJobIdentity,
@@ -113,7 +114,7 @@ describe('WholeLayerFilterWorkerHost identity', () => {
 
     await expect(settled).resolves.toEqual({
       kind: 'failed',
-      reason: 'Could not verify the whole-layer operation output.',
+      reason: PIXEL_EDIT_FAILURE_COPY.failed,
     });
   });
 
@@ -218,7 +219,7 @@ describe('WholeLayerFilterWorkerHost cancellation', () => {
     host.cancel('cancelled');
 
     await expect(host.run(makeInput(stale)))
-      .resolves.toEqual({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
+      .resolves.toEqual({ kind: 'cancelled', reason: PIXEL_EDIT_FAILURE_COPY.cancelled });
   });
 
   it('honours an AbortSignal that fires mid-flight', async () => {
@@ -254,7 +255,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
     const second = host.nextIdentity('doc-a', 'layer-1', 4);
     await expect(host.run(makeInput(second))).resolves.toEqual({
       kind: 'failed',
-      reason: 'Another whole-layer operation is already running.',
+      reason: PIXEL_EDIT_FAILURE_COPY.busy,
     });
   });
 
@@ -279,7 +280,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
 
     await expect(settled).resolves.toEqual({
       kind: 'failed',
-      reason: 'Could not apply the whole-layer operation.',
+      reason: PIXEL_EDIT_FAILURE_COPY.failed,
     });
   });
 
@@ -301,7 +302,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
 
     await expect(host.run(makeInput(identity))).resolves.toEqual({
       kind: 'failed',
-      reason: 'This browser could not start the background filter worker.',
+      reason: PIXEL_EDIT_FAILURE_COPY.couldNotStart,
     });
   });
 
@@ -501,17 +502,17 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
       {
         name: 'kernel-threw reply',
         trigger: (w, id) => { w.deliver({ kind: 'failed', identity: id, reason: 'kernel-threw' }); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'worker error event',
         trigger: (w) => { w.raise(); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'truncated noise-ok buffer',
         trigger: (w, id) => { w.deliver({ kind: 'noise-ok', identity: id, noise: '0', pixels: new ArrayBuffer(8) }); },
-        expectedReason: 'Could not verify the whole-layer operation output.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
     ];
 

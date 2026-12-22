@@ -20,7 +20,7 @@ export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
 
 export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show step in timeline';
 export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
-  'This bookmark’s step could not be shown in the current timeline. Review the current document and filters, then select the bookmark again.';
+  'Could not show this bookmark’s step. Check the history filters, then select the bookmark again.';
 export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
   'No bookmarks match the active filters. Clear filters to see every bookmark.';
 
@@ -46,17 +46,17 @@ export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
 
 export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'You are now at this step.';
 export const HISTORY_TIMELINE_RETURN_REFUSED =
-  'The requested step was not reached. Review the current timeline before trying again.';
+  'That step was not reached. Check the current step before trying again.';
 export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
-  'The adjustment preview prevented Redo. Finish or cancel the preview before returning to a later step.';
+  'An adjustment is still open, so Redo could not run. Finish or cancel it, then try again.';
 export const HISTORY_JUMP_WOULD_CLEAR_REDO =
   'You have an unfinished change, and going back now would clear Redo. Cancel it to keep Redo, or finish it, then try again.';
 export const HISTORY_TIMELINE_RETURN_STALE =
-  'The document or timeline changed before this return. Choose a step from the current timeline.';
+  'The document or its history changed first. Choose the step again.';
 export const HISTORY_TIMELINE_RETURN_UNCERTAIN =
-  'The return could not be confirmed. History or pixels may have changed. Review the current step before continuing.';
+  'Could not confirm the jump. History or the photo may have changed. Check the current step before continuing.';
 export const HISTORY_TIMELINE_RETURN_REVEAL_FAILED =
-  'The current step could not be revealed. Review the document and timeline before trying again.';
+  'Could not show the current step. Check the history filters, then try again.';
 export const HISTORY_TIMELINE_RETURN_SHOW = 'Show current step';
 export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear filters and show current step';
 export const HISTORY_TIMELINE_RETURN_DISMISS = 'Dismiss history return outcome';
@@ -104,10 +104,10 @@ export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
 
 export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
-  'The bookmark step was not confirmed as current. Review the timeline before returning to a bookmark again.';
+  'Could not confirm the bookmark’s step was reached. Check the current step before trying again.';
 
 export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
-  'The bookmark return could not be confirmed. History may have moved. Review the current timeline before continuing.';
+  'Could not confirm the jump to this bookmark. History may have moved. Check the current step before continuing.';
 
 export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh steps';
 
