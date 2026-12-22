@@ -534,3 +534,35 @@ it('shows actionable empty-matte guidance on error cards without exposing unexpe
   expect(cards[1]?.textContent).toContain(COPY.imageFailed);
   expect(cards[1]?.textContent).not.toContain('secret wasm trap');
 });
+
+it('makes Download the one filled action once images pass, and says why there is none otherwise', async () => {
+  const result = stubResult();
+  result.files = new Map([['images/amazon-main/good.png', new Blob(['png'])]]);
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce(async (_items, _options, _ports, control) => { control.progress?.(1, 1, null); return result; });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const footer = screen.getByTestId('dialog-footer');
+  const filled = () => within(footer).getAllByRole('button').filter(button => button.classList.contains('bg-action')).map(button => button.textContent);
+  expect(within(footer).getByText(COPY.noImages)).toBeTruthy();
+  await addFile();
+  expect(filled()).toEqual([COPY.run(1)]);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(filled()).toEqual([COPY.download(1)]);
+  expect(screen.queryByLabelText(COPY.includeWarnings)).toBeNull();
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValueOnce(stubResult());
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByText(COPY.nonePassed);
+  expect(filled()).toEqual([COPY.run(1)]);
+});
+it('shows a run as a bar that starts at nothing done', async () => {
+  let report!: (done: number, total: number, current: string | null) => void;
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce((_items, _options, _ports, control) => { report = control.progress!; return new Promise(() => {}); });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('one.png'); await addFile('two.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(2) }));
+  const bar = await screen.findByRole('progressbar', { name: COPY.running });
+  expect(screen.getByRole('status').textContent).toBe(COPY.progress(0, 2, null));
+  expect(bar.getAttribute('aria-valuenow')).toBe('0');
+  act(() => report(1, 2, 'two.png'));
+  expect(bar.getAttribute('aria-valuenow')).toBe('1');
+});

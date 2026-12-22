@@ -59,6 +59,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [dragging, setDragging] = useState(false), [dropNote, setDropNote] = useState('');
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
+  const [doneCount, setDoneCount] = useState(0);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
   const [urls, setUrls] = useState<Record<string, string>>({});
   const stop = useRef<HTMLButtonElement>(null), results = useRef<HTMLHeadingElement>(null);
@@ -172,7 +173,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   }
   if (!profiles.includes('walmart')) minimum = null;
   async function run() {
-    abort.current = new AbortController(); setState('running'); setResult(null); setError(''); setCutoutFailed(false);
+    abort.current = new AbortController(); setState('running'); setProgress(COPY.progress(0, items.length, null)); setDoneCount(0); setResult(null); setError(''); setCutoutFailed(false);
     const captured = new Map<string, LoadedInput>();
     const sources = items.map(entry => entry.item.origin !== 'document' || entry.captured ? entry.item : {
       ...entry.item, async load(signal: AbortSignal) {
@@ -183,7 +184,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       },
     });
     try {
-      const next = await runMarketplaceBatchInBrowser(sources, { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => setProgress(COPY.progress(done, total, current)) });
+      const next = await runMarketplaceBatchInBrowser(sources, { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => { setProgress(COPY.progress(done, total, current)); setDoneCount(done); } });
       if (!mounted.current) return;
       setItems(old => old.map(entry => {
         const skipped = next.skipped.find(skip => skip.item.id === entry.item.id);
@@ -204,6 +205,9 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const documentOutputs = result?.report.images.filter(image => image.source.path === documentSourcePath.current).flatMap(image => image.outputs.map(output => ({ output, name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
+  const canDownload = downloads.length > 0;
+  // Run's reason sits beside it, in the footer's one status line.
+  const refused = invalid || (cutoutItems.length === items.length ? COPY.cutoutFirst(items.length) : '');
   const cards = result ? resultCards(result) : [];
   const dropFiles = (list: FileList | null | undefined) => {
     if (locked) return;
@@ -212,8 +216,12 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (files.length) void add(files.map(file => fileItem(file, 'file')));
   };
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
-    <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-    {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <button className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={((opening || cutting) && !invalid && cutoutItems.length < items.length) || undefined} disabled={!!invalid || cutoutItems.length === items.length} onClick={() => { if (!opening && !cutting) void run(); }}>{COPY.run(items.length)}</button>}
+    <div className="min-w-0 flex-1 space-y-1.5"><p className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${Math.min(100, (doneCount / Math.max(1, items.length)) * 100)}%` }} /></div>}</div>
+    {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <>
+      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
+      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
+    </>}
   </>}>
     <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>
       <section className="space-y-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>
@@ -258,7 +266,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
           <ShadowSample id={preset.id} /><span className="text-[13px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
         <p className="text-[11px] text-muted" id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
-      {invalid && <p className="text-[12px] text-secondary">{invalid}</p>}{error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
+      {error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
       <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className={'focus-ring ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
@@ -268,7 +276,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;
         })}</ul>
         {result.skipped.map(({ item, reason }, index) => <p className="text-[12px] text-secondary" key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p className="text-[11px] text-muted">{COPY.notChecked}</p>
-        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3><Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /><div className="flex flex-wrap gap-2"><button className={secondary} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3>{result.report.summary.warned > 0 && <Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} />}{!canDownload && <p className="text-[12px] text-secondary">{result.report.summary.warned > 0 ? COPY.nonePassedButWarned : COPY.nonePassed}</p>}<div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
     </div>
   </Dialog>;
