@@ -9,7 +9,8 @@ import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subj
 import { sliceRgbaRect } from './areaEdit';
 import { containmentFenceOf, limitWriteAlpha, withContainmentFence } from './matteWriteScope';
 import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
-import { CONFIDENT_SHADOW_MIN_PIXELS, detectAttachedObjectShadow, detectAttachedReflection, measureAttachedShadowConfidence } from './objectShadowGrounding';
+import { measureLocalRemovalShadow, spread } from './localRemovalShadow';
+import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
 import { findSmallDefects, protectedNounsFromGoal, scatteredDefectRoute, speckLimits, type ScatteredDefectRoute } from './scatteredSpecks';
@@ -814,6 +815,9 @@ export const peopleAndProductsBoxSeeds = { count: 0 };
 export const samTextNoRoomSkips = { count: 0 };
 /** Rule-12 counter: `ifRoom` people-and-products asks that stopped because the next part would have evicted a part. */
 export const peopleAndProductsNoRoomSkips = { count: 0 };
+
+/** Rows around a candidate the person did not choose that a removal of the chosen one leaves alone. */
+const OTHER_CANDIDATE_RIM_PX = 3;
 
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
@@ -2393,8 +2397,10 @@ class SceneModelImpl implements SceneModel {
     let protectedMask = this.removalProtectedMask(part);
     for (const other of others ?? []) {
       const alpha = other.mask.resolveWorkingMask();
+      // Its own detector matte stops short of its rim as well.
+      const whole = spread(alpha.map(value => value >= 128 ? 1 : 0), width, height, OTHER_CANDIDATE_RIM_PX);
       protectedMask ??= new Uint8Array(matte.length);
-      for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128 && matte[i]! < 128) protectedMask[i] = 255;
+      for (let i = 0; i < whole.length; i++) if (whole[i] && matte[i]! < 128) protectedMask[i] = 255;
     }
     const rim = others && part.provenance === 'tier1-sam' ? growMatteOverFringe({
       source: this.source, matte, bound: part.writeScope?.('working', full, this.workingSize) ?? null, protectedMask,
@@ -2402,30 +2408,12 @@ class SceneModelImpl implements SceneModel {
     })?.alpha : undefined;
     // The search box is only where to look for the object; its shadow may cross it, but never a real fence.
     const fence = part.writeScope && containmentFenceOf(part.writeScope);
-    const shadow = this.sureShadowOf(rim ?? matte, this.#mattesBeforeRim.get(part) ?? matte, fence ? fence('working', full, this.workingSize) : null, protectedMask);
+    const shadow = measureLocalRemovalShadow({
+      source: this.source, core: rim ?? matte, beforeRim: this.#mattesBeforeRim.get(part) ?? matte, protectedMask,
+      bound: fence ? fence('working', full, this.workingSize) : null,
+    });
     if (!rim) return shadow;
     return Uint8Array.from(rim, (value, i) => value >= 128 || shadow?.[i] ? 255 : 0);
-  }
-
-  /**
-   * The shadow and mirror image sure enough to remove on device, or null. When the two together are not dark enough,
-   * each is judged alone: a shadow by its darkness, a mirror image by the match with the flipped object that
-   * `detectAttachedReflection` already demands (on a dark glossy surface it is brighter than the surface). The rim can
-   * grow into the first rows of a mirror image of the same colour, so that match is also tried on `beforeRim`.
-   */
-  private sureShadowOf(
-    core: Uint8Array, beforeRim: Uint8Array, bound: Uint8Array | null, protectedMask: Uint8Array | null,
-  ): Uint8Array | null {
-    const input = { source: this.source, core, bound, protectedMask };
-    const found = detectAttachedObjectShadow(input);
-    const reflection = (found?.reflectionPixels ? detectAttachedReflection(input) : null)
-      ?? (beforeRim !== core ? detectAttachedReflection({ ...input, core: beforeRim }) : null);
-    const mirrored = reflection && reflection.pixels >= CONFIDENT_SHADOW_MIN_PIXELS ? reflection.mask : null;
-    const sure = (shadow: Uint8Array) => measureAttachedShadowConfidence({ source: this.source, core, shadow }).confident;
-    const cast = found && (sure(found.mask)
-      || mirrored && sure(found.mask.map((value, i) => mirrored[i] ? 0 : value))) ? found.mask : null;
-    if (!cast || !mirrored) return cast ?? mirrored;
-    return cast.map((value, i) => value || mirrored[i]!);
   }
 
   /**

@@ -1,6 +1,7 @@
 {
   "lane": "eng-which",
   "files": [
+    "src/lib/automation/generalImage/localRemovalShadow.ts",
     "src/lib/automation/generalImage/sceneModelBuilder.ts",
     "src/lib/automation/generalImage/sceneModelTypes.ts"
   ],

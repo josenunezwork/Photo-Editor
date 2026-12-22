@@ -3015,16 +3015,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // What a local matte takes beyond that (`getLocalRemovalExtra`) is read only when this run can send no paid image
   // call: a local draft's matte also shapes the area and picture a paid repair sends, and those must not grow.
   const paidImagePossible = imageServicesAllowed && scene.generativeEditAvailable === true;
-  const localShadows = new Map<string, Readonly<{ extra: Uint8Array; kept: Uint8Array | null; mask: Uint8Array }>>();
+  const localExtraOf = (key: string): Uint8Array | null => paidImagePossible ? null : input.sceneModel?.getLocalRemovalExtra?.(
+    key.startsWith(PICKED_SHADOW_KEY) ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key }) ?? null;
+  const localShadows = new Map<string, Readonly<{ extra: Uint8Array; kept: Uint8Array; mask: Uint8Array }>>();
   const localShadowOf = (key: string): Uint8Array | null => {
-    const picked = key.startsWith(PICKED_SHADOW_KEY);
-    const kept = picked ? null : confidentShadowOf(key);
-    if (paidImagePossible) return kept;
-    const extra = input.sceneModel?.getLocalRemovalExtra?.(picked ? { pick: Number(key.slice(PICKED_SHADOW_KEY.length)) } : { part: key });
-    if (!extra) return kept;
+    const kept = key.startsWith(PICKED_SHADOW_KEY) ? null : confidentShadowOf(key);
+    const extra = localExtraOf(key);
+    if (!extra || kept?.length !== extra.length) return extra ?? kept;
     const earlier = localShadows.get(key);
     if (earlier?.extra === extra && earlier.kept === kept) return earlier.mask;
-    const mask = kept?.length === extra.length ? extra.map((value, i) => value || kept[i]!) : extra;
+    const mask = extra.map((value, i) => value || kept[i]!);
     localShadows.set(key, { extra, kept, mask });
     return mask;
   };
@@ -3032,10 +3032,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, localShadowOf, atlas.workingSize);
   const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
   const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
-  // The damage repair copies back photographed detail a draft erased outside its target. Without the shadow in the
-  // target it took the removed shadow for such detail and painted it back. A run that can send a paid call keeps the
-  // plain atlas: that repair also shapes a scoped paid request.
-  const repairAtlas = (active: LayerProgram): PartAtlas => paidImagePossible ? atlas : shadowUnionFor(active)?.cores(atlas) ?? atlas;
+  // The damage repair copies back photographed detail a draft erased outside its target, a removed shadow included. Only
+  // what `getLocalRemovalExtra` proved counts as target there: `getAttachedShadow` can hold a seam or a dark tile, and
+  // that detail must come back. A run that can send a paid call keeps the plain atlas: the repair shapes its request.
+  const repairAtlas = (active: LayerProgram): PartAtlas =>
+    postPaid ? atlas : attachedShadowUnion(active, localExtraOf, atlas.workingSize)?.cores(atlas) ?? atlas;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   // `let`: the planner's needsNewPixels judgement may open it for one re-plan (decidePlannerGenerativeNeed).
   let initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true

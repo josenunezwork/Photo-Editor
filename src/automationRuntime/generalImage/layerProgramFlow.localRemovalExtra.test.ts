@@ -56,8 +56,8 @@ const doubled = (data: Uint8Array) => Uint8Array.from({ length: data.length * 4 
   return data[((y >> 1) * W + (x >> 1)) * 4 + o % 4]!;
 });
 
-/** Runs the flow with a perfect local fill: every pixel its matte covers becomes the clean surface. */
-async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: { paid?: boolean } = {}) {
+/** Runs the flow with a perfect local fill: every pixel its matte covers becomes the clean surface, or `fill`. */
+async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, where: MatteExpr, options: { paid?: boolean; fill?: Rgb } = {}) {
   const f = createFixture('single');
   const layer: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where, detail: 'none', source: { inpaint: 'lama' } };
   const source: Raster = { ...size, data };
@@ -80,7 +80,7 @@ async function remove(data: Uint8Array, truth: Uint8Array, model: SceneModel, wh
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
         const i = y * crop.width + x, at = (y + crop.roi.y) * W + x + crop.roi.x;
         // With the service on, the local fill is a flat dark patch, so the run asks for the paid repair.
-        if (alpha[i]! >= 128) out.set(options.paid && !isPaid ? [92, 70, 50, 255] : truth.subarray(at * 4, at * 4 + 4), i * 4);
+        if (alpha[i]! >= 128) out.set(options.paid && !isPaid ? [92, 70, 50, 255] : options.fill ? [...options.fill, 255] : truth.subarray(at * 4, at * 4 + 4), i * 4);
       }
       return { ...crop, data: out };
     },
@@ -133,6 +133,24 @@ describe('the object the person picks', () => {
     expect(model.getPartByPick(pick)).toBe(chosen);
   });
 
+  it('leaves a dark candidate six pixels away untouched, its rim included', async () => {
+    const dark: Box = { x: 28, y: 34, w: 18, h: 24 }, bright: Box = { x: 52, y: 34, w: 18, h: 24 };
+    const scene = (whole: boolean) => picture((x, y) => {
+      if (inside(dark, x, y)) return [96, 87, 76];
+      if (whole && inside(bright, x, y)) return [240, 240, 238];
+      return table(x, y).map(v => v * (whole ? shadowOf(bright, x, y) : 1)) as unknown as Rgb;
+    });
+    const data = scene(true);
+    const { model, result } = await grounded(data, [tight(dark), tight(bright)]);
+    const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates[1]!;
+    const { raster } = await remove(data, scene(false), model, { pick: model.getPickForPart(chosen.name)! }, { fill: [0, 255, 0] });
+    const touched = written(raster, data);
+    expect(touched[45 * W + 60]).toBe(255);
+    let count = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inside(dark, x, y) && touched[y * W + x]) count++;
+    expect(count).toBe(0);
+  });
+
   it('gets nothing extra when the request was not a removal', async () => {
     const { model } = await grounded(twoBoxes, []);
     model.attachTools({ segmentText: async () => [LEFT, RIGHT].map(b => ({ alpha: tight(b), width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const })) });
@@ -142,6 +160,30 @@ describe('the object the person picks', () => {
       expect(model.getLocalRemovalExtra!({ part: part.name })).toBeNull();
     }
   });
+});
+
+describe('a surface with its own dark pattern', () => {
+  const seams = (x: number, y: number): Rgb => table(x, y).map(v => v * (x % 16 < 2 ? 0.55 : 1)) as unknown as Rgb;
+  const tiles = (x: number, y: number): Rgb => table(x, y).map(v => v * ((x >> 4) + (y >> 4) & 1 ? 0.58 : 1)) as unknown as Rgb;
+  const floors = [['plank seams', seams], ['dark tiles', tiles]] as const;
+  for (const [name, floor] of floors) for (const scale of [1, 2]) {
+    it(`keeps its ${name} around a picked object, photo at ${scale}x the working size`, async () => {
+      const scene = (whole: boolean) => picture((x, y) => {
+        if (inside(LEFT, x, y) || whole && inside(RIGHT, x, y)) return [240, 240, 238];
+        return floor(x, y).map(v => v * shadowOf(LEFT, x, y) * (whole ? shadowOf(RIGHT, x, y) : 1)) as unknown as Rgb;
+      });
+      const data = scene(true);
+      const { model, result } = await grounded(data, [tight(LEFT), tight(RIGHT)], find, {}, { width: W * scale, height: H * scale });
+      const chosen = (result as Extract<typeof result, { status: 'ambiguous' }>).candidates[1]!;
+      const { raster } = await remove(data, scene(false), model, { pick: model.getPickForPart(chosen.name)! }, { fill: [0, 255, 0] });
+      const touched = written(raster, data);
+      const reach = { x: RIGHT.x - SMOOTH - 1, y: RIGHT.y - SMOOTH - 1, w: RIGHT.w + 2 * SMOOTH + 2, h: RIGHT.h + 2 * SMOOTH + 2 };
+      let outside = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (touched[y * W + x] && !inside(reach, x, y)) outside++;
+      expect(touched[(RIGHT.y + 11) * W + RIGHT.x + 10], 'the object goes').toBe(255);
+      expect(outside).toBe(0);
+    });
+  }
 });
 
 describe('a mirror image on a glossy surface', () => {
@@ -159,11 +201,24 @@ describe('a mirror image on a glossy surface', () => {
       return glass(x, y).map((s, c) => s + gain(k) * (below(k)[c]! - s)) as unknown as Rgb;
     });
 
-    it(`goes with the object on a ${name} surface`, async () => {
-      const data = scene(k => stripe(contact - 1 - k), k => 0.45 * (1 - k / 24));
-      const { model } = await grounded(data, [rect(can.x, can.y, can.w, can.h)]);
-      const { raster } = await remove(data, truth, model, { part: 's1' });
-      expect(left(raster, truth, under)).toBeLessThan(0.05);
+    for (const [fit, mask] of [['whole', rect(can.x, can.y, can.w, can.h)], ['one pixel short', tight(can)]] as const) {
+      it(`goes with the object on a ${name} surface, detector mask ${fit}`, async () => {
+        const data = scene(k => stripe(contact - 1 - k), k => 0.45 * (1 - k / 24));
+        const { model } = await grounded(data, [mask]);
+        const { raster } = await remove(data, truth, model, { part: 's1' });
+        expect(left(raster, truth, under)).toBeLessThan(0.05);
+      });
+    }
+
+    it(`leaves a faded upside-down picture printed under the object on a ${name} surface`, async () => {
+      const data = scene(k => stripe(contact - 1 - k), () => 0.4);
+      for (const mask of [rect(can.x, can.y, can.w, can.h), tight(can)]) {
+        const { model } = await grounded(data, [mask]);
+        const { raster } = await remove(data, truth, model, { part: 's1' }, { fill: [0, 255, 0] });
+        const touched = written(raster, data);
+        // The rim may take the rows a detector mask stops short of; the picture itself stays.
+        for (let y = contact + 2; y < contact + 20; y++) for (let x = can.x; x < can.x + can.w; x++) expect(touched[y * W + x], `${x},${y}`).toBe(0);
+      }
     });
 
     it(`leaves an identical product standing directly below on a ${name} surface`, async () => {
