@@ -120,6 +120,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>{COPY_BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
+        <p className="text-[12px] leading-4 text-secondary">Open source under the MIT License.</p>
         {/* The button's own name changes too, but a renamed button is not announced. */}
         <p className="sr-only" role="status">{copyState === 'idle' ? '' : label}</p>
         {!desktop && updateReady ? (

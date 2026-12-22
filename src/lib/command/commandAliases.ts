@@ -62,7 +62,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy active layer status': 'active layer status state summary geometry opacity blend effects styles handoff copy clipboard',
   'copy selection status': 'selection status bounds feather coverage mask handoff copy clipboard',
   'free transform': 'scale rotate skew distort resize warp straighten level horizon perspective',
-  preferences: 'settings options configuration config accounts api key sign in providers',
+  preferences: 'settings options configuration config storage disk space accounts api key sign in providers',
 
   // Image — auto enhance
   'auto levels': 'enhance automatic correct tone',
@@ -333,7 +333,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
-  'about gimpshop web': 'version info credits',
+  'about gimpshop web': 'version info credits license licence',
 
   // Tools
   move: 'arrange position select',
