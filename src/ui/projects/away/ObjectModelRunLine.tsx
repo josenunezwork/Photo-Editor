@@ -3,17 +3,15 @@ import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/
 import { ObjectModelNeedLine } from './ObjectModelNeedLine';
 import { objectModelNotNow, ranWithoutObjectModel, setObjectModelNotNow, subscribeObjectModelNotNow } from './objectModelNotNow';
 
-type HeldRow = { readonly failure?: Pick<NonNullable<ProjectMethodResultRow['failure']>, 'failures' | 'subjectRoute'> | null };
+type HeldRow = { readonly failure?: Pick<NonNullable<ProjectMethodResultRow['failure']>, 'failures'> | null };
 
 /**
- * Whether a photo held by a run without the look model was held for want of an outline the model may give. Read only
- * for such a run. The last on-device route (`smooth-backdrop`) puts its own "no outline" reason in place of the
- * model's, so a pale product on a pale backdrop is known by that route and reason, not by the model's name.
+ * Whether a held photo's stored reason says that it asked for the look model. A `smooth-backdrop` hold is not counted:
+ * that route replaces the model's reason with its own, but it also answers photos that never ask for the model (a busy
+ * reading), and nothing stored tells the two apart. The line may count too few photos, never one the model cannot help.
  */
 export function heldWithoutObjectModel({ failure }: HeldRow): boolean {
-  const tokens = failure?.failures.flatMap(reason => reason.split('; ')) ?? [];
-  return tokens.includes('local-object-model-unavailable')
-    || (failure?.subjectRoute === 'smooth-backdrop' && (tokens.includes('low-contrast') || tokens.includes('not-separated')));
+  return failure?.failures.some(reason => reason.split('; ').includes('local-object-model-unavailable')) ?? false;
 }
 
 /**

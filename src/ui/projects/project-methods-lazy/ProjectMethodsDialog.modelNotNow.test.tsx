@@ -86,7 +86,8 @@ it('Not Now, Apply, results: no request for the model until Download; transparen
   await vi.waitFor(() => {
     // First, so a worker that downloads without the yes is named here and not as a run that never ends.
     expect(device.modelRequests()).toBe(0);
-    expect(document.body.textContent).toContain('2 photos can’t get this look without the download.');
+    // The pale photo's stored reason does not name the model, so it is held but not counted here.
+    expect(document.body.textContent).toContain('1 photo can’t get this look without the download.');
   }, 30_000);
   expect(ports.submit).toHaveBeenCalledTimes(1);
   const { items } = await automationJobsDatabase.listItems(jobId);

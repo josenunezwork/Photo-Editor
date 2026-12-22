@@ -190,6 +190,7 @@ it('after a run started on Not Now, counts the photos that wait for the look mod
   vi.stubGlobal('caches', { match: async () => undefined });
   const receipts = [
     { failures: ['not-separated; local-object-model-unavailable'] },
+    // This route also answers photos that never ask for the model, so its reason alone does not say the download helps.
     { failures: ['low-contrast'], subject: { route: 'smooth-backdrop' } },
     // An outline was found; the photo is held for its size.
     { failures: ['source-enlargement-required'], subject: { route: 'smooth-backdrop' } },
@@ -200,9 +201,9 @@ it('after a run started on Not Now, counts the photos that wait for the look mod
   // Any other run says nothing about the download.
   expect(document.querySelector('[data-object-model-need]')).toBeNull();
   act(() => { setObjectModelNotNow(project.id, true); noteRunWithoutObjectModel(project.id, JOB); });
-  expect(screen.getByText('2 photos can’t get this look without the download.')).toBeTruthy();
+  expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Download…' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Not Now' }));
-  expect(screen.getByText('2 photos can’t get this look without the download.')).toBeTruthy();
+  expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
   expect(localStorage.getItem('gimpshop.objectModelAllowed.v1')).toBeNull();
 });

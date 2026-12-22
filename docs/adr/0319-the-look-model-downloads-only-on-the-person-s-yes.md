@@ -45,6 +45,10 @@ A photo the plain-background separation can answer never asks for the model, so 
 The Not Now before a project-page run is kept in memory only, until the person presses **Download…** or leaves the
 project page. It is never a yes: the run's requests meet the same worker, which still refuses the download.
 
+After such a run, the line that offers the download counts only photos whose stored reason names the model. A pale photo
+held by the last on-device route is held for a check too but not counted, because the same reason is stored for photos
+the model is never asked about.
+
 ## What may go on without a new press
 
 This lane allows two cases. Neither changes a photo or sends anything:
