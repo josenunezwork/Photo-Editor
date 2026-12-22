@@ -82,7 +82,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered' | 'oversized';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -93,6 +93,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   unsupported: 'file type not supported',
   damaged: 'empty or damaged',
   'too-large': 'too large for this device',
+  oversized: 'too large to open whole: open it on its own to get what fits',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
