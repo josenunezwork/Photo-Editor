@@ -21,7 +21,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   test: 'Test',
   testing: 'Testing…',
   forget: 'Forget',
-  forgetConfirm: (name: string) => `Forget the ${name} key on this device?`,
+  forgetConfirm: (name: string) => `Forget the ${name} key on this Mac?`,
   /** Cancels a Forget; not 'Keep', which is the editor's word for applying a draft to the photo. */
   keep: 'Don’t forget',
   forgetFailed: 'Couldn’t forget this key. Try again.',
@@ -43,7 +43,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   signInFailed: 'Couldn’t open Terminal to sign in.',
   checkAgain: 'Check again',
   checking: 'Checking…',
-  clisUnreadable: 'Couldn’t check the AI tools on this device.',
+  clisUnreadable: 'Couldn’t check the AI tools on this Mac.',
   engineHeading: 'Image engine',
   plannerLabel: 'Ask plans with',
   plannerNone: 'Choose…',

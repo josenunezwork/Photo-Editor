@@ -36,9 +36,9 @@ describe('ACCOUNTS_COPY', () => {
 });
 
 describe('where things are kept', () => {
-  it('says "this device", the app\'s one phrase for storage, in the Forget question and the tools check', () => {
-    expect(ACCOUNTS_COPY.forgetConfirm('Acme')).toBe('Forget the Acme key on this device?');
-    expect(ACCOUNTS_COPY.clisUnreadable).toBe('Couldn’t check the AI tools on this device.');
+  it('says "this Mac" throughout the desktop-only dialog, matching its keychain sentence', () => {
+    expect(ACCOUNTS_COPY.forgetConfirm('Acme')).toBe('Forget the Acme key on this Mac?');
+    expect(ACCOUNTS_COPY.clisUnreadable).toBe('Couldn’t check the AI tools on this Mac.');
   });
 });
 
