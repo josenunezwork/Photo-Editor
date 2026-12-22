@@ -7,7 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_OFFER_COPY } from './askOfferCopy';
-import { allowAskAreaFinder, askForAskAreaFinder, declineAskAreaFinder, noteAskAreaClickPick, readAskAreaFinderQuestion, resetAskAreaFinderQuestionForTests } from './area/askAreaFinderQuestion';
+import { allowAskAreaFinder, askForAskAreaFinder, declineAskAreaFinder, noteAskAreaClickPick, noteAskAreaFinderFailure, readAskAreaFinderQuestion, resetAskAreaFinderQuestionForTests } from './area/askAreaFinderQuestion';
 import { getAskAreaMenuHandlers } from './area/askAreaMenu';
 import { clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from './area/askAreaState';
 import { renderStrict } from './testing/renderStrict';
@@ -135,6 +135,17 @@ const find = () => {
 const hasArea = () => resolveActiveAskArea(useEditorStore.getState().document).hasArea;
 
 describe('Send while a clicked object is still being found', () => {
+  it('says only that when the finder\'s download fails meanwhile: no question is open to answer', async () => {
+    mount();
+    act(() => { allowAskAreaFinder(); });
+    act(() => { find(); });
+    enter();
+    expect(screen.getByRole('alert').textContent).toBe(FINDING);
+    act(() => noteAskAreaFinderFailure('download-failed'));
+    expect(await screen.findByRole('button', { name: 'Try Again' })).toBeTruthy();
+    expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual([FINDING]);
+  });
+
   it('holds the first press; the second sends the request typed with no mark, stops the find and leaves the older mark out', async () => {
     const sent = mount();
     enter();
