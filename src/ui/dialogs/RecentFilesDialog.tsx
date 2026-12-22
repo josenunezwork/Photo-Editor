@@ -32,6 +32,7 @@ import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_WIDTH_MD,
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
@@ -162,7 +163,7 @@ export function RecentFilesDialog({
       onOpenChange={reopenWorkflow.changeOpen}
       open={open}
       subtitle={subtitle}
-      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      surfaceWidthClass={DIALOG_WIDTH_MD}
       title="Open Recent"
       tone="tool"
     >
@@ -260,7 +261,7 @@ export function RecentFilesDialog({
                       className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)]"
                     >
                       {thumbnail ? (
-                        <img alt="" className="h-full w-full object-cover" src={thumbnail} />
+                        <img alt="" className="h-full w-full object-contain" src={thumbnail} />
                       ) : (
                         <KindIcon className="h-4 w-4 text-muted" />
                       )}
