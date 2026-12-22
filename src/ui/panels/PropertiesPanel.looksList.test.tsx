@@ -191,7 +191,7 @@ describe('Saved looks', () => {
     renderPanel();
     save('mine', 'Warm');
     await choose('Warm', 'Delete…');
-    const confirm = await screen.findByRole('button', { name: 'Delete Effect Preset' });
+    const confirm = await screen.findByRole('button', { name: 'Delete Look' });
     const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
     fireEvent.click(confirm);
     expect((await screen.findByRole('alert')).textContent).toContain('The browser would not save it.');
@@ -203,11 +203,11 @@ describe('Saved looks', () => {
   });
 });
 
-describe('Save Effect Preset', () => {
+describe('Save Look', () => {
   const openSave = () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('vibrance'));
     renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Save 1 effect as an effect preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 effect as a look' }));
     return screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
   };
 

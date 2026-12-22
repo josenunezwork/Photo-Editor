@@ -127,7 +127,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
               if (!doc) throw new Error('Photo unavailable.');
               return actions.inspectAskSetFullSize!(doc, inspectReq);
             },
-            { isolateDocument: true },
+            { isolateDocument: true, ...(wasHubOpen ? { preserveHubOnOpen: true } : {}) },
           );
         } else {
           pair = await actions.withTransientImageDocument(
@@ -137,7 +137,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
               if (!doc) throw new Error('Photo unavailable.');
               return actions.inspectAskSetFullSize!(doc, inspectReq);
             },
-            { isolateDocument: true },
+            { isolateDocument: true, ...(wasHubOpen ? { preserveHubOnOpen: true } : {}) },
           );
         }
 

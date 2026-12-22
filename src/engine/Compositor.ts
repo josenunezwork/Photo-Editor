@@ -7669,9 +7669,13 @@ export class Compositor {
     return true;
   }
 
-  flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean): void {
+  /**
+   * Mirrors a layer's pixels and its mask. `within` (top-left source pixels) mirrors only that part of the pixels about
+   * its own middle, for a layer without a mask; the same call again is always the exact inverse.
+   */
+  flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean, within?: RegionRect): void {
     this.materializeLazyBackupsForSource(layerId);
-    const flip = (texture: Texture | null) => {
+    const flip = (texture: Texture | null, part?: RegionRect) => {
       if (!texture) {
         return;
       }
@@ -7685,6 +7689,11 @@ export class Compositor {
         this.flipProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.flipProgram.setUniform('uFlipH', { kind: 'int', value: horizontal ? 1 : 0 });
         this.flipProgram.setUniform('uFlipV', { kind: 'int', value: vertical ? 1 : 0 });
+        // Texture rows run bottom up.
+        this.flipProgram.setUniform('uWithin', part ? [
+          part.x / texture.width, 1 - (part.y + part.h) / texture.height,
+          (part.x + part.w) / texture.width, 1 - part.y / texture.height,
+        ] : [0, 0, 1, 1]);
         this.quad.drawFullscreen(this.flipProgram);
         this.copyTexture(temp.texture, texture);
       } finally {
@@ -7692,7 +7701,7 @@ export class Compositor {
       }
     };
 
-    flip(this.resources.getTexture(layerId));
+    flip(this.resources.getTexture(layerId), within);
     flip(this.resources.getMask(layerId));
     // A second flip puts the mask back, so undoing one restores the same answer.
     const { moves, h, v } = maskGeometryByLayer.get(layerId) ?? { moves: 0, h: false, v: false };

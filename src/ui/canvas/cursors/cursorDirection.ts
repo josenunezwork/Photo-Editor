@@ -16,6 +16,6 @@ export function resizeCursorClass(radians: number): string {
 }
 
 /** The turning arrow round a corner that points along `radians` from the middle of the box. */
-export function rotateCursorClass(radians: number): string {
-  return 'cursor-rotate-' + steppedDegrees(radians, 360).toString();
+export function rotateCursorClass(radians: number): `cursor-rotate-${string}` {
+  return `cursor-rotate-${steppedDegrees(radians, 360).toString()}`;
 }

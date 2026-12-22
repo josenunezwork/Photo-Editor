@@ -22,15 +22,18 @@ import { pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
-/** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
-export function ProjectLifecycleNotice() {
+/**
+ * The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. On the
+ * Hub it floats over the foot of the list, so archiving one project never moves the next one under the pointer.
+ */
+export function ProjectLifecycleNotice({ floating = false }: { floating?: boolean }) {
   const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
   const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
   const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
   const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
   const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
   if (!notice) return null;
-  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} kind={notice.kind} project={notice.project} />;
+  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} floating={floating} kind={notice.kind} project={notice.project} />;
 }
 
 /** Kept for existing importers: the delete bar is now the lifecycle bar. */
@@ -49,7 +52,7 @@ function refocusIfLost(control: HTMLElement | null | undefined) {
   if (document.activeElement === null || document.activeElement === document.body) control?.focus();
 }
 
-function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; project: LibraryProject }) {
+function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind: 'archived' | 'deleted'; project: LibraryProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -91,7 +94,8 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   });
-  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2"
+  const bar = <div className={`flex flex-wrap items-center gap-2 ${floating
+    ? 'floating-material pointer-events-auto min-w-0 max-w-full rounded-floating py-1.5 pl-4 pr-1.5 shadow-floating animate-fade-in' : 'border-b border-border bg-panel-raised px-4 py-2'}`}
     data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
     <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
       {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
@@ -102,6 +106,9 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
     </Tooltip>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
+  return floating
+    ? <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center" data-project-lifecycle-float="true">{bar}</div>
+    : bar;
 }
 
 /** More rows than fit a 1280 by 720 window: from here a list gets its own search field. */
