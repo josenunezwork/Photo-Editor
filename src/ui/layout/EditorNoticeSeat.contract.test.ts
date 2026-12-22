@@ -27,4 +27,13 @@ describe('editor notice seat', () => {
     expect(hub).toContain('height: auto;');
     expect(hub).toContain('min-height: calc(var(--editor-notice-h, 3rem) - 0.5rem);');
   });
+
+  // The hub is a later sibling subtree at z-30: at an equal step it painted over every hub notice, errors included.
+  it('draws a hub notice above the hub and beside the Ask column', () => {
+    const seat = rule(".app-chrome[data-hub-open='true'] > .editor-notice-seat");
+    const step = Number(/z-index: (\d+);/.exec(seat)?.[1]);
+    const hub = /className="cq-inline absolute inset-0 z-(\d+) /.exec(readFileSync('src/ui/hub/ProjectHub.tsx', 'utf8'))?.[1];
+    expect(step).toBeGreaterThan(Number(hub));
+    expect(seat).toContain('inset-inline: 0 var(--editor-right-gutter, 0px);');
+  });
 });

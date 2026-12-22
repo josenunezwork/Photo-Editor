@@ -247,6 +247,8 @@
    * between Ask and Search library, and is narrow enough to clear both at 1280 px.
    * The notice grid row stays 0px; the page takes the third row explicitly because the
    * floating seat no longer holds the second one.
+   * One step above the hub's own z-30 surface, which comes later in the page and would paint over it. With Ask open
+   * it centres over the project, not over the Ask column.
    */
   .app-chrome[data-hub-open='true'] {
     --hub-notice-row: 0px;
@@ -260,7 +262,7 @@
     align-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: 0;
+    inset-inline: 0 var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
     max-height: 8rem;
@@ -270,8 +272,8 @@
     position: absolute;
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + 0.25rem);
-    width: min(40rem, calc(100% - 33rem));
-    z-index: 30;
+    width: max(26rem, min(40rem, calc(100% - var(--editor-right-gutter, 0px) - 33rem)));
+    z-index: 31;
   }
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
