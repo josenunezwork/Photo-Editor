@@ -3250,7 +3250,7 @@ export function LayersPanel() {
             >
               <IconButton
                 aria-disabled={!activeLayer || layerFilterActive}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-dim aria-disabled:hover:bg-transparent"
                 label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
                 onBlur={() => {
                   if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;

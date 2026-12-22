@@ -237,7 +237,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
             {sheenRuns ? <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </linearGradient>
         </defs>
-        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--control-track)" />
+        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--slider-track)" />
         {direction === 'none' ? null : <rect data-ask-dose-fill={direction} x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1"
           fill="var(--ask-action)" fillOpacity={direction === 'less' ? 0.45 : 1} />}
         {sheenRuns ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}

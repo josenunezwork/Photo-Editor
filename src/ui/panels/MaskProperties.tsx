@@ -224,7 +224,7 @@ function MaskNumber({
           />
         ) : (
           // A row like the density bar: the glyph is the control; its own label and field are hidden because the header has both.
-          <div className="w-full rounded-floating bg-inset [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+          <div className="w-full rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--control-edge)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
             <RadiusGlyph
               createGesture={createGesture}
               defaultValue={defaultValue}

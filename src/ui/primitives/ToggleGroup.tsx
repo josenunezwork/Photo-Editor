@@ -115,7 +115,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
-          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary hover:bg-transparent',
+          item.disabled && 'cursor-not-allowed opacity-dim hover:text-secondary hover:bg-transparent',
         );
         const content = (
           <>

@@ -141,7 +141,7 @@ export function CompareSplitSlider({ label, value, valueText, onChange, ask = fa
     aria-valuenow={percent} aria-valuetext={valueText} data-compare-split-slider="true"
     className="group relative flex h-7 min-w-0 flex-1 cursor-ew-resize touch-none select-none items-center outline-none [@media(pointer:coarse)]:h-11"
     onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onKeyDown={key}>
-    <span ref={trackRef} aria-hidden="true" className="relative mx-3.5 block h-1 grow rounded-full bg-control-track">
+    <span ref={trackRef} aria-hidden="true" className="relative mx-3.5 block h-1 grow rounded-full bg-slider-track">
       <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(percent)}%`, background: `var(${ask ? '--ask' : '--accent'})`, opacity: 0.55 }} />
       <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${String(percent)}%` }}><CompareGrip ask={ask} size={24} /></span>
     </span>

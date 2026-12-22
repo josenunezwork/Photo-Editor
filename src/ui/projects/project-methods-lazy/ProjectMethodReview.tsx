@@ -2817,7 +2817,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               aria-valuemax={activity.total}
               aria-valuemin={0}
               aria-valuenow={activity.done}
-              className="h-1.5 w-32 overflow-hidden rounded-full bg-inset"
+              className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track"
               data-project-method-keep-progress="true"
               role="progressbar"
             >

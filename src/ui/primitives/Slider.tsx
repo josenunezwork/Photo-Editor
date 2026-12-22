@@ -64,7 +64,7 @@ const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white
 const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-center text-[11px] tabular-nums leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // 4px track, no border. The fill has square ends: the track clips the outer one round, the thumb covers the moving one, and
 // a +/- fill meets its zero tick flush instead of leaving a notch beside it.
-const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
+const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-slider-track';
 const FILL_CLASS = 'absolute h-full bg-accent';
 const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary';
 

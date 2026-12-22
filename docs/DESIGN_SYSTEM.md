@@ -12,6 +12,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 ```css
 --bg-canvas:             #121212;
 --bg-inset:              #121212;
+--bg-inset-on-raised:    var(--bg-inset);  /* a well on a dialog, popover or raised card; light recesses it there */
 --bg-app:                #1c1c1e;
 --bg-panel:              #2c2c2e;
 --bg-panel-raised:       #3a3a3c;
@@ -92,6 +93,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --button-lit-edge:       rgba(255, 255, 255, 0.07);
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
 --button-disabled-text:  #929296;
+--dim-opacity:           0.55;  /* Tailwind `opacity-dim`: an unavailable menu row or control */
 --ruler-ink:             #8b8b90;
 --radius-mark:           4px;                        /* swatch, key cap, small thumbnail */
 --radius-inner:          6px;                        /* a row inside a floating surface */
@@ -140,7 +142,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
 --control-fill-hover:    rgba(255, 255, 255, 0.09);
 --segment-thumb:         #55555a;  /* the selected segment of a segmented control */
---control-track:         rgba(255, 255, 255, 0.14);  /* slider track */
+--control-track:         rgba(255, 255, 255, 0.14);  /* progress bars and placeholders */
+--slider-track:          var(--control-track);  /* the unfilled part of a slider; 3:1 in light */
 --control-edge:          rgba(255, 255, 255, 0.44);  /* unticked box, off switch, colour well: 3:1 on every panel */
 --shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 --thumb-shadow:          0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.25);
@@ -159,9 +162,10 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
 :root[data-theme='light'] {
   --bg-canvas: #404040;
   --bg-inset: #ffffff;
-  --bg-app: #e6e6e6;
-  --bg-panel: #f2f2f2;
-  --bg-panel-raised: #fafafa;
+  --bg-inset-on-raised: #ececec;
+  --bg-app: #ececec;
+  --bg-panel: #f6f6f6;
+  --bg-panel-raised: #fcfcfc;
   --bg-input: #ffffff;
   --bg-hover: #e4e4e4;
   --bg-active: #d8d8d8;
@@ -202,8 +206,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --graph-red: #b91c1c;
   --graph-green: #065f46;
   --graph-blue: #1d4ed8;
-  --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
-  --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  --accent-surface: color-mix(in srgb, var(--accent) 13%, var(--bg-panel));
+  --accent-surface-strong: color-mix(in srgb, var(--accent) 21%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
   --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
@@ -225,6 +229,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --button-lit-edge: transparent;
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
   --button-disabled-text: #78787c;
+  --dim-opacity: 0.7;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --shadow-raised: rgba(0, 0, 0, 0.08);
@@ -244,10 +249,11 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --bg-elevated: #ffffff;
   --bg-dialog-footer: #f7f7f8;
   --hairline: rgba(0, 0, 0, 0.08);
-  --field-fill: rgba(0, 0, 0, 0.045);
-  --control-fill-hover: rgba(0, 0, 0, 0.07);
+  --field-fill: rgba(0, 0, 0, 0.06);
+  --control-fill-hover: rgba(0, 0, 0, 0.09);
   --segment-thumb: var(--bg-elevated);
   --control-track: rgba(0, 0, 0, 0.12);
+  --slider-track: var(--control-edge);
   --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
   --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.46);

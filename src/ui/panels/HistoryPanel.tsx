@@ -2132,7 +2132,7 @@ function HistoryActionButton({
 }) {
   const actionClassName = clsx(
     HISTORY_SMALL_ACTION_CLASS,
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+    disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
   );
 
   return (
@@ -2183,7 +2183,7 @@ function HistoryFindToggle({
         className={clsx(
           HISTORY_SMALL_ACTION_CLASS,
           expanded && 'bg-accent-surface text-primary',
-          disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+          disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
         )}
         onClick={() => {
           if (!disabled) onToggle();

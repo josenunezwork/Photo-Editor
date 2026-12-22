@@ -78,7 +78,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef} onSubmit={submit}
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
           {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
-          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent"
+          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--control-edge)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent"
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing
                 || !(event.target instanceof Element) || event.target.getAttribute('role') !== 'slider') return;

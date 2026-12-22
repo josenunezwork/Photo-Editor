@@ -88,7 +88,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   };
 
   const shown = normalizeHex(value, alpha) ?? value;
-  const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-40')}>{label}</span>;
+  const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-dim')}>{label}</span>;
   const appRow = (
     <label className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', fill ? 'h-full w-full' : 'min-h-7', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
       <Popover.Trigger asChild>

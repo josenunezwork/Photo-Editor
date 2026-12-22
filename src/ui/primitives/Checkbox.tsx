@@ -67,7 +67,7 @@ export function ChoiceControl({
         role={role}
         type={type}
       />
-      <span className={clsx('min-w-0 leading-tight', disabled && 'opacity-40')}>{label}</span>
+      <span className={clsx('min-w-0 leading-tight', disabled && 'opacity-dim')}>{label}</span>
     </label>
   );
   // The description and the reason sit outside the <label>, so they describe the input instead of joining its name.
@@ -76,7 +76,7 @@ export function ChoiceControl({
   return (
     <div className={clsx('inline-flex flex-col', className)}>
       {reason ? <Tooltip content={reason} side="top">{row}</Tooltip> : row}
-      {description ? <span className={clsx('-mt-1 pb-1 text-[11px] leading-snug text-secondary', descriptionIndent, disabled && 'opacity-40')} id={descriptionId}>{description}</span> : null}
+      {description ? <span className={clsx('-mt-1 pb-1 text-[11px] leading-snug text-secondary', descriptionIndent, disabled && 'opacity-dim')} id={descriptionId}>{description}</span> : null}
       {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
     </div>
   );
