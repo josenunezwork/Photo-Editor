@@ -12,8 +12,8 @@ import { createBlankDocument } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
+import { writeRecoveryCheckpointTabs } from '@/ui/canvas/recoveryCheckpointWriter';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { writeRecoveryCheckpointTabs } from '../recoveryCheckpointWriter';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
