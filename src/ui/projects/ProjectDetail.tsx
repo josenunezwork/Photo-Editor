@@ -304,6 +304,7 @@ import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { Spot } from '@/ui/primitives/Spot';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
@@ -3850,7 +3851,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
-      {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
+      {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker emptyView={(message) => <DialogEmptyState message={message} spot="looks" />} onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
           void handleOpenDocument(runAutomationEditorPhoto);
