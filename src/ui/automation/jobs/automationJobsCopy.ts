@@ -32,6 +32,8 @@ export const ACTIVITY_COPY = {
   emptyRecipeHistory: 'No activity yet for this project',
   emptyRecipeHistoryHint: 'Looks and recipes you run in this project will appear here.',
   showAllProjects: 'Show All Projects',
+  /** The Hub corner's line for a Look that finished in the last hour; the summary is History's own row line. */
+  finishedLook: (lookName: string, summary: string) => `Look · ${lookName} · ${summary}`,
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.

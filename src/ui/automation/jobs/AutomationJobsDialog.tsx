@@ -109,11 +109,13 @@ import {
   automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
+  automationJobStatCounts,
   automationJobThroughput,
   canResumeAutomationJob,
   formatAutomationJobDuration,
   formatAutomationJobRate,
   interactiveAgentRunJobPresentation,
+  type AutomationJobStatCounts,
 } from './automationJobsViewModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
@@ -577,32 +579,8 @@ export function automationJobsMayFocusAfterRefresh(
   );
 }
 
-export interface AutomationJobStatCounts {
-  readonly processed: number;
-  readonly skipped: number;
-  readonly needsCheck: number;
-  readonly exported: number;
-}
-
-/**
- * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
- * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
- * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
- */
-export function automationJobStatCounts(
-  job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
-): AutomationJobStatCounts | null {
-  if (job.status === 'queued') return null;
-  const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
-    artifact.kind === 'report' && Boolean(artifact.metrics));
-  const metrics = report?.metrics;
-  if ((job.status === 'failed' || job.status === 'cancelled') && metrics)
-    return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
-  const counts = job.batchSummary ?? metrics;
-  if (!counts) return null;
-  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
-}
+// The stat counts live in the view model so the Hub corner can read them without loading this dialog.
+export { automationJobStatCounts, type AutomationJobStatCounts };
 
 function statusClass(status: AutomationJobStatus): string {
   if (status === 'running')

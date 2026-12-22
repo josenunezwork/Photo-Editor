@@ -15,8 +15,8 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
-import { automationJobDisplayName, automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
-import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
+import { automationJobDisplayName, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
+import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -131,13 +131,40 @@ export function projectTargetDocumentIds(
   );
 }
 
-/** The Hub's corner is reserved for work in progress or work that may need a response. */
-export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0]): string | null {
+/** How long a finished Look stays on the Hub's corner after its last update. */
+export const HUB_FINISHED_RUN_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * The Hub's corner shows work in progress or work that may need a response first. With none, it names the newest
+ * Look that finished within the last hour (`now` is injected so the window is testable), then falls back to nothing.
+ */
+export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0], now: number = Date.now()): string | null {
   const sections = automationJobSections(jobs);
   const job = sections.find(section => section.id !== 'history' && section.jobs.length > 0)?.jobs[0];
-  if (!job) return null;
-  const lookName = job.plan.kind === 'project-method-v1' ? automationJobDisplayName(job) : null;
-  return ACTIVITY_COPY.progress(job.status, lookName, job.batchSummary);
+  if (job) {
+    const lookName = job.plan.kind === 'project-method-v1' ? automationJobDisplayName(job) : null;
+    return ACTIVITY_COPY.progress(job.status, lookName, job.batchSummary);
+  }
+  const finished = sections.find(section => section.id === 'history')?.jobs
+    .find(candidate => candidate.plan.kind === 'project-method-v1');
+  // The Hub's clock ticks once a minute, so a Look that finishes between ticks reads as slightly in the future: keep it.
+  if (!finished || Math.abs(now - finished.updatedAt) > HUB_FINISHED_RUN_WINDOW_MS) return null;
+  return ACTIVITY_COPY.finishedLook(
+    automationJobDisplayName(finished),
+    activityLookRunSummary(finished.status, automationJobStatCounts(finished)),
+  );
+}
+
+/** A minute clock for the Hub corner, so a finished Look leaves it once its hour is up. Stopped while the Hub is closed. */
+function useMinuteClock(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 const ProjectAutomationWorkspace = retryableSurface(async () => ({
@@ -231,7 +258,8 @@ export function AutomationWorkspaceHost() {
     snapshotStale: refreshError !== null,
   });
   const launcherSummary = automationJobsLauncherSummary(jobs, health);
-  const hubLine = hubOpen ? hubActivityLine(jobs) : null;
+  const hubNow = useMinuteClock(hubOpen);
+  const hubLine = hubOpen ? hubActivityLine(jobs, hubNow) : null;
   const launcherVisible = hubOpen ? hubLine !== null || jobs.length > 0
     : jobs.length > 0 || hydrationState === 'ready' || hydrationState === 'error';
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);

@@ -38,6 +38,7 @@ import {
   automationJobsOpenRequest,
   automationJobsExactTargetMatches,
   hubActivityLine,
+  HUB_FINISHED_RUN_WINDOW_MS,
   projectTargetDocumentIds,
   automationJobsFocusAttentionForSource,
   automationJobsLauncherSummary,
@@ -314,6 +315,67 @@ describe('Hub Activity', () => {
     recipe.attentionReviewedAt = 3;
     recipe.batchSummary = { total: 20, completed: 6, processed: 6, skipped: 0, exported: 0, nextOrdinal: 6, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
     expect(hubActivityLine([recipe])).toBe('Recorded steps stopped · 6 of 20');
+  });
+
+  function finishedLook(status: 'succeeded' | 'cancelled', updatedAt: number): AutomationJobRecord {
+    const look = job(status);
+    look.updatedAt = updatedAt;
+    look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'Clean White' } };
+    look.batchSummary = { total: 12, completed: 12, processed: 9, skipped: 3, needsCheck: 3, exported: 0, nextOrdinal: 12, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
+    return look;
+  }
+
+  it('names a Look that finished within the last hour, then lets it go', () => {
+    const finishedAt = 10_000_000;
+    const look = finishedLook('succeeded', finishedAt);
+    expect(hubActivityLine([look], finishedAt)).toBe('Look · Clean White · 9 done · 3 need you');
+    expect(hubActivityLine([look], finishedAt + HUB_FINISHED_RUN_WINDOW_MS)).toBe('Look · Clean White · 9 done · 3 need you');
+    expect(hubActivityLine([look], finishedAt + HUB_FINISHED_RUN_WINDOW_MS + 1)).toBeNull();
+    expect(HUB_FINISHED_RUN_WINDOW_MS).toBe(60 * 60 * 1000);
+  });
+
+  it('names a Look that finished after the Hub clock last ticked', () => {
+    const look = finishedLook('succeeded', 10_030_000);
+    expect(hubActivityLine([look], 10_000_000)).toBe('Look · Clean White · 9 done · 3 need you');
+  });
+
+  it('shows the newest finished Look, and work in progress before any finished one', () => {
+    const older = finishedLook('succeeded', 1_000);
+    const newer = finishedLook('cancelled', 2_000);
+    newer.id = 'newer';
+    newer.plan = { ...newer.plan, recipeSnapshot: { ...newer.plan.recipeSnapshot, name: 'Soft Grey' } };
+    expect(hubActivityLine([older, newer], 3_000)).toBe('Look · Soft Grey · Stopped · 9 done · 3 need you');
+
+    const running = job('running');
+    running.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
+    expect(hubActivityLine([older, running], 3_000)).toBe('Applying 4 of 10');
+  });
+
+  it('leaves finished recipe runs off the corner even within the hour', () => {
+    const recipe = job('succeeded');
+    recipe.updatedAt = 5_000;
+    expect(hubActivityLine([recipe], 5_000)).toBeNull();
+  });
+
+  it('drops the finished Look from the rendered Hub corner once its hour is up', () => {
+    vi.useFakeTimers();
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    try {
+      const start = 50_000_000;
+      vi.setSystemTime(start);
+      useEditorStore.setState({ hubOpen: true });
+      useAutomationJobsStore.setState({ jobs: [finishedLook('succeeded', start - HUB_FINISHED_RUN_WINDOW_MS + 30_000)] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      expect(container.querySelector('#hub-activity-progress')?.textContent).toBe('Look · Clean White · 9 done · 3 need you');
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(container.querySelector('#hub-activity-progress')).toBeNull();
+      expect(container.querySelector('[data-automation-jobs-launcher]')?.textContent).toBe(ACTIVITY_COPY.title);
+    } finally {
+      vi.useRealTimers();
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
   });
 
   it('keeps a quiet Activity launcher visible on Hub when completed jobs exist and hides it when empty', () => {
