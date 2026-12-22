@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
+import { TextField } from '@/ui/primitives/TextField';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
@@ -8,11 +9,6 @@ import {
 import { DialogDetails, type DialogTone } from '@/ui/primitives/dialogParts';
 import { PROJECT_CREATE_COPY as COPY } from './projectCreateCopy';
 import type { ProjectCreationWorkflow } from './useProjectCreationWorkflow';
-
-const TEXT_FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
 export function ProjectCreateDialog({ workflow, nameId }: {
   workflow: ProjectCreationWorkflow;
@@ -84,26 +80,23 @@ export function ProjectCreateDialog({ workflow, nameId }: {
           if (!composing.current) void workflow.submit(shown);
         }}
       >
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <label className="text-[12px] text-secondary" htmlFor={nameId}>{COPY.name}</label>
-          <input
-            className={TEXT_FIELD_CLASS}
-            data-project-create-name="true"
-            id={nameId}
-            onChange={event => workflow.changeName(shown, event.currentTarget.value)}
-            onCompositionEnd={() => { composing.current = false; }}
-            onCompositionStart={() => { composing.current = true; }}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
-                event.preventDefault();
-              }
-            }}
-            placeholder={COPY.placeholder}
-            readOnly={shown.phase !== 'draft'}
-            ref={input}
-            value={name}
-          />
-        </div>
+        <TextField
+          data-project-create-name="true"
+          id={nameId}
+          inputRef={input}
+          label={COPY.name}
+          onChange={event => workflow.changeName(shown, event.currentTarget.value)}
+          onCompositionEnd={() => { composing.current = false; }}
+          onCompositionStart={() => { composing.current = true; }}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+              event.preventDefault();
+            }
+          }}
+          placeholder={COPY.placeholder}
+          readOnly={shown.phase !== 'draft'}
+          value={name}
+        />
         {shown.phase === 'draft' ? (
           <p className="!mt-1.5 pl-[80px] text-[12px] leading-4 text-secondary">{COPY.startsEmpty}</p>
         ) : null}

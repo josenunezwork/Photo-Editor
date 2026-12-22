@@ -1,3 +1,4 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -111,7 +112,6 @@ import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCo
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
-  experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
@@ -150,7 +150,10 @@ import {
 } from '@/ui/dialogs/colorRangeDialogStore';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
-import { ConfirmDialog, Dropdown, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
@@ -161,7 +164,7 @@ import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties');
+const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties', 'dialog', { rows: 2, title: null });
 const ClearHistoryDialog = retryableLazy(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
 }));
@@ -183,13 +186,13 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -219,16 +222,16 @@ const LocalAgentRunShortcut = __AGENT_RUNS__
 // IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
-const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export');
-const LayeredExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }), 'Layered Export');
+const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export', 'dialog', { widthClass: 'w-[min(860px,calc(100vw-24px))]', rows: 8 });
+const LayeredExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }), 'Layered Export', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-32px))]', rows: 5 });
 
 // The palette remains a normal standalone install asset: this boundary removes
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
-const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands');
-const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch');
-const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator');
+const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
+const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
+const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -259,29 +262,29 @@ const prefetchMenuBarDialogs = (): void => {
     window.setTimeout(warm, 300);
   }
 };
-const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas');
-const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer');
-const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group');
+const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5 });
+const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]' });
+const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group', 'dialog', { rows: 1 });
 const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
-const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer');
-const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer');
+const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
+const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
-const PhotoActionDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionDialog')).PhotoActionDialog }), 'Photo Action');
+const PhotoActionDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionDialog')).PhotoActionDialog }), 'Photo Action', 'dialog', { title: null });
 const PhotoActionPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionPreviewHost')).PhotoActionPreviewHost }), 'Photo Action Preview', 'inline');
-const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
-const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range');
-const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
+const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
+const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
+const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
 // First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
 // on their own first open, under their own Suspense and mount latch, never with the group above.
-const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/EditorHandoffFallbackDialog')).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
+const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/EditorHandoffFallbackDialog')).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5, title: 'Full Editor Report' });
 const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
-const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences');
-const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts');
-const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About');
-const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup');
+const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8 });
+const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
+const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
+const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
-const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review');
+const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -1983,22 +1986,19 @@ export function MenuBar() {
       state.setBackgroundColor(meta.color);
     }
 
-    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
   }, [actions]);
   const setReadableForeground = useCallback(() => {
     const state = useEditorStore.getState();
     const suggestion = readableForegroundSuggestionMeta(state.backgroundColor);
 
     state.setForegroundColor(suggestion.color);
-    actions?.showToast('Set foreground to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
-  }, [actions]);
+  }, []);
   const setReadableBackground = useCallback(() => {
     const state = useEditorStore.getState();
     const suggestion = readableBackgroundSuggestionMeta(state.foregroundColor);
 
     state.setBackgroundColor(suggestion.color);
-    actions?.showToast('Set background to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
-  }, [actions]);
+  }, []);
   const copyContrastSummary = useCallback(() => {
     const state = useEditorStore.getState();
     const contrast = colorContrastSummary(state.foregroundColor, state.backgroundColor);
@@ -2506,9 +2506,7 @@ export function MenuBar() {
     }
 
     setExperienceMode(mode);
-    const option = experienceModeOption(mode);
-    actions?.showToast(option.label + ' workspace on', 'success');
-  }, [actions, experienceMode, setExperienceMode]);
+  }, [experienceMode, setExperienceMode]);
 
   const openAutomationPanel = useCallback((focus: boolean): void => {
     const state = useEditorStore.getState();
@@ -2992,7 +2990,7 @@ export function MenuBar() {
     const maskFinishRows: DropdownItem[] = [
       { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask || maskLockedReason !== undefined,
         ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openApplyLayerMaskDialog },
-      { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: maskEditDisabled,
+      { label: 'Delete Layer Mask', sideEffect: 'destructive', tone: 'danger', managesFocusOnClose: true, disabled: maskEditDisabled,
         ...(activeLayer?.hasMask && maskLockedReason ? { disabledReason: maskLockedReason } : {}), onSelect: openDeleteLayerMaskDialog },
     ];
     const rule: DropdownItem = { label: '-' };
@@ -3136,7 +3134,7 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
-          { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
+          { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -3280,6 +3278,7 @@ export function MenuBar() {
                   {
                     label: 'Clear Recent Colors',
                     sideEffect: 'destructive',
+                    tone: 'danger',
                     disabled: recentColors.length === 0,
                     disabledReason: 'No recent colors to clear',
                     onSelect: clearRecentColorsFromMenu,
@@ -3403,7 +3402,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
-          { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
+          { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           {
             label: 'Visibility & Locking',
@@ -3443,6 +3442,7 @@ export function MenuBar() {
                 commandId: 'editor.layer.delete-selected-layers',
                 label: 'Delete Selected Layers',
                 sideEffect: 'destructive',
+                tone: 'danger',
                 disabled: selectedLayerIds.length <= 1,
                 disabledReason: !hasDocument ? noDocumentReason : menuCommandsCopy.selectMultipleLayers,
                 onSelect: openDeleteSelectedLayersDialog,
@@ -4044,6 +4044,7 @@ export function MenuBar() {
             label: 'Delete Saved Selection…',
             commandId: 'editor.select.delete-saved-selection',
             sideEffect: 'destructive',
+            tone: 'danger',
             opensDialog: true,
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
@@ -4687,7 +4688,7 @@ export function MenuBar() {
     controls: ExportBatchControls,
   ) => {
     if (!actions) {
-      throw new Error('The canvas export engine is still starting. Try again in a moment.');
+      throw new Error('The export tools are still loading. Your photo is unchanged. Try again in a moment.');
     }
 
     const { scope, sourceExpectation, targets } = submission;
@@ -4763,7 +4764,6 @@ export function MenuBar() {
 
   const submitNewGuide = (position: number): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.invalidPosition, 'error');
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
     }
 
@@ -4772,20 +4772,18 @@ export function MenuBar() {
     ));
 
     if (duplicate) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.duplicate, 'error');
       return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
-    const before = useEditorStore.getState();
     const guideId = addGuide(newGuideOrientation, position);
 
     if (!guideId) {
-      actions?.showToast(NEW_GUIDE_ERROR_COPY.addFailed, 'error');
       return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
     setNewGuideDialogOpen(false);
-    showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
+    // An added guide is always seen, even if guides were hidden, so it is its own confirmation.
+    if (!useEditorStore.getState().showGuides) toggleGuides();
   };
 
   // Nine triggers need more label width than a 375 px row has, and the row's own
@@ -4800,14 +4798,14 @@ export function MenuBar() {
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {documentNavigatorVisit ? (
         <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
-          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>
+          <Suspense fallback={null}>
             <DocumentNavigatorHost onLoadClose={() => closeDocumentNavigator(documentNavigatorVisit)} visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
           </Suspense>
         </DocumentNavigatorLoadBoundary>
       ) : null}
       {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
       {commandPaletteOpen ? (
-          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening Search Commands…</p>}>
+          <Suspense fallback={null}>
             <CommandPalette
               beforeRun={admitPaletteCommand}
               commands={searchPaletteCommands}
@@ -5120,7 +5118,7 @@ export function MenuBar() {
               }
 
               if (!actions.canAddDocumentTab) {
-                actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+                actions.showToast(documentTabLimitMessage(), 'error');
                 return createOpenFileResult(false);
               }
 
@@ -5188,7 +5186,7 @@ export function MenuBar() {
           ClearHistoryDialog.retry();
           clearHistoryWorkflow.failLoad(visit);
         }} visit={clearHistoryWorkflow.review.visit}>
-          <Suspense fallback={null}>
+          <Suspense fallback={<DialogWait name="Clear History" shape={{ rows: 2, title: null }} onClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />}>
             <ClearHistoryDialog workflow={clearHistoryWorkflow} />
           </Suspense>
         </HistoryClearLoadBoundary>

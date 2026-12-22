@@ -18,7 +18,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { canImportFolderAsProject, publishHubFileMenuCommands } from './hubFileMenuCommands';
@@ -888,7 +888,7 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating bg-elevated px-4 py-3 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>

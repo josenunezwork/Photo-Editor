@@ -1,0 +1,31 @@
+import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
+
+/**
+ * What a stroke itself says: refusals, source prompts and the heal readout. The canvas needs these from start-up;
+ * `toolOptionsBarCopy` spreads them in, so the bar and the canvas keep one wording. Copy only the bar shows belongs
+ * there, where it loads with the bar.
+ */
+export const paintStrokeCopy = {
+  /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
+  zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
+  cloneSourceSet: 'Clone source set',
+  healSourceSet: 'Heal source set',
+  cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
+    ? 'Clone source is outside the document.'
+    : 'Clone source is outside the active layer.',
+  /** Why a Clone drag painted nothing: no source point is set yet. */
+  cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
+  /** Above the automatic diameter, healing needs a source the user checked. */
+  healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
+  healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
+  healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
+  healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
+  healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,
+  healEdgeTooClose: 'Move inward',
+  healEdgeRefusal: 'Healing needs more room at this edge. Move inward or use a smaller brush.',
+  healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
+  healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
+  healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
+  healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
+} as const;

@@ -1,5 +1,4 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import { bindAskSet } from './scope/askSetScope';
 import type { AskSetVia, AskSetBinding, AskScopeFacts } from './scope/askSetScope';
@@ -7,12 +6,11 @@ import { useCallback } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { deriveReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
-import { wordsFor } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import { appendSetFollowUpWords, wordsFor } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { readLinkedFile } from '@/lib/library/linkedSource';
@@ -31,11 +29,13 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetLinkedFileStamp, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_GRID_COPY } from './askSetCopy';
+import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
+import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
 import type {
   AskSetResolvedScope,
+  AskSetSample,
   AskSetTileView,
   InternalTileData,
   AskSetPrepTarget,
@@ -64,17 +64,11 @@ import {
   describeDefaultTileNote,
   deliveredTileTone,
 } from './askSetTilePure';
-import type { AskActiveScope } from './askSetProjectScope';
+import { MAX_ASK_SET_PHOTOS, type AskActiveScope } from './askSetProjectScope';
 import type { AskSetSettledJudgement, PreservedKeptRecord } from './askSetTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
-
-/**
- * The most photos one Ask set prepares. Every prepared photo keeps its working pixels for re-plan and Retry (about
- * 3 MB each), so a larger set is refused whole, before anything is read, and a project set is offered a project look.
- */
-export const MAX_ASK_SET_PHOTOS = 300;
 
 interface AskSetSourceReadsNeeds {
   readonly actionsRef: MutableRefObject<CanvasActions | null>;
@@ -246,7 +240,8 @@ interface AskSetPreparationNeeds {
   readonly newSetPendingRef: MutableRefObject<object | null>;
   readonly keptRecordsRef: MutableRefObject<Map<string, PreservedKeptRecord>>;
   readonly followUpTurnRef: MutableRefObject<AbortController | null>;
-  readonly chosenScopeRef: MutableRefObject<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null; } | null>;
+  readonly chosenScopeRef: MutableRefObject<AskSetRememberedScope | null>;
+  readonly setSample: (sample: AskSetSample | null) => void;
   readonly bindingBeforeNewSetRef: MutableRefObject<{ readonly binding: AskSetBinding | null; } | null>;
   readonly actionsRef: MutableRefObject<CanvasActions | null>;
   readonly tearDownReplacedSet: (preserveKept: boolean) => void;
@@ -263,7 +258,7 @@ interface AskSetPreparationNeeds {
 }
 
 export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
-  const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
+  const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, setSample, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
   /**
    * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
    * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
@@ -745,8 +740,12 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       requestReply?: AskSetReplyHandler,
       prepOptions?: {
         readonly preserveKept?: boolean;
-        /** Exactly these photos of this project (Ask's after-Keep repeat), whatever is selected or open. */
-        readonly only?: { readonly projectId: string; readonly refIds: readonly string[] };
+        /** Exactly these photos of this project (Ask's after-Keep repeat, the rest of a sample), whatever is selected or open. */
+        readonly only?: AskSetExactPhotos;
+        /** Draft only the first photo the request covers, and remember the rest (`AskSetSample`). */
+        readonly firstOnly?: boolean;
+        /** The words in effect on a sample, carried to the whole set it stood for. */
+        readonly sampleWords?: readonly string[];
       },
     ) => {
       const actionReply = captureReply();
@@ -784,56 +783,15 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
         });
       }
-      const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
-      const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
       const only = prepOptions?.only ?? null;
       const bindVia: AskSetVia = only ? 'offer' : requestedScopeOverride ? 'scope-change' : 'typed';
       const offerProjectId = only ? { offerProjectId: only.projectId } : {};
-      const candidate = bindAskSet(bindFacts, { via: bindVia, scope: 'project', ...offerProjectId });
-      const activeProjectId = candidate.kind === 'project' ? candidate.projectId : null;
-      const project = activeProjectId
-        ? library.projects.find(item => item.id === activeProjectId) ?? null
-        : null;
-      const workspace = useAgentWorkspaceStore.getState();
-      const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
-      const previousChoice = chosenScopeRef.current;
-      const selectedIds = only ? new Set(only.refIds) : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
+      const targets = resolveAskSetTargets({ words: compiled.scope, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
+        override: requestedScopeOverride, only });
+      const { scope: chosenScope, project, photos: chosenProjectDocs, tabs: docTabs, selectedIds, hubFocusRequest } = targets;
       const tabsState = useDocumentTabsStore.getState();
-      const docTabs = tabsState.tabs.flatMap(tab => {
-        const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
-        return doc ? [{ tabId: tab.id, name: tab.title, doc }] : [];
-      });
-
-      // Double-clicking a tile in ProjectDetail leaves that 1 open photo selected; editor-mode
-      // auto-scope set requests must not collapse to that single open photo.
-      const implicitSingleOpenSelection = !projectScopeId
-        && !workspace.hubAskProjectId
-        && selectedIds.size === 1
-        && linkedProjectRefId !== null
-        && selectedIds.has(linkedProjectRefId);
-
-      let chosenScope: AskSetResolvedScope = requestedScopeOverride ?? 'project';
-      if (!requestedScopeOverride) {
-        if (compiled.scope === 'tabs') chosenScope = 'tabs';
-        else if (compiled.scope === 'selection' && project && selectedIds.size > 0) chosenScope = 'selection';
-        else if (compiled.scope === 'project' && project) chosenScope = 'project';
-        // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist,
-        // provided the remembered scope still has targets (selection is non-empty, or tabs are open).
-        else if (
-          previousChoice?.projectId === (project?.id ?? null)
-          && previousChoice.hubFocusRequest === hubFocusRequest
-          && (previousChoice.scope !== 'selection' || (project !== null && selectedIds.size > 0))
-          && (previousChoice.scope !== 'tabs' || docTabs.length > 0)
-        ) chosenScope = previousChoice.scope;
-        else if (project && selectedIds.size > 0 && !implicitSingleOpenSelection) chosenScope = 'selection';
-        else if (project && project.documents.some(d => d.source.kind !== 'placeholder')) chosenScope = 'project';
-        else chosenScope = 'tabs';
-      }
-
-      const chosenProjectDocs = chosenScope !== 'tabs' && project
-        ? project.documents.filter(ref => ref.source.kind !== 'placeholder' && (chosenScope === 'project' || selectedIds.has(ref.id)))
-        : [];
+      const sampling = Boolean(prepOptions?.firstOnly) && chosenProjectDocs.length > 1;
       const targetCount = chosenScope === 'tabs' ? docTabs.length : chosenProjectDocs.length;
       // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and
       // thumbnails are never read for thousands of photos. Offer a Project Look run for project sets instead.
@@ -912,8 +870,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       } else if (project) {
         // Targets show their stored thumbnail as the before image until a draft exists. An unreadable
         // thumbnail only leaves that before image empty; the draft itself does not depend on it.
-        const docs = await refsWithLibraryThumbnailDataUrls(chosenProjectDocs)
-          .catch(() => chosenProjectDocs.map(ref => ({ ...ref, thumbnail: null })));
+        const drafting = sampling ? chosenProjectDocs.slice(0, 1) : chosenProjectDocs;
+        const docs = await refsWithLibraryThumbnailDataUrls(drafting)
+          .catch(() => drafting.map(ref => ({ ...ref, thumbnail: null })));
         // A newer preparation took over during the read, or Stop, close or retire ended this one: it publishes
         // nothing, posts nothing and leaves `preparing` as they set it. Stop and close also ended the window
         // (beginSetLifecycleEvent), so the set on screen, if any, is the old one, unlocked, with its own Retry context.
@@ -946,7 +905,10 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const carriedTone = preserveKept && carriedJudgement?.toneSettled
         ? { samples: [...frozenToneSamplesRef.current.values()], target: carriedJudgement.toneTarget } : null;
       tearDownReplacedSet(preserveKept);
-      if (requestedScopeOverride || compiled.scope !== 'auto') {
+      for (const words of prepOptions?.sampleWords ?? []) appendSetFollowUpWords(followUpLogRef.current, 'all', words);
+      setSample(sampling && project ? { projectId: project.id, scope: chosenScope, refIds: chosenProjectDocs.map(ref => ref.id), intent: compiled, reply } : null);
+      // Finishing a sample is the same request: it leaves the remembered scope as sending it whole would have.
+      if ((requestedScopeOverride && !prepOptions?.sampleWords) || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
       }
       scopeRef.current = chosenScope;
@@ -1274,11 +1236,12 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // With the project's grid on screen the drafts are painted there, so the panel says one line and points at it.
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
+      if (sampling && outcomes.drafts > 0) { reply(ASK_SET_SCOPE_COPY.sampleReply(chosenProjectDocs.length), true); return; }
       reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
         : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
-      makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleAt, settleJudgement, stopEngineWork, tearDownReplacedSet, actionsRef, bindingBeforeNewSetRef, chosenScopeRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, newSetPendingRef, pendingEngineReplyRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepGenerationRef, referenceProfileRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setIntent, setOpen, setPreparedCount, setProjectId, setScope, tilesRef],
+      makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleAt, settleJudgement, stopEngineWork, tearDownReplacedSet, actionsRef, bindingBeforeNewSetRef, chosenScopeRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, newSetPendingRef, pendingEngineReplyRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepGenerationRef, followUpLogRef, referenceProfileRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setIntent, setOpen, setPreparedCount, setProjectId, setSample, setScope, tilesRef],
   );
   return { prepareSetTile, settleRetryJudgement, runPreparation };
 }

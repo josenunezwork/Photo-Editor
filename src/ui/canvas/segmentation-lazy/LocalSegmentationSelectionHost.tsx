@@ -1,4 +1,5 @@
 export { createCanvasSubjectSelection, createCanvasSubjectSelectionController } from './subjectSelectionCanvas';
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { SUBJECT_SELECTION_COPY as COPY } from '@/lib/selection/subjectSelectionCopy';
@@ -7,7 +8,7 @@ import type { SubjectPartsChoice } from './subjectSelectionCanvas';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
 
@@ -148,19 +149,8 @@ export function LocalSegmentationSelectionHost({
     </Dialog>
   );
 
-  if (!prepared) return (
-    <Dialog
-      description="Preparing the local selection model before reading the photo."
-      onOpenChange={(open) => { if (!open) handleClose(); }}
-      open
-      title={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'}
-    >
-      <p className="text-[12px] leading-5 text-secondary" role="status">Preparing local selection…</p>
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleClose} type="button">Cancel</button>
-      </div>
-    </Dialog>
-  );
+  if (!prepared) return <DialogWait name={initialKind === 'sky-estimate' ? 'Select Sky' : 'Local Selection'} onClose={handleClose}
+    shape={{ widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 6 }} />;
   return (
     <LocalSegmentationSelectionDialog
       binding={prepared.binding}

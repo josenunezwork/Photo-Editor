@@ -16,7 +16,7 @@ import {
 } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
 

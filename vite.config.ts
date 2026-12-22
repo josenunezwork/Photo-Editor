@@ -11,6 +11,10 @@ import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalon
 import {
   isAgentRunOnDemandChunkName,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  EDITOR_FIRST_USE_SOURCE_PATHS,
+  FORM_CONTROLS_SOURCE_PATHS,
+  IMAGE_FILE_HEADER_SOURCE_PATHS,
+  SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
@@ -24,6 +28,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  startupIconFiles,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
   isPerformanceOnDemandChunkName,
@@ -524,8 +529,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/selectionBlockSummary.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/retainedBufferBytes.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/documentColorSettings.ts' },
-  // Shared by the stored-job guard (boot), the look contracts and workers: must never ride in a UI chunk.
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/plainPng.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/bytes.ts' },
+  // Before `image-open`, which also names `srgbSource.ts`.
+  ...IMAGE_FILE_HEADER_SOURCE_PATHS.map(path => ({ chunk: 'image-file-headers' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
@@ -613,6 +619,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/surgicalRepair.ts',
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
+    // Ask's sets rebind a Keep through the two receipts here; on the generalImage/ prefix it would tie them to agent-image-task.
+    'src/lib/automation/generalImage/keepAgain.ts',
     // The on-device upscaler tiles through these with Ask closed; beside Ask or the image task its first use would download both.
     'src/lib/automation/generalImage/upscale.ts',
     'src/lib/automation/generalImage/upscaleRaster.ts',
@@ -707,12 +715,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/resolution.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/encode.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/guards.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/encodedDimensions.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/bytes.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
   // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
   // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
@@ -721,7 +726,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/metadata.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pdfProduction.ts' },
@@ -759,6 +763,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The product-cleanup recipe reaches Ask's matte preparation only through `await import()` at run time.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutout.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutoutCopy.ts' },
+  ...EDITOR_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'editor-first-use' as const, match: 'exact' as const, path })),
+  ...FORM_CONTROLS_SOURCE_PATHS.map(path => ({ chunk: 'form-controls' as const, match: 'exact' as const, path })),
+  ...SHORTCUT_SHEET_SOURCE_PATHS.map(path => ({ chunk: 'shortcut-sheet' as const, match: 'exact' as const, path })),
   ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS.map((path) => ({
     chunk: 'editor-core' as const,
     match: 'exact' as const,
@@ -843,6 +850,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedModelCompile.ts',
     'src/lib/automation/provider/recordedBrowserProviderTurn.ts',
     'src/lib/automation/provider/desktopCliProviderTurn.ts',
+    'src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts',
   ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
@@ -1290,6 +1298,23 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectExportNames.ts' },
   { chunk: 'automation-project-management', match: 'exact', path: 'src/ui/automation/shared/automationProjectOriginal.ts' },
   { chunk: 'automation-project-management-copy', match: 'exact', path: 'src/ui/automation/shared/automationProjectManagementCopy.ts' },
+  // Precache orphans: installed for everyone, while only first-use chunks import them. The live region and the review
+  // viewport share no first-use chunk, so each is a leaf of its own; the rest join a chunk all their importers already
+  // load. `automationJobControlOutcomeCopy` stays out: its own leaf split `timeFormat` out of `layerCopyList`, an extra
+  // import in about 45 precached chunks.
+  { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
+  { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
+  { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },
+  // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
+  { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
+  { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
+  ...([
+    'src/state/projectPhotoKeepHistory.ts',
+    'src/ui/hooks/useRealUnmount.ts',
+    'src/ui/dialogs/accounts/sandboxCopy.ts',
+    'src/lib/platform/desktopDragOut.ts',
+    'src/lib/security/imageWorkerOrigin.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-leaf', match: 'exact', path })),
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
@@ -1499,8 +1524,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // these surfaces have been preloaded.
   ...([
     'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx',
-    'src/ui/automation/agentRun/projectBriefDrafts.ts',
     'src/ui/automation/agentRun/projectBriefEditorCopy.ts',
+    'src/ui/automation/agentRun/projectBriefProtection.ts',
     'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx',
     'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx',
     'src/ui/automation/agentRun/creative/references/referenceCopy.ts',
@@ -1537,6 +1562,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // The before picture is drawn once a request is sent; Ask's send and Discard reach it through askBeforePlayers.
     'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx',
     'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx',
     'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
     'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
     'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx',
@@ -2029,9 +2055,11 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
   if (chunkName === 'job-history-checkpoint') return 'job-history-lazy/[name]-[hash].js';
   // u-precachetrim: the jobs database's memory cleanup and the automation bridge's project management, both import()-only.
-  if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
+  if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy'
+    || chunkName === 'automation-job-live-region') {
     return 'project-automation-lazy/[name]-[hash].js';
   }
+  if (chunkName === 'review-viewport') return 'cull-lazy/[name]-[hash].js';
   if (chunkName === 'menu-rare-dialogs') return 'menu-rare-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
@@ -2458,6 +2486,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  let startupIcons: ReadonlySet<string> | 'unknown' | undefined;
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
   return {
@@ -2575,6 +2604,11 @@ export default defineConfig(({ command }) => {
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'radix' : 'radix-lazy';
           }
           if (id.includes('lucide-react')) {
+            const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
+            if (icon && icon !== 'index') {
+              startupIcons ??= startupIconFiles(id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js'), getModuleInfo, chunkPolicyCache);
+              if (startupIcons !== 'unknown') return startupIcons.has(icon) ? 'icons' : 'icons-lazy';
+            }
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
           }
           return 'vendor';

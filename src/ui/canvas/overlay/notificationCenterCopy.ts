@@ -12,3 +12,8 @@ export const NOTIFICATION_CENTER_COPY = {
   diagnosticsUnavailable: 'Diagnostic details could not be exported.',
   liveOverflow: (hidden: number) => hidden.toString() + ' more in Recent notifications',
 } as const;
+
+/** Toasts end alike: a message that stops on a letter or digit gets its full stop; other endings stay as written. */
+export function withFullStop(message: string): string {
+  return /[\p{L}\p{N}]$/u.test(message) ? message + '.' : message;
+}

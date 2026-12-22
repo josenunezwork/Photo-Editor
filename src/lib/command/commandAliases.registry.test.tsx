@@ -10,8 +10,8 @@ import type { PaletteCommand } from './commandPaletteCore';
 import { COMMAND_ALIASES, COMMAND_PHRASES } from './commandAliases';
 
 const registered = vi.hoisted(() => new Set<string>());
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));

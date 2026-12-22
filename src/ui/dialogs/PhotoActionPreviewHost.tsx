@@ -11,6 +11,9 @@ import {
   type WholeLayerFilterCoverage,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
+import { useBeforePress } from '@/ui/hooks/useBeforePress';
+import { Tooltip } from '@/ui/primitives';
+import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import {
@@ -145,6 +148,12 @@ export function PhotoActionPreviewHost({
       paintPreviewPixels(canvasRef.current, frame.width, frame.height, frame.data);
     }
   };
+
+  const beforePress = useBeforePress({ showing: comparingOriginal, onChange: showing => { if (showing) showOriginal(); else showFiltered(); } });
+  const showFilteredRef = useRef(showFiltered);
+  showFilteredRef.current = showFiltered;
+  // A changed setting is a wish to see its effect, so it ends a Before left on by a click.
+  useEffect(() => { showFilteredRef.current(); }, [values]);
 
   const pumpQueueRef = useRef<() => void>(() => undefined);
   pumpQueueRef.current = () => {
@@ -405,6 +414,7 @@ export function PhotoActionPreviewHost({
         data-photo-action-preview-tier={previewState.tier}
         ref={canvasRef}
       />
+      {comparingOriginal ? <BeforePill className="left-2 top-2" /> : null}
       {previewError ? (
         <p
           className="absolute inset-x-2 bottom-2 rounded bg-[color-mix(in_srgb,var(--bg-elevated)_92%,transparent)] px-2.5 py-1.5 text-[11px] leading-4 text-primary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
@@ -425,8 +435,7 @@ export function PhotoActionPreviewHost({
         </span>
       ) : null}
       {previewState.ready && !previewError ? (
-        <button
-          aria-label="Hold for original"
+        <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top"><button
           aria-pressed={comparingOriginal}
           className={
             'focus-ring absolute bottom-2 right-2 inline-flex h-6 select-none items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium backdrop-blur-sm transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
@@ -434,33 +443,13 @@ export function PhotoActionPreviewHost({
               ? 'bg-action text-on-action shadow-sm'
               : 'bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] text-primary shadow-sm ring-1 ring-inset ring-hairline hover:bg-elevated')
           }
-          data-photo-action-preview-compare={comparingOriginal ? 'original' : 'filtered'}
-          onBlur={showFiltered}
-          onKeyDown={(event) => {
-            if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
-              event.preventDefault();
-              showOriginal();
-            }
-          }}
-          onKeyUp={(event) => {
-            if (event.key === ' ' || event.key === 'Enter') {
-              event.preventDefault();
-              showFiltered();
-            }
-          }}
-          onLostPointerCapture={showFiltered}
-          onPointerCancel={showFiltered}
-          onPointerDown={(event) => {
-            if (event.button > 0) return;
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-            showOriginal();
-          }}
-          onPointerUp={showFiltered}
+          data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}
+          {...beforePress}
           type="button"
         >
           <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          <span>{comparingOriginal ? 'Original' : 'Hold for original'}</span>
-        </button>
+          <span>{BEFORE_COPY.before}</span>
+        </button></Tooltip>
       ) : null}
     </div>
   );

@@ -32,7 +32,8 @@ export function ProjectMethodReviewShortcuts({ open, onOpenChange }: {
     </Tooltip>
     <Popover.Portal>
       <Popover.Content align="end" aria-label={KEYS_COPY.sheetLabel} data-project-method-review-shortcuts-sheet="true" sideOffset={6}
-        className="z-40 grid grid-cols-2 gap-x-8 gap-y-3 rounded-floating border border-border bg-elevated p-4 [box-shadow:var(--shadow-dialog)]">
+        collisionPadding={8}
+        className="z-40 grid max-h-[var(--radix-popover-content-available-height)] overflow-y-auto grid-cols-2 gap-x-8 gap-y-3 rounded-floating border border-border bg-elevated p-4 [box-shadow:var(--shadow-dialog)]">
         {group(KEYS_COPY.sheetPhotos, KEYS_COPY.sheetPhotoKeys)}
         {group(KEYS_COPY.sheetInspector, KEYS_COPY.sheetInspectorKeys)}
       </Popover.Content>

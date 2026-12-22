@@ -1,5 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { timeLeftText } from '@/lib/shell/timeFormat';
+import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
@@ -63,7 +64,8 @@ export const CATALOGUE_BAND_COPY = {
   /** Beside the changed-since-export line: narrows the project grid to those photos, or returns to all photos. */
   showChanged: 'Show Changed',
   showAll: 'Show All',
-  upToDate: 'Every photo is in the last export',
+  /** Not "every photo": rejects and photos still waiting for the person were never in it. */
+  upToDate: 'No changes since',
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${count.toString()}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
@@ -152,5 +154,5 @@ export const RESULT_GRID_COPY = {
   needYouRegion: 'Photos that need you',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
   before: 'Before',
-  beforeHint: 'Click for Before, click again for After (or hold B)',
+  beforeHint: `${BEFORE_COPY.tip} (B)`,
 } as const;

@@ -120,7 +120,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
-    // cannot count them even as skipped; this toast is the only place the user
+    // cannot count them even as skipped; this note is the only place the user
     // can learn the folder was larger than the import.
     const notices = PROJECT_DETAIL_SOURCE.match(/folderScanLimitNotice\('ingest', PROJECT_FOLDER_SCAN_MAX_FILES\)/g) ?? [];
     expect(notices).toHaveLength(2);

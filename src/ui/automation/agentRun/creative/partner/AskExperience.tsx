@@ -142,6 +142,8 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 /** How long after a send the send button stays Send before it becomes the turn's Stop (a double-click is one send). */
 export const ASK_STOP_SEAT_GUARD_MS = 500;
+/** How long Before may stand with no picture to show (a view change re-reads it) before the draft is called what it is. */
+const BEFORE_LOST_MS = 1500;
 
 /** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
@@ -787,7 +789,7 @@ export function AskExperience(props: AskExperienceProps) {
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
   const showProgressive = !setReviewOpen && progressive !== null && !settled && view.sourceStatus === 'current'
     && view.publication !== 'committing' && view.publication !== 'uncertain';
-  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
+  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Before,
   // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
   const [holding, setHolding] = useState(false);
   const beforeKeyHeld = useRef(false);
@@ -860,6 +862,13 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { if (draftOnPhoto) setSettledGone(null); }, [draftOnPhoto]);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
+  // A zoom or resize drops the before picture until it is read again. If none comes back the photo shows the draft, so
+  // the bar must stop saying Before.
+  useEffect(() => {
+    if (!holding || beforeAvailable) return undefined;
+    const timer = window.setTimeout(() => setHolding(false), BEFORE_LOST_MS);
+    return () => window.clearTimeout(timer);
+  }, [holding, beforeAvailable]);
   // When the keepable draft on the photo arrived, so the box's Enter-keeps guard can wait out a key already down.
   const keepableDraft = draftOnPhoto && !showProgressive && keepControl.canKeep ? draftKey : null;
   const [draftArrivedAt, setDraftArrivedAt] = useState<number | null>(null);
@@ -1443,7 +1452,7 @@ export function AskExperience(props: AskExperienceProps) {
     if (!container) return;
     // The engine line answers a request the quick edits cannot serve and sits last. Its wrapper is `display: contents`
     // (no box of its own), so what it holds is measured; leaving it out cut the answer's next step off below the fold.
-    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
+    const result = container.querySelectorAll('[data-ask-step-stack], [data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
       + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions], [data-ask-engine-entry]:not([hidden]) > *');
     const bottoms = Array.from(result, node => node.getBoundingClientRect().bottom);
     if (row && container.contains(row)) bottoms.push(row.getBoundingClientRect().bottom);
@@ -1793,7 +1802,9 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
-        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} photoName={hasOpenPhoto ? sourceLabel ?? null : null} onClearEarlier={props.onClearEarlier}
+          cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
+          stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
@@ -1902,10 +1913,11 @@ export function AskExperience(props: AskExperienceProps) {
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
+      {slots?.setScope}
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
-        placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
+        placeholder={slots?.setPlaceholder ?? (projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
           // The engine's open request takes the photo's clicks away, so the box does not offer them.
-          : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined}
+          : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined)}
         ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}

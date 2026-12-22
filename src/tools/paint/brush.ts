@@ -3,7 +3,7 @@ import {
   mergeContiguousTileRects,
   STROKE_HISTORY_SUBTILE_SIZE,
   type StrokeCoverageReader,
-} from '@/engine/gl/rawTextureTileSnapshot';
+} from '@/engine/gl/rasterTileRects';
 import { selectionValueAt, type Selection } from '@/model/Selection';
 import type { BrushPressureMode } from '@/model/EditorValueTypes';
 import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';

@@ -20,8 +20,3 @@ export const PRODUCT_DRAFT_COPY = Object.freeze({
   whiteLayer: 'White Background',
   shadowLayer: 'Contact Shadow',
 });
-
-/** The reply under a subject or background draft Ask made with the subject it found itself; a click corrects it. */
-export const SUBJECT_BACKGROUND_DRAFT_COPY = Object.freeze({
-  keptSubject: (subject = 'subject') => `Kept the ${subject.trim() || 'subject'}. Wrong object? Click the right one.`,
-});

@@ -106,7 +106,7 @@ choices are remembered on this device. With the default Pro split, selecting an 
 the Adjust panel a continuous viewport beside a compact Layers area; a split you resize yourself stays
 in control.
 
-Open the **Adjust** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
+Open the **Adjust** panel. Its main card is titled **Adjustments**, with a subtitle
 showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `Group layer`,
 `Text layer`, or the vector kind). The dock badge for the Adjust panel is the number of adjustments on
 that layer (hidden at zero), and its tooltip spells out the count, for example *"Background · 3
@@ -132,11 +132,11 @@ search (and takes no space when the row is already visible). Clear Search
 before reordering. A layer with no effects shows one empty state.
 
 An unavailable stored operation keeps its name and row. You can select, reorder, disable or delete
-it; parameter editing, duplication and Full Reset require an available operation.
+it; parameter editing, duplication and **Full reset** require an available operation.
 
 Under the stack the Adjust panel also offers collapsible **Position & transform**, **Histogram**, and
 (for raster layers) **Layer Styles** sections; a raster layer's **Source file** disclosure sits above
-the Adjustments & Filters card, not below it. Layer Styles are a separate stack with their own
+the Adjustments card, not below it. Layer Styles are a separate stack with their own
 presets; they are not adjustment nodes.
 
 ### Reusing selected settings from an installed effect
@@ -176,8 +176,8 @@ opacity, and blend mode all apply after it. This is the right choice when the co
 one layer's pixels.
 
 Allowed on any non-group layer: raster layers, text layers, and vector/shape layers (all of which are
-raster-family), and adjustment layers. On a group layer the Add popover's operation buttons are
-disabled and read *"Select a raster or adjustment layer to add {Operation} directly."*
+raster-family), and adjustment layers. On a group layer the Add popover adds the operation as an
+adjustment layer instead.
 
 ### As an adjustment layer
 
@@ -230,7 +230,7 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 
 ### From the Adjust panel
 
-Press **Add** in the Adjustments & Filters header. The popover opens with focus in a search box
+Press **Add** in the Adjustments header. The popover opens with focus in a search box
 labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
 bottom, after the results. The searchable list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
@@ -249,8 +249,7 @@ Keyboard flow inside the popover:
 Each row shows the operation label and a one-line description. If nothing matches, the popover shows
 an empty state with a button that clears the search.
 
-When the stack is empty, the card shows **No adjustments or filters yet** with the body *"Start with a
-common tone correction, or use Add for the full filter library."* and three quick-start buttons:
+When the stack is empty, the card shows *"Start with one of these"* and three quick-start buttons:
 **Brightness-Contrast**, **Levels**, **Curves**.
 
 ### Importing a 3D LUT
@@ -258,7 +257,7 @@ common tone correction, or use Add for the full filter library."* and three quic
 **Import 3D LUT…** opens a local browser file picker for a user-selected Iridas `.cube` file. The
 picker accepts a file from 1 byte through 2 MiB, and the closed parser requires `LUT_3D_SIZE` from 2
 through 32. With a non-group layer selected, a successful import appends one 3D LUT node as the
-undoable `Import 3D LUT` command and reports *"Imported 3D LUT."* The node is not present in the
+undoable `Import 3D LUT` command, listed with the layer's effects. The node is not present in the
 61-row search or the **Image** / **Filter** menus.
 
 The node applies its document-owned LUT asset in the linear working space and leaves alpha
@@ -453,8 +452,7 @@ the creative version with normalized −1..1 controls. Lens Correction is a fait
 ## Editing parameters
 
 Select a node row to open its editor above the stack. The selected-effect toolbar shows the
-operation label, category and stack position, with separate **Reset Strength** and **Full Reset**
-actions. Finish an active adjustment before switching effects or changing the stack.
+operation label, category and stack position, with **Reset to defaults**, and **Reset strength** and **Full reset** under **Adjustment actions**. Finish an active adjustment before switching effects or changing the stack.
 
 ### Finishing or recovering an adjustment
 
@@ -510,26 +508,27 @@ Three color adjustments group their controls by the selected range:
 - **Color Balance** — Shadows, Midtones, Highlights.
 - **Selective Color** — Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks.
 
-Choose **Color Range** or **Tonal Range**, then edit the three related parameters (four for Selective
+Choose **Color Range** or **Tonal range**, then edit the three related parameters (four for Selective
 Color). Each numeric field names its parameter and range. Changing the range changes which controls
 are shown and creates no History entry. Active numeric or scrub edits must settle before the range
 changes; unfinished composition keeps its current fields.
 
-**All Ranges** keeps the effect-wide controls visible: Hue-Saturation's Overlap, Color Balance's
+**All ranges** keeps the effect-wide controls visible: Hue-Saturation's Overlap, Color Balance's
 Preserve Luminosity, and Selective Color's Method. Parameter edits continue to preview live and use
 ordinary Undo. Other array parameters keep their existing band-by-band controls.
 
-If an operation has no parameters (Invert, Linear Invert), the editor reads *"This node has no
-editable parameters."*
+If an operation has no parameters (Invert, Linear Invert), the editor reads *"This adjustment has no settings."*
 
 ### The Curves editor
 
 A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 graph draws the curve
 over the layer histogram with a dashed identity diagonal.
 
-- **Double-click** anywhere on the graph to add a control point.
-- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
-- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale.
+- **Click** the graph to add a control point; close to the line, the point lands on the line. **Add point** adds one in the widest gap.
+- Drag a point off the graph, double-click it or press Delete to remove it. A point about to be removed fades. Double-click an end point to put it back in its corner.
+- The selected point is filled, with guides to its input and output. Over the graph, the readout beside the buttons shows input → output.
+- **Drag** a point to move it, in whole levels and never past its neighbours. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
+- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale. Up and Down step them by 1, with Shift by 10. An end point's input is fixed.
 - Numeric point fields retain the text you are editing. Complete finite values preview live;
   clearing the field does not move the point to zero. **Cmd/Ctrl+Z** inside the field remains text
   Undo. Enter or blur finishes a valid edit; blank or invalid completion cancels its owned preview.
@@ -538,7 +537,7 @@ over the layer histogram with a dashed identity diagonal.
   movement keys or leaving the point finishes it as one History step; Escape cancels it. A refused
   settlement keeps its recovery visible before another point or channel is selected.
 - **Reset channel** restores the identity curve for the current channel only.
-- The readout on the right shows how many points the current channel has.
+- The readout on the right shows how many points the current channel has. A channel that has been changed reads **edited** in the Channel list.
 
 Each channel supports at most 64 normalized points, including its required domain endpoints.
 An edit that would need an extra endpoint beyond this limit keeps the valid curve and explains
@@ -559,7 +558,11 @@ The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The pre-Leve
 sits directly above the input black, Gamma and input white number fields, with shaded clip bands
 outside the input range and draggable, keyboard-steppable black, gamma, and white triangular markers,
 followed by output black and output white. Each field is paired with a slider in the same compact group. Exact fields show the complete
-number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
+number on a 0–255 scale (shown to one decimal), and one arrow key press on a slider is one level.
+Double-click a handle, a slider or a name to reset it.
+
+**Auto** sets input black and white of the chosen channel from the tones entering this Levels. It keeps
+Gamma and the output range, and is one Undo step.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
 or number scrub uses the native live adjustment draft and creates one Undo entry when it finishes.
@@ -651,7 +654,7 @@ review and undo older actions.
 
 ### Bypassing the whole stack
 
-The eye button in the Adjustments & Filters header toggles every node on the layer at once. Its
+The eye button in the Adjustments header toggles every node on the layer at once. Its
 tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
 adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
 adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labelled
@@ -687,11 +690,11 @@ version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable
 ### Compare against no effects at all
 
 Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
-After**. The left side is labelled **Before effects** and the right side **After**. Drag the
+After**. The left side is labelled **Before** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
-"Before effects" is precise, not a claim about the imported original. Paint, fill, crop, liquify,
+"Before" here is not the imported original. Paint, fill, crop, liquify,
 text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
 effect stacks, adjustment layers, and layer styles are bypassed.
 
@@ -699,7 +702,7 @@ effect stacks, adjustment layers, and layer styles are bypassed.
 
 ## Looks: preset stacks
 
-Expand the **Looks** disclosure inside the Adjustments & Filters card. It holds **24** built-in
+Expand the **Looks** disclosure inside the Adjustments card. It holds **24** built-in
 presets, each of which appends a configured stack of real, editable nodes:
 
 Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia,
@@ -724,17 +727,17 @@ restores"*.
 - **Save your own.** **Save Effect Preset…** reads the active layer's effects. Choose the effects to save,
   in their current order; each row shows its strength and on/off state, and excluded effects say
   why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
-  that can be saved start chosen, with the default name `{Layer name} Look`. Choosing does not
-  change the layer. If the layer changes, choose **Refresh Capture** to see its current effects,
+  that can be saved start chosen, with the default name `{Layer name} Preset`. Choosing does not
+  change the layer. If the layer changes, choose **Refresh** to see its current effects,
   with all of them chosen again. Leaving the layer ends the dialog.
-- **Save outcome.** If the Look was not saved, your choices are kept for **Retry Save**, which will
-  not make a second copy. If the save could not be confirmed, the Look may already be saved;
+- **Save outcome.** If the preset was not saved, your choices are kept for **Retry Save**, which will
+  not make a second copy. If the save could not be confirmed, the preset may already be saved;
   Refresh after that starts a new save. Successful saving shows the actual name
   even when the current Looks search hides it. **Show Saved Preset** clears that search, opens Looks,
   and reaches the saved item without auditioning or applying anything. Focus follows only while
   the closing action still owns it.
 - **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Effect Preset* with the body
-  *Delete “{Name}” from this browser’s saved Looks?* and the button
+  *Delete “{Name}”?* and the button
   **Delete Effect Preset**. If the Look was not deleted, the confirmation stays open for retry or
   Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
@@ -910,13 +913,14 @@ Ask can prepare supported adjustment drafts for review. A draft enters the docum
 
 ## What can go wrong
 
-**"Unable to initialize WebGL2."** The compositor could not start, so no effects render. GIMPshop Web
+**"WebGL2 is required for GIMPshop Web." / "This browser could not start the photo display."** The compositor could not start, so no effects render. GIMPshop Web
 requires WebGL2; there is no CPU fallback for the effect pipeline.
 
-**"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context. The
-app then reports *"WebGL context restored. Validating the last exact raw GPU checkpoint…"* If exact
-recovery is not possible you get a longer message ending *"Reload the page to use per-tab crash
-recovery; recovered tabs use 8-bit pixels and start with empty undo history."* Your node graph is
+**"The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to
+restore the display…"** The GPU dropped the context. The app then reports *"The display is back.
+Checking whether the editor can resume with all your edits…"* If exact recovery is not possible you
+get a longer message ending *"Reload to check for a recovery copy. Restored tabs use 8-bit pixels and
+start with no Undo history."* Your node graph is
 document state and survives; the pixel precision and undo stack may not. An initialization failure
 keeps the red frame and leads with **Reload**; the context-lost and context-restored messages are
 waits, shown with a spinner and no danger frame.
@@ -927,9 +931,8 @@ only sampled for raster layers with pixels — on an adjustment layer, or a laye
 command exits without adding a node or a history entry. Select the raster layer you want to correct
 first, or add the Levels node manually.
 
-**Add is disabled on a group layer.** The operation buttons read *"Select a raster or adjustment layer
-to add {Operation} directly."* Use the adjacent layer-stack button (or Shift+Enter) to create an
-adjustment layer above the group instead.
+**Add makes a new layer when a group is selected.** Groups hold no adjustments of their own, so the
+operation arrives as an adjustment layer above the group.
 
 **A mask on an adjustment layer has no visible effect.** This is the documented limit above: the
 renderer applies layer masks to raster and group layers, not to the adjustment-mix path. Use
@@ -938,13 +941,12 @@ Clipping Base scope, Parent Group scope, or a selection.
 **Your adjustment suddenly covers the whole layer.** Selection clipping is live. Deselecting
 (**Cmd+D**) removes the restriction from every effect on every layer at once.
 
-**"This node has no editable parameters."** Expected for Invert and Linear Invert. Use the node's
+**"This adjustment has no settings."** Expected for Invert and Linear Invert. Use the node's
 effect opacity to fade them.
 
 **A 3D LUT did not import.** The picker reports the exact admission or parser error: empty or
 over-2-MiB text, a 1D LUT, an unsupported directive, an invalid `LUT_3D_SIZE`, malformed samples, or
-an invalid input domain is rejected without adding a node. If the document changed while parsing,
-the app asks you to choose the file again.
+an invalid input domain is rejected without adding a node. If the document changed while parsing, the app says *"The document changed during import. The LUT was not added. Choose the file again."*
 
 **A loaded 3D LUT node is disabled.** Its document-owned asset is missing or corrupt. The renderer
 uses an identity pass rather than guessing another grade, and the Adjust panel directs you to import
@@ -958,9 +960,9 @@ to create a new effect before using Solo preview.
 **A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
 adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.
 
-**Pixel provenance is unavailable.** The inspector reports *"The renderer is unavailable, so this
-pixel cannot be inspected."* if the compositor is not running, and *"Pixel inspection could not
-complete."* if the inspection itself fails. On a very deep document the report will also say how many
+**Pixel provenance is unavailable.** The inspector reports *"The photo display is unavailable right
+now, so this pixel can’t be inspected. Try again in a moment."* if the compositor is not running, and
+*"This pixel could not be inspected. Your photo is unchanged. Try another point."* if the inspection itself fails. On a very deep document the report will also say how many
 of the 64 checkpoints were omitted.
 
 **A merge quietly flattened your work.** It did not do it quietly — the confirmation named the exact
@@ -982,7 +984,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Reset one node | Selected-effect toolbar → **Reset to defaults** (or **Adjustment actions** → **Full reset** for a 3D LUT) |
 | Reset only effect strength | Node editor → **More settings** → double-click **Strength** |
 | Bypass one node | The eye on its row |
-| Bypass every node on the layer | The eye in the Adjustments & Filters header |
+| Bypass every node on the layer | The eye in the Adjustments header |
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |

@@ -1067,7 +1067,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
       engineRunning: false,
       engineStarted: true,
       tiles: [
-        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true }),
+        makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'ready', engineDraft: true, checked: false, note: ASK_SET_REVIEW_COPY.noteUndone }),
         makeTile({ id: 't-2', ordinal: 2, name: 'shoe-02.jpg', status: 'undone', engineDraft: true, checked: false, note: ASK_SET_REVIEW_COPY.noteUndoneEngine }),
       ],
     }))} />);

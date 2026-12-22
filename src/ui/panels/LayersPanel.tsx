@@ -11,7 +11,7 @@ import {
 } from '@/lib/shell/emptyCanvas';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -19,7 +19,6 @@ import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import {
   AlignHorizontalJustifyStart,
-  Check,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -104,6 +103,13 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS,
+  MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
+  REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
+} from '@/ui/primitives/menuStyles';
+import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
@@ -133,6 +139,7 @@ import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
 import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
+import { revealLayerStyles } from './layerStyleReveal';
 import { useLayerStyleSelectionWorkflow } from './useLayerStyleSelectionWorkflow';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkflowCopy';
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
@@ -255,6 +262,8 @@ interface LayerContextMenuItem {
   disabledReason?: string;
   label: string;
   shortcut?: string;
+  /** Drawn in the danger hue, as in the menu bar. */
+  tone?: 'danger';
   /** A color label's row draws its color; null is the dashed "None" chip. */
   swatch?: string | null;
 }
@@ -411,6 +420,12 @@ function contextMenuItems(
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
     { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate', shortcut: SHORTCUTS.duplicateLayer },
+    ...(batchSelection ? [] : [{
+      label: 'Copy Pixels',
+      action: 'copy-pixels',
+      disabled: layer.type === 'adjustment',
+      disabledReason: layer.type === 'adjustment' ? 'Adjustment layers have no pixels' : undefined,
+    }]),
     {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
@@ -424,7 +439,7 @@ function contextMenuItems(
       disabledReason: stampVisibleMeta.disabledReason,
       label: stampVisibleMeta.label,
     },
-    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete' },
+    { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete', tone: 'danger' },
     { label: '-' },
     {
       label: batchSelection
@@ -860,9 +875,17 @@ function contextMenuItems(
     {
       label: 'Delete Layer Mask',
       action: 'mask-delete',
+      tone: 'danger',
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
+    // One layer at a time: Style Selected Layers… adds to several.
+    ...(batchSelection ? [] : [
+      { label: 'Add Soft Shadow', action: 'style-add-soft-shadow' },
+      { label: 'Add Stroke', action: 'style-add-stroke' },
+      { label: layer.styles.every((style) => style.enabled) ? 'Hide Layer Styles' : 'Show Layer Styles', action: 'style-visibility',
+        disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
+    ]),
     { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
       disabled: !hasStyleClipboard, disabledReason: 'Copy a layer style first' },
@@ -881,17 +904,8 @@ function contextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const common = take(
-    'rename',
-    'duplicate',
-    'merge-down',
-    'stamp-visible',
-    'delete',
-    'lock',
-    'visibility',
-    'solo',
-    'show-all',
-  );
+  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'stamp-visible', 'delete');
+  const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
     : take('clipping-toggle');
@@ -982,9 +996,9 @@ function contextMenuItems(
   );
 
   return [
-    ...common.slice(0, 5),
+    ...layerEdits,
     { label: '-' },
-    ...common.slice(5),
+    ...layerState,
     ...submenu('Adjustment Scope', clippingAndScope),
     { label: '-' },
     ...submenu('Transform', transform),
@@ -1019,6 +1033,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'fill-layer-selection', 'crop-layer-canvas', 'crop-layer-selection', 'center-layer-canvas',
   'center-layer-selection', 'reset-layer-transform', 'rotate-layer-90-ccw', 'rotate-layer-90-cw',
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
+  'style-add-soft-shadow', 'style-add-stroke', 'style-visibility',
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
@@ -1353,6 +1368,7 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const groupingWorkflow = useLayerGroupingWorkflow(panelRef, layerFilterKey, layerFilterActive);
+  const groupSelectionReasonId = useId();
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
   const namingWorkflow = useLayerNamingWorkflow(panelRef, layerFilterKey);
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
@@ -1560,6 +1576,7 @@ export function LayersPanel() {
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
   const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
+  const groupSelectionRefusal = layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.filters : activeLayer ? null : LAYER_GROUPING_WORKFLOW_COPY.noLayer;
   const addMaskFooterMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
   // A lock refuses the mask, so the button says which lock instead of offering one it cannot add.
   const addMaskLockedReason = activeLayer && !activeLayer.hasMask ? layerMaskEditLockedReason(document, activeLayer) : undefined;
@@ -2210,6 +2227,7 @@ export function LayersPanel() {
 
     if (action === 'rename') startRename(layer);
     if (action === 'duplicate') duplicateActiveLayer();
+    if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
@@ -2296,6 +2314,9 @@ export function LayersPanel() {
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
+    if (action === 'style-add-soft-shadow') { maskState.applyLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
+    if (action === 'style-add-stroke') { maskState.addLayerStyle('stroke'); revealLayerStyles(layer.id); }
+    if (action === 'style-visibility') maskState.setLayerStylesEnabled(layer.id, !layer.styles.every((style) => style.enabled));
     if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
     // Paste and Clear follow the batch the row belongs to, like the menu labels say.
     if (action === 'style-paste') maskState.pasteLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
@@ -3082,20 +3103,22 @@ export function LayersPanel() {
               </span>
             </Tooltip>}
             <DropdownMenu.Portal>
-              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
-                collisionPadding={8} data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
+              <DropdownMenu.Content align="start" {...MENU_PLACEMENT} className={'min-w-[230px] ' + MENU_SURFACE_CLASS}
+                data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
                 onKeyDownCapture={(event) => {
                   if ((event.key === 'Enter' || event.key === 'Escape') && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
                     event.preventDefault(); event.stopPropagation();
                   }
                 }} side="top" sideOffset={4}>
-                <DropdownMenu.Item className="focus-ring flex min-h-9 cursor-default items-center rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover [@media(pointer:coarse)]:min-h-11"
+                <DropdownMenu.Item className={MENU_ROW_CLASS}
                   onSelect={() => addGroup()}>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
                 <DropdownMenu.Item aria-label={layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.selection + ' — ' + LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.selection}
-                  className="focus-ring min-h-9 cursor-default rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:cursor-not-allowed [@media(pointer:coarse)]:min-h-11"
-                  disabled={!activeLayer || layerFilterActive} onSelect={groupingWorkflow.requestFromMenu}>
-                  <span className="block">{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
-                  {layerFilterActive || !activeLayer ? <span className="block text-[11px] text-secondary">{layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.noLayer}</span> : null}
+                  aria-describedby={groupSelectionRefusal ? groupSelectionReasonId : undefined}
+                  className={MENU_ROW_CLASS + ' ' + MENU_ROW_STACKED_CLASS}
+                  onSelect={(event) => { if (groupSelectionRefusal) event.preventDefault(); else groupingWorkflow.requestFromMenu(); }}
+                  {...(groupSelectionRefusal ? REFUSED_ROW_PROPS : {})}>
+                  <span className={MENU_ROW_DIM_CLASS}>{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
+                  {groupSelectionRefusal ? <span className="text-[11px] text-secondary" id={groupSelectionReasonId}>{groupSelectionRefusal}</span> : null}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -3241,16 +3264,16 @@ function LayerContextMenuBody({ layer }: { layer: Layer }) {
   );
 }
 
-function LayerContextMenuLabel({ item }: { item: LayerContextMenuItem }) {
-  if (item.swatch === undefined) return <span className="min-w-0 truncate">{item.label}</span>;
+function LayerContextMenuLabel({ item, ticks }: { item: LayerContextMenuItem; ticks: boolean }) {
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span
+    <span className={clsx('flex min-w-0 flex-1 items-center gap-2', MENU_ROW_DIM_CLASS)}>
+      {ticks ? <MenuCheck on={item.checked === true} /> : null}
+      {item.swatch === undefined ? null : <span
         aria-hidden="true"
         className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
         data-layer-label-swatch="true"
         style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
-      />
+      />}
       <span className="min-w-0 truncate">{item.label}</span>
     </span>
   );
@@ -3265,108 +3288,73 @@ function LayerContextMenuEntries({
   layer: Layer;
   onContextAction: (layer: Layer, action: string) => void;
 }) {
+  const ticks = items.some((item) => item.checked !== undefined);
   return items.map((item, index) => {
     if (item.label === '-') {
-      return <ContextMenu.Separator className="my-1 h-px bg-hairline" key={'separator-' + index.toString()} />;
+      return <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} key={'separator-' + index.toString()} />;
+    }
+
+    const key = item.label + '-' + index.toString();
+    if (item.children?.length && !item.disabled) {
+      return <LayerContextSubmenu item={item} key={key} layer={layer} onContextAction={onContextAction} ticks={ticks} />;
     }
 
     const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
-    const itemClassName = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-3 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-
-    if (item.children?.length) {
-      return (
-        <ContextMenu.Sub key={item.label + '-' + index.toString()}>
-          <ContextMenu.SubTrigger
-            aria-label={disabledMeta.ariaLabel}
-            className={itemClassName}
-            disabled={item.disabled}
-          >
-            <span className="min-w-0 truncate">{item.label}</span>
-            <span className="flex min-w-0 shrink items-center gap-2">
-              {disabledMeta.reasonLabel ? (
-                <span
-                  className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
-                  title={disabledMeta.reasonLabel}
-                >
-                  {disabledMeta.reasonLabel}
-                </span>
-              ) : null}
-              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            </span>
-          </ContextMenu.SubTrigger>
-          <ContextMenu.Portal>
-            <ContextMenu.SubContent
-              alignOffset={-4}
-              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
-              data-gimpshop-focus-layer="true"
-              sideOffset={2}
-            >
-              <LayerContextMenuEntries items={item.children} layer={layer} onContextAction={onContextAction} />
-            </ContextMenu.SubContent>
-          </ContextMenu.Portal>
-        </ContextMenu.Sub>
-      );
-    }
-
-    if (item.checked !== undefined) {
-      return (
-        <ContextMenu.CheckboxItem
-          aria-label={disabledMeta.ariaLabel}
-          checked={item.checked}
-          className={itemClassName}
-          disabled={item.disabled}
-          key={item.label + '-' + index.toString()}
-          onSelect={() => item.action && !item.checked && onContextAction(layer, item.action)}
-        >
-          <LayerContextMenuLabel item={item} />
-          <ContextMenu.ItemIndicator>
-            <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-          </ContextMenu.ItemIndicator>
-          {disabledMeta.reasonLabel ? (
-            <span
-              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
-              title={disabledMeta.reasonLabel}
-            >
-              {disabledMeta.reasonLabel}
-            </span>
-          ) : null}
-        </ContextMenu.CheckboxItem>
-      );
-    }
+    const refused = disabledMeta.reasonLabel !== null;
+    const checkable = item.checked !== undefined;
 
     return (
-      <ContextMenu.Item
-        aria-label={disabledMeta.ariaLabel}
-        className={itemClassName}
-        disabled={item.disabled}
-        key={item.label + '-' + index.toString()}
-        onSelect={() => item.action && onContextAction(layer, item.action)}
-      >
-        <LayerContextMenuLabel item={item} />
-        {disabledMeta.reasonLabel || item.shortcut ? (
-          <span className="flex min-w-0 shrink items-center gap-2">
-            {disabledMeta.reasonLabel ? (
-              <span
-                className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
-                title={disabledMeta.reasonLabel}
-              >
-                {disabledMeta.reasonLabel}
-              </span>
-            ) : null}
-            {item.shortcut ? (
-              <span
-                aria-hidden="true"
-                className="numeric shrink-0 text-right text-[11px] text-secondary"
-                data-layer-menu-shortcut={item.shortcut}
-              >
-                {shortcutGlyphLabel(item.shortcut)}
-              </span>
-            ) : null}
-          </span>
-        ) : null}
-      </ContextMenu.Item>
+      <MenuReasonTip key={key} reason={disabledMeta.reasonLabel}>
+        <ContextMenu.Item
+          aria-checked={item.checked}
+          aria-haspopup={item.children?.length ? 'menu' : undefined}
+          aria-label={disabledMeta.ariaLabel}
+          className={item.tone === 'danger' ? MENU_ROW_DANGER_CLASS : MENU_ROW_CLASS}
+          data-tone={item.tone}
+          disabled={item.disabled && !refused}
+          onSelect={(event) => {
+            if (refused) event.preventDefault();
+            else if (item.action && !item.checked) onContextAction(layer, item.action);
+          }}
+          // Every checkable row here is one choice out of a set: a color label, or an adjustment's scope.
+          role={checkable ? 'menuitemradio' : 'menuitem'}
+          {...(refused ? REFUSED_ROW_PROPS : {})}
+        >
+          <LayerContextMenuLabel item={item} ticks={ticks} />
+          {item.children?.length
+            ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            : item.shortcut ? <MenuKeys keys={item.shortcut} /> : null}
+        </ContextMenu.Item>
+      </MenuReasonTip>
     );
   });
+}
+
+function LayerContextSubmenu({ item, layer, onContextAction, ticks }: {
+  ticks: boolean;
+  item: LayerContextMenuItem;
+  layer: Layer;
+  onContextAction: (layer: Layer, action: string) => void;
+}) {
+  const submenu = useSubmenu();
+  return (
+    <ContextMenu.Sub {...submenu.rootProps}>
+      <ContextMenu.SubTrigger className={MENU_ROW_CLASS}>
+        <LayerContextMenuLabel item={item} ticks={ticks} />
+        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+      </ContextMenu.SubTrigger>
+      <ContextMenu.Portal>
+        <ContextMenu.SubContent
+          {...SUBMENU_PLACEMENT}
+          {...submenu.contentProps}
+          className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
+          data-gimpshop-focus-layer="true"
+        >
+          <LayerContextMenuEntries items={item.children ?? []} layer={layer} onContextAction={onContextAction} />
+        </ContextMenu.SubContent>
+      </ContextMenu.Portal>
+    </ContextMenu.Sub>
+  );
 }
 
 // ── 5. Layer Row Contracts and Rendering ──────────────────────────────────────
@@ -3848,7 +3836,8 @@ const LayerRow = memo(function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
-          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+          {...MENU_PLACEMENT}
+          className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();

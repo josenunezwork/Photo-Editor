@@ -129,8 +129,9 @@ export function showHistoryPanel(): void {
  * say what happened. `Discarded` is written beside its mark and a plain reply needs no name, so those two are hidden;
  * a draft and an undone Keep carry their names.
  */
-export function AskTurnMark({ fate }: Readonly<{ fate: AskTurnFate }>) {
-  if (fate === 'kept') {
+export function AskTurnMark({ fate, inHistory = true }: Readonly<{ fate: AskTurnFate;
+  /** False for a Keep of an earlier session: this page's History has no entry to show. */ inHistory?: boolean }>) {
+  if (fate === 'kept' && inHistory) {
     return <Tooltip content={ASK_TURN_MARKS_COPY.showInHistory} side="top"><button type="button" data-ask-turn-history="true" aria-label={ASK_TURN_MARKS_COPY.showInHistory} aria-description={ASK_TURN_MARKS_COPY.kept} onClick={showHistoryPanel}
       // The 16 px mark answers a 24 px press area.
       className="focus-ring group relative mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded before:absolute before:-inset-1 before:content-['']">
@@ -140,21 +141,4 @@ export function AskTurnMark({ fate }: Readonly<{ fate: AskTurnFate }>) {
   return <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center">
     <AskTurnGlyph kind={fate} size={12} label={fate === 'draft' ? ASK_TURN_MARKS_COPY.draft : fate === 'undone' ? ASK_TURN_MARKS_COPY.undone : undefined} />
   </span>;
-}
-
-/** One hairline between the rows a reopened thread came back with and the first row added since. */
-export function AskEarlierDivider() {
-  const line = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = line.current;
-    if (!element || motionStill() || typeof element.animate !== 'function') return undefined;
-    const fade = element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: EASE_OUT });
-    return () => fade.cancel();
-  }, []);
-  return <div ref={line} role="separator" aria-label={ASK_TURN_MARKS_COPY.earlier} data-ask-earlier-divider="true"
-    className="mb-2 flex w-full items-center gap-2 justify-self-stretch text-[11px] leading-4 text-muted">
-    <span aria-hidden="true" className="h-px flex-1 bg-border" />
-    <span aria-hidden="true">{ASK_TURN_MARKS_COPY.earlier}</span>
-    <span aria-hidden="true" className="h-px flex-1 bg-border" />
-  </div>;
 }

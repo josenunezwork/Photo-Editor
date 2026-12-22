@@ -42,6 +42,31 @@ export function clampViewportZoom(zoom: number): number {
   return Math.min(VIEWPORT_ZOOM_MAX, Math.max(VIEWPORT_ZOOM_MIN, zoom));
 }
 
+/** How close to a snap mark, relative to it, counts as being there: inside this the readout already names it. */
+const ZOOM_SNAP_BAND = 0.005;
+
+/**
+ * Where one zoom step lands: on 100 % or Fit when the step would pass it or stop a hair short, else where it
+ * asked. 100 % is the only zoom that shows real pixels, and multiplied steps otherwise read "100%" at 0.997.
+ * A step that starts on a mark always leaves it, however small, so a slow pinch never sticks.
+ */
+export function snapZoomStep(current: number, next: number, fitZoom: number | null = null): number {
+  let landed = next;
+  let nearest = Infinity;
+  for (const mark of [1, fitZoom]) {
+    if (mark === null || !(mark > 0)) continue;
+    const from = Math.abs(current - mark);
+    const band = mark * ZOOM_SNAP_BAND;
+    const passes = from > band && (current - mark) * (next - mark) < 0;
+    const arrives = Math.abs(next - mark) <= band && Math.abs(next - mark) < from;
+    if ((passes || arrives) && from < nearest) {
+      landed = mark;
+      nearest = from;
+    }
+  }
+  return landed;
+}
+
 export function clampZoomPercent(percent: number): number {
   const safePercent = Number.isFinite(percent) ? percent : 100;
 
@@ -81,7 +106,7 @@ export function nextZoomPercent(currentZoom: number, direction: ZoomStepDirectio
   const nextZoom = direction === 'in'
     ? safeZoom * ZOOM_STEP_FACTOR
     : safeZoom / ZOOM_STEP_FACTOR;
-  const stepped = clampZoomPercent(nextZoom * 100);
+  const stepped = clampZoomPercent(snapZoomStep(safeZoom, nextZoom) * 100);
   // Below 5% a 1.2× step rounds back to the percent it started from (2% in, 3% out), so a step
   // always crosses to the next whole percent. The clamp still ends it at either limit.
   const currentPercent = Number((safeZoom * 100).toFixed(6));

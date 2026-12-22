@@ -213,16 +213,16 @@ export const ASK_COPY = Object.freeze({
   seamLoupeRegion: '1:1 Before and After loupe',
   seamLoupeLoading: 'Finding edges to inspect…',
   seamLoupeEmpty: 'No edge change to inspect.',
-  seamLoupeBefore: 'Original edge at 1:1',
-  seamLoupeAfter: 'Draft edge at 1:1',
+  seamLoupeBefore: 'Before, edge at 1:1',
+  seamLoupeAfter: 'After, edge at 1:1',
   seamLoupeBeforeTab: 'Before',
   seamLoupeAfterTab: 'After',
   seamLoupeClose: 'Close 1:1 loupe',
   draftVersionGroup: 'Draft version',
   zeroOutsideBadge: '0 pixels changed outside',
-  draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
+  draftBar: 'Draft on your photo', before: 'Before', discard: 'Discard', checking: 'Checking…',
   keys: 'Keys',
-  beforeHeld: 'Showing the photo before this draft. Release to see the draft again.', beforeShown: 'The photo before this draft',
+  beforeHeld: 'Showing Before, the photo without this draft. Go back to After, then keep it.',
   replyUndone: 'Undone.',
   /** Shown once a session, above the kept Next row of a photo with no project (AskNextWords). */
   keptInThisTab: 'Kept in this tab. Export to save a file.',
@@ -477,7 +477,6 @@ export const ASK_SET_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'set-white-background', label: 'White background', text: 'Put them on a white background', group: 'background' as const }),
   ...ASK_SET_STARTER_IDS.map(id => ASK_STARTERS.find(starter => starter.id === id)!),
 ]);
-export const ASK_SET_TILE_STARTER_COUNT = 3;
 
 /**
  * Shop-relevant starting points for sets of plain-background product photos.

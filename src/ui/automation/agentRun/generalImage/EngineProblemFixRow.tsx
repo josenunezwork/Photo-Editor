@@ -1,3 +1,4 @@
+import { AccountsDialogWait } from '@/ui/dialogs/accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Check, Copy } from 'lucide-react';
@@ -67,7 +68,7 @@ function OpenAccounts({ className }: Readonly<{ className: string }>) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" data-engine-problem-fix-action="open-accounts" className={`${className} w-fit`} onClick={() => setOpen(true)}>{COPY.openAccounts}</button>
-    {open ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {open ? <Suspense fallback={<AccountsDialogWait onClose={() => setOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setOpen(false);
       // What changed in Accounts reaches the engine's next status read; read it now so the sentence can clear.
@@ -280,7 +281,7 @@ export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_
         <div className="pt-1">{details}</div>
       </details> : null}
     </div>
-    {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setAccountsOpen(false);
       void desktopEngineStart.refreshSetup().then(() => generalImageConnection.discover());

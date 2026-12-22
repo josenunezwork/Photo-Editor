@@ -482,8 +482,6 @@ Read it as a description of movement, never as a verdict:
 - **None of it grants anything.** The record carries no authority of any kind, and it cannot
   reconstitute a consent, a grant, or a choice you made earlier.
 
-
-
 ---
 
 ## Full Project Request — planning only, always

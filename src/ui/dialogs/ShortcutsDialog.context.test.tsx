@@ -4,7 +4,8 @@ import { renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { shortcutGlyphLabel, shortcutSectionsForContext, useGlobalKeymap } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel, useGlobalKeymap } from '@/lib/shell/keymap';
+import { shortcutSectionsForContext } from '@/lib/shell/shortcutHelp';
 import { detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { TooltipProvider } from '@/ui/primitives';
 

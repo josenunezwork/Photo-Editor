@@ -24,9 +24,9 @@ export const LOOK_WRITE_REASON_COPY: Readonly<Record<LookPresetWriteReason, stri
   'storage-unavailable': 'Browser storage is unavailable.',
   'storage-write-failed': 'The browser would not save it.',
   'invalid-candidate': 'Nothing in this capture can be saved.',
-  'identity-conflict': 'Another saved preset already uses this ID.',
+  'identity-conflict': 'This clashes with another saved preset.',
   'publication-changed': 'The list of saved presets changed while saving.',
-  'save-unconfirmed': 'The save did not confirm.',
+  'save-unconfirmed': 'Could not confirm the save.',
 };
 
 export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['exclusion']>, string>> = {

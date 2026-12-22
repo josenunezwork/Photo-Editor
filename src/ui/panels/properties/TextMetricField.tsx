@@ -64,7 +64,7 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
             && (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'PageUp' || event.key === 'PageDown')) {
             event.preventDefault();
             const direction = event.key === 'ArrowUp' || event.key === 'PageUp' ? 1 : -1;
-            controller.step(event.currentTarget, direction * (event.key.startsWith('Page') ? 10 : 1));
+            controller.step(event.currentTarget, direction * (event.shiftKey || event.key.startsWith('Page') ? 10 : 1));
           }
         }}
         ref={bindInput}

@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSession, DocumentTabSummary } from '@/lib/document/documentTabs';
 import { createBlankDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
@@ -330,6 +331,68 @@ describe('DocumentTabStrip', () => {
     expect(backButton.textContent).toBe(shortenName(longProjectName, 18));
     await user.click(backButton);
     expect(leaveEditorForProjectHub).toHaveBeenCalledWith({ section: 'projects', projectId: 'proj-cat' });
+  });
+
+  it('says which project a photo belongs to, and its name there when the tab shows another', () => {
+    const active = createBlankDocument(10, 10, 'Front');
+    const parked = createBlankDocument(10, 10, 'DSC_0012');
+    const photo = (id: string, title: string) => ({ id, title, width: 10, height: 10, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'snapshot' as const, tileDocumentId: id, fidelity: 'editable' as const } });
+    useEditorStore.setState({ document: active });
+    useLibraryStore.setState({ projects: [
+      { id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [photo('r1', 'Front.jpg')] },
+      { id: 'p2', name: 'Spring', createdAt: 1, updatedAt: 1, documents: [photo('r2', 'Side view')] },
+    ] });
+    rememberProjectDocumentLink(active.id, { projectId: 'p1', refId: 'r1', projectCreatedAt: 1 });
+    rememberProjectDocumentLink(parked.id, { projectId: 'p2', refId: 'r2', projectCreatedAt: 1 });
+    const prior = useDocumentTabsStore.getState().tabs;
+    const summaries: DocumentTabSummary[] = [
+      { id: 'tab-a', title: 'Front', kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-b', title: 'DSC_0012', kind: 'document', dirty: false, memoryBytes: 0, origin: { kind: 'opened-file', name: 'DSC_0012.jpg' } },
+    ];
+    useDocumentTabsStore.setState({ tabs: [gatewayTab(summaries[0]!),
+      { ...gatewayTab(summaries[1]!), session: { document: parked } as DocumentTabSession['session'] }] });
+    try {
+      renderStrip(makeActions({ documentTabs: summaries }));
+      expect(screen.getByRole('tab', { name: 'Front' }).title).toBe('Front · In “Catalogue”');
+      expect(screen.getByRole('tab', { name: 'DSC_0012' }).title).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
+    } finally {
+      useDocumentTabsStore.setState({ tabs: prior });
+    }
+  });
+
+  it('scrolls the row with a plain mouse wheel and leaves zoom and sideways gestures alone', () => {
+    renderStrip(makeActions());
+    const row = screen.getByRole('tablist');
+    fireEvent.wheel(row, { deltaY: 90 });
+    expect(row.scrollLeft).toBe(90);
+    fireEvent.wheel(row, { deltaY: 90, ctrlKey: true });
+    fireEvent.wheel(row, { deltaX: 90, deltaY: 10 });
+    expect(row.scrollLeft).toBe(90);
+  });
+
+  it('keeps its height and its active tab clear of the end buttons when tabs overflow', () => {
+    renderStrip(makeActions());
+    const row = screen.getByRole('tablist');
+    // The end buttons are w-7 and overlay the row, so the scroll padding must match them.
+    expect(row.className).toContain('scroll-px-7');
+    expect(row.className).toContain('[scrollbar-width:none]');
+    expect(row.className).toContain('[&::-webkit-scrollbar]:hidden');
+  });
+
+  it('closes on a middle-click anywhere on the tab, once, and not while documents change', async () => {
+    const actions = makeActions();
+    const view = renderStrip(actions);
+    const press = () => fireEvent(screen.getByRole('button', { name: 'Close Second draft, unsaved changes' }),
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    press();
+    await waitFor(() => expect(actions.closeDocumentTab).toHaveBeenCalledTimes(1));
+    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-b', undefined);
+    view.unmount();
+    const busy = makeActions({ documentTabsBusy: true });
+    renderStrip(busy);
+    press();
+    expect(busy.closeDocumentTab).not.toHaveBeenCalled();
   });
 
   it('follows the committed active tab after a strip-initiated keyboard switch', async () => {

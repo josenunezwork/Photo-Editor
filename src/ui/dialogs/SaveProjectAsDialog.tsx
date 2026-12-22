@@ -16,11 +16,9 @@ import {
   type DialogFact,
   type DialogTone,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
-
-const FIELD_CLASS =
-  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill [@media(pointer:coarse)]:min-h-[44px]';
 
 const CANCEL_ACTION_CLASS =
   `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:hover:bg-transparent aria-disabled:active:scale-100`;
@@ -279,7 +277,7 @@ export function SaveProjectAsDialog({
             </label>
             <input
               aria-describedby={showFileNamePreview ? 'save-project-file-name-preview' : undefined}
-              className={FIELD_CLASS}
+              className={TEXT_FIELD_CLASS.dialog}
               id="save-project-file-name"
               onChange={(event) => {
                 if (!submissionRef.current && !terminalRef.current && !retiredRef.current && isCurrentVisit()) {

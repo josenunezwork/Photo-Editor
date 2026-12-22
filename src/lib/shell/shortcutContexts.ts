@@ -25,13 +25,14 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Clear the flag', shortcut: 'U' },
   { action: 'Select all photos shown', shortcut: 'Cmd+A' },
   { action: 'Hold to see originals while results show', shortcut: 'B' },
+  { action: 'Group the selected photos as a product, in By Product view', shortcut: 'G' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
 ];
 
 /** Keys while Quick Look is open (`ProjectQuickLook`). */
 export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'Arrow keys' },
-  { action: 'Switch between before and after', shortcut: 'B' },
+  { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
   { action: 'Close Quick Look', shortcut: 'Space / Esc' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
@@ -53,7 +54,7 @@ export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'J / K' },
   { action: 'Jump to the first or last photo', shortcut: 'Home / End' },
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
-  { action: 'Hold or release the photo', shortcut: 'H' },
+  { action: 'Set the photo aside or bring it back', shortcut: 'H' },
   { action: 'Open the fix menu', shortcut: 'X' },
   { action: 'Tick a photo that needs you', shortcut: 'Space' },
 ];
@@ -63,12 +64,12 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Keep the photo', shortcut: 'Enter' },
   { action: 'Fit or actual size', shortcut: 'F' },
   { action: 'Move around the photo', shortcut: 'Arrow keys' },
-  { action: 'Switch between before and after', shortcut: 'B' },
-  { action: 'Split view', shortcut: 'S' },
+  { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
+  { action: 'Split into Before and After', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },
-  { action: 'Move on after each Hold', shortcut: 'A' },
+  { action: 'Move on after each Set Aside', shortcut: 'A' },
   { action: 'Previous or next photo', shortcut: 'J / K' },
-  { action: 'Hold or release the photo', shortcut: 'H' },
+  { action: 'Set the photo aside or bring it back', shortcut: 'H' },
   { action: 'Swap sides with the pinned Reference', shortcut: 'R' },
   { action: 'Open in the editor', shortcut: 'E' },
   { action: 'Keyboard shortcuts', shortcut: '?' },

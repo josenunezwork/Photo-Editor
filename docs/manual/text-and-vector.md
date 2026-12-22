@@ -32,7 +32,7 @@ model.
 Consequences worth knowing before you start:
 
 - **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
-  newlines. Set **Box W** and **Box H** in the Adjust panel to make a bounded text box; its width wraps
+  newlines. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
   words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
@@ -289,10 +289,10 @@ The failure states are explicit, and each one leaves the curated list fully usab
 
 | Situation | Message | Retry offered |
 | --- | --- | --- |
-| Browser has no Local Font Access API | *This browser cannot list installed fonts. Curated CSS fallback stacks remain available.* | no |
+| Browser has no Local Font Access API | *This browser cannot list installed fonts. Built-in fonts are still available.* | no |
 | Page is not a secure context | *Installed fonts can only be listed from a secure page or localhost.* | no |
-| Permission refused | *Local font access was not granted. Curated CSS fallback stacks remain available.* | **Try Again** |
-| Anything else failed | *Local fonts could not be loaded. Curated CSS fallback stacks remain available.* | **Try Again** |
+| Permission refused | *Local font access was not granted. Built-in fonts are still available.* | **Try Again** |
+| Anything else failed | *Local fonts could not be loaded. Built-in fonts are still available.* | **Try Again** |
 
 Permission is per-browser and per-origin; GIMPshop Web stores no font list of its own.
 
@@ -353,9 +353,7 @@ With a text layer selected, open **Type styles** and press **+ Save Type**. The 
 Style** dialog proposes `<layer name> Type` (or `Type Style` when the layer has no name) and
 saves the reviewed definition on **Save**. The review shows ten captured typography fields,
 including the full font stack, numeric weight and width. Text content, position and rich-text
-overrides are excluded. Finish a retained text edit or composition before capture. Changed settings
-require **Refresh Capture**, which preserves the name. A saved result stays visible, with **Show
-Saved Type** to reveal its exact chip without applying it.
+overrides are excluded. Finish a retained text edit or composition before capture. Changed settings require **Refresh**, which preserves the name. A saved result stays visible, with **Show in Presets** to reveal its exact chip without applying it.
 
 Duplicate names are disambiguated automatically: saving a second `Headline Type` produces
 `Headline Type 2`, then `Headline Type 3`, and so on. The dialog requires a non-empty name.
@@ -365,7 +363,7 @@ refreshing starts a new save and warns that the earlier save may already exist.
 Custom styles appear with an accent border and an `×` delete button. Deleting asks for
 confirmation:
 
-> Delete “<name>” from browser storage? Applied document settings stay.
+> Delete “<name>”? Applied document settings stay.
 
 **Custom Type Styles are stored in this browser's local storage on this device.** They are
 not part of a document, are not written into `.gimpshop` projects, do not sync, and are lost
@@ -537,8 +535,8 @@ Keys while a path is in progress:
 | **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
 | **Esc** | abandons the whole path |
 
-The tool hint reads: *Click to add corner anchors, drag for smooth ones; Enter commits,
-Backspace removes the last, Esc cancels.*
+The tool hint reads: *Click for corner anchors, drag for curves; Enter commits, Backspace undoes one,
+Esc cancels.*
 
 Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
 on a closed path, so if the committed path would paint nothing the stroke is turned on
@@ -887,7 +885,7 @@ unrelated pixels. Nothing was written to the document.
 
 **Text runs off the canvas.**
 Point text has no fixed box. Insert newlines, reduce the font size, use **Fit text to canvas** /
-**Fit text to canvas width**, or set **Box W** and **Box H** and choose **Clip** or **Auto-fit**.
+**Fit text to canvas width**, or set **Box width** and **Box height** and choose **Clip** or **Auto-fit**.
 
 **Width % has no visible effect.**
 The value is stored and exported, but rendering depends on the browser's 2D canvas supporting

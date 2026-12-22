@@ -3,7 +3,7 @@ import { useId, useState, type KeyboardEvent } from 'react';
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { useCropSession } from '@/tools/cropSession';
-import { Tooltip } from '@/ui/primitives';
+import { NumberInput, Tooltip } from '@/ui/primitives';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { cropSessionOptionsCopy as WORDS } from './cropSessionOptionsCopy';
@@ -61,21 +61,28 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
       event.stopPropagation();
       setDraft(null);
       onInvalidChange(false);
+    } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      const typed = event.currentTarget.valueAsNumber;
+      const amount = (event.key === 'ArrowUp' ? 0.1 : -0.1) * (event.shiftKey ? 10 : 1);
+      setDraft(String(Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, Number(((Number.isFinite(typed) ? typed : value) + amount).toFixed(2))))));
+      if (invalid) onInvalidChange(false);
     }
   };
 
-  return <input
+  return <NumberInput
     aria-describedby={invalid ? errorId : undefined}
     aria-invalid={invalid || undefined}
     aria-label={label}
-    className="focus-ring h-7 w-12 rounded bg-control-fill px-1.5 text-[12px] text-primary numeric transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger"
+    className="!w-12 !px-1.5"
+    label=""
     max={MAX_ASPECT}
     min={MIN_ASPECT}
     onBlur={(event) => commit(event.currentTarget)}
     onChange={(event) => { setDraft(event.currentTarget.value); if (invalid) onInvalidChange(false); }}
     onKeyDown={onKeyDown}
+    onFocus={(event) => event.currentTarget.select()}
     step="0.1"
-    type="number"
     value={draft ?? value}
   />;
 }

@@ -48,14 +48,11 @@ Preferences shows the first sentence for the chosen workspace and, on its own li
 that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
 carries that line as its accessible description.
 
-Picking the other workspace switches immediately and raises a success notification of the form
-*Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
+Picking the other workspace switches immediately. The choice is stored on this
 device and applied on the next boot.
 
-This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
-Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
-switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
-*Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* See
+This is the same switch as the top-bar workspace control and **Search Commands (Cmd+K) → Use Essentials
+Workspace** / **Use Pro Workspace**. See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
@@ -149,7 +146,7 @@ offering up to **three** suggested next commands (its accessible name is **Sugge
 From left to right:
 
 - The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
-  rationale, such as *Improve light and contrast non-destructively.*, is its tooltip and part of
+  rationale, such as *Balance light and contrast.*, is its tooltip and part of
   its accessible name.
 - Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
   whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
@@ -188,7 +185,7 @@ Seven conditions have to hold at once. Any one of them turns the bar off:
 | Suggestions | The current state produced none |
 | A draft on the photo | An Ask draft or engine result is showing and waiting for **Keep** |
 
-It also keeps clear of the right dock while the dock is shown, and of the **Jobs** launcher in the corner,
+It also keeps clear of the right dock while the dock is shown, and of the **Activity** launcher in the corner,
 and stops reserving the dock's space at narrow widths where the
 dock becomes a drawer.
 
@@ -245,14 +242,11 @@ is what you paste into a bug report, a message to a colleague, or a chat with an
 cannot see your screen. It reads state only: it changes no pixels, adds no history entry, and does
 not mark the document dirty.
 
-### Three ways to get it
+### Two ways to get it
 
 - **Edit ▸ Share Details ▸ Copy Full Editor Report** (Pro menu; Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
-- The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
-  *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
-  open, *Copy full editor report with current workspace state*.
 
 On success a notification says **Copied the full editor report.**
 
@@ -315,30 +309,34 @@ section each:
 
 ## The notification centre
 
-Every message the app shows you — a success confirmation, an informational hint, an error — is a
-*notification*. It appears briefly over the canvas, and it is kept in a short local history you can
+A message about something you cannot see on screen — an export, a refusal, an error — is a
+*notification*. When the result is already in front of you, it is its own confirmation. A notification appears briefly over the canvas, and it is kept in a short local history you can
 re-open from the bell.
 
 ### Toasts
 
 Notifications appear stacked at the top-centre of the canvas area. There are three tones, and the
-tone decides both the styling and how long it stays:
+tone decides both the styling and the least time it stays:
 
-| Tone | Auto-dismiss | Announced as |
+| Tone | Stays at least | Announced |
 | --- | --- | --- |
-| **Error** | Never — it stays until you dismiss it | An assertive alert |
-| **Success** | ~4.2 seconds | A polite status message |
-| **Info** | ~5.2 seconds | A polite status message |
+| **Error** | 8 seconds | At once |
+| **Success** | ~4.2 seconds | When the screen reader is free |
+| **Info** | ~5.2 seconds | When the screen reader is free |
 
-At most three notifications are shown over the canvas at once. When more arrive the newest are
-shown — an error is never displaced by a later success or informational message, because an error
-never dismisses itself — and a line under the stack counts the rest, for example **2 more in Recent
-notifications**. Nothing is lost: every notification is in the bell's history either way. The stack
+A long message stays long enough to read, and one with a button or details stays at least 10 seconds. The
+clock stops while the pointer or keyboard focus is on a notification and while the page is hidden. A
+message about a lasting condition, such as lost crash protection, stays until the condition ends. Each
+message is announced once.
+
+At most two notifications are shown at once: errors first, then those with a button, then the newest.
+The bell counts the rest. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
 also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
-Again**. Pressing the action both dismisses the toast and runs the action.
+Again**. Pressing the action both dismisses the toast and runs the action. Press **F8** to move keyboard
+focus to the notification, and **F8** or **Esc** to go back.
 
 ### The bell
 
@@ -454,8 +452,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
-- The **Pro top-bar handoff button** is the only part of the handoff feature that is
-  workspace-gated. The menu command and **Shift+Cmd/Ctrl+H** work in both workspaces.
+- The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
 - The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project

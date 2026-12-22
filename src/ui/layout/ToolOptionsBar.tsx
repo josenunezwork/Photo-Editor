@@ -95,6 +95,7 @@ import { toolIcons } from './Toolbar';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
+import { MoveAlignControls, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
@@ -174,9 +175,8 @@ export function ToolOptionsBar() {
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
-  const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
-    ? activeLayer.locked ? 'locked' : 'available'
-    : 'missing';
+  // A lock stops edits, not reading: the pick works on a locked layer.
+  const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
@@ -188,6 +188,7 @@ export function ToolOptionsBar() {
   const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
+  const [alignReference, setAlignChoice] = useAlignReference();
   const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
@@ -307,7 +308,6 @@ export function ToolOptionsBar() {
       setBackgroundColor(meta.color);
     }
 
-    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
   };
   const applyTextToolStylePreset = (presetId: string) => {
     const preset = TEXT_STYLE_PRESETS.find((entry) => entry.id === presetId) ?? customTextStylePresets.find((entry) => entry.id === presetId);
@@ -843,13 +843,15 @@ export function ToolOptionsBar() {
 
       {activeTool === 'bucket' ? (
         <>
-          <CompactNumber
-            {...compactToolNumberMeta('bucket-threshold')}
-            max={255}
-            min={0}
-            onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
-            value={options.bucketThreshold}
-          />
+          <div data-wand-preview-control="threshold">
+            <CompactNumber
+              {...compactToolNumberMeta('bucket-threshold')}
+              max={255}
+              min={0}
+              onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
+              value={options.bucketThreshold}
+            />
+          </div>
           <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="w-[124px]">
             <Select
@@ -963,9 +965,9 @@ export function ToolOptionsBar() {
               <span className="text-[11px] text-secondary">Auto-select</span>
               <ToggleGroup
                 items={[
-                  { label: 'Off', value: 'off' },
-                  { label: 'Layer', value: 'layer' },
-                  { label: 'Group', value: 'group' },
+                  { label: 'Off', value: 'off', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.off },
+                  { label: 'Layer', value: 'layer', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.layer },
+                  { label: 'Group', value: 'group', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.group },
                 ]}
                 label="Move auto-select"
                 onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
@@ -974,6 +976,13 @@ export function ToolOptionsBar() {
             </div>
           ) : null}
           <ToolGeometryControls layer={activeLayer} tool={activeTool} />
+          {activeTool === 'move' ? (
+            <>
+              <Separator orientation="vertical" />
+              {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
+              {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -1586,7 +1595,8 @@ function GradientRampEditor({
         <Popover.Content
           align="start"
           aria-label="Custom gradient"
-          className={POPOVER_SURFACE_CLASS + ' w-[330px]'}
+          className={POPOVER_SURFACE_CLASS + ' w-[330px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'}
+          collisionPadding={8}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
               event.preventDefault();
@@ -2103,7 +2113,6 @@ function BrushTipPicker({
       if (tipSelectionIntentRef.current === intent) {
         setTipId(decoded.tip.id);
       }
-      actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
     } catch {
       actions?.showToast(EDITOR_ERROR.importBrushTip, 'error');
     }
@@ -2148,7 +2157,7 @@ function BrushTipPicker({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}

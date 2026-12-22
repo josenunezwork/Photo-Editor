@@ -12,7 +12,6 @@ import {
   lockedTextDraftRetainedMessage,
   lockedTextLayerEditRefusalMessage,
   textCommitRefusalMessage,
-  textEditUpdatedMessage,
   textInputRefusalMessage,
   textPlacementCopy,
 } from './textEditCopy';
@@ -45,15 +44,14 @@ describe('text edit copy', () => {
   });
 
   it('keeps distinct input, capacity, and stale refusal copy in one module', () => {
-    expect(textInputRefusalMessage('unsupported-input-type')).toBe('This text input is not supported here. The draft was restored.');
+    expect(textInputRefusalMessage('unsupported-input-type')).toBe('That kind of text entry doesn’t work here. Your draft was restored.');
     const styleCapMessage = 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
     expect(textCommitRefusalMessage('run-cap-exceeded')).toBe(styleCapMessage);
     expect(textCommitRefusalMessage('paragraph-cap-exceeded')).toBe(styleCapMessage);
     expect(textCommitRefusalMessage('content-stale')).toBe('The text changed while you were editing. Review the draft and try again.');
-    expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('The text edit could not be confirmed. The draft is still open.');
+    expect(textCommitRefusalMessage('publication-unconfirmed')).toBe('Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.');
     expect(textPlacementCopy.finishCanvasDraft).toBe('Finish or cancel the text you’re editing on the canvas first.');
     expect(textPlacementCopy.unlockToStyle).toBe('Unlock the text layer to change its style.');
-    expect(textEditUpdatedMessage('Title')).toBe('Updated “Title”.');
   });
 
   it('avoids developer jargon like "commit" across every exported string', () => {
@@ -62,7 +60,6 @@ describe('text edit copy', () => {
       ...Object.values(inlineTextBoxCopy),
       ...Object.values(inlineTextStripCopy),
       ...Object.values(textPlacementCopy).map((entry) => (typeof entry === 'function' ? entry('Headline') : entry)),
-      textEditUpdatedMessage('Headline'),
       lockedTextLayerEditRefusalMessage('Headline'),
       lockedTextDraftRetainedMessage('Headline'),
       textInputRefusalMessage('invalid-selection'),

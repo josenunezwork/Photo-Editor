@@ -210,6 +210,8 @@ export function Slider({
           return;
         }
         if (event.button !== 0) return;
+        // macOS sends no keyup for a key released under Cmd; a stale one must not swallow this drag's commit.
+        heldKeys.current.clear();
         clearLinger();
         setBubbleOpen(true);
         // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
@@ -228,7 +230,9 @@ export function Slider({
       onLostPointerCapture={endPointer}
       onValueCommit={(next) => {
         endPointer();
-        if (!disabled) {
+        // Radix commits on every key repeat, which made a held arrow one Undo step per repeat. While a step key is
+        // down the release below commits instead, once.
+        if (!disabled && (deferKeyboardCommit || heldKeys.current.size === 0)) {
           onCommit?.(next[0] === undefined ? value : fromTrack(next[0]));
         }
       }}
@@ -237,13 +241,7 @@ export function Slider({
         const raw = next[0] ?? shownValue;
         const state = drag.current;
         if (!state.active) {
-          if (eased) {
-            onChange?.(fromTrack(raw));
-            return;
-          }
-          // A keyboard step from a value outside the soft span moves the real value by Radix's step instead of
-          // jumping it onto the span's end (+6 EV with a ±4 track: ArrowLeft gives 5.95, not 3.95).
-          onChange?.(value === shownValue ? raw : Math.min(max, Math.max(min, roundToStep(value + raw - shownValue, step, min))));
+          onChange?.(fromTrack(raw));
           return;
         }
         // Radix maps the pointer to an absolute value; the fine drag follows the pointer's travel instead, so
@@ -255,7 +253,10 @@ export function Slider({
         onChange?.(fromTrack(sliderDetent(roundToStep(state.virtual, trackStep, trackMin), origin, trackMin, trackMax)));
       }}
       onBlurCapture={() => {
+        const keyGesture = heldKeys.current.size > 0;
         heldKeys.current.clear();
+        // Focus left with a step key still down: its release lands elsewhere, so the gesture ends here.
+        if (keyGesture && !disabled && !deferKeyboardCommit) onCommit?.(value);
         clearLinger();
         setBubbleOpen(false);
       }}
@@ -267,22 +268,16 @@ export function Slider({
             setBubbleOpen(true);
           }
         }
-        // A key steps the value, not the eased track: one arrow press is one pixel at 5 px and at 900 px alike.
-        if (eased && !disabled && keyboardSteps.includes(event.key)) {
+        // A key steps the value, not the track: one arrow press is one pixel at 5 px and at 900 px alike, and on a
+        // soft `trackSpan` the keys go on to the legal range instead of stopping at the span's end.
+        if ((eased || trackMin !== min || trackMax !== max) && !disabled && keyboardSteps.includes(event.key)) {
           event.preventDefault();
           const up = event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp';
           const big = event.shiftKey || event.key.startsWith('Page');
           const target = event.key === 'Home' ? min : event.key === 'End' ? max
             : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * step * (big ? 10 : 1), step, min)));
           if (target !== value) onChange?.(target);
-          return;
         }
-        // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
-        // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
-        if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
-        event.preventDefault();
-        const target = event.key === 'Home' ? min : max;
-        if (target !== value) onChange?.(target);
       }}
       onKeyUp={(event) => {
         heldKeys.current.delete(event.key);
@@ -293,7 +288,7 @@ export function Slider({
         if (
           !disabled
           && !deferKeyboardCommit
-          && (eased ? keyboardSteps : ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home']).includes(event.key)
+          && keyboardSteps.includes(event.key)
         ) {
           // Radix can replace the controlled thumb after onValueChange. Commit
           // from the surviving root's keyup so keyboard previews always close

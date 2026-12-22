@@ -6,7 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
+import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -96,12 +96,6 @@ function makePortraitOrProductBuffer(width: number, height: number) {
 }
 
 describe('Ask area segmentation, brush, wash, and This area chip', () => {
-  it('parses CSS --ask token colours cleanly', () => {
-    expect(parseCssColorRgb('#ff7a50')).toEqual([255, 122, 80]);
-    expect(parseCssColorRgb(' #b23c12 ')).toEqual([178, 60, 18]);
-    expect(parseCssColorRgb('rgb(12, 34, 56)')).toEqual([12, 34, 56]);
-  });
-
   it('picks background when clicking backdrop, sub-object when clicking distinct garment, and subject otherwise', async () => {
     const w = 160;
     const h = 120;

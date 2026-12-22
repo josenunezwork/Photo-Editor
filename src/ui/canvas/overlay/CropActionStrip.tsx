@@ -4,7 +4,7 @@ import type { RectShape } from '@/model/Selection';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
-import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
+import { CropGeometryInput } from './CropGeometryInput';
 import { rotationAngleText } from '@/ui/canvas/canvasHudText';
 import { cropActionStripCopy } from './cropActionStripCopy';
 

@@ -44,6 +44,18 @@ export function fitViewport(document: Document | null, canvasSize: InsetCanvasSi
   };
 }
 
+/** The view Fit gives now: clear of the bottom controls and of an effect pill that is only passing through. */
+export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize' | 'document'>): Viewport {
+  const { canvasSize, document } = state;
+  return fitViewport(document, {
+    ...canvasSize,
+    fitInsets: {
+      top: canvasSize.fitInsets?.top ?? 0,
+      bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
+    },
+  });
+}
+
 export function fitViewportForDocument(document: Document, state: Pick<ViewportSliceState, 'canvasSize' | 'viewport'>) {
   const measured = hasMeasuredCanvas(state.canvasSize);
   return {
@@ -67,6 +79,11 @@ export function fitViewportForDocument(document: Document, state: Pick<ViewportS
  * user's photo. The viewport object is returned by identity whenever there is
  * nothing to re-anchor — no document, either box unmeasured, or a zero delta —
  * because an unmeasured box carries no coordinates to translate into.
+ *
+ * The pan moves in whole pixels, and `anchoredTo` is the box the new pan is
+ * centred for, up to a pixel from the real one. The next change is measured from
+ * it, so dragging a panel edge one pixel at a time does not round every half
+ * pixel the same way and walk the photo off.
  */
 function sameViewport(left: Viewport, right: Viewport): boolean {
   return left.zoom === right.zoom && left.panX === right.panX && left.panY === right.panY;
@@ -77,7 +94,7 @@ function viewportOrSame(current: Viewport, next: Viewport): Viewport {
   return sameViewport(current, next) ? current : next;
 }
 
-function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Viewport {
+function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { viewport: Viewport; anchoredTo: CanvasSize } {
   // The observer can publish a collapsed box mid-layout (the dock swapping to a
   // sheet, the chrome remounting); the pan is expressed against the last box
   // that was actually measured, so that is the one the delta is taken from.
@@ -89,21 +106,22 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Vi
     !hasMeasuredCanvas(canvasSize) ||
     (previous.width === canvasSize.width && previous.height === canvasSize.height)
   ) {
-    return state.viewport;
+    return { viewport: state.viewport, anchoredTo: canvasSize };
   }
 
-  const panX = Math.round(state.viewport.panX + (canvasSize.width - previous.width) / 2);
-  const panY = Math.round(state.viewport.panY + (canvasSize.height - previous.height) / 2);
+  const moveX = Math.round((canvasSize.width - previous.width) / 2);
+  const moveY = Math.round((canvasSize.height - previous.height) / 2);
+  const anchoredTo = { ...canvasSize, width: previous.width + moveX * 2, height: previous.height + moveY * 2 };
 
   // `getBoundingClientRect` reports fractions, so the observer publishes boxes
-  // that differ by a fraction of a pixel and round to the pan the view already
-  // has. Returning the same object there keeps every `viewport` subscriber from
+  // that differ by a fraction of a pixel and round to no move. Returning the same object there keeps every `viewport` subscriber from
   // re-rendering for a move that does not exist.
-  if (panX === state.viewport.panX && panY === state.viewport.panY) {
-    return state.viewport;
+  if (moveX === 0 && moveY === 0) {
+    return { viewport: state.viewport, anchoredTo };
   }
 
-  return { zoom: state.viewport.zoom, panX, panY };
+  const { zoom, panX, panY } = state.viewport;
+  return { viewport: { zoom, panX: panX + moveX, panY: panY + moveY }, anchoredTo };
 }
 
 export interface ViewportSliceState {
@@ -121,7 +139,7 @@ export interface ViewportSliceState {
    * change only translates, and never rescales the user's photo.
    */
   viewportFollowsCanvas: boolean;
-  /** The last measured canvas box the viewport was expressed against. */
+  /** The measured canvas box the viewport is expressed against; a held view's may lag the real box by a pixel. */
   measuredCanvasSize: CanvasSize | null;
 }
 
@@ -174,6 +192,9 @@ export function createViewportSlice<State extends ViewportSliceState>(
       })); },
     zoomAtPoint: (pointX, pointY, zoom) => { assertWorkspaceMutationAllowed(); return set((state) => {
         const nextZoom = clampZoom(zoom);
+        // At a zoom limit there is nothing to do: recomputing the pan only adds float error,
+        // and an untouched Fit view would stop following the window.
+        if (!Number.isFinite(nextZoom) || nextZoom === state.viewport.zoom) return {};
         const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
         const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
 
@@ -191,12 +212,8 @@ export function createViewportSlice<State extends ViewportSliceState>(
       assertWorkspaceMutationAllowed();
       set((state) => {
         const { canvasSize, document } = state;
-        const fitInsets = {
-          top: canvasSize.fitInsets?.top ?? 0,
-          bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
-        };
         return {
-          viewport: viewportOrSame(state.viewport, fitViewport(document, { ...canvasSize, fitInsets })),
+          viewport: viewportOrSame(state.viewport, fitToWindowViewport(state)),
           pendingInitialFit: false,
           viewportFollowsCanvas: document !== null && hasMeasuredCanvas(canvasSize),
         };
@@ -247,17 +264,18 @@ export function createViewportSlice<State extends ViewportSliceState>(
         // given; a hand-held view keeps its zoom and only translates.
         const shouldRefit = !shouldFit && measured && boxChanged && state.viewportFollowsCanvas && state.document !== null;
         let viewport = state.viewport;
+        let anchoredTo: CanvasSize = canvasSize;
 
         if (shouldFit || shouldRefit) {
           const fitted = fitViewport(state.document, canvasSize);
           viewport = viewportOrSame(state.viewport, fitted);
         } else {
-          viewport = reanchorViewport(state, canvasSize);
+          ({ viewport, anchoredTo } = reanchorViewport(state, canvasSize));
         }
 
         return {
           canvasSize,
-          measuredCanvasSize: measured ? canvasSize : state.measuredCanvasSize,
+          measuredCanvasSize: measured ? anchoredTo : state.measuredCanvasSize,
           viewport,
           pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
           viewportFollowsCanvas: shouldFit ? true : state.viewportFollowsCanvas,

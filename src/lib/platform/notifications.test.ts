@@ -22,14 +22,23 @@ function notice(id: number): EditorNotification {
 
 describe('notification endings', () => {
   it('times operation errors while conditions and explicit dismissal have no timer', () => {
-    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'error').ending)).toBe(8000);
-    expect(notificationAutoDismissDelay(conditionNotificationPolicy('a', 'recovery').ending)).toBeNull();
-    expect(notificationAutoDismissDelay({ kind: 'dismissed' })).toBeNull();
+    expect(notificationAutoDismissDelay({ ...notice(1), ...operationNotificationPolicy('a', 'error') })).toBe(8000);
+    expect(notificationAutoDismissDelay({ ...notice(1), ...conditionNotificationPolicy('a', 'recovery') })).toBeNull();
+    expect(notificationAutoDismissDelay({ ...notice(1), ending: { kind: 'dismissed' } })).toBeNull();
   });
 
   it('gives success and information a readable interval', () => {
-    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'success').ending)).toBe(4200);
-    expect(notificationAutoDismissDelay(operationNotificationPolicy('a', 'info').ending)).toBe(5200);
+    expect(notificationAutoDismissDelay({ ...notice(1), ...operationNotificationPolicy('a', 'success') })).toBe(4200);
+    expect(notificationAutoDismissDelay({ ...notice(1), ...operationNotificationPolicy('a', 'info') })).toBe(5200);
+  });
+
+  it('keeps a long message until it can be read, and a button or details until they can be reached', () => {
+    const error = { ...notice(1), ...operationNotificationPolicy('a', 'error') };
+    expect(notificationAutoDismissDelay({ ...error, message: 'x'.repeat(200) })).toBe(14_000);
+    const action = { label: 'Open', run: () => undefined };
+    expect(notificationAutoDismissDelay({ ...notice(1), ...operationNotificationPolicy('a', 'success'), action })).toBe(10_000);
+    expect(notificationAutoDismissDelay({ ...notice(1), details: [{ message: 'One' }] })).toBe(10_000);
+    expect(notificationAutoDismissDelay({ ...error, ending: { kind: 'timed', delayMs: 30_000 }, action })).toBe(30_000);
   });
 });
 
@@ -100,6 +109,14 @@ describe('live notification grouping and state retirement', () => {
     expect(active).toEqual([{ ...third, count: 3 }]);
     expect(history).toEqual([first, second, third]);
     expect(first.count).toBeUndefined();
+  });
+
+  it('folds a repeated refusal or confirmation into its standing card', () => {
+    for (const tone of ['info', 'success'] as const) {
+      const first: EditorNotification = { ...notice(1), message: 'Nothing is selected.', tone };
+      const second = { ...first, createdAt: 2, id: 2 };
+      expect(appendActiveNotification([first], second)).toEqual([{ ...second, count: 2 }]);
+    }
   });
 
   it('does not conflate remedies, details, lifetimes, tones or messages', () => {

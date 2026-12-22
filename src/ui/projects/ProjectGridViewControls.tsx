@@ -35,7 +35,8 @@ export function ProjectGridViewControls({
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
-        className="z-40 w-64 space-y-2 rounded-floating bg-elevated p-3.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]">
+        collisionPadding={8}
+        className="z-40 max-h-[var(--radix-popover-content-available-height)] w-64 space-y-2 overflow-y-auto rounded-floating bg-elevated p-3.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]">
         {/* One row per setting: its name on the left, its choices at the right edge. */}
         {onGroupByProductChange ? <div className={ROW}>{COPY.arrange}
           <div className="ml-auto flex items-center gap-1" role="group" aria-label={COPY.arrange}>

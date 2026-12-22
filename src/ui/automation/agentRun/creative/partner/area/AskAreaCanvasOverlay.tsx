@@ -86,7 +86,6 @@ const MAX_WASH_EDGE = 1536;
 const QUIET_STROKE_OPACITY = 0.4;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
 const SELECTION_WASH_EDGE = 1024;
-const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** The outline's outer tone. */
 const MARK_HALO_RGB_VALUES: readonly [number, number, number] = [18, 18, 24];
 
@@ -365,32 +364,6 @@ export function paintAskMark(targets: readonly PaintAskMarkTarget[], displayedMa
   const dashCell = Math.max(2, Math.round(MARK_DASH_SCREEN_PX * washPerScreenPx));
   paintAskMarkPixels(ready.map((entry) => entry.words), ready.map((entry) => entry.layer), geometry, line, dashCell);
   for (const { context, image } of ready) context.putImageData(image, 0, 0);
-}
-
-/** The Ask accent from a CSS colour string (hex or rgb), or the default accent. */
-export function parseCssColorRgb(raw: string): readonly [number, number, number] {
-  const trimmed = raw.trim();
-  const hex6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(trimmed);
-  if (hex6) {
-    return [parseInt(hex6[1]!, 16), parseInt(hex6[2]!, 16), parseInt(hex6[3]!, 16)];
-  }
-  const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(trimmed);
-  if (hex3) {
-    return [
-      parseInt(hex3[1]! + hex3[1]!, 16),
-      parseInt(hex3[2]! + hex3[2]!, 16),
-      parseInt(hex3[3]! + hex3[3]!, 16),
-    ];
-  }
-  const rgbMatch = /^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/i.exec(trimmed);
-  if (rgbMatch) {
-    return [
-      Math.min(255, Number(rgbMatch[1])),
-      Math.min(255, Number(rgbMatch[2])),
-      Math.min(255, Number(rgbMatch[3])),
-    ];
-  }
-  return DEFAULT_ASK_RGB;
 }
 
 // ── 3. Mark motion ──────────────────────────────────────────────────

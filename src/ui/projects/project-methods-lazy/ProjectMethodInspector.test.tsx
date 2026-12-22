@@ -399,6 +399,30 @@ describe('inspector keys', () => {
     expect(pressed(COPY.fit)).toBe('false');
   });
 
+  it('labels the photo while Before shows, and a held B goes back to the view it came from', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    const pills = () => [...document.querySelectorAll('[data-before-pill]')].map(pill => pill.textContent);
+    expect(pills()).toEqual([]);
+    fireEvent.keyDown(viewport, { key: 's' });
+    expect(pills()).toEqual(['Before', 'After']);
+    fireEvent.keyDown(viewport, { key: 'b' });
+    // Auto-repeat of a held key never flips the view.
+    fireEvent.keyDown(viewport, { key: 'b', repeat: true });
+    expect(pills()).toEqual(['Before']);
+    now.mockReturnValue(1500);
+    fireEvent.keyUp(viewport, { key: 'b' });
+    expect(pressed(COPY.split)).toBe('true');
+    // A tap stays.
+    fireEvent.keyDown(viewport, { key: 'b' });
+    now.mockReturnValue(1580);
+    fireEvent.keyUp(viewport, { key: 'b' });
+    expect(pressed(COPY.before)).toBe('true');
+    now.mockRestore();
+  });
+
   it('names the keys in its help and still closes on Escape, handing focus back to the opener', async () => {
     const opener = document.createElement('button');
     document.body.append(opener);

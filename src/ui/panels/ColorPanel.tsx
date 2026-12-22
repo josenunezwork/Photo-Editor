@@ -266,7 +266,6 @@ function ColorPanelBody() {
         if (!colorEntryController.replaceColor(target, hex)) return;
         const shown = colorEntryColor(useEditorStore.getState(), target);
         setHexDraft(shown);
-        actions?.showToast('Picked ' + shown, 'success');
       }
     } catch (error) {
       if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
@@ -325,7 +324,6 @@ function ColorPanelBody() {
       if (!colorEntryController.replaceColor(target, pasted)) return;
       const shown = colorEntryColor(useEditorStore.getState(), target);
       setHexDraft(shown);
-      actions?.showToast('Pasted ' + shown.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
       if (isCurrentColorInput(target, intent)) {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
@@ -435,17 +433,11 @@ function ColorPanelBody() {
   };
 
   const pinLastPickerReadout = () => {
-    const id = pinLastPickedColor();
-
-    if (id && lastPickedColor) {
-      actions?.showToast('Saved pick ' + lastPickedColor.hex, 'success');
-    }
+    pinLastPickedColor();
   };
 
   const refreshPinnedReadout = (id: string) => {
-    if (refreshPinnedColorSampler(id) && lastPickedColor) {
-      actions?.showToast('Updated saved pick from ' + lastPickedColor.hex, 'success');
-    }
+    refreshPinnedColorSampler(id);
   };
 
   const deletePinnedReadout = (id: string) => {

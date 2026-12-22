@@ -11,7 +11,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   label: PROJECT_RUN_AUTOMATION_MENU_COPY.label,
   title: 'Run Automation',
   description: 'You review the results before anything is kept.',
-  empty: 'No automations yet. Record one from History.',
+  empty: 'No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps….',
   unreadable: 'Your saved automations couldn’t be read.',
   close: 'Close',
   dismiss: 'Close',

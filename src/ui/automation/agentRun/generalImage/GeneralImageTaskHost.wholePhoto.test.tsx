@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageCanvasPort, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GeneralImageTaskHost } from './GeneralImageTaskHost';
+import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 
 const REPO_ROOT = process.cwd();
 const SRC_ROOT = join(REPO_ROOT, 'src');
@@ -189,6 +190,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
       },
     } as unknown as CanvasActions;
 
+    const onComplete = vi.fn<(completion: GeneralImageTaskCompletion) => void>();
     render(
       <GeneralImageTaskHost
         initialGoal="Use the image model to warm the photo"
@@ -197,6 +199,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
         projects={[]}
         actions={actions}
         onClose={vi.fn()}
+        onComplete={onComplete}
       />,
     );
 
@@ -237,6 +240,18 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(cancelCalls).toContain(grantCalls[0]!.taskId));
+
+    // Keep Again after an Undo publishes the image already received: no request of any kind, so no new grant or charge.
+    await waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
+    const completion = onComplete.mock.calls[0]![0];
+    if (completion.outcome !== 'kept' || !completion.keepAgain) throw new Error('Expected a Keep that can be repeated.');
+    const sent = fetcher.mock.calls.length;
+    await expect(completion.keepAgain.publish()).resolves.toMatchObject({ status: 'published' });
+    expect(fetcher).toHaveBeenCalledTimes(sent);
+    expect(publish).toHaveBeenCalledTimes(2);
+    const [first, again] = publish.mock.calls.map(([request]) => request as Parameters<GeneralImageCanvasPort['publish']>[0]);
+    expect(again).toEqual({ ...first, signal: expect.any(AbortSignal) });
+    expect(again!.pixels).toBe(first!.pixels);
   });
 
   it('limits authorizeWholePhoto to explicit engine and Ask tile clicks and their exact transport paths', () => {

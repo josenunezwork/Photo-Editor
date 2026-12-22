@@ -101,7 +101,7 @@ lettering stay clean instead of turning into moiré. At 100% and above, pixels a
 ### The zoom bar
 
 The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
-directly above it and the **Jobs** launcher above the bell, so the three never overlap and all three
+directly above it and the **Activity** launcher above the bell, so the three never overlap and all three
 step up together when an Ask strip takes the bottom of the canvas. Left to right the zoom bar
 holds:
 
@@ -222,7 +222,7 @@ With no photo open the panel reads *A small map of the photo appears here. Drag 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
 the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace** deliberately replaces the destination; **Forget View** clears it.
+centre. **Replace remembered view** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires
@@ -248,6 +248,9 @@ ruler. Rulers are off until you turn them on.
   the value is a whole number, or is 100 or above; any other value is shown to at most two decimals
   (`0.25`), with trailing zeros trimmed.
 - A hairline on each ruler follows the pointer while it is over the photo.
+- Ticks use the label ink, softened, in the dark and light themes, and sit on whole screen pixels.
+- Over a ruler the pointer becomes the resize arrow of the guide it gives. While the photo has no guides, a
+  note says *Drag down to add a guide* or *Drag right to add a guide*.
 - Rulers draw only while a document is open. **Cmd/Ctrl+R** still toggles the preference with no
   document.
 
@@ -265,7 +268,7 @@ change to them is an undoable history entry.
 
 | Route | How |
 | --- | --- |
-| Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. This requires both rulers *and* guides to be visible. |
+| Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. Rulers must be visible; if guides are hidden, the pull shows them again. |
 | **View ▸ Guides ▸ New Guide…** | A dialog with an **Orientation** select and an **X position** / **Y position** number field, plus a live *Canvas guide* summary line reading e.g. `Vertical at x = 800 px`. Confirm with **Add Guide**. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
@@ -274,14 +277,18 @@ The **New Guide** dialog stays open and explains a rejection rather than closing
 - *A guide already exists at that position.*
 - *The guide could not be added.*
 
-A successful add reports *Added vertical guide.* or *Added horizontal guide.*
+A successful add closes the dialog and draws the guide. If guides were hidden, they are shown again so the new
+one can be seen.
 
 ### Moving, nudging, and deleting
 
 - With the **Move** tool active, drag a guide to reposition it. Guides are only grabbable with the
   Move tool; every other tool passes the pointer straight through to the canvas.
 - The grab zone is 6 screen pixels either side of the line.
-- Dragging a guide **outside the document bounds** deletes it.
+- A guide moves from where you caught it, and lands on a whole pixel. A click alone never moves it.
+- **Double-click** a guide with the Move tool to open **Guides** on its position, ready to type a new one.
+- A label beside the pointer shows the position, or what letting go would do. Dragging a guide **outside the
+  document bounds**, or back onto its ruler, reads *Release to delete* and deletes it.
 - Focus a guide (Tab, or click it with the Move tool) and use the arrow keys: **←/→** for a vertical
   guide, **↑/↓** for a horizontal one. Plain arrows move 1 px; **Shift+arrow** moves 10 px. A nudge
   that would leave the canvas is ignored.
@@ -318,18 +325,23 @@ available if the optional guide workspace cannot load.
 
 **View ▸ Guides ▸ Snap to Guides** controls snapping; it is on by default.
 
-- Snapping applies while **moving a raster layer**. The layer's **left/top edge, centre, and
+- A **dragged guide** snaps to the canvas edges and center, and to the edges and center of every visible raster
+  layer. The label names what it caught, such as *x 800 px · Canvas center*.
+- Snapping also applies while **moving a raster layer**. The layer's **left/top edge, centre, and
   right/bottom edge** are all snap targets, and the nearest guide within **6 screen pixels** wins.
 - For a rotated layer the *displayed* axis-aligned bounds are snapped, while the translation is
   applied in the layer's own unrotated space.
-- Hold **Alt** during the drag to bypass snapping for that drag.
+- A snap shows itself: the guide thickens, and the stretch beside the layer lights up and fades. With reduced
+  motion the mark holds still while the snap lasts, without fading.
+- A snapped layer stays on whole pixels, so an odd-sized layer's center can sit half a pixel from the guide.
+- Hold **Alt** during the drag to turn off snapping.
 - Snapping requires guides to be visible: hiding guides also disables their pull.
 - **Shift** during a move locks the drag to the dominant axis; the locked axis is not snapped.
 
 ### Visibility and persistence
 
 **View ▸ Guides ▸ Guides** (**Cmd/Ctrl+;**) hides the overlay without deleting
-anything, and also disables snapping and ruler-drag creation while hidden.
+anything, and also stops layers snapping to them while hidden.
 
 Guides are stored in `.gimpshop` projects and are re-mapped by document geometry changes: image
 scale, content-aware scale, crop, canvas resize, flip, and 90° rotation all transform guide
@@ -342,7 +354,7 @@ positions, and guides that fall outside the new bounds are dropped.
 **View ▸ Pixel Grid** (**Cmd/Ctrl+'**) draws a one-pixel lattice over the
 document. It is **off** by default.
 
-The important detail is in the button's own tooltip: *Show pixel grid (Cmd+') - appears at 800%+.*
+Turning it on from further out says *Pixel grid is on. Zoom to 800% or closer to see it.*
 The grid is enabled by the toggle but only *drawn* at **800% zoom or higher**, and it becomes more
 prominent at 1600% and above. Turning it on at 100% is not a bug — there is simply nothing to draw
 at that zoom.
@@ -361,17 +373,17 @@ This is a way to judge live, non-destructive work against the same document with
 | Route | Notes |
 | --- | --- |
 | **Y** | Toggles the split comparison |
-| **View ▸ Before and After** | Checkable menu toggle. In Search Commands, search `compare effects`. |
+| **View ▸ Before and After** | Checkable menu toggle. In Search Commands, search `before and after`. |
 | The split-view button in the canvas zoom bar | Same toggle |
-| Hold **\\** | Momentary full-canvas *Before effects* peek; releasing restores the exact prior view |
+| Hold **\\** | Momentary full-canvas *Before* peek; releasing restores the exact prior view |
 | **Escape** | Leaves the comparison |
 
-### What "Before effects" means
+### What "Before" means here
 
 It is precise, not nostalgic. It is **not** the file you imported. The app describes the bypass in
 its own status text:
 
-> Before effects bypasses \<n effects · n styles\>. Pixel edits, masks, transforms, opacity,
+> Before leaves out \<n effects · n styles\>. Pixel edits, masks, transforms, opacity,
 > visibility, and blending remain visible.
 
 Only enabled, actually-contributing **effect nodes, adjustment layers, and layer styles** are
@@ -395,14 +407,14 @@ move 1%; Shift moves 10%; double-click resets.*
 | Double-click | Resets to a 50/50 split |
 | **Escape** | Exits the comparison entirely |
 
-Its value text is spoken as, for example, *50% Before effects, 50% After*.
+Its value text is spoken as, for example, *50% Before, 50% After*.
 
-The left side is labelled **Before effects** and the right **After**, but each label appears only if
-its side is wide enough (roughly 104 px and 72 px respectively), so pushing the divider to an edge
+The left side is labelled **Before** and the right **After**, but each label appears only if
+its side is wide enough (roughly 72 px), so pushing the divider to an edge
 hides the label on the squeezed side rather than overlapping it. During a `\` peek the label reads
-**Before effects · release \ to return**.
+**Before**; during a `Shift+\` peek it also names the adjustment left out, as in *Before · without Levels*.
 
-The status bar mirrors the state as **Without effects 50% · With effects**, or as **Without effects** during a peek.
+The status bar mirrors the state as **Before 50% · After**, or as **Before** during a peek.
 
 ### Boundaries
 
@@ -479,7 +491,7 @@ is open. Annotations are shown by default.
 - They are saved in native `.gimpshop` projects, as an optional additive field. A project with no
   notes omits the field entirely, and a malformed note row is dropped on load instead of making the
   archive unreadable.
-- They survive the crash-recovery checkpoint.
+- They are included in the crash-recovery copy.
 - They **never become pixels**. Exports, clipboard copies, flattened images, Library snapshots,
   history thumbnails, and Ask draft captures are all produced from compositor bytes, and the
   annotation overlay is not an input to that boundary.
@@ -544,10 +556,10 @@ line with the current percentage.
 ## What can go wrong
 
 **"I turned on the pixel grid and nothing happened."** The grid only draws at **800%** zoom or
-higher. The button tooltip says so: *…- appears at 800%+*.
+higher, and a note says so when you turn it on from further out.
 
-**"I can't drag a guide out of the ruler."** Ruler-drag creation needs **both** rulers and guides
-visible. If **View ▸ Guides ▸ Guides** is off, the ruler drag does nothing.
+**"I can't drag a guide out of the ruler."** Start on a ruler strip, not the *px* corner, and let go over
+the photo. Letting go on the ruler adds nothing.
 
 **"I can't grab an existing guide."** Guides accept the pointer only while the **Move** tool is
 active. With any other tool the click goes to the canvas.
@@ -571,7 +583,7 @@ resize, image scale, flip, and 90° rotation. Annotations are not part of those 
 the coordinate it was placed at. Coordinates are clamped into the image when a note is placed, moved,
 or loaded from a project file, but not when the document's geometry changes underneath it.
 
-**"Compare Effects is greyed out."** The disabled reason says which case you are in: *Open or create
+**"Before and After is greyed out."** The disabled reason says which case you are in: *Open or create
 a document before comparing effects*, or *Add or enable an effect, layer style, or adjustment layer
 to compare*. A document with only paint, crops, and transforms has nothing for the comparison to
 bypass.
@@ -618,9 +630,9 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Show or hide rulers | **Cmd+R** |
 | Show or hide guides | **Cmd+;** |
 | Show or hide pixel grid | **Cmd+'** |
-| Compare effects before and after | **Y** |
-| Mask overlay (mask targeted); hold to peek before effects (pixels targeted) | **\\** |
-| Hold to peek without the selected adjustment | **Shift+\\** |
+| Compare Before and After | **Y** |
+| Hold to see Before; with a mask targeted, show its overlay | **\\** |
+| Hold to see Before for the selected adjustment only | **Shift+\\** |
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |

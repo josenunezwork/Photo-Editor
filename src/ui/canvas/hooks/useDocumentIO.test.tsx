@@ -11,7 +11,8 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.cop
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -2258,7 +2259,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     await expect(result.current.saveProject('painted.gimpshop')).resolves.toBe(false);
     expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(archiveCallsBefore);
-    expect(ports.showToast).toHaveBeenCalledWith('Finish the active raster edit before saving.', 'info');
+    expect(ports.showToast).toHaveBeenCalledWith('Finish the edit on the canvas before saving.', 'info');
 
     pointerupStillOwnsPixels = false;
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));

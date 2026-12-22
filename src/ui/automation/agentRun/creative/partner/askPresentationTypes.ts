@@ -51,6 +51,8 @@ export interface AskMessage {
   readonly engine?: Readonly<{ on: 'engine' | 'device'; routed: boolean }>;
   /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
   readonly replaced?: boolean;
+  /** Read back from storage, which keeps words only: nothing in this page's History belongs to it. Never stored. */
+  readonly restored?: true;
 }
 
 /**
@@ -155,6 +157,10 @@ export interface AskSlots {
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
   readonly engineEstimate?: ReactNode;
+  /** Directly above the box: which photos a set request covers. */
+  readonly setScope?: ReactNode;
+  /** The box's quiet line when `setScope` already names the photos. */
+  readonly setPlaceholder?: string;
   /** The send button's name for the route the host knows before Send ("Send to Engine"); absent means the default. */
   readonly submitLabel?: string;
   readonly selectedAreaAction?: ReactNode;
@@ -220,8 +226,12 @@ export interface AskExperienceProps {
   readonly engineOpenRoute?: (text: string) => AskEngineOpenTarget;
   /** The one place to turn the engine on, check it and fix it. Opening it starts, connects and sends nothing. */
   readonly onOpenEngineDoor?: () => void;
-  /** Starts a new conversation about this photo; kept edits stay. */
+  /** Clears the project's conversation; the photos stay as they are. */
   readonly onStartFresh?: () => void;
+  /** Clears these settled turns from the thread. Absent where the thread cannot be cleared step by step. */
+  readonly onClearEarlier?: (messageIds: readonly string[]) => void;
+  /** What was just cleared, until the next request: the thread says so where it stood and offers it back. */
+  readonly clearedThread?: Readonly<{ line: string; onUndo: () => void }> | null;
   /** A small on-device picture of the open photo, shown before a first request. */
   readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */

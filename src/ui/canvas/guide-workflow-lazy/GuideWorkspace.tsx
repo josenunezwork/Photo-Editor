@@ -82,8 +82,9 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
         aria-describedby={descriptionId} className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          if (props.present(props.visit)) surfaceRef.current?.focus({ preventScroll: true });
-          else props.retire();
+          if (!props.present(props.visit)) props.retire();
+          else if (fieldRef.current) { fieldRef.current.focus({ preventScroll: true }); fieldRef.current.select(); }
+          else surfaceRef.current?.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onKeyDown={(event) => {

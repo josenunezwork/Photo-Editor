@@ -46,8 +46,9 @@ export function operationNotificationPolicy(documentId: string | null, tone: Not
   };
 }
 
-/** Long enough to reach the Undo button; the card still leaves at once when its command is undone. */
-export const UNDOABLE_NOTIFICATION_DELAY_MS = 8000;
+/** The least time a card with a button stays, so F8 or the pointer can reach it. An undone edit's card still leaves at once. */
+export const ACTION_NOTIFICATION_DELAY_MS = 10_000;
+export const UNDOABLE_NOTIFICATION_DELAY_MS = ACTION_NOTIFICATION_DELAY_MS;
 
 export function undoableNotificationPolicy(documentId: string, command: Command): NotificationPolicy {
   return {
@@ -83,7 +84,8 @@ export function snapshotNotificationDetails(details: readonly NotificationDetail
 }
 
 /** History keeps each occurrence. A replacement key updates one live remedy.
- * Identical errors without a key share a card only when they offer the same action.
+ * Identical notices without a key share a card only when they offer the same action: two failures
+ * can read alike while each Try Again repeats its own attempt.
  */
 export function appendActiveNotification(
   current: readonly EditorNotification[],
@@ -95,7 +97,6 @@ export function appendActiveNotification(
       && JSON.stringify(item.subject) === subject);
     return index === -1 ? [...current, notification] : current.map((item, position) => position === index ? notification : item);
   }
-  if (notification.tone !== 'error') return [...current, notification];
   const previous = current.find((item) => !item.replaceKey && item.tone === notification.tone
     && item.message === notification.message
     && JSON.stringify(item.subject) === JSON.stringify(notification.subject)
@@ -136,8 +137,22 @@ export function notificationWasSuperseded(notification: EditorNotification, undo
   return command === undefined || command !== undoStack.at(-1);
 }
 
-export function notificationAutoDismissDelay(ending: NotificationEnding): number | null {
-  return ending.kind === 'timed' ? ending.delayMs : null;
+const NOTICE_MS = 2000;
+const READING_MS_PER_CHARACTER = 60;
+
+/**
+ * The one rule for how long a toast stays. Its ending sets the least time; a long message stays
+ * long enough to read, and one with a button long enough to reach it. Nothing here shortens an ending.
+ */
+export function notificationAutoDismissDelay(
+  notification: Pick<EditorNotification, 'action' | 'details' | 'ending' | 'message'>,
+): number | null {
+  if (notification.ending.kind !== 'timed') return null;
+  return Math.max(
+    notification.ending.delayMs,
+    NOTICE_MS + notification.message.length * READING_MS_PER_CHARACTER,
+    notification.action || notification.details?.length ? ACTION_NOTIFICATION_DELAY_MS : 0,
+  );
 }
 
 export function appendNotificationHistory(

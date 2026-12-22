@@ -125,7 +125,7 @@ describe('canvas view bar', () => {
 
     resetStore(DOCUMENT_WITH_EFFECT);
     view.rerender(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} /></TooltipProvider>);
-    expect(screen.getByRole('button', { name: 'Compare effects' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show Before and After' })).toBeTruthy();
     expect(bar().querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(2);
   });
 
@@ -215,7 +215,7 @@ describe('canvas view bar', () => {
     expect(screen.getByRole('button', { name: 'Zoom in' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.zoomIn));
     expect(screen.getByRole('button', { name: 'Fit on screen' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.fit));
     expect(screen.getByRole('button', { name: 'Actual size, 100%' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.actualSize));
-    expect(screen.getByRole('button', { name: 'Compare effects' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.compareEffects));
+    expect(screen.getByRole('button', { name: 'Show Before and After' }).getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcut(SHORTCUTS.compareEffects));
 
     resetStore(null);
     rerender(

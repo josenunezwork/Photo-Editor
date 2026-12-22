@@ -56,7 +56,9 @@ describe('motion tokens', () => {
   it('gives every shared floating primitive an enter and an exit animation', () => {
     for (const file of ['Dialog', 'Dropdown', 'Select', 'Tooltip']) {
       // The Dialog's surface and backdrop classes live in dialogLayout, shared with every dialogSurfaceClass caller.
-      const source = read(`src/ui/primitives/${file}.tsx`) + (file === 'Dialog' ? read('src/ui/primitives/dialogLayout.tsx') : '');
+      // The Dropdown's surface classes live in menuStyles, shared with every menu that does not use the component.
+      const shared = ({ Dialog: 'dialogLayout.tsx', Dropdown: 'menuStyles.ts' } as Record<string, string | undefined>)[file];
+      const source = read(`src/ui/primitives/${file}.tsx`) + (shared ? read(`src/ui/primitives/${shared}`) : '');
       expect(source, file).toMatch(/animate-(pop|dialog|fade)-in/);
       expect(source, file).toMatch(/animate-(pop|dialog|fade)-out/);
     }

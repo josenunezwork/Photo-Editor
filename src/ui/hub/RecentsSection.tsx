@@ -24,7 +24,7 @@ import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } fro
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';

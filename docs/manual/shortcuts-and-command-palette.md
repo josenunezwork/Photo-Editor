@@ -33,8 +33,8 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 Three ways, all equivalent:
 
 - **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
-- The launcher in the top bar. On wide windows it is a search box labelled **Search commands** in Pro
-  and **What do you want to do?** in Essentials, with the shortcut printed on the right. Below the
+- The launcher in the top bar. On wide windows it is a box labelled **Search Commands**, with the
+  shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Search Commands…**
 
@@ -71,9 +71,8 @@ soon as you type.
 ### Pro: the palette home
 
 With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
-starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
-**Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
-phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+starter searches — **Adjust**, **Select**, **Layers**, **Filters**, **Text**, **View**, **Export** — each with a live result count. Essentials' equivalent starter chips are outcome
+phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**.
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
 
@@ -322,6 +321,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
+| Go to the notification on screen, and back | F8 |
 
 In the editor a bare **/** opens Ask too. The sheet prints a second key beside the first: **?** / **F1**, and
 the two Redo chords.
@@ -470,7 +470,9 @@ the request box from anywhere outside typing):
 | Redo alternate | Ctrl+Y |
 
 Paste is handled by the browser's own paste event rather than by the keymap: the app looks for an
-image file on the clipboard and places it as a layer, or opens it when no document exists. A clipboard
+image file on the clipboard and places it as a layer, or opens it when no document exists. Pixels copied
+from the same photo land where they came from. Anything else lands in the middle of the selection, or of
+the part of the photo on screen, scaled down only when it is larger than the photo. A clipboard
 without an image is left alone.
 
 ### Image
@@ -543,14 +545,13 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Show or hide rulers | Cmd/Ctrl+R |
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
-| Compare effects before and after | Y |
-| Hold to peek before effects; on a mask, show or hide its overlay | \ |
-| Hold to peek without the selected adjustment | Shift+\ |
+| Compare Before and After | Y |
+| Hold to see Before; with a mask targeted, show its overlay | \ |
+| Hold to see Before for the selected adjustment only | Shift+\ |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
-adjustment) are held, not toggled — release to return. While peeking, a label reads *Before effects ·
-release \ to return*. The peek is also cleared if the window loses focus or the tab is hidden, so a
+adjustment) are held, not toggled — release to return. While peeking, the photo is labelled *Before*. The peek is also cleared if the window loses focus or the tab is hidden, so a
 chord that steals focus cannot strand you in it.
 
 ### Project, Quick Look, Checking, and Review contexts
@@ -562,14 +563,15 @@ counts the rows once:
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
   Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), 0 (clear the rating), P (pick),
   X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
-  results show), Cmd/Ctrl+Z (undo last project change).
+  results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
+  project change).
 - **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
-- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (hold/release), X (fix menu), Space
+- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
   (tick a photo that needs a check).
 - **Review inspector**: Enter (keep), F (fit/actual size), Arrow keys (move around the photo), B (before/after), S (split view), G
-  (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
+  (guides), A (move on after each Set Aside), J / K (next/previous), H (set aside, or bring back), R (swap sides with
   pinned Reference), E (open in editor), ? (shortcuts), Esc (close). Review is a dialog, so Search
   Commands, Ask and Preferences keys do nothing there and are not listed.
 
@@ -713,7 +715,7 @@ Some keys belong to whatever you have focused rather than to the app.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
   nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
-  moving a layer to bypass guide snapping.*
+  moving a layer or a guide to turn off snapping.*
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
   double-clicking recentres it at 50%.
@@ -737,8 +739,8 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is greyed out.**
-Read the reason on the row. The reasons are specific sentences — *Open or create a document before …*,
-*Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
+Read the reason on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
+the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 

@@ -55,7 +55,7 @@ the copyable active-layer status, the Adjust panel header and the status bar all
 layer* rather than *Raster layer*.
 
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
-operations (transform, mask, style). **Rasterize text** and **Rasterize vector layer** keep the
+operations (transform, mask, style). **Rasterize Text** and **Rasterize vector layer** keep the
 rendered pixels and stop treating the layer as editable type or geometry; both remain undoable from
 History.
 
@@ -103,7 +103,8 @@ For a non-group layer it lists opacity percentage and blend-mode label only when
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
 `styles off`. It does not name the colour label: the stripe down the row's left edge already shows
 it, and the row tooltip still spells it out. A layer with nothing unusual to report has no
-line, only its name. Hover the line for the full detail, which always includes opacity and blend mode.
+line, only its name. Hover the line for the full detail, which always includes opacity and blend mode
+and names each layer style, marking the hidden ones.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
@@ -205,7 +206,7 @@ surface; the panel's own controls simply use the current selection.
 From the panel footer (left group of buttons):
 
 **Group Selection…** reviews the selected roots before creating a named group. It leads with the
-**Group name** and **Layers in This Group** (the layer names), while the destination (**Destination and Placement**, with **Top level** for the root) stays under **Details**, and each layer's ID shows only as a hover tooltip; any relevant clipping or
+**Group name** and **Layers in This Group** (the layer names), while the destination (**Where the Group Goes**, with **Top level** for the root) stays under **Details**, and each layer's ID shows only as a hover tooltip; any relevant clipping or
 adjustment-scope changes appear before creation. Mixed-parent or separated roots may change
 appearance when grouped. **Create Group** makes the named group in one History step and replaces
 the form with a compact success message and **Close** button (refused or uncertain outcomes remain
@@ -248,8 +249,7 @@ organize your layers." — with **New Layer** and **New Group** buttons. With no
 shows **No photo open** — "Layers let you edit parts of a photo separately." (no button; the canvas is where you open a photo).
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
-shows a dashed overlay reading **Drop to place as a new layer** (or **Drop to open image** when no
-document is open).
+shows a dashed overlay reading **Drop image to place as layer, project to open** (or **Drop image or project to open** when no document is open).
 
 ## Reordering and nesting
 
@@ -403,9 +403,9 @@ What an adjustment layer *reaches* is its **scope**. When an adjustment layer is
 
 | Option | Meaning |
 | --- | --- |
-| **Backdrop below** | Affects the composited backdrop below it (the default) |
-| **Parent group only** | Affects only content inside its parent group; offered only when its parent is a group |
-| **Clipping base** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
+| **Everything below** | Affects the composited backdrop below it (the default) |
+| **This group only** | Affects only content inside its parent group; offered only when its parent is a group |
+| **Clipped layer only** | Affects only the sibling clipping run anchored below it; offered only when a valid base exists |
 
 The same three are **Layer ▸ Adjustment Scope ▸ Backdrop / Parent Group / Clipping Base**, and
 the row context menu has the same **Adjustment Scope** submenu, with a ✓ on the current one. The unavailable ones carry a reason. In the row context menu it is
@@ -643,8 +643,21 @@ defaults** (disabled when already at defaults), **Hide/Show**, **Duplicate**, an
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
 hides or shows the whole stack at once.
 
-On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
-Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
+Click a card's name to fold it to its summary or open its controls. A layer opens on its newest
+style with the rest folded; a style you add opens and scrolls into view. Hide/Show and Delete stay on
+folded cards; the other actions sit under the open card's controls.
+
+An **Angle** row also has a dial: it points where the shadow falls, where a bevel's highlight sits, or
+towards Color 2 of a gradient. Drag it to turn, hold **Shift** for 15° steps, and press **Escape** to
+put the angle back.
+
+**Copy** in the section header copies every style on the layer. Select another layer and **Paste**
+appears there; it replaces that layer's styles as one undoable step.
+
+From the Layers panel, right-click a layer and open **Layer Styles** to **Add Soft Shadow**, **Add
+Stroke**, or **Hide Layer Styles**. Adding one opens its controls.
+
+On a coarse pointer, the style controls use 44 px targets inside the Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
 parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
@@ -665,14 +678,13 @@ Parameter ranges, exactly as shipped:
 
 ### Style presets
 
-Above the stack is a preset row with a search field ("Search style presets…"). The built-in presets
+Below the stack is a preset row with a search field ("Search style presets…"). The built-in presets
 are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, **Glow Pop**,
 **Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
 applies its whole style stack.
 
 **+ Save styles** opens *Save Layer Styles Preset* with a captured whole stack. Review its ordered
-parameters and enabled states, then Save. Changed source settings require **Refresh Capture**.
-Save keeps its result visible; **Show Saved FX** reveals the exact preset without applying it.
+parameters and enabled states, then Save. Changed source settings require **Refresh**. Save keeps its result visible; **Show in Presets** reveals the exact preset without applying it.
 Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the same pending save.
 Custom presets appear beside the built-ins with a `×` to delete them. Deletion reports unavailable
 or uncertain storage outcomes while leaving applied document settings intact.
@@ -898,20 +910,19 @@ active, the explanation refers to the combined criteria in general.
 
 While any filter is active, groups are force-expanded and drag-reordering is disabled. Clearing
 filters restores each group's stored expansion state and returns keyboard focus to **Filters**
-(or to **Find Layers** while the find tools are hidden). If an eye or Shift-click mask action removes
+(or to **Find layers** while the find tools are hidden). If an eye or Shift-click mask action removes
 the focused row from the filtered list, focus moves to the next surviving row, then the previous row,
-or **Filters** (**Find Layers**) if neither remains. This handoff
+or **Filters** (**Find layers**) if neither remains. This handoff
 keeps layer selection unchanged and yields when you move focus or start another action.
 
 ### Collecting search matches
 
-With any layer filter active, **Select Matches** replaces the selection with exact matches;
-**Add Matches** adds them to the existing selection. Contextual ancestors and descendants are
+With any layer filter active, **Select matches** replaces the selection with exact matches;
+**Add matches** adds them to the existing selection. Contextual ancestors and descendants are
 included only if they match too. An empty match set leaves the selection alone.
 
-**Review Selected Layers** appears when more than one layer is selected; once open, it stays until
-you collapse it. Collapsing it with one layer left selected removes the control and moves focus to
-**Find Layers** (or **Filters**). It lists every selected layer with its numbered group path, whether
+**Review selected layers** appears when more than one layer is selected; once open, it stays until
+you collapse it. Collapsing it with one layer left selected removes the control and moves focus to **Find layers** (or **Filters**). It lists every selected layer with its numbered group path, whether
 it is active and whether it sits outside the current filter. It says how many layers inside each
 selected group come along, and lets you deselect individual layers while keeping at least one
 selected. After Select Matches, Add Matches or a removal, edits go to layer pixels; changing the
@@ -962,7 +973,7 @@ The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
 adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
@@ -1057,7 +1068,7 @@ interchange paths with documented compatibility warnings, not a promise that eve
 plug-in round-trips. See `docs/CAPABILITY_MATRIX.md`.
 
 **A flattened snapshot is not an editable stack.** If an editable Library capture exceeds the
-storage budget, the app offers **Save Flattened Snapshot**. That snapshot is one rendered layer:
+storage budget, the app offers **Save Flattened**. That saved version is one rendered layer:
 original layers, masks, and effects are not independently editable in it.
 
 ## Keyboard reference

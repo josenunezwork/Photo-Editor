@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
-import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, useAskKeepStanding, type AskTurnGlyphKind } from './AskTurnGlyph';
+import { AskTurnGlyph, AskTurnMark, useAskKeepStanding, type AskTurnGlyphKind } from './AskTurnGlyph';
 import { rememberAskKeepReceipt } from './host/askDocumentConversations';
 import { askTurnFate, askTurnKey } from './askTurnFate';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
@@ -214,21 +214,7 @@ describe('AskTurnMark', () => {
   });
 });
 
-describe('AskEarlierDivider', () => {
-  it('is a named separator that fades in, and is simply there under reduced motion', () => {
-    reduce(false);
-    const animate = spy();
-    render(<AskEarlierDivider />);
-    expect(screen.getByRole('separator', { name: ASK_TURN_MARKS_COPY.earlier })).toBeTruthy();
-    expect((animate.mock.calls[0] as unknown as [unknown, KeyframeAnimationOptions])[1].duration).toBe(160);
-    cleanup();
-    reduce(true);
-    animate.mockClear();
-    render(<AskEarlierDivider />);
-    expect(screen.getByRole('separator', { name: ASK_TURN_MARKS_COPY.earlier })).toBeTruthy();
-    expect(animate).not.toHaveBeenCalled();
-  });
-
+describe('AskTurnGlyph for a plain reply', () => {
   it('marks a plain reply with the family dot, never a dash that reads as a minus sign before the words', () => {
     const { container } = render(<AskTurnGlyph kind="said" size={12} />);
     const dot = container.querySelector('circle')!;

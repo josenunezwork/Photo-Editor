@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -85,9 +85,22 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     if (typeof inputRef === 'function') inputRef(node);
     else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
   }, [inputRef]);
+  // A browser steps a focused number input under the wheel, so scrolling a panel changed the figure. React's own wheel
+  // listener is passive and cannot refuse that.
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return undefined;
+    const refuseWheelStep = (event: WheelEvent) => {
+      if (field.type === 'number' && field.ownerDocument.activeElement === field) event.preventDefault();
+    };
+    field.addEventListener('wheel', refuseWheelStep, { passive: false });
+    return () => { field.removeEventListener('wheel', refuseWheelStep); };
+  }, []);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
     'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100',
+    // Refused text keeps its colour (danger red is under the text contrast floor); the ring carries the state.
+    'aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
     variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
     'data-[scrubbing]:cursor-ew-resize data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',

@@ -1,3 +1,4 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { Suspense, useState } from 'react';
@@ -15,7 +16,7 @@ import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
@@ -199,7 +200,7 @@ export function StartSection({
           </>,
         }} />
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
-        <Suspense fallback={null}>
+        <Suspense fallback={<DialogWait name="Marketplace Batch" shape={{ widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 }} onClose={() => setMarketplaceOpen(false)} />}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
         </Suspense>
       </div>

@@ -12,66 +12,17 @@ import {
   type ShortcutContext,
   type ShortcutHint,
 } from './shortcutContexts';
+import { PASTE_OR_PLACE_SHORTCUT, PRIMARY_SHORTCUT_VALUES } from './shortcutAria';
 import { SHORTCUTS, TOOL_SHORTCUTS, shortcutDisplayLabel } from './shortcutLabels';
 
-// The keyboard-shortcuts sheet: its rows, its search, and the accessible spelling of a chord.
-// `keymap.ts` re-exports the public names.
+// The keyboard-shortcuts sheet: its rows and its search. The sheet loads when it is opened, so nothing the start-up
+// graph reaches (`keymap.ts` included) may import or re-export this file; a chord's accessible spelling is in
+// `shortcutAria.ts`.
 
 const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
-const PRIMARY_SHORTCUT_KEYS = [
-  'commandPalette',
-  'ask',
-  'preferences',
-  'newDocument',
-  'open',
-  'save',
-  'export',
-  'copyEditorHandoffPack',
-  'cut',
-  'copy',
-  'undo',
-  'redo',
-  'selectAll',
-  'selectNone',
-  'selectInvert',
-  'newLayer',
-  'duplicateLayer',
-  'groupLayer',
-  'ungroupLayer',
-  'moveLayerDown',
-  'moveLayerUp',
-  'moveLayerToBottom',
-  'moveLayerToTop',
-  'toggleClippingMask',
-  'mergeDown',
-  'imageSize',
-  'canvasSize',
-  'levels',
-  'curves',
-  'hueSaturation',
-  'colorBalance',
-  'invertColors',
-  'desaturate',
-  'repeatLastFilter',
-  'fit',
-  'actualSize',
-  'zoomIn',
-  'zoomOut',
-  'showRulers',
-  'showGuides',
-  'showPixelGrid',
-] as const satisfies ReadonlyArray<keyof typeof SHORTCUTS>;
-
-const PASTE_OR_PLACE_SHORTCUT = displayShortcut('Cmd+V');
 const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
 const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
-
-const PRIMARY_SHORTCUT_VALUES = new Set<string>([
-  ...PRIMARY_SHORTCUT_KEYS.map((key) => SHORTCUTS[key]),
-  TOOL_SHORTCUTS.transform,
-  PASTE_OR_PLACE_SHORTCUT,
-]);
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_VALUES,
@@ -103,12 +54,6 @@ export interface ShortcutSearchEmptyState {
   title: string;
 }
 
-const ARIA_KEY_MODIFIERS: Record<string, string> = {
-  Cmd: 'Meta',
-  Ctrl: 'Control',
-  Option: 'Alt',
-};
-
 export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     title: 'General',
@@ -123,6 +68,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
+      { action: 'Go to the notification on screen, and back', shortcut: 'F8' },
     ],
   },
   {
@@ -291,9 +237,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
-      { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
-      { action: 'Hold to peek before effects; on a mask, show or hide its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
-      { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+      { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
+      { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },
@@ -557,35 +503,6 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
     body: 'No shortcuts match “' + trimmed + '”.',
     title: 'No matching shortcuts',
   };
-}
-
-export function ariaKeyShortcut(shortcut: string): string {
-  const primaryShortcut = shortcut.includes('Cmd') || PRIMARY_SHORTCUT_VALUES.has(shortcut);
-
-  if (primaryShortcut) {
-    const metaChord = normalizeAriaKeyShortcut(shortcut, 'Meta');
-    const controlChord = normalizeAriaKeyShortcut(shortcut, 'Control');
-    return metaChord + ' ' + controlChord;
-  }
-
-  return normalizeAriaKeyShortcut(shortcut);
-}
-
-function normalizeAriaKeyShortcut(shortcut: string, primaryModifier?: 'Control' | 'Meta'): string {
-  return shortcut
-    .split('+')
-    .map((part) => {
-      if (primaryModifier && (part === 'Cmd' || part === 'Ctrl')) {
-        return primaryModifier;
-      }
-
-      return ARIA_KEY_MODIFIERS[part] ?? part;
-    })
-    .join('+');
-}
-
-export function shortcutAccessibleLabel(label: string, shortcut: string): string {
-  return label + ' tool, shortcut ' + shortcut;
 }
 
 function shortcutRowMatches(

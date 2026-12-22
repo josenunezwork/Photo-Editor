@@ -2,16 +2,12 @@ import { useId, useRef, type RefObject } from 'react';
 import { Pencil } from 'lucide-react';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
+import { TextField } from '@/ui/primitives/TextField';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, type DialogTone } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { PROJECT_RENAME_COPY as COPY } from './projectRenameCopy';
 import type { ProjectRenameWorkflow } from './useProjectRenameWorkflow';
-
-const TEXT_FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
 const RECOVERY_BUTTON_CLASS =
   'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center rounded border-0 bg-button-fill px-3 '
@@ -225,34 +221,31 @@ export function ProjectRenameDialog({ workflow }: { workflow: ProjectRenameWorkf
           if (!composing.current) workflow.submit();
         }}
       >
-        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
-          <label className="text-[12px] text-secondary" htmlFor="project-panel-rename-name">{COPY.name}</label>
-          <input
-            aria-describedby={editable ? undefined : 'project-panel-rename-outcome'}
-            className={TEXT_FIELD_CLASS}
-            data-project-rename-name="true"
-            id="project-panel-rename-name"
-            onChange={event => workflow.changeName(shown.projectId, shown.name, event.currentTarget.value)}
-            onCompositionEnd={event => {
-              composing.current = false;
-              event.currentTarget.removeAttribute(DRAFT_ACTIVE_ATTRIBUTE);
-            }}
-            onCompositionStart={event => {
-              composing.current = true;
-              // Dialog reads this marker before the input's Escape handlers run.
-              event.currentTarget.setAttribute(DRAFT_ACTIVE_ATTRIBUTE, 'true');
-            }}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
-                if (event.key === 'Enter') event.preventDefault();
-                if (event.key === 'Escape') event.stopPropagation();
-              }
-            }}
-            readOnly={workflow.readOnly}
-            ref={input}
-            value={shown.name}
-          />
-        </div>
+        <TextField
+          aria-describedby={editable ? undefined : 'project-panel-rename-outcome'}
+          data-project-rename-name="true"
+          id="project-panel-rename-name"
+          inputRef={input}
+          label={COPY.name}
+          onChange={event => workflow.changeName(shown.projectId, shown.name, event.currentTarget.value)}
+          onCompositionEnd={event => {
+            composing.current = false;
+            event.currentTarget.removeAttribute(DRAFT_ACTIVE_ATTRIBUTE);
+          }}
+          onCompositionStart={event => {
+            composing.current = true;
+            // Dialog reads this marker before the input's Escape handlers run.
+            event.currentTarget.setAttribute(DRAFT_ACTIVE_ATTRIBUTE, 'true');
+          }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
+              if (event.key === 'Enter') event.preventDefault();
+              if (event.key === 'Escape') event.stopPropagation();
+            }
+          }}
+          readOnly={workflow.readOnly}
+          value={shown.name}
+        />
         <ProjectRenameOutcome id="project-panel-rename-outcome" returnFocusRef={input} workflow={workflow} />
       </form>
     </Dialog>

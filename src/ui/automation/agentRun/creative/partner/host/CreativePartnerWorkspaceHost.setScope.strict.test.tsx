@@ -3,7 +3,7 @@
 // controller, group run and review. States are reached through the moves the app makes (`askApp`), never by writing
 // Ask's scope, hub Ask or the hub's project into a store; the source check at the end holds that.
 import { readFileSync } from 'node:fs';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -697,4 +697,28 @@ it('reaches every state through the app\'s own moves: no store write of Ask\'s s
     const source = readFileSync(file, 'utf8');
     expect(source.match(/setState\([^;]*?\b(?:projectScopeId|hubAskProjectId|hubProjectId)\b/g) ?? [], file).toEqual([]);
   }
+});
+
+describe('asking for a change on many photos beside the project page', () => {
+  it('names the photos above the box, tries one, then does the other four in one press, as one turn', { timeout: 60_000 }, async () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    const scopeLine = await screen.findByRole('button', { name: /^All 5 photos\./u }, { timeout: 10_000 });
+    expect(scopeLine.textContent).toBe('All 5 photos');
+    const sentBefore = effects.clients;
+    const box = await screen.findByRole('textbox');
+    fireEvent.change(box, { target: { value: 'make it brighter' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try One First' }, { timeout: 10_000 }));
+    const rest = await screen.findByRole('button', { name: 'Do the Other 4' }, { timeout: 10_000 });
+    await waitFor(() => expect((rest as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
+    expect(askSetReview()!.textContent).toContain('Jar 1');
+    expect(askSetReview()!.textContent).not.toContain('Jar 2');
+    await userEvent.click(rest);
+    await waitFor(() => expect(askSetReview()!.textContent).toContain(`${REFS.length} drafts`), { timeout: 10_000 });
+    expect(screen.queryByRole('button', { name: 'Do the Other 4' })).toBeNull();
+    expect(screen.getAllByText('make it brighter')).toHaveLength(1);
+    expect(effects.clients).toBe(sentBefore);
+  });
 });

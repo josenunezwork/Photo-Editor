@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
@@ -479,80 +477,4 @@ export function cropCursorClass(target: RectDragKind | null): string | null {
     default:
       return null;
   }
-}
-
-export function CropGeometryInput({
-  accessibleLabel,
-  invalidReasonId,
-  label,
-  max,
-  min = 0,
-  onClamp,
-  onRefuse,
-  onValue,
-  value,
-}: {
-  accessibleLabel: string;
-  /** Set while the typed number is refused: the id of the line that says why. */
-  invalidReasonId?: string;
-  label: string;
-  max: number;
-  /** The smallest number the box can hold: 0 for a position, 1 for a side. */
-  min?: number;
-  /** A typed number above `max`: the canvas keeps `kept`, so the strip can say why. */
-  onClamp?: (typed: number, kept: number) => void;
-  /**
-   * A typed number below `min` (a negative width). The box is left alone and the
-   * field keeps the text: forwarding it would redraw the field as the clamped
-   * number mid-typing, so "-10" collapsed the crop to 1 px and then read "10".
-   */
-  onRefuse?: (typed: number) => void;
-  onValue: (value: number) => void;
-  value: number;
-}) {
-  const [unfinishedText, setUnfinishedText] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  // A box drag or handle move replaces the value from outside: an unfocused
-  // draft no longer describes the crop, so the field shows the box again.
-  const [shownValue, setShownValue] = useState(value);
-  if (value !== shownValue) {
-    setShownValue(value);
-    if (!focused && unfinishedText !== null) setUnfinishedText(null);
-  }
-
-  return (
-    <label className="flex items-center gap-1 text-[11px] text-secondary">
-      <span>{label}</span>
-      <input
-        aria-describedby={invalidReasonId}
-        aria-invalid={invalidReasonId ? true : undefined}
-        aria-label={accessibleLabel}
-        className="focus-ring numeric h-7 w-14 rounded bg-control-fill px-1.5 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger"
-        max={max}
-        min={min}
-        onBlur={() => {
-          setFocused(false);
-          setUnfinishedText(null);
-        }}
-        onChange={(event) => {
-          const nextValue = event.currentTarget.valueAsNumber;
-
-          if (Number.isFinite(nextValue) && nextValue < min) {
-            setUnfinishedText(event.currentTarget.value);
-            onRefuse?.(nextValue);
-          } else if (Number.isFinite(nextValue)) {
-            setUnfinishedText(null);
-            if (nextValue > max) onClamp?.(nextValue, max);
-            onValue(nextValue);
-          } else {
-            setUnfinishedText(event.currentTarget.value);
-          }
-        }}
-        onFocus={() => setFocused(true)}
-        step={1}
-        type="number"
-        value={unfinishedText ?? value}
-      />
-    </label>
-  );
 }

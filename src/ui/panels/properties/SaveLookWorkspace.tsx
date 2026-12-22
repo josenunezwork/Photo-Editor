@@ -5,11 +5,10 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { SaveLookReview } from './useSaveLookWorkflow';
 import { LOOK_EXCLUSION_COPY, LOOK_WRITE_REASON_COPY, SAVE_LOOK_COPY, lookCapturePosition, lookCaptureState, lookChosenCount, savedLookText } from './saveLookCopy';
 
-const NAME_FIELD_CLASS = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:hover:bg-control-fill';
 const EFFECTS_LABEL = 'Effects';
 
 interface SaveLookWorkspaceProps {
@@ -56,7 +55,7 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
       <p className="text-[12px] leading-5 text-secondary">{SAVE_LOOK_COPY.description}</p>
       <label className="grid gap-1.5">
         <span className={DIALOG_SECTION_LABEL_CLASS}>{SAVE_LOOK_COPY.name}</span>
-        <input ref={nameRef} className={NAME_FIELD_CLASS}
+        <input ref={nameRef} className={TEXT_FIELD_CLASS.dialog}
           onCompositionStart={event => { if (nameRef.current === event.currentTarget) composition.current.active = true; }}
           onCompositionEnd={event => { if (nameRef.current === event.currentTarget) composition.current.active = false; }}
           value={review.name} onChange={event => onNameChange(event.currentTarget.value)} readOnly={Boolean(review.candidate) || writing} />

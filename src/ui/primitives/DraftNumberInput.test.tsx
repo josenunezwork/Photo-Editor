@@ -374,3 +374,48 @@ describe('DraftNumberInput label scrub', () => {
     expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
   });
 });
+
+describe('one behaviour for every number field', () => {
+  function Host({ start = 2.5, onCommit = () => {} }: { start?: number; onCommit?: (value: number) => void }) {
+    const [value, setValue] = useState(start);
+    return <DraftNumberInput label="Width" max={100} min={0} onCommit={(next) => { onCommit(next); setValue(next); }} step={1} value={value} />;
+  }
+
+  it('steps by one from the figure shown on a plain arrow, not onto the grid from the minimum', () => {
+    const onCommit = vi.fn();
+    render(<Host onCommit={onCommit} />);
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Width' });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field.value).toBe('3.5');
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.blur(field);
+    expect(onCommit.mock.calls).toEqual([[3.5]]);
+  });
+
+  it('holds no draft for an arrow at the bound', () => {
+    render(<Host start={100} />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field.hasAttribute('data-draft-active')).toBe(false);
+  });
+
+  it('describes the field with why its number changed, until the next number', () => {
+    render(<Host />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    const reason = () => document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent ?? null;
+    fireEvent.change(field, { target: { value: '900' } });
+    fireEvent.blur(field);
+    expect(reason()).toBe('You typed 900. The maximum is 100.');
+    fireEvent.change(field, { target: { value: '40' } });
+    fireEvent.blur(field);
+    expect(reason()).toBeNull();
+  });
+
+  it('a wheel over the focused field scrolls nothing into the number', () => {
+    render(<Host />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(true);
+    field.focus();
+    expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(false);
+  });
+});
