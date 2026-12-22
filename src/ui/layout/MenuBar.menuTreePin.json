@@ -703,33 +703,45 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -746,6 +758,14 @@
             "disabledReason": "Open or create a document first",
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -914,6 +934,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -1211,6 +1243,22 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3626,33 +3674,45 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3669,6 +3729,14 @@
             "disabledReason": "Open or create a document first",
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3849,6 +3917,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -4142,6 +4222,22 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6559,28 +6655,39 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": false
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": false
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": false,
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": false,
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": false,
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": false,
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": false,
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": false,
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6596,6 +6703,13 @@
             "disabled": false,
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": false,
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6775,6 +6889,14 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -7056,6 +7178,22 @@
             "disabled": true,
             "disabledReason": "Select a layer first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Show at least two layers first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"

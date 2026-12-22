@@ -873,6 +873,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/textUniformScale.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/rectCorners.ts' },
+  // Subscribes to the document tabs store; a shared shell chunk would import that store back from editor-core.
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/twoUpStore.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
