@@ -338,16 +338,14 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   const timingChoices: readonly DialogChoice<SchedulePreset>[] = useMemo(() => [
     {
       value: 'tonight',
-      label: COPY.presetTonight,
-      hint: tonightPreset.isNextDay
-        ? COPY.presetNextHint(formatShortTime(tonightPreset.at))
-        : formatShortTime(tonightPreset.at),
+      label: tonightPreset.isNextDay ? COPY.presetTomorrowNight : COPY.presetTonight,
+      hint: formatShortTime(tonightPreset.at),
       icon: Moon,
     },
     {
       value: 'tomorrow',
       label: COPY.presetTomorrow,
-      hint: COPY.presetTomorrowHint(formatShortTime(tomorrowPreset.at)),
+      hint: formatShortTime(tomorrowPreset.at),
       icon: Sunrise,
     },
     {

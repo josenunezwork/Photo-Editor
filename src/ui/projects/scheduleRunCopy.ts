@@ -20,11 +20,12 @@ export const SCHEDULE_RUN_COPY = {
   whenHeading: 'When to run',
   when: 'Start at',
   presetTonight: 'Tonight',
+  /** The first card's label close to midnight, when its time falls on the next day. */
+  presetTomorrowNight: 'Tomorrow Night',
+  /** The time under it says morning; "Tomorrow Morning" would be cut off in a card this narrow. */
   presetTomorrow: 'Tomorrow',
-  presetCustom: 'Custom…',
-  presetTomorrowHint: (time: string) => `Morning · ${time}`,
-  presetNextHint: (time: string) => `Next · ${time}`,
-  presetCustomHint: 'Pick date & time',
+  presetCustom: 'Another Time',
+  presetCustomHint: 'Pick a day and time',
   chooseLook: 'Choose a saved Look first.',
   timeInvalid: 'Choose a day and time.',
   timePast: 'Choose a time that has not passed.',

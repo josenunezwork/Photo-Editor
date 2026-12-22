@@ -282,11 +282,11 @@ describe('ScheduleRunDialog', () => {
     expect(fake.scheduler.cancel).toHaveBeenCalledWith('r-orphan');
   });
 
-  it('schedules using the Tomorrow quick choice card and hides the custom input until Custom… is picked', async () => {
+  it('schedules using the Tomorrow quick choice card and hides the custom input until Another Time is picked', async () => {
     await tickSchedule();
     await openDialog();
     expect(screen.queryByLabelText(COPY.when)).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: new RegExp(COPY.presetTomorrow, 'u') }));
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${COPY.presetTomorrow}(?! Night)`, 'u') }));
     fireEvent.click(screen.getByRole('button', { name: COPY.schedule }));
     expect(fake.scheduler.schedule).toHaveBeenCalledTimes(1);
     const call = fake.scheduler.schedule.mock.calls[0]?.[0];
@@ -295,6 +295,22 @@ describe('ScheduleRunDialog', () => {
     const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
+  });
+
+  it.each([
+    [21, 0, 'Tonight', 22],
+    [23, 45, 'Tomorrow Night', 22],
+  ])('at %i:%i the evening card reads "%s" with the time alone', async (hour, minute, label, at) => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, hour, minute).getTime());
+    try {
+      await openDialog();
+      const time = (h: number) => new Date(2026, 11, 15, h).toLocaleTimeString(undefined, { timeStyle: 'short' });
+      expect(screen.getAllByRole('radio').map(card => card.textContent)).toEqual([
+        `${label}${time(at)}`, `Tomorrow${time(8)}`, 'Another TimePick a day and time',
+      ]);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
   });
 
   it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {
