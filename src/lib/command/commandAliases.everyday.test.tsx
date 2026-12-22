@@ -35,7 +35,7 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BA
 
 /** MenuBar adds these to the palette only; Ask never receives them. */
 const PALETTE_ONLY: readonly PaletteCommand[] = [{
-  id: 'human:inspector:looks', title: 'Browse Effect Presets', group: 'Effect Presets',
+  id: 'human:inspector:looks', title: 'Browse Looks', group: 'Looks',
   keywords: 'looks presets styles filter gallery preview audition', enabled: true, run: () => {},
 }, {
   id: 'editor.file.revert-to-saved', title: 'Revert to Saved', group: 'File',
@@ -164,7 +164,7 @@ const EVERYDAY: ReadonlyArray<readonly [title: string, queries: string]> = [
   ['Flatten Image', 'flatten | flatten layers'],
   ['Add Mask', 'mask | layer mask'],
   ['Add Contact Shadow', 'drop shadow | add drop shadow'],
-  ['Browse Effect Presets', 'looks | filters | effects | presets'],
+  ['Browse Looks', 'looks | filters | effects | presets | effect presets | browse effect presets'],
   ['Prepare Image Sizes', 'instagram | social media'],
   ['Make Marketplace-Ready Images', 'amazon'],
   ['Project Hub', 'home | projects | my projects | open project'],
