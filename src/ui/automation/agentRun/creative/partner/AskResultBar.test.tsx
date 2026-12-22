@@ -279,3 +279,25 @@ describe('the bar\'s rows follow its controls', () => {
   });
 });
 
+
+describe('the newest part × hands focus to the request box', () => {
+  it('withdraws once and moves focus to the request box; a refused × does neither', () => {
+    const box = document.createElement('textarea');
+    box.setAttribute('data-ask-composer', 'true');
+    document.body.append(box);
+    const onRemove = vi.fn();
+    const parts = [{ key: 'a', name: 'Warmer' }, { key: 'b', name: 'Blurred background', onRemove }];
+    const rendered = render(<AskResultBar {...engineProps({ parts })} />);
+    const remove = () => rendered.container.querySelector<HTMLButtonElement>('[data-ask-result-part-remove="b"]')!;
+    remove().focus();
+    fireEvent.click(remove());
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(box);
+
+    rendered.rerender(<AskResultBar {...engineProps({ parts, discard: { onDiscard: vi.fn(), disabled: true } })} />);
+    remove().focus();
+    fireEvent.click(remove());
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(remove());
+  });
+});
