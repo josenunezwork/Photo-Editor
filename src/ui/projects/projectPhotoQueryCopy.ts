@@ -35,7 +35,6 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   exportShown: 'Export shown', exportPicks: 'Export picks',
   /** The filtered-grid buttons open the export dialog, so they carry the ellipsis; the plain forms stay as that dialog's scope line. */
   exportShownButton: 'Export Shown…', exportPicksButton: 'Export Picks…',
-  exportShownTooltip: (count: number, photosOnly = false) => `Export the ${countNoun(count, photosOnly ? 'photo' : 'document')} shown`,
 } as const;
 
 /** Under an empty result whose other filters hide photos the name search found. */

@@ -71,8 +71,13 @@ export function InstallActions({ actions }: { actions: CanvasActions }) {
 }
 
 export function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false, focusAfterCreation = false) {
+  return render(detailTree(shown, actions, strict, focusAfterCreation));
+}
+
+/** The page as `renderDetail` mounts it, for a `rerender` with a changed project. */
+export function detailTree(shown: LibraryProject, actions?: CanvasActions, strict = false, focusAfterCreation = false) {
   const Mode = strict ? StrictMode : Fragment;
-  return render(
+  return (
     <Mode><CanvasActionsProvider>
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
@@ -80,7 +85,7 @@ export function renderDetail(shown: LibraryProject, actions?: CanvasActions, str
           <ProjectDetail focusAfterCreation={focusAfterCreation} onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
         </TooltipProvider>
       </HostedAccessGate>
-    </CanvasActionsProvider></Mode>,
+    </CanvasActionsProvider></Mode>
   );
 }
 
