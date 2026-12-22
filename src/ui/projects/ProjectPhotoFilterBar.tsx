@@ -187,8 +187,6 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={lookStateOptions}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
           <button aria-controls={advancedId} aria-expanded={advanced} className={PROJECT_TOOLBAR_GHOST}
             onClick={() => setAdvanced(!advanced)} type="button">
             {COPY.moreFilters}
