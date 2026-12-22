@@ -1547,6 +1547,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const stepTileRef = useRef<((step: 1 | -1, target: Element) => boolean) | null>(null);
   const savedResultsScrollTop = useRef(0);
+  const toolbarFocused = useRef(false);
   // Stable tile-card dispatchers keep memo(SetTileCard) effective even when callers recreate callbacks on progress ticks.
   const tileHandlersRef = useRef({
     onToggleChecked,
@@ -1642,6 +1643,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     }
     wasInspectionOpenRef.current = inspectionOpen;
   }, [inspectionOpen, shown]);
+
+  // Keep, Stop and Done share one seat, so pressing one removes it and drops focus to <body>, where the review's keys
+  // do not reach. The review itself takes focus, never the button that replaced it: a second press must not run Stop.
+  useLayoutEffect(() => {
+    if (!toolbarFocused.current || !shown || inspectionOpen) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    toolbarFocused.current = false;
+    surfaceRef.current?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (checkEngine) void generalImageConnection.discover();
@@ -1825,7 +1836,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ? <p data-ask-set-flatten-note="true" className="text-[11px] leading-4 text-secondary">{ASK_SET_COPY.renderedHeaderNote}</p> : null}
         </div>
 
-        <div data-ask-set-toolbar="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+        <div data-ask-set-toolbar="true"
+          onFocus={() => { toolbarFocused.current = true; }}
+          onBlur={event => {
+            // A button removed or greyed while focused leaves focus on <body>; only a real move away clears the memory.
+            const left = event.target;
+            queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled')) toolbarFocused.current = false; });
+          }}
+          className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
           {!inline && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
             {(['results', 'compare'] as const).map(option => (
               <button
@@ -1939,16 +1957,21 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           ) : (
             <AskTip content={ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}>
-              <button
-                type="button"
-                data-ask-set-keep-all="true"
-                aria-keyshortcuts={ASK_ARIA_KEYS.keep}
-                disabled={keepAllCount === 0}
-                onClick={onKeepAll}
-                className={ASK_PRIMARY_CLASS}
-              >
-                {COPY.keepAll(keepAllCount)}
-              </button>
+              {/* The span carries the tip: a disabled button gets no pointer events, so its reason never showed. */}
+              <span className="inline-flex">
+                <button
+                  type="button"
+                  data-ask-set-keep-all="true"
+                  aria-keyshortcuts={ASK_ARIA_KEYS.keep}
+                  aria-describedby={`${headingId}-keep-meaning`}
+                  disabled={keepAllCount === 0}
+                  onClick={onKeepAll}
+                  className={`${ASK_PRIMARY_CLASS} disabled:pointer-events-none`}
+                >
+                  {COPY.keepAll(keepAllCount)}
+                </button>
+                <span id={`${headingId}-keep-meaning`} hidden>{ASK_SET_GRID_COPY.keepAllMeaning(keepAllCount)}</span>
+              </span>
             </AskTip>
           )}
 
