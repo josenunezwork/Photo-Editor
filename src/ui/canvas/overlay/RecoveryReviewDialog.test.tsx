@@ -34,6 +34,15 @@ function renderReview(rows: RecoveryReviewRow[], overrides: Partial<Parameters<t
 }
 
 describe('RecoveryReviewDialog', () => {
+  it('sets the delete action alone on the far left and keeps Not Now first in tab order', () => {
+    const { footerButtons } = renderReview([row('only')]);
+    const [notNow, del, restore] = footerButtons();
+    expect(del!.className).toContain('mr-auto');
+    expect(del!.className).toContain('order-first');
+    expect(notNow!.className).not.toContain('mr-auto');
+    expect(restore!.className).not.toContain('mr-auto');
+  });
+
   it('offers one checkpoint without selection controls and acts on it as the whole offer', () => {
     const { dialog, handlers, footerButtons } = renderReview([row('only')]);
     expect(footerButtons().map((button) => button.textContent)).toEqual([copy.notNow, deleteCopy.openAll, 'Restore 1 Recovery Copy']);
