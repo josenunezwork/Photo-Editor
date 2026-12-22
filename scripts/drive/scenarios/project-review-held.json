@@ -2,7 +2,7 @@
   "$schema": "drive-scenario-v1",
   "name": "project-review-held",
   "description": "Sample products with the suggested look applied through Use This Look on All, then Review with its ready and held tiles. Uses the on-device look model (downloaded once on a fresh profile).",
-  "allowNetwork": "models",
+  "allowHosts": ["huggingface.co", "us.aws.cdn.hf.co"],
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },

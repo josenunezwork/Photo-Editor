@@ -2,7 +2,7 @@
   "$schema": "drive-scenario-v1",
   "name": "project-grid",
   "description": "The built-in Sample products project open on its photo grid, every thumbnail painted and settled.",
-  "allowNetwork": "models",
+  "allowHosts": ["huggingface.co", "us.aws.cdn.hf.co"],
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },
