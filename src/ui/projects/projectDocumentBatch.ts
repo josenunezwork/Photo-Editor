@@ -69,6 +69,12 @@ export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatc
     && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
 }
 
+/** Ratings, flags or product details that all landed or had nothing to change: one line says it, with nothing to retry. */
+export function isCleanMarkResult({ operation, outcomes }: Pick<ProjectDocumentBatchResult, 'operation' | 'outcomes'>): boolean {
+  return (operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product') && outcomes.length > 0
+    && outcomes.every(({ status }) => status === 'changed' || status === 'no-op' || status === 'absent');
+}
+
 export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {
   return documents.map(({ id, title, source }) => ({ id, title, sourceKind: source.kind }));
 }

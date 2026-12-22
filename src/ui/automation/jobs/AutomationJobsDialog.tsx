@@ -1571,7 +1571,7 @@ function CompactJobRowMore({ moreDetailsProps }: {
     <details
       className="group/quiet flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
       data-automation-job-more
-      data-automation-job-more-inline
+      data-details-inline
     >
       <QuietSummary>{ACTIVITY_COPY.more}</QuietSummary>
       <JobRowMoreDetails {...moreDetailsProps} />

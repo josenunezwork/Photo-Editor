@@ -137,6 +137,7 @@ describe('one undo order in the project grid', () => {
     await press('a', 'x');
     await reaches(id, [[null, 'reject'], [null, 'pick']]);
     await waitFor(() => expect(screen.queryByRole('button', { name: SELECTION.undoMarks })).toBeNull());
+    expect(screen.queryByRole('region', { name: SELECTION.results })).toBeNull();
 
     await undoKey();
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
