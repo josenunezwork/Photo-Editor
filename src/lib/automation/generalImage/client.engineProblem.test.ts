@@ -41,6 +41,12 @@ describe('the engine’s problem reaches the page as a closed value', () => {
     expect(error).toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-auth', problem: { kind: 'cli-signed-out', tool: 'claude-cli' } });
   });
 
+  it('with a planner that stopped being available during a request: the problem comes with it', async () => {
+    const body = { code: 'model-provider-unavailable' };
+    expect(await refuse('cli-updated;tool=agy-cli;checked', body)).toMatchObject({ reason: 'model-provider-unavailable', problem: { kind: 'cli-updated', tool: 'agy-cli', checked: true } });
+    expect(await refuse(null, body)).toMatchObject({ reason: 'model-provider-unavailable', problem: null });
+  });
+
   it('a refusal without it, or with anything but the closed form, reads exactly as before', async () => {
     expect(await refuse(null)).toMatchObject({ refusalCause: 'provider-auth', problem: null });
     expect(await refuse('key-refused;key=sk-0000')).toMatchObject({ refusalCause: 'provider-auth', problem: null });
