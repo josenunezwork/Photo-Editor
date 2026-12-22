@@ -486,9 +486,12 @@ export function CatalogueInlineNotice({
   noticeKey = 0,
   onDone,
   srOnly = false,
+  wide = false,
 }: Readonly<{
   notice?: string | null;
   noticeKey?: number;
+  /** A bar with a short line of its own, which can give a whole sentence its room. */
+  wide?: boolean;
   onDone?: () => void;
   /** Screen-reader-only fallback when the status band itself is unmounted (e.g. Look proposal showing). */
   srOnly?: boolean;
@@ -535,7 +538,7 @@ export function CatalogueInlineNotice({
     <span
       aria-atomic="true"
       aria-live="polite"
-      className={`min-w-0 max-w-[45%] shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-in motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
+      className={`min-w-0 ${wide ? 'max-w-[75%]' : 'max-w-[45%]'} shrink truncate text-right text-[12px] text-secondary transition-opacity duration-[var(--motion-fast)] ease-in motion-reduce:transition-none ${current === 'fading' ? 'opacity-0' : 'opacity-100'}`}
       data-catalogue-band-notice={current}
       title={notice}
     >

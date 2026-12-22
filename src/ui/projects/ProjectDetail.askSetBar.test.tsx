@@ -200,4 +200,17 @@ describe('Project page: Ask drafts on the grid', () => {
     fireEvent.doubleClick(document.querySelector<HTMLElement>('[data-project-photo-target]')!);
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   });
+
+  it('Undo on the page after a Keep points at the way to undo it, and undoes nothing itself', async () => {
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([]);
+    act(() => publishAskSetGrid({ ...publication, tiles: publication.tiles.map(entry => ({ ...entry, status: 'kept', canUndo: true }) as AskSetTileView) }));
+    const bar = () => document.querySelector('[data-ask-set-grid-bar]')?.textContent ?? '';
+    await waitFor(() => expect(bar()).toContain('kept'));
+    expect(bar()).not.toContain('Name which photo number to undo');
+    fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(bar()).toContain('Name which photo number to undo (#1–#3), for example “undo #3”.'));
+    expect(calls).toEqual([]);
+  });
 });

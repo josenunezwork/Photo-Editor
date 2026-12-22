@@ -621,7 +621,7 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
     <ProgressStatus className="min-w-0 flex-1 truncate" title={line} text={line}
       phase={set.preparing ? 'preparing' : keeping ? 'keeping' : null}
       done={set.preparing ? set.preparedCount : set.keepProgress?.done} total={set.preparing ? set.tiles.length : set.keepProgress?.total} />
-    <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
+    <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} wide />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
       {set.preparing || keeping ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
@@ -1190,6 +1190,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
     families: familyUndoPort,
+    // A Keep has its own Undo, never the page's: with nothing else to take back, say where it is.
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length) : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
     reserveWork: selection.reserveWork,

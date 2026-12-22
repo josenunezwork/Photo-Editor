@@ -314,8 +314,7 @@ export const ASK_SET_REVIEW_COPY = {
   replyNoneBlurry: (total: number) =>
     `None of the ${countNoun(total, 'photo')} look blurry on this device. Name a photo number (#1–#${total}) to skip one.`,
   replyNoneUncertain: 'Every cutout matte in this set passed edge checks.',
-  replyNoPriorFocus: (total: number) =>
-    `Name which photo number to undo (#1–#${total}), for example “undo #3”.`,
+  replyNoPriorFocus: ASK_SET_GRID_COPY.undoByNumber,
   replyOutOfRange: (requested: number, total: number) =>
     `Photo #${requested} is not in this review (#1–#${total}).`,
   /**
