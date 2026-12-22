@@ -303,7 +303,7 @@ point, returning the capped page and the uncapped match total from one scan; `se
 it, so the twenty-result cap is applied in exactly one place and the announced total can never be measured
 against a different scan than the rendered rows. `src/lib/project/projectArchive.ts` (pillar 5)
 is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (metadata including
-`rating`/`flag`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
+`rating`/`flag`, and the optional parts named in `projectArchiveDetails.ts`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
 document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
 placeholder docs are excluded (placeholders reported in `manifest.excluded`), and import routes through
 `openFileByMode` (dispatched before `.gimpshop` so its sniff can't be shadowed) to mint a fresh Local project

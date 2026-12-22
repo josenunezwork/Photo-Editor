@@ -996,15 +996,38 @@ titles for `Needs check`, then open **Cull** to review the filtered photos with 
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
 
 **Project options ▸ Back Up Project…** in the detail header writes a single portable `.gimpshoproj` file you
-can move between devices or browsers with no account and no cloud. It contains:
+can move between devices or browsers with no account and no cloud. It first opens a dialog that lists what the
+file holds and what it leaves out; press **Back Up** to make it. The dialog shows how many photos are done, and
+**Stop** ends the work without saving anything. The file contains:
 
 - the project's metadata — name, notes, color tag, timestamps;
 - per-document metadata **including each document's rating and flag**;
+- each photo's **product group** and its details from a product list (SKU, web handle, title, image position);
+- **products** with their codes, notes and shots;
+- the **Instructions for Ask** and **Saved Decisions**;
+- the settings of **saved looks**, as the same text a look file holds: no sample photos, photo names or proof;
+- how the photo grid is shown: sort order, photo size, square photos and Group by Product;
 - a full-fidelity `.gimpshop` archive for each readable snapshot document;
-- the original bytes for each readable File-backed document.
+- the original bytes for each readable File-backed document, with the camera and location details inside them.
+
+Anyone who opens the file can read all of it.
 
 Deliberately excluded: per-document **version history** (history-class data that stays
-local), device-local analytics such as stored bytes and open counts, the Instructions for Ask and Saved Decisions, and documents whose bytes are not on this device.
+local); Ask conversations, drafts and past runs; accounts, keys, spending and answers about sending photos; links to
+files and folders on this device, watched folders and schedules; export history, export presets and brand kits; photos
+left out of looks and remembered choices; looks with steps the engine wrote, and details only a newer version of the
+app knows (the result says so); the date a photo saved in the project was taken; device-local analytics such as stored bytes and open
+counts; and documents whose bytes are not on this device.
+
+### Move a project to another Mac
+
+1. On this Mac, choose **Project options ▸ Back Up Project…** and press **Back Up**.
+2. Copy the `.gimpshoproj` file to the other Mac, for example with AirDrop or a USB drive.
+3. On the other Mac, choose **File > Open…** and pick the file. It opens as a new project; nothing already there changes.
+4. To use one of its looks, open **Looks**. Under **From your project backup**, pick the look and try it on three
+   photos. A look cannot run on the other Mac until it has passed there.
+
+The project stays on the first Mac too. The two copies are separate: later changes to one do not reach the other.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
@@ -1038,15 +1061,23 @@ document that would breach a limit fails the export rather than being silently o
 **To import**, open or drag-and-drop a `.gimpshoproj` file the same way you open an image.
 It is brought in as a **fresh Local project** — never a document tab — with fresh ids for
 the project and every document, so re-importing is safe. If the name already exists it is
-de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project.
+de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project. A **Restoring Project** dialog
+counts the photos; **Hide** closes it and the restore goes on.
 
 The result is reported honestly:
 
-- **Import Complete** (or **Import Completed With Skips**) lists what was added and what was
-  skipped, with **Open Local Project** to dismiss.
+- **Import Complete** (or **Import Completed With Skips**) says how many photos came back and lists what was
+  skipped, with **Open Local Project** to dismiss. **Also restored** names the product groups, instructions, decisions
+  and looks that came back, and **Not restored** says what could not be read or saved. A damaged part is left out by
+  itself; the rest still comes back.
 - **Import Added No Documents** appears when nothing could be materialized. The empty Local
   project is preserved so you can inspect its metadata or recover the sources; you can
   **Open Empty Project** or **Delete Empty Project** (which asks to confirm).
+
+A backup made by an older version still opens, and the result says that it never held product groups, instructions,
+decisions or looks. An older version also opens a newer backup, without those parts.
+
+If the file came from someone else, read its Instructions for Ask before you use Ask in the restored project.
 
 A `.gimpshoproj` archive and Cloud backup cover different material, and neither is a strict
 superset of the other: a portable archive can carry readable File-backed originals that

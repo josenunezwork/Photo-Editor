@@ -58,6 +58,7 @@ import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProje
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { prepareProjectLookReproof } from './projectMethodReproof';
+import { ProjectMethodBackupLooksBar } from './ProjectMethodBackupLooksBar';
 import { ProjectMethodBrandKitBar } from './ProjectMethodBrandKitBar';
 import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook, projectLookFileName, readOtherProjectMethods, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
@@ -1910,6 +1911,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
           </div>
         </div>
+        {saved && !reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBackupLooksBar key={project.id}
+          disabled={proofBusy || trialProgress !== null} onStart={look => applyImportedLook(look, 'list')} projectId={project.id}
+          savedNames={saved.map(method => method.name)} /> : null}
         {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBrandKitBar disabled={proofBusy || trialProgress !== null}
           onStart={look => applyImportedLook(look, 'list')} /> : null}
         {choosingSizeGroup ? <ProjectMethodMixedSizesPrompt documentById={documentById} onChooseGroup={startWithGroup}

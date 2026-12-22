@@ -278,6 +278,8 @@ import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
 } from '@/ui/primitives/menuStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import type { RestoredProjectDetails } from '@/lib/project/projectArchive';
+import type { ProjectRestoreProgress } from '@/ui/projects/ProjectRestoreDialog';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
 import { guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
@@ -718,7 +720,8 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
-const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
+const ProjectRestoreResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreResultDialog }), 'Project Archive', 'inline');
+const ProjectRestoreProgressDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreProgressDialog }), 'Restore Progress', 'inline');
 const OversizedFileDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/OversizedFileDialogHost')).OversizedFileDialogHost }), 'Large File', 'dialog', { rows: 3, title: null });
 function OversizedFileSeat() {
   const review = useOversizedFileStore((state) => state.review);
@@ -2383,12 +2386,13 @@ export function CanvasView() {
     added: number;
     projectId: string;
     projectName: string;
-    addedDocuments: ArchiveResultItem[];
+    details: RestoredProjectDetails;
     skipped: ArchiveResultItem[];
     /** True when the import stopped early because storage ran out. */
     stopped?: boolean;
     sourceFile?: File;
   } | null>(null);
+  const [archiveImportProgress, setArchiveImportProgress] = useState<ProjectRestoreProgress | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
   const refuseInlineTextStyle = useCallback((reason: TextRunFormatFailure) => inlineTextToastRef.current(textStyleRefusalMessage(reason), 'error'), []);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
@@ -10523,21 +10527,27 @@ export function CanvasView() {
   // the imported project's detail view; running out of storage stops it with
   // everything written so far kept.
   const importProjectArchiveFile = useCallback(async (file: File): Promise<void> => {
+    setArchiveImportProgress({ name: file.name, contents: [], done: 0, total: 0 });
     try {
       const [
         { openProjectArchive, importProjectArchive },
         { ingestFilesToProject, ingestSaveFailureSentence },
         { syncArchiveToSnapshot },
         { saveProjectDocumentSnapshotAtIdV1, discardFreshProjectDocumentSnapshotV1 },
+        { saveRestoredProjectDetails },
+        { backupContentsLines },
       ] =
         await Promise.all([
           import('@/lib/project/projectArchive'),
           import('@/lib/library/bulkIngest'),
           import('@/lib/library/syncArchive'),
           loadProjectDocuments(),
+          import('@/ui/projects/projectBackupDetails'),
+          import('@/ui/projects/projectBackupCopy'),
         ]);
 
       const opened = await openProjectArchive(file);
+      const contents = backupContentsLines(opened.manifest);
 
       const result = await importProjectArchive(opened, {
         existingProjectNames: useLibraryStore.getState().projects.map((project) => project.name),
@@ -10551,6 +10561,9 @@ export function CanvasView() {
           }
           return project;
         },
+        saveDetails: saveRestoredProjectDetails,
+        // Hiding the dialog clears the state, and progress never brings it back.
+        onProgress: (done, total) => setArchiveImportProgress(shown => shown && { name: opened.manifest.project.name, contents, done, total }),
         addDocumentToProject: (projectId, ref) => useLibraryStore.getState().addDocumentToProject(projectId, ref),
         archiveToSnapshot: (archiveBytes) => syncArchiveToSnapshot(archiveBytes),
         // A fresh identity makes the snapshot reclaimable if its ref cannot be added.
@@ -10575,7 +10588,7 @@ export function CanvasView() {
         added: result.added,
         projectId: result.projectId,
         projectName: importedName,
-        addedDocuments: result.addedDocuments,
+        details: result.details,
         skipped: result.skipped,
         stopped: result.storageFull !== undefined,
         sourceFile: file,
@@ -10588,6 +10601,8 @@ export function CanvasView() {
       }
     } catch {
       showToast(EDITOR_ERROR.importArchive, 'error');
+    } finally {
+      setArchiveImportProgress(null);
     }
   }, [showToast]);
 
@@ -12008,20 +12023,11 @@ export function CanvasView() {
           verticalTicks={verticalRulerTicks}
         />
       ) : null}
+      {archiveImportProgress ? <Suspense fallback={null}><ProjectRestoreProgressDialogLazy progress={archiveImportProgress} onHide={() => setArchiveImportProgress(null)} /></Suspense> : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
-        <Suspense fallback={<DialogWait name="the import result" shape={{ widthClass: 'w-[min(32rem,calc(100vw-2rem))]', title: null }} onClose={() => setArchiveImportResult(null)} />}><ProjectArchiveResultDialogLazy
-          actionLabel="Open Local Project"
-          excluded={archiveImportResult.skipped}
-          included={archiveImportResult.addedDocuments}
-          includedCount={archiveImportResult.added}
-          onAction={() => setArchiveImportResult(null)}
-          onOpenChange={(open) => {
-            if (!open) {
-              setArchiveImportResult(null);
-            }
-          }}
-          open
-          title={archiveImportResult.stopped ? 'Import Stopped' : archiveImportResult.skipped.length > 0 ? 'Import Completed With Skips' : 'Import Complete'}
+        <Suspense fallback={<DialogWait name="the import result" shape={{ widthClass: 'w-[min(32rem,calc(100vw-2rem))]', title: null }} onClose={() => setArchiveImportResult(null)} />}><ProjectRestoreResultDialogLazy
+          onClose={() => setArchiveImportResult(null)}
+          result={{ ...archiveImportResult, stopped: archiveImportResult.stopped === true }}
         /></Suspense>
       ) : null}
       {archiveImportResult && archiveImportResult.added === 0 ? (

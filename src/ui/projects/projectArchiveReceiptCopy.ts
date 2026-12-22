@@ -18,7 +18,7 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   recover: 'Recover Sources…',
   addDocument: 'Add a photo to back up this project',
   recoveryUnavailable: 'Recover Sources is not available here. Grant access to the original files, or add saved copies of the photos, then back up again.',
-  scope: 'Backups include photos saved in the project and readable original files. Saved versions, Undo history, and unsaved edits in open tabs are left out. Files are read one at a time, so finish editing before backing up.',
+  scope: 'Files are read one at a time, so finish editing before backing up.',
   detached: 'Back Up Again makes a new download of this project.',
   prepared: 'Backup details stay available until you leave this project.',
   unavailableDetails: 'This project has too many files to list all the details here. The totals and download status are still available.',

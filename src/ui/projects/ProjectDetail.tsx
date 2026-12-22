@@ -2889,8 +2889,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const handleExportProject = useCallback((opener: HTMLButtonElement) => {
     if (openSessionBlocked || !selection.isCurrentView()) return;
-    void archive.begin(project, opener);
-  }, [archive, openSessionBlocked, project, selection]);
+    void archive.begin(opener);
+  }, [archive, openSessionBlocked, selection]);
 
   const footerSummary = useMemo(() => projectFooterSummary(project, sizeBytes), [project, sizeBytes]);
   const meter = storage && storage.quotaBytes > 0 ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
@@ -5102,6 +5102,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null}
       </Dialog>
 
+      {archive.presentation?.kind === 'start' ? <archive.presentation.Body onClose={archive.close} onStart={() => void archive.start(project)}
+        progress={archive.presentation.progress} subtitle={`${project.name} · ${countNoun(project.documents.length, 'photo')}`} /> : null}
       {archive.presentation?.kind === 'delivery' && archive.receipt ? (
         <ProjectArchiveResultDialog
           actionLabel={archive.receipt.requestStatus === 'ready' ? PROJECT_ARCHIVE_RECEIPT_COPY.request
@@ -5111,7 +5113,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onOpenChange={open => { if (!open) archive.close(); }}
           open
           title={archive.receipt.includedCount === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle
-            : archive.receipt.excludedCount > 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.partialTitle : PROJECT_ARCHIVE_RECEIPT_COPY.deliveryTitle}
+            : archive.receipt.excludedCount > 0 || archive.receipt.leftOut.length > 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.partialTitle : PROJECT_ARCHIVE_RECEIPT_COPY.deliveryTitle}
         />
       ) : null}
       {archive.presentation?.kind === 'details' && archive.receipt ? <Dialog open icon={Archive}
@@ -5128,7 +5130,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }}
           onExport={() => {
             const opener = archiveExportTriggerRef.current;
-            if (opener && !documentWorkRef.current && selection.isCurrentView()) void archive.begin(project, opener);
+            if (opener && !documentWorkRef.current && selection.isCurrentView()) void archive.begin(opener);
           }} /> : <>
           <p className="mt-3 text-[12px] text-primary" role={archive.presentation.loading ? 'status' : 'alert'}>
             {archive.presentation.loading ? PROJECT_ARCHIVE_RECEIPT_COPY.loading : PROJECT_ARCHIVE_RECEIPT_COPY.loadFailed}
