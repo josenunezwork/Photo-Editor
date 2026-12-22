@@ -432,4 +432,23 @@ describe('one behaviour for every number field', () => {
     field.focus();
     expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(false);
   });
+
+  it('tells the caller what the text reads as so far, and takes it back when it is dropped', () => {
+    const onDraftValue = vi.fn();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" math max={100} min={0} onCommit={onCommit} onDraftValue={onDraftValue} value={50} />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    fireEvent.change(field, { target: { value: '/2' } });
+    fireEvent.change(field, { target: { value: '900' } });
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    expect(onDraftValue.mock.calls).toEqual([[25], [100], [null], [null]]);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    onDraftValue.mockClear();
+    fireEvent.change(field, { target: { value: '40' } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(40);
+    expect(onDraftValue.mock.calls).toEqual([[40]]);
+  });
 });

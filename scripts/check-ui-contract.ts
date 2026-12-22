@@ -84,6 +84,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
+import { openCleanFiles, type CleanFiles } from './clean-files';
+
 import { contrastRatio } from '@/lib/platform/appearance';
 
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
@@ -2030,7 +2032,10 @@ const AST_RULE_COUNT = 9;
  * produce them. Trees are dropped as soon as their file is done.
  */
 function astRuleRun(configSource: string): {
-  file: (file: string, source: string) => void;
+  /** Reads one file; true when no rule found a site in it, backlogged sites included. */
+  file: (file: string, source: string) => boolean;
+  /** Takes a file already known to hold no site: every ratchet still learns that it has none. */
+  clean: (file: string) => void;
   finish: () => Violation[][];
 } {
   const resolvableColors = resolvableColorNames(configSource);
@@ -2044,9 +2049,19 @@ function astRuleRun(configSource: string): {
   const plural = barePluralTally();
   const busyRatchet = backlogRatchet('BUSY_DISABLED_BACKLOG', BUSY_DISABLED_BACKLOG);
   const clampRatchet = backlogRatchet('SILENT_CLAMP_BACKLOG', SILENT_CLAMP_BACKLOG);
+  const reported = (): number => fills.length + deadColors.length + namingHosts.length + tooltips.length + elevated.length + copyTerms.length;
 
   return {
+    clean: (file) => {
+      if (file.endsWith('.tsx')) {
+        if (busyDisabledInScope(file)) busyRatchet.settle(file, []);
+        clampRatchet.settle(file, []);
+      }
+      if (/\.tsx?$/.test(file)) plural.settle(file, []);
+    },
     file: (file, source) => {
+      const before = reported();
+      let backlogged = 0;
       const tsx = file.endsWith('.tsx');
       const script = tsx || file.endsWith('.ts');
       const readsPlural = script && barePluralMayMatch(source);
@@ -2082,7 +2097,12 @@ function astRuleRun(configSource: string): {
           rawRead = true;
         }
         walkTree(sourceFile, visitors);
-        if (busy) busyRatchet.settle(file, busy.resolve());
+        if (busy) {
+          const sites = busy.resolve();
+          backlogged += sites.length;
+          busyRatchet.settle(file, sites);
+        }
+        backlogged += clamps.length;
         clampRatchet.settle(file, clamps);
       }
       if (!rawRead && (readsPlural || readsCopy)) {
@@ -2090,6 +2110,7 @@ function astRuleRun(configSource: string): {
         walkTree(sourceFile, rawVisitors(sourceFile));
       }
       if (script) plural.settle(file, found);
+      return backlogged + found.length === 0 && reported() === before;
     },
     finish: () => [
       fills, deadColors, namingHosts, tooltips, elevated, plural.finish(), copyTerms,
@@ -2102,6 +2123,7 @@ function combineViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
   astRules: readonly Violation[][],
+  known?: KnownLines,
 ): Violation[] {
   if (astRules.length !== AST_RULE_COUNT) {
     throw new Error(
@@ -2111,7 +2133,7 @@ function combineViolations(
   }
 
   const combined = [
-    ...collectViolations(rules, files),
+    ...collectViolations(rules, files, known),
     ...astRules.flat(),
   ];
   const seen = new Set<string>();
@@ -2127,11 +2149,33 @@ export function collectUiContractViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
   configSource: string = readTailwindConfigSource(),
+  known?: CleanFiles,
 ): Violation[] {
-  const run = astRuleRun(configSource);
+  const run = recordedRun(configSource, known);
   for (const { file, source } of files) run.file(file, source);
-  return combineViolations(rules, files, run.finish());
+  return combineViolations(rules, files, run.finish(), run.lines);
 }
+
+/** An AST run that takes files in `known` as read, and records there each file in which neither rule set finds a site. */
+function recordedRun(configSource: string, known?: CleanFiles): { file: (file: string, source: string) => void; finish: () => Violation[][]; lines?: KnownLines } {
+  const run = astRuleRun(configSource);
+  if (!known) return run;
+  const clean = new Set<string>();
+  return {
+    file: (file, source) => {
+      if (known.has(file, source)) run.clean(file);
+      else if (run.file(file, source)) clean.add(file);
+    },
+    finish: run.finish,
+    lines: {
+      skip: known.has,
+      clean: (file, source) => { if (clean.has(file)) known.add(file, source); },
+    },
+  };
+}
+
+/** The record this checkout keeps for the shipping tree. It is valid for the rules of `buildRules` and nothing less. */
+export const openShippingRecord = (): CleanFiles => openCleanFiles(ROOT, 'ui-contract', ['scripts/check-ui-contract.ts', 'tailwind.config.js']);
 
 /**
  * `collectUiContractViolations` with the same result, yielding to the event
@@ -2143,20 +2187,28 @@ export async function collectUiContractViolationsAsync(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
   configSource: string = readTailwindConfigSource(),
+  known?: CleanFiles,
 ): Promise<Violation[]> {
   const pause = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
-  const run = astRuleRun(configSource);
+  const run = recordedRun(configSource, known);
   for (const { file, source } of files) {
     await pause();
     run.file(file, source);
   }
   await pause();
-  return combineViolations(rules, files, run.finish());
+  return combineViolations(rules, files, run.finish(), run.lines);
+}
+
+/** `skip`: the file is known to hold no line-rule site. `clean`: told of each file read that turned out to hold none. */
+interface KnownLines {
+  readonly skip: (file: string, source: string) => boolean;
+  readonly clean: (file: string, source: string) => void;
 }
 
 export function collectViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
+  known?: KnownLines,
 ): Violation[] {
   const violations: Violation[] = [];
   // Hits of a backlogged rule, held back until every file has been read: a
@@ -2170,16 +2222,19 @@ export function collectViolations(
     // cannot fire on prose. Line numbers and offsets are preserved, and the
     // ORIGINAL text is still used for the excerpt so a real violation reports
     // what the author actually wrote.
-    const scannable = blankComments(source).split('\n');
     for (const [rule, found] of backlogged) {
       if (rule.extensions.includes(extension) && !rule.excludeDirectories?.some((path) => file.startsWith(path))) found.set(file, []);
     }
+    if (known?.skip(file, source)) continue;
+    let sites = 0;
+    const scannable = blankComments(source).split('\n');
     source.split('\n').forEach((text, i) => {
       const scanned = scannable[i] ?? text;
       for (const rule of rules) {
         if (!rule.extensions.includes(extension) || rule.excludeDirectories?.some((path) => file.startsWith(path))) continue;
         if (rule.skipComments && COMMENT_LINE.test(text)) continue;
         if (rule.pattern.test(rule.skipComments ? scanned : text)) {
+          sites += 1;
           const violation = { file, line: i + 1, rule: rule.rule, excerpt: text.trim().slice(0, 120) };
           const found = backlogged.get(rule);
           if (found) found.get(file)?.push(violation);
@@ -2187,6 +2242,7 @@ export function collectViolations(
         }
       }
     });
+    if (sites === 0) known?.clean(file, source);
   }
 
   for (const [rule, found] of backlogged) {
@@ -2309,7 +2365,9 @@ function run(): void {
   }
   const configSource = readTailwindConfigSource();
   const rules = buildRules(configSource);
-  const violations = collectUiContractViolations(rules, readSourceFiles(), configSource);
+  const known = openShippingRecord();
+  const violations = collectUiContractViolations(rules, readSourceFiles(), configSource, known);
+  known.save();
 
   if (violations.length > 0) {
     console.error(`check-ui-contract: ${violations.length} violation(s)\n`);

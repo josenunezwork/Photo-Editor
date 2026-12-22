@@ -22,7 +22,7 @@ export interface PaletteDisabledReasonContext {
 
 // Content-Aware Fill / Smooth Fill have a dedicated branch below (they also
 // require a raster layer), so they are intentionally not in this set.
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
+const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border', 'Smooth']);
 
 /**
  * The sentence shown when a menu or palette command is disabled. Pure and

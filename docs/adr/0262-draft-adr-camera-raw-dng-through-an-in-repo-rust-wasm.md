@@ -26,6 +26,8 @@ catalogue CLI, and DNG is the one RAW container a test can write synthetically.
 
 ## Activation step: what is left (2026-12-22)
 
+Taken later the same day: the ADR "camera RAW opens in the editor (DNG, NEF, ARW)" answers each point below.
+
 The decoder, its worker route, the size refusal and the on-demand fetch are written and tested. Opening DNG on the
 page is held by decisions, not code. Until they are made the page refuses a RAW rather than open its thumbnail
 (`src/lib/image/rawTiff.ts`). In order:

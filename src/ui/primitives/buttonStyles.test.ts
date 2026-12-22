@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import * as styles from './buttonStyles';
+import { choiceCard } from './choiceCard';
 
 const tokens = readFileSync(new URL('../../theme/tokens.css', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
@@ -77,7 +78,7 @@ describe('the button system', () => {
       expect(classes.some(token => token === 'focus-ring' || token === 'focus-ring-danger'), name).toBe(true);
       // Segments are regular weight: four in a row must fit a panel, and the thumb, not the weight, marks the choice.
       expect(classes.includes('font-medium'), name).toBe(name !== 'BUTTON_SEGMENT');
-      expect(classes.some(token => ['rounded', 'rounded-full', 'rounded-[6px]'].includes(token)), name).toBe(true);
+      expect(classes.some(token => ['rounded', 'rounded-full', 'rounded-inner', 'rounded-[6px]'].includes(token)), name).toBe(true);
     }
   });
 
@@ -97,6 +98,34 @@ describe('the button system', () => {
     for (const name of ['BUTTON_TOGGLE', 'BUTTON_ICON_TOGGLE', 'BUTTON_CHIP_TOGGLE'] as const) {
       expect(styles[name].split(' ').filter(token => token.startsWith('aria-pressed:')), name).toEqual(['aria-pressed:bg-accent-surface-strong', 'aria-pressed:text-primary']);
     }
+  });
+
+  it('answers the pointer on a thing that is already on: toggles, chosen segments and chosen cards', () => {
+    expect(css).toMatch(/\[class\*='bg-accent-surface-strong'\]\[aria-pressed='true'\]:hover[^{]*\{\s*background-color: var\(--accent-surface-strong-hover\);/);
+    expect(css).toMatch(/\.control-segmented:has\([^{]*:hover\) \{\s*--segment-thumb: var\(--segment-thumb-hover\);/);
+    expect(choiceCard(true)).toContain('hover:bg-accent-surface-hover active:bg-accent-surface-strong');
+    for (const light of [false, true]) {
+      const value = theme(light);
+      const mix = (key: string) => resolveColor(key, value);
+      const ink = hex(value.get('text-primary')!);
+      for (const [rest, hover, pressed] of [['accent-surface-strong', 'accent-surface-strong-hover', 'accent-surface-strong-pressed'], ['accent-surface', 'accent-surface-hover', 'accent-surface-strong']] as const) {
+        expect(contrast(mix(hover), mix(rest)), `${hover} step`).toBeGreaterThan(1.08);
+        expect(contrast(mix(pressed), mix(hover)), `${pressed} step`).toBeGreaterThan(1.08);
+        expect(contrast(ink, mix(pressed)), `${pressed} label`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const thumb of ['segment-thumb-hover', 'segment-thumb-pressed']) expect(contrast(ink, mix(thumb)), thumb).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps white and ink labels at 4.5:1 where the sheen is brightest', () => {
+    for (const light of [false, true]) {
+      const value = theme(light);
+      for (const [fill, label, sheen] of [['action', value.get('on-action')!, 'button-solid-sheen'], ['action-hover', value.get('on-action')!, 'button-solid-sheen'], ['ask-action', value.get('on-ask-action')!, 'button-solid-sheen'], ['ask-action-hover', value.get('on-ask-action')!, 'button-solid-sheen']] as const) {
+        expect(contrast(hex(label), over(value.get(sheen)!, hex(value.get(fill)!))), fill).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const fill of ['danger-action', 'danger-action-hover']) expect(contrast(hex('#ffffff'), over('rgba(255, 255, 255, 0.05)', hex(value.get(fill)!))), fill).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(css).toMatch(/\.btn-danger \{[^}]*--button-solid-sheen: rgba\(255, 255, 255, 0\.05\);/);
   });
 
   it('draws the chosen segment from its attribute, on the thumb the primitive uses', () => {

@@ -31,3 +31,6 @@ export function marginMarkPreviewStyle(
     imageRendering: 'auto',
   };
 }
+
+/** A hairline on the photo's own frame, so a white photo keeps its edge on a white panel. The frame must be positioned. */
+export const PHOTO_EDGE = "after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-['']";

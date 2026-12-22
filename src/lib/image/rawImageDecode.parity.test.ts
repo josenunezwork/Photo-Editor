@@ -183,7 +183,7 @@ function developReference(spec: SyntheticRawCase, sensor: Uint16Array): { width:
   const h = bottom - top;
   const fullW = spec.width * cpp;
 
-  // rawloader maps 1 blacklevel to all 4 slots, or 4 blacklevels in [r, g1, g2, b] / pattern order
+  // One level for every sample, or one per position of the 2x2 repeat (BlackLevelRepeatDim), in row order.
   const rawBlacks = spec.blackLevels ?? [256];
   const blacklevels = [
     rawBlacks[0]!,
@@ -233,10 +233,10 @@ function developReference(spec: SyntheticRawCase, sensor: Uint16Array): { width:
   }
   const encode = (lin: number) => (lin <= 0 ? 0 : lin >= 1 ? 255 : table[Math.floor(f(f(lin * STEPS) + 0.5))]!);
 
-  const colorAt = (row: number, col: number) => cfaPattern[(row % cfaH) * cfaW + (col % cfaW)]!;
-  const norm = (val: number, colIdx: number) => {
-    const ci = Math.min(3, colIdx);
-    const blk = f(blacklevels[ci]!);
+  // The pattern and the black levels both start at the active area's corner (DNG specification, ActiveArea and BlackLevel).
+  const colorAt = (row: number, col: number) => cfaPattern[((row - top) % cfaH) * cfaW + ((col - left) % cfaW)]!;
+  const norm = (val: number, blackIdx: number) => {
+    const blk = f(blacklevels[blackIdx]!);
     const range = Math.max(1, f(f(whiteLevel) - blk));
     return Math.min(1, Math.max(0, f(f(f(val) - blk) / range)));
   };
@@ -245,8 +245,7 @@ function developReference(spec: SyntheticRawCase, sensor: Uint16Array): { width:
     return cc > 2 ? 1 : cc;
   };
   const sample = (x: number, y: number) => {
-    const rc = colorAt(top + y, left + x);
-    return f(norm(sensor[(top + y) * fullW + left + x]!, rc) * wb[colour(x, y)]!);
+    return f(norm(sensor[(top + y) * fullW + left + x]!, (y % 2) * 2 + (x % 2)) * wb[colour(x, y)]!);
   };
   const cameraAt = (x: number, y: number): [number, number, number] => {
     if (cpp === 3) {
@@ -316,7 +315,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
     for (let orientation = 1; orientation <= 8; orientation += 1) {
       const spec: SyntheticRawCase = { width: 131, height: 97, orientation };
       const { bytes, sensor } = buildSyntheticRaw(spec);
-      const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+      const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
       const ref = developReference(spec, sensor);
       expect([got.width, got.height]).toEqual([ref.width, ref.height]);
       // Tolerate at most 1/255 for JS Math.pow vs Rust f32 powf in sRGB LUT construction
@@ -335,7 +334,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
       for (const orientation of [1, 6]) {
         const spec: SyntheticRawCase = { width: 73, height: 67, orientation, cfaPattern };
         const { bytes, sensor } = buildSyntheticRaw(spec);
-        const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+        const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
         const ref = developReference(spec, sensor);
         expect([got.width, got.height]).toEqual([ref.width, ref.height]);
         expect(maxAbsDiff(got.data, ref.data), `${name} orient=${String(orientation)}`).toBeLessThanOrEqual(1);
@@ -351,7 +350,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
     ];
     for (const [label, spec] of cases) {
       const { bytes, sensor } = buildSyntheticRaw(spec);
-      const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+      const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
       const ref = developReference(spec, sensor);
       expect([got.width, got.height]).toEqual([ref.width, ref.height]);
       expect(maxAbsDiff(got.data, ref.data), label).toBeLessThanOrEqual(1);
@@ -366,7 +365,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
       for (const orientation of [1, 6]) {
         const spec: SyntheticRawCase = { width, height, orientation };
         const { bytes, sensor } = buildSyntheticRaw(spec);
-        const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+        const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
         const ref = developReference(spec, sensor);
         expect([got.width, got.height]).toEqual([ref.width, ref.height]);
         expect(maxAbsDiff(got.data, ref.data), `${String(width)}x${String(height)} orient=${String(orientation)}`).toBeLessThanOrEqual(1);
@@ -393,7 +392,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
     ];
     for (const [label, spec] of cases) {
       const { bytes, sensor } = buildSyntheticRaw(spec);
-      const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
+      const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
       const ref = developReference(spec, sensor);
       expect([got.width, got.height]).toEqual([ref.width, ref.height]);
       expect(maxAbsDiff(got.data, ref.data), label).toBeLessThanOrEqual(1);
@@ -404,7 +403,7 @@ describe('raw_decoder.wasm SIMD develop() parity', () => {
     const { bytes } = buildSyntheticRaw({ width: 8, height: 8 });
     const badWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x99, 0x00, 0x00, 0x00]);
     const badSha = createHash('sha256').update(badWasm).digest('hex');
-    await expect(decodeRawImage(bytes, { maxPixels: MAX, wasm: badWasm, expectedSha256: badSha }))
+    await expect(decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm: badWasm, expectedSha256: badSha }))
       .rejects.toBeInstanceOf(RawDecoderUnavailableError);
   });
 });

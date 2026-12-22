@@ -19,8 +19,9 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { SizeFacts } from './SizeFacts';
 import {
-  anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeResultFacts, type SizeSource, type SizeUnit,
+  anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, type SizeSource, type SizeUnit,
 } from './sizeDialogModel';
 import { useDialogVisit } from './useDialogVisit';
 
@@ -29,6 +30,9 @@ const ANCHORS: ReadonlyArray<{ label: string; value: CanvasAnchor }> = [
   { label: 'Left', value: 'left' }, { label: 'Center', value: 'center' }, { label: 'Right', value: 'right' },
   { label: 'Bottom left', value: 'bottom-left' }, { label: 'Bottom', value: 'bottom' }, { label: 'Bottom right', value: 'bottom-right' },
 ];
+
+/** React 18 has no typed `inert` prop; the attribute form works in every supported browser. */
+const INERT = { inert: '' } as Record<string, string>;
 
 type Mode = 'margin' | 'size';
 type Shape = '16:9' | '1:1' | '4:5' | 'free';
@@ -47,6 +51,7 @@ export const CANVAS_SIZE_COPY = {
   adjustments: 'Adjustment layers change it too.',
   edgeReading: 'Reading the edge color…',
   edgeSeeThrough: 'The photo’s edges are see-through, so they have no color.',
+  fillFirst: 'Make the canvas larger to choose what fills the new space.',
   fillLayer: 'Goes on its own layer under the photo, so see-through areas show it too.',
   hidden: 'Layers that reach past the canvas show in the new space.',
   unchanged: 'Change the size first.',
@@ -125,7 +130,10 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
-  const [draft, setDraft] = useState(() => startingDraft(document));
+  const [committed, setDraft] = useState(() => startingDraft(document));
+  /** What the figure being typed would change, so everything below shows it before it is committed. */
+  const [typing, setTyping] = useState<Partial<Draft> | null>(null);
+  const draft = typing ? { ...committed, ...typing } : committed;
   const [resets, setResets] = useState(0);
   const change = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
@@ -170,7 +178,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
           disabledReason={disabledReason}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { setDraft(startingDraft(document)); setResets((count) => count + 1); }}
+          onReset={() => { setTyping(null); setDraft(startingDraft(document)); setResets((count) => count + 1); }}
         />
       )}
       icon={Crop}
@@ -193,7 +201,10 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
             />
             <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
           </div>
-          <CanvasFields change={change} draft={draft} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} photo={document} target={target} />
+          <CanvasFields
+            change={change} draft={committed} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} onTyping={setTyping} photo={document}
+            shown={{ margin: draft.margin, size: target }} target={draftTarget(document, committed)}
+          />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[12px] text-secondary">Shape</span>
@@ -226,19 +237,11 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               {tooLarge ? <div className="text-warn">{disabledReason}</div> : null}
             </div>
           </div>
-          {lines.length > 0 ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-4">
-              {sizeResultFacts(document, target.width, target.height).map((fact) => (
-                <div className="contents" key={fact.label}>
-                  <dt className="text-secondary">{fact.label}</dt>
-                  <dd className="numeric text-primary">{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
+          <SizeFacts size={target} source={document} />
         </div>
-        {growing.length > 0 ? (
-          <div className="space-y-2">
+        {/* Always drawn, so the dialog holds still while a figure is typed. */}
+        <div className="space-y-2">
+          <div className={'space-y-2' + (growing.length > 0 ? '' : ' opacity-50')} {...(growing.length > 0 ? null : INERT)}>
             <div className={DIALOG_SECTION_LABEL_CLASS}>New space</div>
             <ToggleGroup
               items={[
@@ -257,9 +260,9 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               onValueChange={(fill) => change({ fill: fill as Fill })}
               value={draft.fill}
             />
-            {notes.length > 0 ? <p className="text-[11px] leading-4 text-muted">{notes.join(' ')}</p> : null}
           </div>
-        ) : null}
+          <p className="min-h-8 text-[11px] leading-4 text-muted">{growing.length > 0 ? notes.join(' ') : CANVAS_SIZE_COPY.fillFirst}</p>
+        </div>
         {/* Lets Enter in a number field submit while the visible action sits in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
@@ -304,15 +307,20 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
 }
 
 /** Width and height of the canvas, or the margin on each open side, in pixels, percent or inches. */
-function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
+function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown, target }: {
   change: (next: Partial<Draft>) => void;
   draft: Draft;
   firstField: Ref<HTMLInputElement>;
   maxPx: number;
+  /** What the figure in a field would change so far; null once it is committed or dropped. */
+  onTyping: (next: Partial<Draft> | null) => void;
   photo: SizeSource;
+  /** The figures with the typed one counted in, for the field beside it. */
+  shown: { margin: Draft['margin']; size: FrameSize };
   target: FrameSize;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
+  const [typedAxis, setTypedAxis] = useState<keyof FrameSize | null>(null);
   const { mode, unit } = draft;
   const margin = mode === 'margin';
   const linked = draft.linked[mode];
@@ -332,16 +340,21 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
     : (linked ? Math.max(1, Math.floor(photo[axis] * linkedScale)) : maxPx);
   const least = margin ? 0 : 1;
 
-  const commit = (axis: keyof FrameSize, value: number) => {
-    setNotice(null);
+  const changeFor = (axis: keyof FrameSize, value: number): Partial<Draft> => {
     const px = Math.min(limit(axis), Math.max(least, Math.round(value * perUnit(axis))));
-    if (margin) {
-      change({ margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px } });
-      return;
-    }
+    if (margin) return { margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px } };
     const other = axis === 'width' ? 'height' : 'width';
     const otherPx = linked ? Math.min(maxPx, Math.max(1, Math.round(px * photo[other] / photo[axis]))) : target[other];
-    change({ shape: 'free', typed: axis === 'width' ? { height: otherPx, width: px } : { height: px, width: otherPx } });
+    return { shape: 'free', typed: axis === 'width' ? { height: otherPx, width: px } : { height: px, width: otherPx } };
+  };
+  const type = (axis: keyof FrameSize, value: number | null) => {
+    setNotice(null);
+    setTypedAxis(value === null ? null : axis);
+    onTyping(value === null ? null : changeFor(axis, value));
+  };
+  const commit = (axis: keyof FrameSize, value: number) => {
+    type(axis, null);
+    change(changeFor(axis, value));
   };
   const toggleLink = () => {
     const next = !linked;
@@ -351,7 +364,12 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
     });
   };
   const linkLabel = margin ? 'Same margin on every side' : 'Keep proportions';
-  const field = (axis: keyof FrameSize, label: string, value: number) => (
+  // The field being typed in keeps its committed figure, which "*2" is worked from; the other follows along.
+  const figure = (axis: keyof FrameSize): number => {
+    const from = axis === typedAxis ? { margin: draft.margin, size: target } : shown;
+    return margin ? from.margin[axis === 'width' ? 'across' : 'down'] : from.size[axis];
+  };
+  const field = (axis: keyof FrameSize, label: string) => (
     <DraftNumberInput
       aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
       inputRef={axis === 'width' ? firstField : undefined}
@@ -361,19 +379,20 @@ function CanvasFields({ change, draft, firstField, maxPx, photo, target }: {
       min={least / perUnit(axis)}
       onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? limit(axis) : least))}
       onCommit={(next) => commit(axis, next)}
+      onDraftValue={(next) => type(axis, next)}
       readEntry={(text, current) => readSizeEntry(text, current, unit, (of) => perUnit(axis, of))}
       unit={unit}
-      value={displayInUnit(value, unit, perUnit(axis))}
+      value={displayInUnit(figure(axis), unit, perUnit(axis))}
     />
   );
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        {margin ? field('width', 'Left and right', draft.margin.across) : field('width', 'Width', target.width)}
+        {margin ? field('width', 'Left and right') : field('width', 'Width')}
         <TooltipIconButton active={linked} label={linkLabel} onClick={toggleLink} side="bottom" size="sm" tooltip={linkLabel}>
           {linked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
         </TooltipIconButton>
-        {margin ? field('height', 'Top and bottom', draft.margin.down) : field('height', 'Height', target.height)}
+        {margin ? field('height', 'Top and bottom') : field('height', 'Height')}
       </div>
       <ClampNotice text={notice} />
     </>

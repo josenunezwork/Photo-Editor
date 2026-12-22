@@ -67,12 +67,12 @@ it('says why a typed brush spacing over the maximum became 200 %', async () => {
 
   expect(useEditorStore.getState().toolOptions.brushSpacing).toBe(200);
   expect(spacingCommits).toEqual([200]);
-  expect(screen.getByText('Spacing set to the 200 % maximum.').getAttribute('role')).toBe('status');
+  expect(screen.getByText('Spacing set to the 200% maximum.').getAttribute('role')).toBe('status');
 
   // The next edit clears the reason.
   await user.tripleClick(field);
   await user.keyboard('4');
-  expect(screen.queryByText('Spacing set to the 200 % maximum.')).toBeNull();
+  expect(screen.queryByText('Spacing set to the 200% maximum.')).toBeNull();
 });
 
 it('says why a typed value under the minimum became the minimum, even when nothing changes', async () => {
@@ -85,11 +85,11 @@ it('says why a typed value under the minimum became the minimum, even when nothi
   await user.keyboard('0{Enter}');
 
   expect(useEditorStore.getState().toolOptions.brushSpacing).toBe(1);
-  expect(screen.getByText('Spacing set to the 1 % minimum.').getAttribute('role')).toBe('status');
+  expect(screen.getByText('Spacing set to the 1% minimum.').getAttribute('role')).toBe('status');
 
   // A change from elsewhere (scrub, shortcut, preset) retires the stale reason.
   act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 30 }));
-  expect(screen.queryByText('Spacing set to the 1 % minimum.')).toBeNull();
+  expect(screen.queryByText('Spacing set to the 1% minimum.')).toBeNull();
 });
 
 it('returns focus to the brush-tip control after a custom tip is deleted', async () => {

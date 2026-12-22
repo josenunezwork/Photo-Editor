@@ -43,6 +43,8 @@ interface CropActionStripProps {
 
 /** React 18 has no typed `inert` prop; the attribute form works in every supported browser. */
 const INERT = { inert: '' } as Record<string, string>;
+/** Before a crop exists the row is a preview of what is coming: its words stay readable and its buttons lose their fill, so only the photo asks to be pressed. */
+const IDLE_CLASS = ' text-secondary [--button-disabled-fill:transparent] [--button-disabled-text:var(--text-secondary)] [--dim-opacity:0.75]';
 
 export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStripProps>(function CropActionStrip({
   rect,
@@ -181,7 +183,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       ref={stripRef}
       role="group"
     >
-      <div className={'flex min-w-0 flex-[1_1_460px] items-center gap-2' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
+      <div className={'flex min-w-0 flex-[0_1_auto] items-center gap-2' + (idle ? IDLE_CLASS : '')} {...(idle ? INERT : null)}>
         <div
           className="min-w-0 flex-1 overflow-x-auto"
           data-crop-geometry-scroll="true"
@@ -207,6 +209,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <div className="flex w-max items-center gap-2">
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.x}
+              disabled={idle}
               invalidReasonId={reasonFor(cropActionStripCopy.xField)}
               label="X"
               max={Math.max(0, documentSize.width - rect.w)}
@@ -217,6 +220,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.y}
+              disabled={idle}
               invalidReasonId={reasonFor(cropActionStripCopy.yField)}
               label="Y"
               max={Math.max(0, documentSize.height - rect.h)}
@@ -227,6 +231,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.width}
+              disabled={idle}
               invalidReasonId={reasonFor(cropActionStripCopy.widthField)}
               label="W"
               max={documentSize.width}
@@ -238,6 +243,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             />
             <CropGeometryInput
               accessibleLabel={cropActionStripCopy.height}
+              disabled={idle}
               invalidReasonId={reasonFor(cropActionStripCopy.heightField)}
               label="H"
               max={documentSize.height}
@@ -254,6 +260,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.cancelHint} side="top">
             <button
               aria-label={cropActionStripCopy.cancel}
+              aria-disabled={idle || undefined}
               className={BUTTON_GHOST}
               onClick={cancelPreview}
               type="button"
@@ -264,6 +271,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           <Tooltip content={cropActionStripCopy.applyHint} side="top">
             <button
               aria-label={cropActionStripCopy.apply}
+              aria-disabled={idle || undefined}
               className={BUTTON_PRIMARY}
               onClick={() => applyPreview(true)}
               type="button"
@@ -273,7 +281,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </Tooltip>
         </div>
       </div>
-      {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
+      {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? IDLE_CLASS : '')} {...(idle ? INERT : null)}>
         <div className="flex min-w-40 flex-1 items-center gap-2">
           <span>{cropActionStripCopy.straighten}</span>
           <div
@@ -283,16 +291,16 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             onPointerDownCapture={() => { clearAutoMessage(); onTurning?.(true); }}
             onPointerUpCapture={() => onTurning?.(false)}
           >
-            <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={angleText} />
+            <Slider disabled={idle} label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={angleText} />
           </div>
           <Tooltip content={straightened ? cropActionStripCopy.resetAngle : cropActionStripCopy.resetAngleIdle} side="top">
             {/* One button in both states, so resetting with the keyboard keeps focus here. */}
-            <button aria-disabled={!straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="btn btn-ghost focus-ring mo-press h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill" onClick={resetAngle} type="button">{angleText}</button>
+            <button aria-disabled={idle || !straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="btn btn-ghost focus-ring mo-press h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill" onClick={resetAngle} type="button">{angleText}</button>
           </Tooltip>
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-          <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={() => {
+          <button aria-busy={analysing || undefined} aria-disabled={idle || analysing || undefined} className={BUTTON_SECONDARY} onClick={() => {
             if (!onAuto || analysing) return;
             setAnalysing(true);
             const run = ++autoRunRef.current;
@@ -300,8 +308,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
-        <button aria-pressed={drawing} className={`${BUTTON_SECONDARY} aria-pressed:bg-accent-surface-strong`} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
-        <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
+        <button aria-disabled={idle || undefined} aria-pressed={drawing} className={`${BUTTON_SECONDARY} aria-pressed:bg-accent-surface-strong`} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
+        <Checkbox checked={constrain} disabled={idle} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}
       <p className={'min-h-4 w-full text-[11px] leading-4 ' + (!idle && (finishFields || refusal) ? 'text-ai-error-raised' : 'text-secondary')} id={statusId} role="status">{status}</p>

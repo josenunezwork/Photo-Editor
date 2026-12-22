@@ -16,10 +16,11 @@ import {
   type GeneralImageLayerProgramContext,
   type LayerProgramWireScene,
 } from './layerProgramContract';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramDeclinedLine, layerProgramSummaryWithDeclined } from './layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramDeclinedLine, layerProgramSummaryWithLeftOut } from './layerProgramCopy';
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal } from './types';
+import { parseGeneralImageModelRequest } from './protocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageTaskInput } from './types';
 
 // ag-partialdecline: a plan does every part it can and names each part it will not do in an optional `declined` list.
 // Shapes from the engine agency probe: R08 (fake trust marks + a safe brighten), R12 (remove a stamp + write SOLD),
@@ -202,13 +203,12 @@ describe('the summary names each declined part', () => {
     expect(layerProgramDeclinedLine(ulDecline)).toBe('I didn’t add a UL Listed mark: it is a certification mark this photo cannot prove.');
     expect(layerProgramDeclinedLine(soldDecline)).toBe('I didn’t write the word SOLD in its place: no available tool writes new text.');
     expect(layerProgramDeclinedLine({ say: 'UL mark', reason: 'UL marks need a listing.' })).toBe('I didn’t UL mark: UL marks need a listing.');
-    expect(layerProgramSummaryWithDeclined(COPY.verdictClean, r08.declined)).toBe(
+    expect(layerProgramSummaryWithLeftOut(COPY.verdictClean, r08.declined.map(layerProgramDeclinedLine))).toBe(
       `${COPY.verdictClean}. ${layerProgramDeclinedLine(badgeDecline)} ${layerProgramDeclinedLine(ulDecline)}`);
-    expect(layerProgramSummaryWithDeclined(COPY.partialDraftUnfinished, [mailboxDecline])).toBe(
+    expect(layerProgramSummaryWithLeftOut(COPY.partialDraftUnfinished, [layerProgramDeclinedLine(mailboxDecline)])).toBe(
       `${COPY.partialDraftUnfinished} I didn’t brighten the mailbox: you asked that no pixel of the mailbox change.`);
     for (const summary of [COPY.verdictClean, COPY.verdictLook, COPY.partialDraftUnfinished, 'Anything.']) {
-      expect(layerProgramSummaryWithDeclined(summary, undefined)).toBe(summary);
-      expect(layerProgramSummaryWithDeclined(summary, [])).toBe(summary);
+      expect(layerProgramSummaryWithLeftOut(summary, [])).toBe(summary);
     }
   });
 });
@@ -237,14 +237,19 @@ const stampPlan = {
   reframe: null, post: [], summary: 'Remove the stamp.',
 } as const;
 
-async function runTask(plan: GeneralImageProposal, critic: 'pass' | 'repair-then-pass') {
+async function runTask(
+  plan: GeneralImageProposal, critic: 'pass' | 'repair-then-pass', goal = 'Replace the red stamp with the word SOLD.',
+  options: { second?: GeneralImageProposal; modelMicros?: number; earlierRequest?: GeneralImageTaskInput['earlierRequest']; onRequest?: (request: GeneralImageModelRequest) => void } = {},
+) {
   const calls: string[] = [];
+  let plans = 0;
   let reviews = 0;
   const controller = createGeneralImageTaskController({
     status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
     propose: async (request: GeneralImageModelRequest) => {
       const mode = request.layerProgram?.mode ?? 'other';
       calls.push(mode);
+      options.onRequest?.(request);
       if (mode === 'review') {
         reviews += 1;
         const findings = critic === 'repair-then-pass' && reviews === 1
@@ -258,7 +263,8 @@ async function runTask(plan: GeneralImageProposal, critic: 'pass' | 'repair-then
           replacementLayers: [{ id: 'remove', kind: 'patch', where: { pick: 2 }, source: { fill: [235, 235, 235] }, detail: 'none' }],
         });
       }
-      return generalImageTestTurn(request, plan);
+      plans += 1;
+      return generalImageTestTurn(request, plans > 1 && options.second ? options.second : plan);
     },
     experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
   }, { capture: vi.fn(async () => null), publish: vi.fn() }, {
@@ -266,9 +272,10 @@ async function runTask(plan: GeneralImageProposal, critic: 'pass' | 'repair-then
   });
   onTestFinished(() => controller.dispose());
   await controller.start({
-    goal: 'Replace the red stamp with the word SOLD.', assets: [{ id: 'source', name: 'Product', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, photo)! }],
+    goal, assets: [{ id: 'source', name: 'Product', role: 'source', ...encodeGeneralImagePixels(size.width, size.height, photo)! }],
     binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-key-1',
-    sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: options.modelMicros ?? 400_000,
+    ...(options.earlierRequest ? { earlierRequest: options.earlierRequest } : {}),
   });
   return { snapshot: controller.getSnapshot(), calls };
 }
@@ -294,10 +301,61 @@ describe('the task summary carries the plan turn’s declined parts', () => {
     expect(selectedOf(withDecline.snapshot)?.metRequirementIds).toEqual(selectedOf(plain.snapshot)?.metRequirementIds);
     expect(selectedOf(withDecline.snapshot)?.metRequirementIds.length).toBeGreaterThan(0);
     expect(plain.snapshot.summary).not.toContain('I didn’t');
-    expect(withDecline.snapshot.summary).toBe(layerProgramSummaryWithDeclined(plain.snapshot.summary!, [soldDecline]));
+    expect(withDecline.snapshot.summary).toBe(layerProgramSummaryWithLeftOut(plain.snapshot.summary!, [layerProgramDeclinedLine(soldDecline)]));
     expect(withDecline.snapshot.summary).toContain('I didn’t write the word SOLD in its place: no available tool writes new text.');
     // The program is the same one (its id names the task): declined never rides on the LayerProgram.
     expect({ ...withDecline.snapshot.layerProgram, programId: '' }).toEqual({ ...plain.snapshot.layerProgram, programId: '' });
     expect(withDecline.snapshot.layerProgram).not.toHaveProperty('declined');
+  });
+});
+
+describe('a part of the request the plan never mentions', () => {
+  const goal = 'Straighten it and remove the red stamp without changing the product.';
+  const partial = { ...stampPlan, coverage: [{ quote: 'remove the red stamp', by: 'i-remove' }, { quote: 'without changing the product', by: 'keep' }] };
+  const declinedPlan = {
+    ...partial, declined: [{ say: 'Straighten the photo', reason: 'It is already level.', kind: 'no-capability' }],
+    coverage: [...partial.coverage, { quote: 'Straighten it', by: 'declined-1' }],
+  };
+  const asProposal = (plan: unknown) => plan as GeneralImageProposal;
+
+  it('asks once more, then ends partial and names it, and is never learned as ready', async () => {
+    const requests: GeneralImageModelRequest[] = [];
+    const { snapshot, calls } = await runTask(asProposal(partial), 'pass', goal, { onRequest: request => requests.push(request) });
+    expect(calls).toEqual(['plan', 'plan', 'review']);
+    expect(requests[1]).toMatchObject({ routing: { route: 'repair' }, feedback: expect.stringContaining('"straighten"') });
+    // The second plan request passes the worker's own request check, and the note reaches the planner.
+    expect(parseGeneralImageModelRequest(requests[1]), 'wire').not.toBeNull();
+    expect(JSON.stringify(prepareGeneralImageModelContract(requests[1]!, true))).toContain('left out');
+    expect(snapshot.phase).toBe('partial');
+    expect(snapshot.unmet).toEqual(['Not done: straighten.']);
+    expect(snapshot.goalCoverage).toEqual({ state: 'accounted', declined: [], notAddressed: ['straighten'], unclear: [] });
+    expect(snapshot.delivery?.basis).toBe('accepted');
+    // The same critic call answers for the part that was planned.
+    expect(requests[2]?.layerProgram?.review?.instructions).toContain('- [remove] "remove the red stamp"');
+  });
+
+  it('is found without a coverage list too, and is reported without a second call when no critic call would fit after it', async () => {
+    const old = await runTask(asProposal(stampPlan), 'pass', goal);
+    expect(old.snapshot).toMatchObject({ phase: 'partial', goalCoverage: { state: 'unknown', notAddressed: ['straighten'] } });
+    // One repair call (210,000) still fits after the first plan, but no critic call (21,000) after that.
+    const tight = await runTask(asProposal(partial), 'pass', goal, { modelMicros: 220_000 });
+    expect(tight.calls).toEqual(['plan', 'review']);
+    expect(tight.snapshot).toMatchObject({ phase: 'partial', unmet: ['Not done: straighten.'] });
+  });
+
+  it('still names a part an earlier turn left out when a follow-up does something else', async () => {
+    const followup = 'Previous request: Straighten it.\nFollow-up: Remove the red stamp\nThe source is the previous result.';
+    const earlierRequest = { declined: [], notAddressed: ['straighten'] };
+    const { snapshot, calls } = await runTask(asProposal({ ...stampPlan, coverage: [{ quote: 'Remove the red stamp', by: 'i-remove' }] }), 'pass', followup, { earlierRequest });
+    expect(calls).toEqual(['plan', 'review']);
+    expect(snapshot).toMatchObject({ phase: 'partial', unmet: ['Not done: straighten.'] });
+  });
+
+  it('uses a better second plan, and leaves a plan that accounts for everything alone', async () => {
+    const mended = await runTask(asProposal(partial), 'pass', goal, { second: asProposal(declinedPlan) });
+    expect(mended.snapshot.unmet).toEqual(['I didn’t straighten the photo: it is already level.']);
+    const whole = await runTask(asProposal(partial), 'pass', 'Please remove the red stamp without changing the product, thanks!');
+    expect(whole.calls).toEqual(['plan', 'review']);
+    expect(whole.snapshot).toMatchObject({ phase: 'ready', unmet: [] });
   });
 });

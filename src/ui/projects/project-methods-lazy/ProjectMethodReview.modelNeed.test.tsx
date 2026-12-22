@@ -70,8 +70,7 @@ it('asks after the drafts needed the model, starts nothing, and prepares none by
     onOpenInEditor={vi.fn()} project={project} />);
   const user = userEvent.setup();
   const prepare = async () => {
-    await user.click(await screen.findByRole('button', { name: /^More: / }));
-    return screen.findByRole('menuitem', { name: COPY.trySmallerResults(1) });
+    return screen.findByRole('button', { name: COPY.trySmallerResults(1) });
   };
   await user.click(await prepare());
   fireEvent.click(await screen.findByRole('button', { name: 'Not Now' }));

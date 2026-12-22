@@ -191,7 +191,10 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
     });
     const taskSignal = ports.signal();
-    const stall = critic && request.role === 'critic' ? new AbortController() : null;
+    // The second plan asked for a missing part (accountForRequest) is optional: a stalled one must not use up the time the
+    // first plan needs to render, nor end the task.
+    const secondPlan = request.layerProgram?.mode === 'plan' && request.routing.route === 'repair';
+    const stall = critic && request.role === 'critic' || secondPlan ? new AbortController() : null;
     const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
     let reconciling = false;
     try {
@@ -221,7 +224,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ) {
         refundModelCall(request, reservation);
         if (error.assignment) ports.applyWorkerLedger(error.assignment);
-        if (request.layerProgram?.mode === 'repair') throw new ModelAdmissionError(error.message, 'internal');
+        if (request.layerProgram?.mode === 'repair' || secondPlan) throw new ModelAdmissionError(error.message, 'internal');
         ports.fail(run, 'internal', error.message, 'failed');
         return null;
       }

@@ -10,7 +10,7 @@ export type ClipboardImageScale = 1 | (typeof CLIPBOARD_IMAGE_DOWNSCALES)[number
 export type ClipboardCopyScope = 'document' | 'selection' | 'active-layer';
 
 export const CLIPBOARD_SELECTION_COPY = {
-  action: 'Copy selected pixels',
+  action: 'Copy Selected Pixels',
   empty: 'Select an area before copying pixels.',
   changed: 'The selection changed before copying. Select the area and try again.',
   transparent: 'The selected area is transparent. Nothing was copied.',

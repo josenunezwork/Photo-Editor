@@ -158,14 +158,14 @@ async function mountBoth() {
     return { controller, group };
   });
   await act(async () => { await hook.result.current.controller.repeatKeptFix(plan); });
-  return { hook, seen, sent };
+  return { hook, seen, sent, actions };
 }
 
 const titleOf = (refId: string) => project.documents.find(ref => ref.id === refId)!.title;
 
 beforeEach(async () => {
   useAgentWorkspaceStore.setState({ projectScopeId: null });
-  useEditorStore.setState({ document: null });
+  useEditorStore.setState({ document: null, hubOpen: false });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
   rememberProjectPhotoSelection(project.id, []);
@@ -207,6 +207,35 @@ it('Approve sends the first photo alone through the real set', { timeout: 30_000
   act(() => { hook.result.current.group.release(); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
   expect(new Set(seen.photos)).toEqual(new Set([titleOf(first)]));
+});
+
+it.each([true, false])('reads no photo before the press, and a project page in view (%s) stays in view while it does', { timeout: 30_000 }, async onHub => {
+  useEditorStore.setState({ hubOpen: onHub });
+  const { hook, seen, actions } = await mountBoth();
+  const open = vi.mocked(actions.withTransientLibrarySnapshotDocument!);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+  expect(open).not.toHaveBeenCalled();
+  expect(seen).toEqual({ photos: [], assignments: [] });
+  act(() => { hook.result.current.group.approve(); });
+  await waitFor(() => expect(hook.result.current.group.card?.phase).toBe('first-shown'), { timeout: 10_000 });
+  expect(seen.photos.length).toBeGreaterThan(0);
+  expect(open.mock.calls.map(call => call[2])).toEqual(open.mock.calls.map(() => onHub ? { preserveHubOnOpen: true } : {}));
+});
+
+it.each(['cannot be opened', 'is not the one in front'] as const)('from a project page, a photo that %s is neither read nor sent', { timeout: 30_000 }, async how => {
+  useEditorStore.setState({ hubOpen: true });
+  const { hook, seen, actions } = await mountBoth();
+  const open = vi.mocked(actions.withTransientLibrarySnapshotDocument!);
+  const other = createBlankDocument(1, 1, 'Another photo');
+  open.mockImplementation(async (_source, visit) => {
+    if (how === 'cannot be opened') throw new Error('The saved photo could not be opened in a tab.');
+    useEditorStore.getState().setDocument(other);
+    return visit({ documentId: 'the-photo-asked-for', assertActive: () => {} } as never);
+  });
+  act(() => { hook.result.current.group.approve(); });
+  await waitFor(() => expect(open).toHaveBeenCalled(), { timeout: 10_000 });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+  expect(seen).toEqual({ photos: [], assignments: [] });
 });
 
 it('the rest go two at a time under the same assignment once the first picture was shown', { timeout: 30_000 }, async () => {
