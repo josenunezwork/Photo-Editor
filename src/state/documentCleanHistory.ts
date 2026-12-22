@@ -1,17 +1,21 @@
+import type { Document } from '@/model/Document';
 import type { Command, HistoryState } from './history';
 
 interface Cursor {
-  readonly lineage: { saved: object | null };
+  readonly lineage: { saved: object | null; /** Which layers the saved state shows. */ shown?: ReadonlyMap<string, boolean> };
   readonly position: object;
 }
+
+const layersShown = (document: Document | null | undefined): ReadonlyMap<string, boolean> | undefined =>
+  document ? new Map(document.layers.map((layer) => [layer.id, layer.visible])) : undefined;
 
 /** Weak cursor identities survive trimming and tab switches without retaining documents or commands. */
 export function createDocumentCleanHistory() {
   const cursors = new WeakMap<HistoryState, Cursor>();
   const edges = new WeakMap<Command, { readonly lineage: Cursor['lineage']; readonly before: object; readonly after: object }>();
-  const initialize = (history: HistoryState, clean: boolean): Cursor => {
+  const initialize = (history: HistoryState, clean: boolean, document?: Document | null): Cursor => {
     const position = {};
-    const cursor = { lineage: { saved: clean ? position : null }, position };
+    const cursor = { lineage: { saved: clean ? position : null, shown: clean ? layersShown(document) : undefined }, position };
     cursors.set(history, cursor);
     return cursor;
   };
@@ -23,9 +27,15 @@ export function createDocumentCleanHistory() {
   return {
     initialize,
     isClean,
-    save(history: HistoryState): void {
+    save(history: HistoryState, document?: Document | null): void {
       const cursor = current(history);
       cursor.lineage.saved = cursor.position;
+      cursor.lineage.shown = layersShown(document);
+    },
+    /** Showing or hiding a layer moves no cursor, so a saved position is only clean while it shows the saved layers. */
+    isCleanShowing(history: HistoryState, document: Document): boolean {
+      const { shown } = current(history).lineage;
+      return isClean(history) && !!shown && document.layers.every((layer) => shown.get(layer.id) === layer.visible);
     },
     invalidate(history: HistoryState): void {
       const cursor = current(history);
@@ -50,12 +60,13 @@ export function createDocumentCleanHistory() {
      * A fresh position here would leave the reverted photo marked unsaved, and a moved `saved` would strand the
      * opened state further down the same timeline.
      */
-    landOnSaved(history: HistoryState, command: Command): void {
+    landOnSaved(history: HistoryState, command: Command, document?: Document | null): void {
       const cursor = current(history);
       const edge = edges.get(command);
       if (edge?.lineage !== cursor.lineage || edge.after !== cursor.position) return;
       const position = cursor.lineage.saved ?? cursor.position;
       cursor.lineage.saved = position;
+      cursor.lineage.shown = layersShown(document);
       edges.set(command, { ...edge, after: position });
       cursors.set(history, { lineage: cursor.lineage, position });
     },

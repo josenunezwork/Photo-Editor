@@ -28,7 +28,7 @@ function bookmarkHere() {
 function edit() {
   const state = useEditorStore.getState();
   const layer = state.document!.layers[0]!;
-  state.setLayerVisibility(layer.id, !layer.visible);
+  state.setLayerLocked(layer.id, !layer.locked);
 }
 function Host({ bookmark }: { bookmark: HistoryBookmark }) {
   const documentId = useEditorStore(state => state.document?.id ?? null);

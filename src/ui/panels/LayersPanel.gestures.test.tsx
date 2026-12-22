@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -79,7 +79,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('hides every row an eye press is dragged across, in one History step', () => {
+it('hides every row an eye press is dragged across, and adds no History step', () => {
   openStack([raster('A'), raster('B'), raster('C')], 'A');
   pointer('pointerdown', eye('C'), 10);
   pointer('pointermove', window, ROW + 20);
@@ -93,9 +93,7 @@ it('hides every row an eye press is dragged across, in one History step', () => 
 
   pointer('pointerup', window, ROW + 20);
   expect(hidden()).toEqual(['B', 'C']);
-  expect(undoLabels()).toEqual(['Hide layer']);
-  act(() => useEditorStore.getState().undo());
-  expect(hidden()).toEqual([]);
+  expect(undoLabels()).toEqual([]);
 });
 
 it('leaves a press that never leaves its eye to the click, and drops a swipe on Escape', () => {

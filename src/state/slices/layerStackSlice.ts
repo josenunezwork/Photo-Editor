@@ -54,7 +54,10 @@ export interface LayerStackSlice {
   moveActiveLayer: (direction: -1 | 1) => void;
   moveActiveLayerToBoundary: (direction: -1 | 1) => void;
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
-  /** `includeSelection` as a list names exactly the layers to change, whatever is selected. */
+  /**
+   * Showing and hiding (this, solo and Show All) is saved with the document and marks it unsaved, but is never a
+   * History step and leaves Redo alone. `includeSelection` as a list names exactly the layers to change, whatever is selected.
+   */
   setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean | readonly string[]) => void;
   isolateLayerVisibility: (layerId: string) => void;
   showAllLayers: () => void;
@@ -94,17 +97,14 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
   ) => void;
   /** Folds or opens every group that has layers in it to what the callback answers, outside History. */
   setGroupsCollapsed: (collapsedAfter: (group: Layer) => boolean) => void;
-  /**
-   * Commits a prepared before/after pair as one command. `property` names the single-layer
-   * change the store may mint a reusable recipe from; null when several layers changed.
-   */
-  commitLayerPropertyChange: (label: string, before: Document, after: Document, property: { visible: boolean } | null) => void;
+  /** Publishes a document that differs only in which layers are shown: a new revision, unsaved, but outside History. */
+  changeLayerVisibility: (buildNext: (document: Document) => Document) => void;
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
 }
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
-  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
+  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, changeLayerVisibility, admitDocumentGrowthOrWarn } = ports;
   // The visibility every layer had before the last solo, kept in memory only. It is reused only
   // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
   let soloRestore = null as {
@@ -464,25 +464,18 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       });
     },
     setLayerVisibility: (layerId, visible, includeSelection = true) => {
-      settlePendingStroke();
-      const before = get().document;
-      if (!before) return;
-      const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
-        before,
-        get().selectedLayerIds,
-        layerId,
-        'property',
-        includeSelection,
-      ) : [...includeSelection];
-      const after = updateLayerSet(before, layerIds, (layer) => (
-        layer.visible === visible ? layer : { ...layer, visible }
-      ));
-      commitLayerPropertyChange(
-        visible ? 'Show layer' : 'Hide layer',
-        before,
-        after,
-        layerIds.length === 1 ? { visible } : null,
-      );
+      changeLayerVisibility((document) => {
+        const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        ) : includeSelection;
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.visible === visible ? layer : { ...layer, visible }
+        ));
+      });
     },
     isolateLayerVisibility: (layerId) => {
       const before = get().document;
@@ -496,7 +489,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
           before: new Map(before.layers.map((layer) => [layer.id, layer.visible])),
           soloed: new Map(isolated.layers.map((layer) => [layer.id, layer.visible])),
         };
-        runDocumentCommand('Show only this layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+        changeLayerVisibility((document) => isolateLayerVisibilityInDocument(document, layerId));
         return;
       }
 
@@ -508,10 +501,10 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         && before.layers.every((layer) => (snapshot.soloed.get(layer.id) ?? layer.visible) === layer.visible)
         ? snapshot.before
         : null;
-      runDocumentCommand('Restore layer visibility', (document) => restoreLayerVisibilityInDocument(document, saved));
+      changeLayerVisibility((document) => restoreLayerVisibilityInDocument(document, saved));
     },
     showAllLayers: () => {
-      runDocumentCommand('Show all layers', (document) =>
+      changeLayerVisibility((document) =>
         document.layers.every((layer) => layer.visible)
           ? document
           : replaceLayers(
