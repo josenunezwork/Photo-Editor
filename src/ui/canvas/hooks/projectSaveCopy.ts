@@ -17,6 +17,11 @@ export function projectSaveTabChangedReason(fileName: string, destination: 'on-d
   return `${lead} “${fileName}”, but the tab changed during save. Review the editor before saving again.`;
 }
 
+/** The browser wants a fresh click before its Save dialog; the prepared file is kept for that next try. */
+export function projectSaveReadyReason(fileName: string): string {
+  return `“${fileName}” is ready. Save again to choose where to keep it.`;
+}
+
 /** The finish line after Save Project File sends the file as a download. */
 export function projectSaveDownloadedCopy(fileName: string): string {
   return savesGoStraightToDownloads()

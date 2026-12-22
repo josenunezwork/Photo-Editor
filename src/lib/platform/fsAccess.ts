@@ -60,6 +60,9 @@ interface FsAccessWindow {
   showDirectoryPicker?: (
     options?: DirectoryPickerOptions,
   ) => Promise<FileSystemDirectoryHandle>;
+  showSaveFilePicker?: (
+    options?: SaveFilePickerOptions,
+  ) => Promise<FileSystemFileHandle>;
 }
 
 function resolveWindow(win?: FsAccessWindow): FsAccessWindow | null {
@@ -89,6 +92,51 @@ export function supportsDirectoryPicker(win?: FsAccessWindow): boolean {
   const target = resolveWindow(win);
 
   return Boolean(target && typeof target.showDirectoryPicker === 'function');
+}
+
+/** True when showSaveFilePicker exists: a first save can go to a file the person chooses. */
+export function supportsSaveFilePicker(win?: FsAccessWindow): boolean {
+  const target = resolveWindow(win);
+
+  return Boolean(target && typeof target.showSaveFilePicker === 'function');
+}
+
+/** True when the browser wants a fresh click or key press before it opens a picker. */
+export function isFsAccessGestureRefusal(error: unknown): boolean {
+  return error instanceof Error && error.name === 'SecurityError';
+}
+
+/**
+ * Open the native Save dialog and resolve to the chosen file, or `null` when
+ * the API is unavailable OR the user cancels. Non-cancel errors propagate.
+ *
+ * The browser itself empties an existing file the moment it is chosen, so have
+ * the bytes ready before calling: nothing that can fail may sit in between.
+ */
+export async function pickSaveFile(
+  suggestedName: string,
+  acceptTypes?: FilePickerAcceptType[],
+  win?: FsAccessWindow,
+): Promise<FileSystemFileHandle | null> {
+  const target = resolveWindow(win);
+
+  if (!target || typeof target.showSaveFilePicker !== 'function') {
+    return null;
+  }
+
+  try {
+    return await target.showSaveFilePicker({
+      suggestedName,
+      excludeAcceptAllOption: Boolean(acceptTypes?.length),
+      types: acceptTypes && acceptTypes.length > 0 ? acceptTypes : undefined,
+    });
+  } catch (error) {
+    if (isFsAccessAbort(error)) {
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 /**

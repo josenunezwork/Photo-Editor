@@ -1730,7 +1730,7 @@ export function CanvasView() {
   // File System Access handles captured during a picker/drop, keyed by an
   // opaque per-open token rather than a basename. Two folders may both contain
   // `poster.png`; only the exact successful open may retain its own handle.
-  const pendingHandlesRef = useRef<Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>>(new Map());
+  const pendingHandlesRef = useRef<Map<object, { readonly file?: File; readonly handle: FileSystemFileHandle }>>(new Map());
   const latestRecentCaptureTokensRef = useRef<Map<string, object>>(new Map());
   const activeRecentCaptureTokensRef = useRef<Set<object>>(new Set());
   const recentCapturePredecessorsRef = useRef<WeakMap<object, object | undefined>>(new WeakMap());
@@ -6087,6 +6087,7 @@ export function CanvasView() {
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
     captureRecentAssetRef,
+    pendingHandlesRef,
     latestRecentCaptureTokensRef,
     activeRecentCaptureTokensRef,
     recentCapturePredecessorsRef,

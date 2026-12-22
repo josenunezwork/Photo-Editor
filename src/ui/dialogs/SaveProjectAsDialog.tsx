@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { FileDown, TriangleAlert } from 'lucide-react';
 
+import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { projectFileNamePreview } from '@/lib/project/projectFileKinds';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -73,6 +74,8 @@ export function SaveProjectAsDialog({
   // repeated the field.
   const showFileNamePreview = fileNamePreview.downloadName !== fileName.trim();
   const directDownloads = savesGoStraightToDownloads();
+  const choosesFile = supportsSaveFilePicker();
+  const copyDestination = choosesFile ? 'You choose where' : directDownloads ? 'Downloads' : 'Download';
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -131,7 +134,8 @@ export function SaveProjectAsDialog({
       } else if (complete) {
         retiredRef.current = true;
         onOpenChange(false);
-      } else {
+      } else if (refusal !== null || !choosesFile) {
+        // With a Save dialog, a save that gives no reason was cancelled there.
         setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
       }
     } catch {
@@ -167,7 +171,7 @@ export function SaveProjectAsDialog({
       {
         label: 'Editable project copy',
         tone: 'success',
-        value: directDownloads ? 'Downloads' : 'Download',
+        value: copyDestination,
       },
     ]
     : projectCopy
@@ -175,7 +179,7 @@ export function SaveProjectAsDialog({
         {
           label: 'Editable project copy',
           tone: 'success',
-          value: directDownloads ? 'Downloads' : 'Download',
+          value: copyDestination,
         },
         {
           label: 'Photo in your project',
@@ -187,10 +191,10 @@ export function SaveProjectAsDialog({
         {
           label: 'Editable project copy',
           tone: 'success',
-          value: directDownloads ? 'Downloads' : 'Download',
+          value: copyDestination,
         },
         ...(replacesOpenedFile ? [{
-          label: 'Save stops updating opened file',
+          label: choosesFile ? 'Save updates the new file from now on' : 'Save stops updating opened file',
           tone: 'warn' as const,
           value: 'Separate copy',
         }] : []),

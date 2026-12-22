@@ -11,6 +11,10 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'GIMPshop projects', accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
 ];
 
+export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
+  { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+];
+
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
 export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
 
