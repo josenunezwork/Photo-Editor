@@ -2526,6 +2526,7 @@ describe('Shift on every stroke tool, and see-through joints', () => {
         send('pointerup', ...points[points.length - 1]!, shift);
       },
       send,
+      coverageCalls: () => vi.mocked(env.bridge.applyCoverageRegion).mock.calls,
       pixels: () => env.ensureLayer(PHOTO).slice(),
       done: () => { focus.mockRestore(); unmount(); },
     };
@@ -2624,6 +2625,17 @@ describe('Shift on every stroke tool, and see-through joints', () => {
     act(() => useEditorStore.getState().redo());
     expect(joined.pixels()).toEqual(actual);
     joined.done();
+  });
+
+  it('does not dodge the end of the last stroke again under a Shift-click line', () => {
+    const canvas = setup('dodgeBurn', { brushSize: 14 }, noisy);
+    canvas.drag([[20, 20], [40, 20]]);
+    canvas.drag([[70, 20]], true);
+    const [, , , , , rect, coverage] = canvas.coverageCalls().at(-1)!;
+    const at = (x: number, y: number) => coverage[((y - rect.y) * rect.w + x - rect.x) * 4];
+    expect(at(41, 20)).toBe(0);
+    expect(at(60, 20)).toBe(255);
+    canvas.done();
   });
 
   it('paints a Shift-click line in full after the colour changes', () => {
