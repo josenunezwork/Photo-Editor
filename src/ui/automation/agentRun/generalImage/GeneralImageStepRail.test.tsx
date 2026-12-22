@@ -3,6 +3,7 @@ import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { GeneralImageStepRail, generalImageStepRailHidden } from './GeneralImageStepRail';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -16,6 +17,11 @@ it('selects a step through the same handler and marks the selected one pressed',
   expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
   fireEvent.click(within(group).getByRole('button', { name: COPY.original }));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(0);
+});
+
+it('glides Ask\u2019s own spark along the rail', () => {
+  const { container } = render(<GeneralImageStepRail count={2} selected={1} busy={false} onSelect={vi.fn()} />);
+  expect(container.querySelector('[data-step-rail-mark] path')?.getAttribute('d')).toBe(askSparkPath(8, 8, 5.75));
 });
 
 it('disables every step while the session is busy', () => {

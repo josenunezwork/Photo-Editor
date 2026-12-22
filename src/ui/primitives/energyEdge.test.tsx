@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { askSparkPath } from './askSpark';
 import { energyView } from './energy';
 import { MOTION_MS } from './motion';
 import { ENERGY_LEAVE_MS, EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
@@ -156,6 +157,11 @@ describe('EnergyMark spark and comet', () => {
     expect(parts(container)).toMatchObject({ comet: null, animations: 0 });
     expect(parts(container).spark?.dataset.energyMarkSpark).toBe('still');
     expect(container.querySelector<SVGElement>('[data-energy-mark-spark] path')?.style.fill).toBe('var(--ask)');
+  });
+
+  it('draws Ask\u2019s own spark, the same curve as every other Ask mark', () => {
+    const { container } = render(<EnergyMark view={energyView('working')} />);
+    expect(container.querySelector('[data-energy-mark-spark] path')?.getAttribute('d')).toBe(askSparkPath(0, 0, 3.4));
   });
 });
 

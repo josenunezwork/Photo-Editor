@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { prefersReducedMotionNow, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 /** The full Ask spark on its 16-unit grid (identical to `AskMark`), drawn here at half scale. */
-const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+const SPARK_PATH = askSparkPath(8, 8, 5.75);
 
 /**
  * On a lone first step the rail (and Undo) only lead back to the original, so they wait; they return once there is a
