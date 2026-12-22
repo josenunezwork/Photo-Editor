@@ -4150,7 +4150,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                         setCullTooltipOpen(false);
                         const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
                           ? groupedOrderRef.current : visibleDocuments;
-                        openCull(project.id, 0, ordered.map(ref => ref.id), true);
+                        openCull(project.id, 0, ordered.map(ref => ref.id), true, selection.ids.size === 1 ? [...selection.ids][0] : undefined);
                       }}
                       type="button"
                     >

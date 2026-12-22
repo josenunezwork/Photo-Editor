@@ -160,6 +160,8 @@ export type CullRequest =
        */
       readonly documentIds: readonly string[];
       readonly rememberPosition?: true;
+      /** The photo to begin on, ahead of a remembered one: the photo that was selected when Cull was pressed. */
+      readonly startPhotoId?: string;
     }
   | {
       readonly source: 'review';
@@ -620,7 +622,7 @@ interface LibraryState {
    * Opens the immersive cull overlay on `projectId`, starting at `initialIndex`
    * within `documentIds` — the ids the grid was showing, in its own order.
    */
-  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[], rememberPosition?: true) => void;
+  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[], rememberPosition?: true, startPhotoId?: string) => void;
   /**
    * CR9 § 3D — opens the same overlay on one rollout job's results.
    *
@@ -1653,9 +1655,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ projectAutomationProjectId: null });
   },
 
-  openCull: (projectId, initialIndex, documentIds, rememberPosition) => {
+  openCull: (projectId, initialIndex, documentIds, rememberPosition, startPhotoId) => {
     set({
-      cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}) },
+      cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}), ...(startPhotoId ? { startPhotoId } : {}) },
       cullExitAction: null,
     });
   },
