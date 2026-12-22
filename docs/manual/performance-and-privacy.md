@@ -393,6 +393,9 @@ Crash recovery is a safety net, not a substitute for **Save Project**.
 The default (non-hosted) build ships a web manifest and a service worker, so a supporting browser
 offers an **Install** action from its own interface. Installed, GIMPshop Web launches in its own
 `standalone` window and runs with no network connection.
+In Chrome and Edge on a desktop computer the installed app also appears in Finder's and File
+Explorer's **Open With** (see [Opening files and folders](project-hub.md#opening-files-and-folders)).
+Those files are read on your device like any other opened file.
 
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
 requests. On install it stores everything that protects your work and the small tools used every

@@ -194,6 +194,11 @@ so you can select the images yourself. If a chosen folder holds nothing openable
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.
 
+**From Finder or File Explorer.** Once the app is installed from Chrome or Edge 102 or later on a
+desktop computer, **Open With** offers it for every format above. Each file opens in its own tab and
+the tabs already open stay as they are. The browser asks for your permission the first time. Safari,
+Firefox and phones do not offer this.
+
 **Close Document** (File menu, `editor.file.close-document`) closes the active document.
 Closing the last one returns the hub.
 
