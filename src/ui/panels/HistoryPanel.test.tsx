@@ -1470,6 +1470,20 @@ describe('History bookmark count at the limit', () => {
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText('20 of 24')).toBeTruthy();
+
+    // Twenty bookmarks are one Tab stop, not forty: arrows move between them and Down does not open a menu.
+    const list = within(section).getByRole('list', { name: 'Named history bookmarks' });
+    const stops = () => [...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0);
+    expect(stops().map((button) => button.dataset.historySnapshotId)).toEqual(['bm-19']);
+    act(() => stops()[0]!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotRevealId).toBe('bm-18');
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(stops()).toEqual([document.activeElement]);
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotId).toBe('bm-0');
   });
 });
 

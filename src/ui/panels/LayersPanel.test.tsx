@@ -1006,7 +1006,12 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(row('Group Child')).toBeTruthy();
     expect(document.activeElement).toBe(row('Retouch Group'));
 
+    // An open group's Right enters the row's controls, as on any row; Down reaches the first child.
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(document.activeElement).toBe(within(row('Retouch Group')).getByRole('button', { name: /^Hide / }));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(useEditorStore.getState().activeLayerId).toBe(child.id);
     expect(document.activeElement).toBe(row('Group Child'));
 
@@ -1022,9 +1027,10 @@ describe('LayersPanel selection and direct row actions', () => {
 
     row('Retouch Group').focus();
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight', shiftKey: true });
-    expect(useEditorStore.getState().activeLayerId).toBe(child.id);
-    expect(selectedIds()).toEqual(new Set([child.id]));
-    expect(document.activeElement).toBe(row('Group Child'));
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id]));
+
+    act(() => useEditorStore.getState().setActiveLayer(child.id));
 
     fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft', shiftKey: true });
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
@@ -1484,7 +1490,7 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
     expect(layerById('layer-group').collapsed).toBe(true);
-    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(row('Group Child'));
   });
 

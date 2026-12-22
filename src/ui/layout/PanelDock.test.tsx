@@ -818,6 +818,8 @@ describe('Essentials focus dock chrome', () => {
     expect(dock?.getAttribute('data-experience-mode')).toBe('essentials');
     expect(document.querySelectorAll('[data-essential-panel-tab]')).toHaveLength(4);
     expect(document.querySelectorAll('[data-essential-panel-content]')).toHaveLength(4);
+    // The strip is one Tab stop and the next is inside the panel, not the panel's frame.
+    for (const content of document.querySelectorAll('[data-essential-panel-content]')) expect(content.getAttribute('tabindex')).toBe('-1');
   });
 
   it('exposes both dock roots as the same skip target', () => {
