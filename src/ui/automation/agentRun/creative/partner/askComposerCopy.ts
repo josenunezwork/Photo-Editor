@@ -20,5 +20,7 @@ export const ASK_COMPOSER_COPY = Object.freeze({
   ideasTooltip: 'Things Ask can do with this photo',
   ideasTooltipSet: 'Things Ask can do with these photos',
   addImage: 'Add image',
+  /** The words' own Clear, spelled out so it is not a third × beside the area's and the image's. */
+  clearWords: 'Clear',
   recallPosition: (n: number, of: number) => `${n} / ${of}`,
 });

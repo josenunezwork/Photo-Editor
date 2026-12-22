@@ -1,4 +1,4 @@
-import { Lightbulb, X } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -472,7 +472,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // Ideas with its list open, and Add image with an image added, look on exactly as Brush does (`AskAreaComposerBar`).
   const labelledClass = (on: boolean) => `btn focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 mo-press [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${on
     ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]' : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
-  const ghostClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  const clearClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
     {/* The question is the field's placeholder; the label keeps naming the field for assistive technology. The
@@ -593,9 +593,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" data-ask-composer-count="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
       {/* Only there with unsent words; once the box empties it stays for its fade out, out of reach, then leaves. */}
-      {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
+      {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={clearClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
-        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
+        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}>{ASK_COMPOSER_COPY.clearWords}</button></AskTip> : null}
       <AskSendButton label={submitLabel} wordsKind={submitKind} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
         tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutGlyphLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>

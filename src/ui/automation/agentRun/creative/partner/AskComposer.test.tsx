@@ -334,6 +334,8 @@ describe('AskComposer compact presentation', () => {
     mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
     expect(screen.getByRole('button', { name: ASK_COPY.submit })).toBe(send);
     expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).parentElement).toBe(tools);
+    // Its word is drawn, not another × beside the area's and the image's.
+    expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).textContent).toBe('Clear');
     mounted.rerender(<AskComposer {...props()} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     expect(tools.className).toContain('h-9');
