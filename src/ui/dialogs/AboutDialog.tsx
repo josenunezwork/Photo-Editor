@@ -88,13 +88,13 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     >
       <div className="space-y-4 outline-none" data-about-body="true" ref={bodyRef} tabIndex={-1}>
         <p className="text-[13px] leading-5 text-secondary">
-          Blend modes, colour tools, filters and selections follow GIMP&apos;s behaviour, and adjustments stay editable.
+          Blend modes, color tools, filters and selections follow GIMP&apos;s behavior, and adjustments stay editable.
         </p>
         <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2.5">
           <div className="min-w-0 flex-1">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Version</div>
             <div
-              className="mt-0.5 break-words text-[12px] font-medium leading-4 tabular-nums text-primary"
+              className="mt-0.5 select-text break-words text-[12px] font-medium leading-4 tabular-nums text-primary"
               data-about-version="true"
               title={versionLine}
             >
@@ -119,6 +119,8 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>{COPY_BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
+        {/* The button's own name changes too, but a renamed button is not announced. */}
+        <p className="sr-only" role="status">{copyState === 'idle' ? '' : label}</p>
         {!desktop && updateReady ? (
           <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2.5">
             <div className="min-w-0 flex-1">

@@ -56,7 +56,7 @@ describe('About dialog name', () => {
     render(<AboutDialog open onOpenChange={vi.fn()} />);
     const text = screen.getByRole('dialog').textContent ?? '';
     expect(text).not.toContain('GEGL');
-    expect(text).toContain("Blend modes, colour tools, filters and selections follow GIMP's behaviour, and adjustments stay editable.");
+    expect(text).toContain("Blend modes, color tools, filters and selections follow GIMP's behavior, and adjustments stay editable.");
   });
   it('closes when Close is clicked in the footer', () => {
     host.value = { keys: null, accounts: null };
@@ -83,6 +83,7 @@ describe('About dialog version copy', () => {
     await act(async () => { fireEvent.click(copy); });
     expect(writeText).toHaveBeenCalledWith('v0 · build 0');
     expect(screen.getByRole('button', { name: 'Version copied' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Version copied');
   });
   it("says Couldn't copy when the clipboard refuses", async () => {
     host.value = { keys: {}, accounts: null };
