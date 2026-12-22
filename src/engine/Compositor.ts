@@ -3515,7 +3515,9 @@ export class Compositor {
     const cachedMask = this.processedMasks?.get(layerId);
     if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
-    if (this.displayPyramid && this.resources) {
+    // A layer of a background tab may be paged to disk: getTexture refuses it, and paging already
+    // destroyed the texture the pyramid was built from. `dispose` below still removes the page.
+    if (this.displayPyramid && this.resources && !this.resources.isLayerResourcePaged?.(layerId)) {
       const layerTex = this.resources.getTexture(layerId);
       if (layerTex) {
         this.displayPyramid.invalidateSource(layerTex);

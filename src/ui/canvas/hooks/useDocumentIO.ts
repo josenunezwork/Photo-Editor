@@ -2761,12 +2761,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
             if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session);
-            void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
             showToast(IO_COPY.closedCleanup, 'error');
           }
+          // The tab is gone and its close was confirmed, so a failure to free memory must not leave a copy to offer at next launch.
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           return;
         }
 
@@ -2838,12 +2839,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
             useEditorStore.getState().disposeDocumentSession(sourceSession);
-            void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
             showToast(IO_COPY.closedCleanup, 'error');
           }
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
         } catch (error) {
           observationError = error;
           outcome = { ...outcome,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
@@ -629,6 +629,50 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     // Drag caches (prefixCache + cachedIntermediateBlur = 384 MB) retired; layerCache (192 MB) stays warm.
     expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(singleFboBytes);
 
+    compositor.dispose();
+  });
+});
+
+describe('Compositor.disposeLayerResource', () => {
+  const W = 6000;
+  const H = 4000;
+
+  function zoomedOutRenderer() {
+    const compositor = new Compositor(createMockWebGL2().canvas);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+    compositor.resources.ensureLayerTexture(layer.id, W, H);
+    compositor.render(
+      createDocument({ id: 'doc', name: 'Doc', width: W, height: H, layers: [layer] }),
+      { zoom: 0.14, panX: 0, panY: 0 },
+      { width: 1440, height: 900, dpr: 1 },
+    );
+    const pyramid = (compositor as unknown as { displayPyramid: { invalidateSource(texture: unknown): void } | null }).displayPyramid;
+    expect(pyramid).not.toBeNull();
+    return { compositor, invalidateSource: vi.spyOn(pyramid!, 'invalidateSource') };
+  }
+
+  it('removes the disk page of a paged background layer after a zoomed-out render, without reading its pixels', () => {
+    const { compositor } = zoomedOutRenderer();
+    const page = { remove: vi.fn(async () => undefined) };
+    const paged = (compositor.resources as unknown as { pagedResources: Map<string, unknown> }).pagedResources;
+    paged.set('cold', page);
+    compositor.resources.rememberDocumentResourceIds('cold-doc', ['cold']);
+    expect(() => compositor.resources.getTexture('cold')).toThrow('Load the local photo page');
+
+    expect(() => compositor.disposeLayerResource('cold')).not.toThrow();
+
+    expect(page.remove).toHaveBeenCalledTimes(1);
+    expect(compositor.resources.isLayerResourcePaged('cold')).toBe(false);
+    expect(compositor.resources.documentResourceIds('cold-doc')).toBeUndefined();
+    expect(compositor.resources.getTexture('photo')).not.toBeNull();
+    compositor.dispose();
+  });
+
+  it('still drops the zoomed-out copy of a resident layer before destroying its texture', () => {
+    const { compositor, invalidateSource } = zoomedOutRenderer();
+    const texture = compositor.resources.getTexture('photo');
+    compositor.disposeLayerResource('photo');
+    expect(invalidateSource).toHaveBeenCalledWith(texture);
     compositor.dispose();
   });
 });
