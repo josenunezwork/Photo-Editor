@@ -8,9 +8,9 @@ import {
 import { creativeAssignmentDraftCropFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createDocument, type Document } from '@/model/Document';
+import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { parseEffects } from '@/lib/project/gimpshop';
+import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
@@ -1566,13 +1566,26 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(exposures()[0]!.params.exposure).toBeGreaterThan(once!.params.exposure as number);
   });
 
-  /** The photo as a saved project gives it back: a new session, with only the document, its pixels and its masks. */
-  const reopened = (from: ReturnType<typeof createRealSessionHarness>, change: (document: Document) => Document = value => value) => {
-    const document = structuredClone(useEditorStore.getState().document!);
-    const layers = document.layers.map(layer => ({ ...layer, effects: parseEffects(JSON.parse(JSON.stringify(layer.effects))) }));
-    return conversing(from.layerStore.get('base')!.data, h => {
-      for (const layer of layers) if (from.maskStore.has(layer.id)) h.maskStore.set(layer.id, { ...from.maskStore.get(layer.id)!, data: from.maskStore.get(layer.id)!.data.slice() });
-      useEditorStore.getState().setDocument(change({ ...document, layers }));
+  /**
+   * The photo as it comes back: written to a project file, read, and given new ids, as every open and restore does.
+   * `edit` is what the person did by hand after that; `reload: false` starts a new session on the open document instead.
+   */
+  const reopened = async (from: ReturnType<typeof createRealSessionHarness>, edit?: (h: ReturnType<typeof createRealSessionHarness>) => void, reload = true) => {
+    const saved = useEditorStore.getState().document!, base = from.layerStore.get('base')!;
+    const packed = async ({ width, height, data }: { width: number; height: number; data: Uint8Array | Uint8ClampedArray }) => new Uint8Array([...new Uint8Array(new Uint32Array([width, height]).buffer), ...data]);
+    const project = await parseGimpshopProject(new File([(await createGimpshopArchive({ document: saved, viewport: useEditorStore.getState().viewport,
+      readLayerPixels: () => base, readMaskPixels: from.readMaskPixels, encodePixels: packed })).slice()], 'Photo.gimpshop'));
+    const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(project.document);
+    return conversing(base.data, h => {
+      if (!reload) for (const [id, mask] of from.maskStore) h.maskStore.set(id, { ...mask, data: mask.data.slice() });
+      else for (const layer of document.layers) {
+        if (!layer.hasMask) { h.layerStore.set(layer.id, { ...base, data: base.data.slice() }); continue; }
+        const bytes = project.files[`masks/${sourceLayerIdByRuntimeId.get(layer.id)}.png`]!, [width, height] = new Uint32Array(bytes.slice(0, 8).buffer) as unknown as [number, number];
+        h.maskStore.set(layer.id, { width, height, storageMutationGeneration: 1,
+          data: Float32Array.from({ length: width * height }, (_, at) => bytes[8 + ((height - 1 - Math.floor(at / width)) * width + at % width) * 4]! / 255) });
+      }
+      useEditorStore.getState().setDocument(reload ? document : { ...saved, selection: null });
+      edit?.(h);
     });
   };
   const nodes = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects);
@@ -1589,8 +1602,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       if (text === 'Keep') expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
       else await first.say(text);
     }
-    const saved = nodes(), once = saved.find(effect => field in effect.params)!;
     const ask = await reopened(first.h);
+    const saved = nodes(), once = saved.find(effect => field in effect.params)!;
     await ask.say(again);
     expect(ask.h.shownPreview()!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === once.type)).toHaveLength(1);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
@@ -1606,20 +1619,38 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(nodes()).toEqual(twice);
   });
 
+  const editLayer = (change: (layer: Layer) => Layer) => () => {
+    const document = useEditorStore.getState().document!;
+    useEditorStore.getState().setDocument({ ...document, layers: document.layers.map((layer, index) => index ? change(layer) : layer) });
+  };
+  const maskSet = (properties: Partial<NonNullable<Layer['maskProperties']>>) => editLayer(layer => ({ ...layer, maskProperties: { inverted: false, feather: 0, density: 1, ...properties } }));
+  /** Paints `size` by `size` pixels out of (or, off the product, into) the mask, as one touch of the brush does. */
+  const paintMask = (size: number, x = 25, y = 30) => (h: ReturnType<typeof createRealSessionHarness>) => {
+    for (const mask of h.maskStore.values()) for (let row = y; row < y + size; row++) for (let at = x; at < x + size; at++) {
+      const index = (mask.height - 1 - row) * mask.width + at;
+      mask.data[index] = mask.data[index]! > 0.5 ? 0 : 1;
+    }
+  };
   it.each([
-    { what: 'a look with a value Ask cannot set', change: (layer: Layer): Layer => ({ ...layer, effects: layer.effects.map(effect => effect.type === 'exposure' ? { ...effect, params: { ...effect.params, blackLevel: 0.1 } } : effect) }) },
-    { what: 'a layer made see-through by hand', change: (layer: Layer): Layer => ({ ...layer, opacity: 0.5 }) },
-    { what: 'a look made by hand', change: (layer: Layer): Layer => ({ ...layer, effects: layer.effects.map((effect, index) => ({ ...effect, id: `effect-by-hand-${index}` })) }) },
-  ])('leaves $what alone on a reopened photo, and lays the new look beside it', async ({ change }) => {
+    { what: 'a look with a value Ask cannot set', edit: editLayer(layer => ({ ...layer, effects: layer.effects.map(effect => effect.type === 'exposure' ? { ...effect, params: { ...effect.params, blackLevel: 0.1 } } : effect) })) },
+    { what: 'a look whose slider was moved', edit: editLayer(layer => ({ ...layer, effects: layer.effects.map(effect => effect.type === 'exposure' ? { ...effect, params: { ...effect.params, exposure: 0.5 } } : effect) })) },
+    { what: 'a layer made see-through by hand', edit: editLayer(layer => ({ ...layer, opacity: 0.5 })) },
+    { what: 'a look made by hand', edit: editLayer(layer => ({ ...layer, effects: layer.effects.map((effect, index) => ({ ...effect, id: `effect-by-hand-${index}` })) })) },
+    { what: 'an inverted mask', edit: maskSet({ inverted: true }) }, { what: 'a thinned mask', edit: maskSet({ density: 0.4 }) },
+    { what: 'a feathered mask', edit: maskSet({ feather: 40 }) }, { what: 'a moved mask', edit: maskSet({ offset: { x: 60, y: 0 } }) },
+    { what: 'a mask with one pixel painted out', edit: paintMask(1) }, { what: 'a mask with a label painted out', edit: paintMask(6) },
+    { what: 'a mask with a pixel painted in', edit: paintMask(1, 200, 200) },
+  ].flatMap(change => [true, false].map(reload => ({ ...change, reload }))))('leaves $what alone, and lays the new look beside it (after a reload: $reload)', async ({ edit, reload }) => {
     const first = await conversing(productPhoto(400, 300).pixels);
     await first.say('brighten it');
     expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
-    const ask = await reopened(first.h, document => ({ ...document, layers: document.layers.map((layer, index) => index ? change(layer) : layer) }));
-    const before = useEditorStore.getState().document!.layers, exposures = () => nodes().filter(effect => effect.type === 'exposure');
+    const ask = await reopened(first.h, edit, reload);
+    const before = useEditorStore.getState().document!.layers, masks = [...ask.h.maskStore].map(([id, mask]) => [id, mask.data.slice()] as const);
     await ask.say('brighten it');
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(useEditorStore.getState().document!.layers.slice(0, before.length)).toEqual(before);
-    expect(exposures()).toHaveLength(2);
+    for (const [id, data] of masks) expect(ask.h.maskStore.get(id)!.data).toEqual(data);
+    expect(nodes().filter(effect => effect.type === 'exposure')).toHaveLength(2);
   });
 
   it('leaves a look kept in a marked area alone when the whole reopened photo is asked for', async () => {
@@ -1630,8 +1661,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     });
     await first.say('make it brighter');
     expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const ask = await reopened(first.h);
     const marked = nodes();
-    const ask = await reopened(first.h, document => ({ ...document, selection: null }));
     await ask.say('brighten it');
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(nodes().slice(0, marked.length)).toEqual(marked);

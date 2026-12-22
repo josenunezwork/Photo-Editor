@@ -23,6 +23,7 @@ import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, savedKeptLooksV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { keptLookEffectIdV1, keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -173,6 +174,8 @@ export interface CreativePartnerCandidateAdapterV1 {
     target: DraftScopeRegionTargetV1;
     alpha8: Uint8Array;
     within?: CreativeAssignmentRegionV1;
+    /** Ask chose the product by itself; the person did not name or mark an area. */
+    automatic?: true;
     forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
     floorShadow?: FloorShadowParams | null;
@@ -455,6 +458,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
+  /** Areas Ask chose by itself to hold a look to the product. Their layers can be known again after a reload. */
+  const automaticProducts = new Set<string>();
   const refinedMasks = new WeakMap<Mask, Uint8Array>();
   const previewMaskData = new WeakMap<Mask, Float32Array>();
   let subjectBackgroundCapability: SubjectBackgroundCapabilityV1 | undefined;
@@ -617,6 +622,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
    * `commit` reuses the kept layers' ids and mask resources. A masked crop passes false: its Keep
    * installs cropped masks, and a reused id would keep the earlier full-size mask resource.
    */
+  const areaLayerId = (region: CreativeAssignmentRegionV1, prefix: string) =>
+    automaticProducts.has(region.acceptanceId) ? keptProductLayerIdV1(region.maskDigest) : createId(prefix);
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
@@ -627,10 +634,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const reusableLayer = previous && (!region || committedResources.get(previous.layerId)?.acceptanceId === region.acceptanceId);
       return {
         regionId: stage.regionId,
-        layerId: reusableLayer ? previous.layerId : createId('cp-ordered-adjustment'),
+        layerId: reusableLayer ? previous.layerId : region ? areaLayerId(region, 'cp-ordered-area') : createId('cp-ordered-adjustment'),
         effects: stage.operations.map(op => ({
           instanceId: op.instanceId,
-          effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? createId('cp-effect'),
+          effectId: keptLookEffectIdV1('effect', op, previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId),
         })),
       };
     }) : undefined;
@@ -645,14 +652,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       })() : null,
       // Only whole-photo work gets the layered source's global adjustment layer; an area Keep adds no empty one.
       adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') && globals.length > 0 ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
-      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
+      globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: keptLookEffectIdV1('global', op, prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId) })),
       ...(orderedAdjustments ? { orderedAdjustments } : {}),
       regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
-        return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : createId('cp-region-adjustment'),
+        return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : areaLayerId(region, 'cp-region-adjustment'),
           effects: graph.operations.filter(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
-            .map(op => ({ instanceId: op.instanceId, effectId: previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-local') })) };
+            .map(op => ({ instanceId: op.instanceId, effectId: keptLookEffectIdV1('local', op, previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId) })) };
       }) };
   }
   function output(c: Candidate): CreativeAssignmentNativeResultV1 {
@@ -1503,7 +1510,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)) return refused('invalid-input');
-      if (!input.within) return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);
+      if (!input.within) {
+        const adopted = await adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);
+        if (input.automatic && adopted.code === 'accepted') automaticProducts.add(adopted.region.acceptanceId);
+        return adopted;
+      }
       const prior = masks.get(input.within.acceptanceId);
       if (!prior || !same(prior.region, input.within) || prior.alpha8.length !== input.alpha8.length) return refused('stale-region');
       const intersect = (first: Uint8Array, second: Uint8Array): Uint8Array => {

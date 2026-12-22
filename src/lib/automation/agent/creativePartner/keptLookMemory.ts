@@ -1,26 +1,56 @@
 import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import { isDefaultBlendIf, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import type { CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from './intentCompiler';
-import type { LightBackgroundMask } from './lightBackground';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 /** A look Ask kept in an earlier session, read back from the document. */
 export interface CreativeAssignmentSavedLookV1 {
   readonly operation: CreativeAssignmentOperationV1;
   readonly effectId: string;
-  /** The layer whose mask holds the look to an area. Null for a whole-photo look. */
+  /** The layer whose mask holds the look to the product. Null for a whole-photo look. */
   readonly maskedLayerId: string | null;
 }
 
-/** The ids Ask gives what it keeps. A project saves ids as they are, so they still say who made a look. */
-const ASK_EFFECT = /^cp-(?:global|effect|local)-[\w-]{1,100}$/u;
-const ASK_LAYER = /^cp-(?:adjustment|ordered-adjustment|region-adjustment|frame-effects)-[\w-]{1,100}$/u;
+/**
+ * Who made a look, and whether anyone has touched it since, is told by its ids: the format has no field for it.
+ * An effect's id carries a fingerprint of the values Ask set, and the id of a layer Ask held to the product by itself
+ * carries that of its mask. `remapImportedDocumentIds` keeps these fronts when a photo is opened. A look whose values
+ * or mask no longer match its fingerprint is the person's now.
+ */
+const ASK_EFFECT = /^cp-(?:global|effect|local)-([0-9a-f]{16})-/u;
+const ASK_LAYER = /^cp-(?:adjustment|ordered-adjustment|frame-effects|product-[0-9a-f]{16})-/u;
+const ASK_PRODUCT = /^cp-product-([0-9a-f]{16})-/u;
+
+const hex = (value: number) => (value >>> 0).toString(16).padStart(8, '0');
+/** The fingerprint of the values Ask set, whatever order they are listed in. */
+export function keptLookFingerprintV1(operation: CreativeAssignmentOperationV1 | CreativeAssignmentOperationValueV1): string {
+  const { instanceId: _instance, scope: _scope, ...value } = operation as CreativeAssignmentOperationV1;
+  const text = JSON.stringify(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1));
+  let first = 0x811c9dc5, second = 0x9e3779b9;
+  for (let index = 0; index < text.length; index++) {
+    first = Math.imul(first ^ text.charCodeAt(index), 0x01000193);
+    second = Math.imul(second ^ text.charCodeAt(index), 0x85ebca6b);
+  }
+  return hex(first) + hex(second);
+}
+/** `prior` when it still says what `operation` sets, else a new id that does. */
+export function keptLookEffectIdV1(kind: 'global' | 'effect' | 'local', operation: CreativeAssignmentOperationV1, prior?: string): string {
+  const fingerprint = keptLookFingerprintV1(operation);
+  return prior && ASK_EFFECT.exec(prior)?.[1] === fingerprint ? prior : createId(`cp-${kind}-${fingerprint}`);
+}
+/** The two sums that end a mask digest (`a8:WxH:n:first:second`), as an id can hold them. */
+const maskFingerprint = (digest: string) => digest.split(':').slice(-2).map(part => hex(Number(part))).join('');
+/** The id of a layer whose mask Ask made to hold a look to the product. */
+export const keptProductLayerIdV1 = (maskDigest: string): string => createId(`cp-product-${maskFingerprint(maskDigest)}`);
+/** Whether the mask a product layer has now is, to the last level of every pixel, the one Ask gave it. */
+export const keptProductMaskIsUntouchedV1 = (layerId: string, maskDigest: string): boolean =>
+  ASK_PRODUCT.exec(layerId)?.[1] === maskFingerprint(maskDigest);
 
 const pm = (value: unknown): number => Math.round(Number(value) * 1000) || 0;
 type Read = (params: Readonly<Record<string, unknown>>, scale: number) => unknown;
@@ -57,7 +87,7 @@ function sameValue(left: unknown, right: unknown): boolean {
 }
 
 function readEffect(effect: AdjustmentNode, longEdge: number): CreativeAssignmentOperationValueV1 | null {
-  const read = ASK_EFFECT.test(effect.id) && (effect.opacity ?? 1) === 1 ? READ[effect.type] : undefined;
+  const read = ASK_EFFECT.test(effect.id) && (effect.opacity ?? 1) === 1 && effect.disabledReason === undefined ? READ[effect.type] : undefined;
   if (!read) return null;
   try {
     const scale = longEdge / 1500;
@@ -74,49 +104,50 @@ function readEffect(effect: AdjustmentNode, longEdge: number): CreativeAssignmen
 /** Fields in the order a graph lists them: a look the request left alone is told by comparing the two as text. */
 const inGraphOrder = (operation: object) => Object.fromEntries(Object.entries(operation).sort(([a], [b]) => a < b ? -1 : 1)) as unknown as CreativeAssignmentOperationV1;
 
-const plain = (layer: Layer) => layer.visible && !layer.locked && layer.opacity === 1 && layer.blendMode === 'normal'
-  && layer.parentId === null && !layer.clipToBelow && layer.styles.length === 0 && isDefaultBlendIf(layer.blendIf);
+function maskAsMade(properties: Layer['maskProperties']): boolean {
+  return !properties || !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y;
+}
+
+/** Whether every setting of an adjustment layer is still the one it was made with. */
+function layerAsMade(layer: Layer, document: Document): boolean {
+  if (!ASK_LAYER.test(layer.id) || layer.hasMask !== ASK_PRODUCT.test(layer.id) || !maskAsMade(layer.maskProperties)) return false;
+  const { effects: _effects, hasMask: _hasMask, maskProperties: _maskProperties, collapsed: _collapsed, ...settings } = layer;
+  const { effects: _madeEffects, hasMask: _madeMask, collapsed: _madeCollapsed, ...made } = createAdjustmentLayer({
+    id: layer.id, name: document.name, width: document.width, height: document.height, effects: [], adjustmentSelection: 'ignore' });
+  const present = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
+  return sameValue(present, made);
+}
 
 /**
  * The looks a request can still change after the photo is reopened, oldest first. Only looks with nothing but Ask's own
- * looks above them: a changed look is laid on top again, and must not move over something the person put there. A layer
- * the person renamed or set differently, or a value Ask cannot say exactly, ends the search.
+ * looks above them: a changed look is laid on top again, and must not move over something the person put there.
+ * Whatever the person changed by hand ends the search, so the next look goes beside it. A masked layer is offered with
+ * its mask unread; `keptProductMaskIsUntouchedV1` settles that.
  */
 export function readSavedLooksV1(document: Document): readonly CreativeAssignmentSavedLookV1[] {
   const looks: CreativeAssignmentSavedLookV1[] = [];
   const longEdge = Math.max(document.width, document.height);
   for (let index = document.layers.length - 1; index >= 0; index--) {
     const layer = document.layers[index]!, photo = index === 0 && layer.type === 'raster';
-    if (!plain(layer) || !photo && (layer.type !== 'adjustment' || !ASK_LAYER.test(layer.id) || layer.name !== document.name
-      || layer.adjustmentScope !== 'backdrop' || layer.hasMask && !layer.maskEnabled)) break;
-    const maskedLayerId = !photo && layer.hasMask ? layer.id : null;
+    if (photo ? !layer.visible || layer.opacity !== 1 || layer.blendMode !== 'normal' : !layerAsMade(layer, document)) break;
+    const maskedLayerId = !photo && layer.hasMask ? layer.id : null, own: CreativeAssignmentSavedLookV1[] = [];
+    let whole = true;
     for (const effect of [...layer.effects].reverse()) {
       const value = readEffect(effect, longEdge);
-      if (!value) return Object.freeze(looks.reverse());
+      // On the photo itself, a look that is not marked for all of it follows whatever is selected.
+      whole = value !== null && ASK_EFFECT.exec(effect.id)?.[1] === keptLookFingerprintV1(value) && (!photo || effect.selection === 'ignore');
+      if (!whole || !value) break;
       const amounts = value as unknown as Readonly<Record<string, number>>;
-      // Switched off or at nothing, it changes no pixel and there is nothing to adjust.
-      if (!effect.enabled || !CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[value.kind].some(field => amounts[field])) continue;
-      looks.push(Object.freeze({ effectId: effect.id, maskedLayerId, operation: inGraphOrder({ ...value, instanceId: effect.id,
+      // At nothing it changes no pixel and there is nothing to adjust.
+      if (!CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[value.kind].some(field => amounts[field])) continue;
+      whole = effect.enabled;
+      if (!whole) break;
+      own.push(Object.freeze({ effectId: effect.id, maskedLayerId, operation: inGraphOrder({ ...value, instanceId: effect.id,
         scope: maskedLayerId === null ? { kind: 'whole-photo' } : { kind: 'region', regionId: maskedLayerId } }) }));
     }
+    // A layer changed in part is the person's as a whole; on the photo, only what lies under their change is.
+    if (whole || photo) looks.push(...own);
+    if (!whole) break;
   }
   return Object.freeze(looks.reverse());
-}
-
-/**
- * Whether a saved mask is the automatic product mask rather than an area the person marked. `saved` is the red channel
- * of a top-down mask readback. The product is found again on a photo that already has the look, so its edge may differ a little.
- */
-export function savedMaskIsProductV1(saved: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray | Float32Array }>,
-  product: LightBackgroundMask): boolean {
-  let shared = 0, either = 0;
-  for (let y = 0; y < product.height; y++) {
-    const row = Math.min(saved.height - 1, Math.floor((y + 0.5) * saved.height / product.height)) * saved.width;
-    for (let x = 0; x < product.width; x++) {
-      const kept = saved.data[(row + Math.min(saved.width - 1, Math.floor((x + 0.5) * saved.width / product.width))) * 4]!;
-      const found = product.alpha[y * product.width + x]!;
-      shared += Math.min(kept, found); either += Math.max(kept, found);
-    }
-  }
-  return either > 0 && shared / either >= 0.95;
 }

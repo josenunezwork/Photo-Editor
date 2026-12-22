@@ -2,25 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import { parseEffects } from '@/lib/project/gimpshop';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createDocument, type Document } from '@/model/Document';
+import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import type { CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { COLOR_RANGES } from './colorTreatments';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
-import { readSavedLooksV1, savedMaskIsProductV1 } from './keptLookMemory';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { cloneLayerForest } from '@/state/layerStateHelpers';
+import { keptLookEffectIdV1, keptLookFingerprintV1, keptProductLayerIdV1, keptProductMaskIsUntouchedV1, readSavedLooksV1 } from './keptLookMemory';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 const WIDTH = 4032, HEIGHT = 3024;
+const idOf = (value: CreativeAssignmentOperationValueV1, name = '1') => `cp-global-${keptLookFingerprintV1(value)}-${name}`;
 /** The effect a Keep writes for `value` on a 12 MP photo, as a saved project gives it back. */
-function kept(value: CreativeAssignmentOperationValueV1, id = 'cp-global-1', edge = WIDTH): AdjustmentNode {
+function kept(value: CreativeAssignmentOperationValueV1, name = '1', edge = WIDTH): AdjustmentNode {
+  const id = idOf(value, name);
   const node = mapCreativeAssignmentTreatmentV1(value, id)!;
   scaleCreativeAssignmentNodeV1(node, edge / 1500);
-  return parseEffects(JSON.parse(JSON.stringify([{ ...node, params: withNewOpVersionedParams(node.type, node.params) }])))[0]!;
+  return parseEffects(JSON.parse(JSON.stringify([{ ...node, selection: 'ignore', params: withNewOpVersionedParams(node.type, node.params) }])))[0]!;
 }
 const exposure = (exposureMilliEv = 350): CreativeAssignmentOperationValueV1 => ({ kind: 'exposure', exposureMilliEv });
 const photo = (effects: AdjustmentNode[] = []): Layer => ({ ...createRasterLayer({ id: 'base', name: 'Background', width: WIDTH, height: HEIGHT }), effects });
 const look = (effects: AdjustmentNode[], more: Partial<Layer> = {}): Layer => ({
-  ...createAdjustmentLayer({ id: 'cp-adjustment-1', name: 'Photo', width: WIDTH, height: HEIGHT, effects }), ...more });
+  ...createAdjustmentLayer({ id: 'cp-adjustment-1', name: 'Photo', width: WIDTH, height: HEIGHT, effects, adjustmentSelection: 'ignore' }), ...more });
 const documentOf = (...layers: Layer[]): Document => createDocument({ id: 'doc', name: 'Photo', width: WIDTH, height: HEIGHT, layers, activeLayerId: 'base' });
 
 const colorRange = { kind: 'color-range', ...Object.fromEntries(COLOR_RANGES.flatMap((range, index) =>
@@ -41,55 +45,94 @@ const EVERY_LOOK = [
   { kind: 'split-tone', splitTonePermille: 260 }, { kind: 'split-tone', splitTonePermille: -260 }, colorRange,
 ] as CreativeAssignmentOperationValueV1[];
 
+const sepia = { kind: 'sepia', sepiaPermille: 100 } as CreativeAssignmentOperationValueV1;
+const MASK = reviewedSelectionAlpha8DigestV1(4, 2, Uint8Array.of(0, 9, 255, 255, 0, 0, 255, 128))!;
+const onProduct = (effects: AdjustmentNode[], more: Partial<Layer> = {}) => look(effects, { id: keptProductLayerIdV1(MASK), hasMask: true, ...more });
+const values = (document: Document) => readSavedLooksV1(document).map(({ operation: { instanceId: _id, scope: _scope, ...value } }) => value);
+
 describe('looks read back from a saved document', () => {
   it.each(EVERY_LOOK)('reads $kind back exactly as it was kept', value => {
     expect(readSavedLooksV1(documentOf(photo([kept(value)])))).toEqual([
-      { effectId: 'cp-global-1', maskedLayerId: null, operation: { ...value, instanceId: 'cp-global-1', scope: { kind: 'whole-photo' } } }]);
+      { effectId: idOf(value), maskedLayerId: null, operation: { ...value, instanceId: idOf(value), scope: { kind: 'whole-photo' } } }]);
   });
 
-  it('reads looks on the photo and in layers, oldest first, with the layer whose mask holds one', () => {
-    const looks = readSavedLooksV1(documentOf(photo([kept(exposure())]), look([kept({ kind: 'sepia', sepiaPermille: 100 }, 'cp-global-2')]),
-      look([kept(exposure(90), 'cp-local-3')], { id: 'cp-region-adjustment-3', hasMask: true })));
-    expect(looks.map(item => [item.effectId, item.maskedLayerId])).toEqual([['cp-global-1', null], ['cp-global-2', null], ['cp-local-3', 'cp-region-adjustment-3']]);
+  it('finds the same looks each time the photo is opened, whose ids are all new, and gives two open copies no id in common', () => {
+    const saved = documentOf(photo([kept(exposure())]), look([kept(sepia)]), onProduct([kept(exposure(90))]));
+    const once = remapImportedDocumentIds(saved).document, twice = remapImportedDocumentIds(once).document, copy = remapImportedDocumentIds(once).document;
+    for (const document of [saved, once, twice, copy]) {
+      expect(values(document)).toEqual([exposure(), sepia, exposure(90)]);
+      expect(readSavedLooksV1(document).map(item => item.maskedLayerId)).toEqual([null, null, document.layers[2]!.id]);
+    }
+    const ids = [saved, once, twice, copy].flatMap(document => document.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(keptProductMaskIsUntouchedV1(copy.layers[2]!.id, MASK)).toBe(true);
+  });
+
+  it('renews every other id in full, whoever wrote the file', () => {
+    const foreign = documentOf(photo([{ ...kept(exposure()), id: 'effect-1' }]), look([kept(sepia)], { id: 'cp-image-0123456789abcdef-1' }), look([], { id: 'cp-region-adjustment-3' }),
+      look([{ ...kept(exposure()), id: `cp-global-${'f'.repeat(400)}` }], { id: 'layer-cp-adjustment-1' }));
+    const { layers } = remapImportedDocumentIds(foreign).document;
+    for (const layer of layers) expect(layer.id).toMatch(/^layer-[0-9a-f-]{36}$/u);
+    expect(layers.map(layer => layer.effects[0]?.id.split('-')[0])).toEqual(['effect', 'cp', undefined, 'effect']);
+    expect(readSavedLooksV1(remapImportedDocumentIds(foreign).document)).toEqual([]);
+  });
+
+  it('takes a duplicated layer for the person\'s', () => {
+    const document = documentOf(photo(), look([kept(exposure())]));
+    const { clones } = cloneLayerForest(document, [document.layers[1]!.id]);
+    expect(readSavedLooksV1(documentOf(...document.layers, ...clones))).toEqual([]);
+    expect(readSavedLooksV1(documentOf(photo(), ...clones))).toEqual([]);
   });
 
   it.each<[string, Partial<Layer>]>([
     ['renamed', { name: 'My light' }], ['made see-through', { opacity: 0.5 }], ['blended', { blendMode: 'multiply' }], ['locked', { locked: true }],
-    ['hidden', { visible: false }], ['clipped', { clipToBelow: true }], ['made by hand', { id: 'layer-1' }], ['given a switched-off mask', { hasMask: true, maskEnabled: false }],
+    ['hidden', { visible: false }], ['clipped', { clipToBelow: true }], ['made by hand', { id: 'layer-1' }], ['given a mask', { hasMask: true }],
+    ['made to follow the selection', { adjustmentSelection: undefined }], ['labelled', { colorLabel: 'red' }], ['moved', { offset: { x: 4, y: 0 } }],
   ])('leaves a layer that was %s, and every look under it, alone', (_, more) => {
-    expect(readSavedLooksV1(documentOf(photo([kept(exposure())]), look([kept(exposure(), 'cp-global-2')], more)))).toEqual([]);
+    expect(readSavedLooksV1(documentOf(photo([kept(exposure())]), look([kept(exposure())], more)))).toEqual([]);
+  });
+
+  it.each<[string, Partial<Layer>]>([
+    ['switched off', { maskEnabled: false }], ['unlinked', { maskLinked: false }], ['removed', { hasMask: false }],
+    ['inverted', { maskProperties: { inverted: true } }], ['thinned', { maskProperties: { density: 0.4 } }],
+    ['feathered', { maskProperties: { feather: 1 } }], ['moved', { maskProperties: { offset: { x: 0, y: -1 } } }],
+  ])('leaves a product look whose mask was %s alone', (_, more) => {
+    expect(readSavedLooksV1(documentOf(photo(), onProduct([kept(exposure())], more)))).toEqual([]);
+  });
+
+  it('takes mask settings at their defaults for untouched', () => {
+    expect(readSavedLooksV1(documentOf(photo(), onProduct([kept(exposure())], { maskProperties: { inverted: false, feather: 0, density: 1, offset: { x: 0, y: 0 } }, collapsed: true })))).toHaveLength(1);
   });
 
   it.each<[string, AdjustmentNode]>([
     ['was added by hand', { ...kept(exposure()), id: 'effect-1' }],
+    ['was moved to another value Ask can set', { ...kept(exposure()), params: { exposure: 0.5, blackLevel: 0 } }],
     ['has a value Ask cannot set', { ...kept(exposure()), params: { exposure: 0.35, blackLevel: 0.1 } }],
     ['has a value between two Ask steps', { ...kept(exposure()), params: { exposure: 0.35042, blackLevel: 0 } }],
-    ['was faded', { ...kept(exposure()), opacity: 0.4 }],
-    ['has a radius from before a crop', kept({ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 610, thresholdPermille: 0 }, 'cp-global-1', 5011)],
-    ['fills a colour', kept({ kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 })],
+    ['was faded', { ...kept(exposure()), opacity: 0.4 }], ['was switched off', { ...kept(exposure()), enabled: false }],
+    ['follows the selection', { ...kept(exposure()), selection: undefined }],
+    ['has a radius from before a crop', kept({ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 610, thresholdPermille: 0 }, '1', 5011)],
+    ['fills a color', kept({ kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 })],
   ])('leaves an effect that %s alone, and finds only the looks above it', (_, effect) => {
-    const above = kept({ kind: 'sepia', sepiaPermille: 100 }, 'cp-global-9');
-    expect(readSavedLooksV1(documentOf(photo([kept(exposure(), 'cp-global-0'), effect, above]))).map(item => item.effectId)).toEqual(['cp-global-9']);
+    expect(values(documentOf(photo([kept(exposure(), '0'), effect, kept(sepia, '9')])))).toEqual([sepia]);
+    if (effect.selection === 'ignore') expect(readSavedLooksV1(documentOf(photo([kept(exposure(), '0')]), look([effect, kept(sepia, '9')])))).toEqual([]);
   });
 
-  it('passes over a look that is switched off or at nothing', () => {
-    expect(readSavedLooksV1(documentOf(photo([kept(exposure()), { ...kept(exposure(), 'cp-global-2'), enabled: false }, kept(exposure(0), 'cp-global-3')])))
-      .map(item => item.effectId)).toEqual(['cp-global-1']);
+  it('passes over a look at nothing', () => {
+    expect(values(documentOf(photo([kept(exposure()), kept(exposure(0))])))).toEqual([exposure()]);
   });
-});
 
-describe('savedMaskIsProductV1', () => {
-  const alpha = (width: number, height: number, inside: (x: number, y: number) => boolean) =>
-    Uint8Array.from({ length: width * height }, (_, i) => inside((i % width + 0.5) / width, (Math.floor(i / width) + 0.5) / height) ? 255 : 0);
-  const box = (right: number) => (x: number, y: number) => x > 0.25 && x < right && y > 0.2 && y < 0.8;
-  const product = { width: 100, height: 80, alpha: alpha(100, 80, box(0.75)) };
-  const saved = (inside: (x: number, y: number) => boolean) => ({ width: 400, height: 320,
-    data: Uint8Array.from({ length: 400 * 320 * 4 }, (() => { const mask = alpha(400, 320, inside); return (_: unknown, i: number) => i % 4 ? 7 : mask[i >> 2]!; })()) });
-  it('knows the product mask at another size, and no other area', () => {
-    expect(savedMaskIsProductV1(saved(box(0.75)), product)).toBe(true);
-    expect(savedMaskIsProductV1(saved(box(0.6)), product)).toBe(false);
-    expect(savedMaskIsProductV1(saved((x, y) => !box(0.75)(x, y)), product)).toBe(false);
-    expect(savedMaskIsProductV1(saved(() => true), product)).toBe(false);
-    expect(savedMaskIsProductV1(saved(() => false), { ...product, alpha: new Uint8Array(8000) })).toBe(false);
+  it('gives a look that changes a new id, and keeps the id of one that does not', () => {
+    const operation = (exposureMilliEv: number) => ({ ...exposure(exposureMilliEv), instanceId: 'a', scope: { kind: 'whole-photo' } }) as CreativeAssignmentOperationV1;
+    const id = keptLookEffectIdV1('global', operation(350));
+    expect(keptLookEffectIdV1('global', operation(350), id)).toBe(id);
+    expect(keptLookEffectIdV1('global', operation(700), id)).not.toBe(id);
+  });
+
+  it('knows a product mask from the same mask with one pixel a level off', () => {
+    const id = keptProductLayerIdV1(MASK);
+    expect(keptProductMaskIsUntouchedV1(id, MASK)).toBe(true);
+    expect(keptProductMaskIsUntouchedV1(id, reviewedSelectionAlpha8DigestV1(4, 2, Uint8Array.of(0, 10, 255, 255, 0, 0, 255, 128))!)).toBe(false);
+    expect(keptProductMaskIsUntouchedV1('cp-region-adjustment-1', MASK)).toBe(false);
   });
 });
