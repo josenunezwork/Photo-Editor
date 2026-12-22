@@ -436,7 +436,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine, FRAME_CASING } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -4434,8 +4434,12 @@ export function CanvasView() {
     // Draws the general transform quad: a rotated box and a perspective quad are
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
-      accent = lightHandleInk ?? accent;
+    // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
+      const accent = lightHandleInk ?? '#5a98ff';
+      const handleFill = (kind: 'corner' | 'edge', index: number) => (
+        drag?.mode === kind && drag.handleIndex === index ? accent : '#1f1f22'
+      );
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -4443,8 +4447,7 @@ export function CanvasView() {
         return;
       }
 
-      context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      const outlineWidth = lightHandleInk ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4458,26 +4461,32 @@ export function CanvasView() {
       }
 
       context.closePath();
+      context.strokeStyle = FRAME_CASING;
+      context.lineWidth = outlineWidth + 2;
+      context.stroke();
+      context.strokeStyle = accent;
+      context.lineWidth = outlineWidth;
       context.stroke();
 
-      for (const midpoint of transformEdgeMidpoints(quadCorners).map(toScreen)) {
+      for (const [index, midpoint] of transformEdgeMidpoints(quadCorners).map(toScreen).entries()) {
         context.save();
         context.translate(midpoint.x, midpoint.y);
         context.rotate(Math.PI / 4);
-        context.fillStyle = '#1f1f22';
+        context.fillStyle = handleFill('edge', index);
         context.strokeStyle = accent;
         context.fillRect(-3, -3, 6, 6);
         context.strokeRect(-3, -3, 6, 6);
         context.restore();
       }
 
-      for (const corner of corners) {
-        context.fillStyle = '#1f1f22';
+      for (const [index, corner] of corners.entries()) {
+        context.fillStyle = handleFill('corner', index);
         context.strokeStyle = accent;
         context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
         context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
       }
 
+      if (drag && drag.mode !== 'rotate') return;
       for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
         context.beginPath();
         context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
@@ -5122,7 +5131,7 @@ export function CanvasView() {
           offset: { x: interaction.rect.x, y: interaction.rect.y },
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), '#5a98ff');
+        }), interaction);
         const measured = corners ? transformMeasurement(corners) : null;
         drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
@@ -5133,7 +5142,7 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer), '#5a98ff');
+          drawTransformQuad(transformCorners(layer));
           const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
           drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
