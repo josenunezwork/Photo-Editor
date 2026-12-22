@@ -1,7 +1,7 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { MASK_MATRIX_TOOLS, NATIVE_RASTER_MATRIX_TOOLS } from '@/test/rasterTileHistoryMatrixHarness';
 import type { Page } from '@playwright/test';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 async function runLargePhotoSmudgePencilInBrowser(page: Page) {
   return page.evaluate(async () => {
@@ -68,89 +68,74 @@ async function runMatrixInBrowser(page: Page, mode: 'layer' | 'soft' | 'mask') {
 }
 
 describe('raster tile history ordered overlapping tool matrix (native WebGL2)', () => {
+  // One browser and module server for the file; each test still gets its own page, so its own engine and GL context.
+  let moduleBrowser: Awaited<ReturnType<typeof startModuleBrowser>>;
+  beforeAll(async () => { moduleBrowser = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 60_000);
+  afterAll(async () => { await moduleBrowser?.close(); });
+
   it('reproduces and verifies Smudge -> Pencil -> Undo -> Undo on a 17.9 MP photo with async PBO settlement', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const page = await moduleBrowser.browser.newPage();
     try {
-      const page = await browser.newPage();
-      try {
-        await page.goto(url);
-        const result = await runLargePhotoSmudgePencilInBrowser(page);
-        expect(result).toEqual({
-          undoError: null,
-          undoCountAfterUndo2: 0,
-          redoCountAfterUndo2: 2,
-          undoCount: 2,
-          redoCount: 0,
-          toasts: [],
-          smudgeChanged: true,
-          pencilChanged: true,
-          undo1Exact: true,
-          undo1Detail: null,
-          undo2Exact: true,
-          undo2Detail: null,
-          redo1Exact: true,
-          redo2Exact: true,
-          glError: 0,
-        });
-      } finally {
-        await page.close();
-      }
+      await page.goto(moduleBrowser.url);
+      const result = await runLargePhotoSmudgePencilInBrowser(page);
+      expect(result).toEqual({
+        undoError: null,
+        undoCountAfterUndo2: 0,
+        redoCountAfterUndo2: 2,
+        undoCount: 2,
+        redoCount: 0,
+        toasts: [],
+        smudgeChanged: true,
+        pencilChanged: true,
+        undo1Exact: true,
+        undo1Detail: null,
+        undo2Exact: true,
+        undo2Detail: null,
+        redo1Exact: true,
+        redo2Exact: true,
+        glError: 0,
+      });
     } finally {
-      await close();
+      await page.close();
     }
   }, 120_000);
 
   it('undoes and redoes every ordered overlapping pair across all 15 raster tools (including Sample Merged Clone) with bit-exact pixels', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const page = await moduleBrowser.browser.newPage();
     try {
-      const page = await browser.newPage();
-      try {
-        await page.goto(url);
-        const result = await runMatrixInBrowser(page, 'layer');
-        expect(result.failures).toEqual([]);
-        expect(result.passed).toBe(NATIVE_RASTER_MATRIX_TOOLS.length * NATIVE_RASTER_MATRIX_TOOLS.length);
-        expect(result.glError).toBe(0);
-      } finally {
-        await page.close();
-      }
+      await page.goto(moduleBrowser.url);
+      const result = await runMatrixInBrowser(page, 'layer');
+      expect(result.failures).toEqual([]);
+      expect(result.passed).toBe(NATIVE_RASTER_MATRIX_TOOLS.length * NATIVE_RASTER_MATRIX_TOOLS.length);
+      expect(result.glError).toBe(0);
     } finally {
-      await close();
+      await page.close();
     }
   }, 180_000);
 
   it('keeps Undo bit-exact when GPU strokes (including Sample Merged Clone) composite coarse, upsampled coverage from a large soft tip', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const page = await moduleBrowser.browser.newPage();
     try {
-      const page = await browser.newPage();
-      try {
-        await page.goto(url);
-        const result = await runMatrixInBrowser(page, 'soft');
-        expect(result.failures).toEqual([]);
-        expect(result.passed).toBe(SOFT_TIP_TOOLS.length * SOFT_TIP_TOOLS.length);
-        expect(result.glError).toBe(0);
-      } finally {
-        await page.close();
-      }
+      await page.goto(moduleBrowser.url);
+      const result = await runMatrixInBrowser(page, 'soft');
+      expect(result.failures).toEqual([]);
+      expect(result.passed).toBe(SOFT_TIP_TOOLS.length * SOFT_TIP_TOOLS.length);
+      expect(result.glError).toBe(0);
     } finally {
-      await close();
+      await page.close();
     }
   }, 180_000);
 
   it('undoes and redoes every ordered overlapping pair on selected layer mask targets while leaving layer pixels bit-identical', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const page = await moduleBrowser.browser.newPage();
     try {
-      const page = await browser.newPage();
-      try {
-        await page.goto(url);
-        const result = await runMatrixInBrowser(page, 'mask');
-        expect(result.failures).toEqual([]);
-        expect(result.passed).toBe(MASK_MATRIX_TOOLS.length * MASK_MATRIX_TOOLS.length);
-        expect(result.glError).toBe(0);
-      } finally {
-        await page.close();
-      }
+      await page.goto(moduleBrowser.url);
+      const result = await runMatrixInBrowser(page, 'mask');
+      expect(result.failures).toEqual([]);
+      expect(result.passed).toBe(MASK_MATRIX_TOOLS.length * MASK_MATRIX_TOOLS.length);
+      expect(result.glError).toBe(0);
     } finally {
-      await close();
+      await page.close();
     }
   }, 180_000);
 });
