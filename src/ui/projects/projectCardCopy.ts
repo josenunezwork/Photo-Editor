@@ -3,7 +3,7 @@ import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
-import { projectItemCount } from './projectDetailCopy';
+import { projectItemCount, projectSizeText } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
@@ -32,8 +32,8 @@ export const PROJECT_CARD_COPY = {
     `${projectItemCount(count, allPhotos)} · Created ${whenFragment(time)}`,
   cardMetaOpened: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Opened ${whenFragment(time)}`,
-  cardMetaSize: (count: number, allPhotos: boolean, size: string | null) =>
-    `${projectItemCount(count, allPhotos)} · ${size ?? 'Size unknown'}`,
+  cardMetaSize: (count: number, allPhotos: boolean, size: string | null, linked: number) =>
+    `${projectItemCount(count, allPhotos)} · ${size === null ? 'Size unknown' : projectSizeText(size, linked, count)}`,
   /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
   exportedMeta: ' · Exported',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,

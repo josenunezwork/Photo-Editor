@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { Compositor } from '@/engine/Compositor';
-import { createDocument } from '@/model/Document';
+import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { applyAskSetFullSizeToActiveDocument, ASK_SET_SUBJECT_NOT_SEPARATED } from './askSetFullSizeKeep';
@@ -96,6 +96,55 @@ describe('square catalogue publication', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  const seenThrough = (document: Document, pixels: ReadonlyMap<string, Uint8Array>) => {
+    const out = new Uint8Array(document.width * document.height * 4);
+    for (const layer of document.layers) {
+      const top = layer.visible ? pixels.get(layer.id) : undefined;
+      if (top) for (let i = 0; i < out.length; i += 4) {
+        // Every pixel these tests stack is either clear or solid, so the top solid one is what shows.
+        if (top[i + 3]! > 0) out.set(top.subarray(i, i + 4), i);
+      }
+    }
+    return out;
+  };
+
+  it('keeps a removed background clear, with the original hidden below it, and one Undo shows it again', async () => {
+    const { document: photo, renderer, cutout, uploads, data } = setup();
+    const notes = { ...createRasterLayer({ name: 'Notes', width: photo.width, height: photo.height }), visible: false };
+    const document = { ...photo, layers: [...photo.layers, notes] };
+    useEditorStore.getState().setDocument(document);
+    const transparent = { ...white, label: 'Transparent', transparent: true, frameSubject: false, shadow: 'none' as const };
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, {
+      label: 'Background removed', operations: [{ kind: 'exposure', exposureMilliEv: 100 }], backgroundFill: transparent, cutout,
+    });
+    const pixels = new Map([[document.layers[0]!.id, data], [uploads[0]!.id, uploads[0]!.pixels]]);
+    const kept = seenThrough(after!, pixels);
+    expect(kept[3]).toBe(0);
+    expect(kept[(30 * photo.width + 20) * 4 + 3]).toBe(255);
+    expect(kept.filter((_, i) => i % 4 === 3)).toEqual(uploads[0]!.pixels.filter((_, i) => i % 4 === 3));
+
+    expect(after!.layers.map(layer => [layer.name, layer.visible])).toEqual(
+      [['Photo', false], ['Notes', false], ['Cutout', true], ['Background removed', true]]);
+    expect(after!.layers[0]).toEqual({ ...document.layers[0], visible: false });
+    expect(after!.layers[1]).toBe(notes);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers.map(layer => layer.visible)).toEqual([false, false, true, true]);
+  });
+
+  it.each([
+    ['new backdrop', { ...white, rgb: [40, 90, 160] as const, hex: '#285aa0', label: 'Blue', frameSubject: false, shadow: 'none' as const }],
+    ['new backdrop with the shadow kept', { ...white, frameSubject: false }],
+    ['framed new backdrop', { ...white, frameShape: 'square' as const, frameToShorterSide: true, margin: 0.1 }],
+  ])('%s covers every pixel of the original, which stays as it was', async (_name, backgroundFill) => {
+    const { document, renderer, cutout, uploads } = setup();
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, { label: 'Backdrop', operations: [], backgroundFill, cutout });
+    expect(after!.layers[0]).toBe(document.layers[0]);
+    expect(uploads[0]!.pixels.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true);
   });
 
   it('changes frame size and pixels with exactly one Keep and restores the original document on Undo', async () => {

@@ -83,6 +83,7 @@ export function automationJobTargetResultStatus(row: AutomationJobTargetResult):
 }
 
 export function automationJobTargetResultsPageSummary(page: number, pageCount: number, rowCount: number): string {
+  if (pageCount <= 1) return countNoun(rowCount, 'photo');
   return `Page ${(page + 1).toLocaleString()} of ${pageCount.toLocaleString()} · ${countNoun(rowCount, 'photo')}`;
 }
 

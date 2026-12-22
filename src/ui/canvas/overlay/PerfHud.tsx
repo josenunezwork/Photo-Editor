@@ -154,7 +154,7 @@ export function PerfHud() {
   };
 
   return (
-    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
+    <div className="pointer-events-auto absolute left-2 top-2 z-page w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[12px] font-medium text-primary">Performance</span>
         <Tooltip content="Hide performance" side="bottom">

@@ -51,7 +51,7 @@ interface SelectProps {
   groups?: SelectOptionGroup[];
   label: string;
   className?: string;
-  /** Extra classes for the portaled listbox, e.g. `!z-[70]` inside a surface stacked above z-50. */
+  /** Extra classes for the portaled listbox, e.g. `!z-over-studio` inside a surface stacked above `z-dialog`. */
   contentClassName?: string;
   disabled?: boolean;
   disabledTooltip?: ReactNode;
@@ -372,7 +372,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised py-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised py-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined

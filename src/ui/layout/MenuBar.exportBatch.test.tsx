@@ -269,7 +269,7 @@ describe('MenuBar admitted export settings and held file boundary', () => {
     expect(exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith({
       background: 'black', bitDepth: 16, fileName: TARGETS[0]!.fileName, format: 'tiff',
       metadata: { author: 'Reviewed author' }, quality: 0.41, scale: 1, scope: 'active-layer',
-      signal: expect.any(AbortSignal), sourceExpectation: request.sourceExpectation,
+      signal: expect.any(AbortSignal), sourceExpectation: request.sourceExpectation, outcomeShown: true,
     });
   });
 
@@ -334,9 +334,9 @@ describe('MenuBar native delivery publication', () => {
     await submit(request, handle);
     expect(exportCompositeWithMetadata.mock.calls.map(([native]) => native)).toEqual([
       { background: 'transparent', bitDepth: 8, fileName: 'shot-1.png', format: 'png',
-        quality: 0.82, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation },
+        quality: 0.82, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation, outcomeShown: true },
       { background: 'white', bitDepth: 8, fileName: 'shot-2.jpg', format: 'jpeg', metadata: { author: 'Author' },
-        maxBytes: 1000, quality: 0.63, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation },
+        maxBytes: 1000, quality: 0.63, scale: 1, scope: 'document', signal: handle.signal, sourceExpectation: request.sourceExpectation, outcomeShown: true },
     ]);
     expect(deliveries.map(([index, delivery]) => [index, delivery.status, delivery.reason])).toEqual([
       [0, 'download-requested', 'Publication warning.'], [1, 'download-requested', 'Publication warning.'],
