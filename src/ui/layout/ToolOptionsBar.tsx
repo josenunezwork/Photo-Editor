@@ -1516,6 +1516,14 @@ function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpa
   return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
 }
 
+/** Stop ids differ on every apply, so a preset is recognized by what it paints. */
+function sameRamp(a: readonly GradientStop[], b: readonly GradientStop[]): boolean {
+  return a.length === b.length && a.every((stop, index) => {
+    const other = b[index]!;
+    return stop.offset === other.offset && stop.opacity === other.opacity && stop.color.toLowerCase() === other.color.toLowerCase();
+  });
+}
+
 function GradientRampEditor({
   blendSpace,
   onChange,
@@ -1629,7 +1637,8 @@ function GradientRampEditor({
 
               return (
                 <button
-                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1'}
+                  aria-pressed={sameRamp(presetStops, normalized)}
+                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1 aria-pressed:bg-accent-surface-strong'}
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
