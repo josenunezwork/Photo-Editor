@@ -10,6 +10,7 @@ import type {} from '@/driver/driverApi';
 import { driverAnchorSelector } from '@/driver/driverAnchors';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 import { egressArgs, startEgressProxy, watchEgress, withoutUrlQueries } from './egress';
+import { readNetLog } from './netLog';
 import { installDriveCursor } from './pointer';
 import type { Box, DriverCalls, DrivePage, FrameMark, RunEvents, SeedFile } from './runner';
 
@@ -69,6 +70,7 @@ export interface DriveBrowser {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly drivePage: DrivePage;
+  /** Closes the browser, then adds its net log to `events.egress`: only a finished log is complete. */
   close(): Promise<void>;
 }
 
@@ -176,7 +178,10 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
   const proxy = await startEgressProxy(events.egress);
-  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port)] });
+  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read.
+  const netLogDir = await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
+  const netLogFile = join(netLogDir, 'net.json');
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port), `--log-net-log=${netLogFile}`] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -187,6 +192,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     ignoreDefaultArgs: ['--enable-automation'],
   }).catch(async (error: unknown) => {
     await proxy.close();
+    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   });
   watchEgress(context, events.egress);
@@ -266,6 +272,12 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     const outcome = await Promise.race([shut(), timeout]);
     if (outcome === 'timeout') log(`the browser did not close within ${CLOSE_TIMEOUT_MS.toString()} ms; leaving it to process exit`);
     await proxy.close();
+    try {
+      events.egress.explain(await readNetLog(netLogFile));
+    } catch (error) {
+      log(`the net log could not be read (${error instanceof Error ? error.message : String(error)}); any host not known to be Chrome's own counts as the app's`);
+    }
+    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
   return { context, page, drivePage, close };

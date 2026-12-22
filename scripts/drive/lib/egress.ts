@@ -7,10 +7,11 @@ import { connect, type LookupFunction, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 
 import { isDriveLoopbackHost, isLocalRequestUrl } from './guards';
+import type { NetLogAsk } from './netLog';
 
 /**
- * Hosts Chrome itself contacts (sign-in state, updates, safe browsing). They are refused like any other, but
- * do not fail a run unless the page is seen asking for them: a take cannot stop Chrome from trying.
+ * Hosts Chrome itself contacts, for connections the net log ties to no request (push messaging) and for a run
+ * whose net log was not read. Do not add a host that pages also load from: the net log tells those apart.
  */
 const BROWSER_OWN_HOSTS: ReadonlySet<string> = new Set([
   'accounts.google.com', 'android.clients.google.com', 'clients2.google.com', 'clients4.google.com',
@@ -20,6 +21,10 @@ const BROWSER_OWN_HOSTS: ReadonlySet<string> = new Set([
 ]);
 
 interface Target { readonly hostname: string; readonly text: string }
+
+/** Who asked for an address: `type` is Playwright's resource type or the net log's; `askedBy` is host and path. */
+export interface BlockedDetail { readonly address: string; readonly type: string; readonly askedBy: string | null }
+interface PageTarget extends Target { readonly type: string; readonly askedBy: string | null }
 
 /** Host and path only: a query string or user info can carry a key. */
 function targetOf(raw: string): Target | null {
@@ -35,7 +40,8 @@ function targetOf(raw: string): Target | null {
 /** What tried to leave the machine during one run, and the hosts it may reach. */
 export class EgressLog {
   readonly allowHosts: readonly string[];
-  private readonly page: Target[] = [];
+  private readonly page: PageTarget[] = [];
+  private readonly browser: Target[] = [];
   private readonly refused: Target[] = [];
 
   constructor(allowHosts: readonly string[] = []) {
@@ -47,9 +53,21 @@ export class EgressLog {
   }
 
   /** A request the page, a worker or a WebSocket was seen making. */
-  seen(url: string): void {
+  seen(url: string, type = 'request', askedBy: string | null = null): void {
     const target = isLocalRequestUrl(url) ? null : targetOf(url);
-    if (target) this.page.push(target);
+    if (target) this.page.push({ ...target, type, askedBy: askedBy === null ? null : targetOf(askedBy)?.text ?? null });
+  }
+
+  /** Adds what Chromium's net log says: page requests Playwright missed, and the ones Chrome made itself. */
+  explain(asks: readonly NetLogAsk[]): void {
+    for (const ask of asks) {
+      if (ask.by === 'page') this.seen(ask.url, ask.type, ask.initiator);
+      else {
+        const target = targetOf(ask.url);
+        // Chrome's autofill lookups encode the page's forms in the path.
+        if (target) this.browser.push({ ...target, text: target.text.replace(/[^/]{41,}/gu, '...') });
+      }
+    }
   }
 
   /** A connection the proxy refused. For https it knows the host only. */
@@ -60,10 +78,19 @@ export class EgressLog {
 
   /** Blocked attempts as host + path, each once. A proxy entry is dropped when the page entry says more. */
   blocked(): string[] {
+    return this.blockedDetails().map((detail) => detail.address);
+  }
+
+  /** `blocked()` with what each request was and who made it, as far as the run could tell. */
+  blockedDetails(): BlockedDetail[] {
     const page = this.page.filter((target) => !this.allows(target.hostname));
     const hosts = new Set(page.map((target) => target.hostname));
-    const rest = this.refused.filter((target) => !hosts.has(target.hostname) && !BROWSER_OWN_HOSTS.has(target.hostname));
-    return [...new Set([...page, ...rest].map((target) => target.text))];
+    const rest = this.refused.filter((target) => !hosts.has(target.hostname) && !this.isBrowserOwn(target.hostname));
+    const details = new Map<string, BlockedDetail>();
+    for (const { text, type, askedBy } of [...page, ...rest.map((target) => ({ ...target, type: 'connection', askedBy: null }))]) {
+      if (!details.has(text)) details.set(text, { address: text, type, askedBy });
+    }
+    return [...details.values()];
   }
 
   /** Requests to allowed hosts, as host + path. */
@@ -71,10 +98,18 @@ export class EgressLog {
     return [...new Set(this.page.filter((target) => this.allows(target.hostname)).map((target) => target.text))];
   }
 
-  /** Chrome's own refused hosts, which do not fail the run. */
+  /** Refused addresses only Chrome asked for, which do not fail the run: host + path when the net log has it. */
   browserOwn(): string[] {
     const page = new Set(this.page.map((target) => target.hostname));
-    return [...new Set(this.refused.map((target) => target.hostname).filter((host) => BROWSER_OWN_HOSTS.has(host) && !page.has(host)))];
+    const hosts = new Set(this.refused.map((target) => target.hostname).filter((host) => this.isBrowserOwn(host) && !page.has(host)));
+    return [...new Set([...hosts].flatMap((host) => {
+      const logged = this.browser.filter((target) => target.hostname === host).map((target) => target.text);
+      return logged.length > 0 ? logged : [host];
+    }))];
+  }
+
+  private isBrowserOwn(hostname: string): boolean {
+    return BROWSER_OWN_HOSTS.has(hostname) || this.browser.some((target) => target.hostname === hostname);
   }
 }
 
@@ -175,16 +210,32 @@ export function egressArgs(port: number): string[] {
 }
 
 interface WatchedPage { on(event: 'websocket', listener: (socket: { url(): string }) => void): unknown }
+interface WatchedRequest {
+  url(): string;
+  resourceType(): string;
+  serviceWorker(): { url(): string } | null;
+  frame(): { url(): string };
+}
+/** The service worker or frame behind a request; null once the frame is gone (Playwright throws then). */
+function askerOf(request: WatchedRequest): string | null {
+  try {
+    return (request.serviceWorker() ?? request.frame()).url();
+  } catch {
+    return null;
+  }
+}
 export interface WatchedContext {
   pages(): readonly WatchedPage[];
-  on(event: 'request', listener: (request: { url(): string }) => void): unknown;
+  on(event: 'request', listener: (request: WatchedRequest) => void): unknown;
   on(event: 'page', listener: (page: WatchedPage) => void): unknown;
 }
 
 /** Records what the pages ask for, with paths. Recording only: the proxy does the blocking. */
 export function watchEgress(context: WatchedContext, log: EgressLog): void {
-  const watchPage = (page: WatchedPage): void => { page.on('websocket', (socket) => log.seen(socket.url())); };
-  context.on('request', (request) => log.seen(request.url()));
+  const watchPage = (page: WatchedPage): void => { page.on('websocket', (socket) => log.seen(socket.url(), 'websocket')); };
+  context.on('request', (request) => {
+    if (!isLocalRequestUrl(request.url())) log.seen(request.url(), request.resourceType(), askerOf(request));
+  });
   context.on('page', watchPage);
   for (const page of context.pages()) watchPage(page);
 }

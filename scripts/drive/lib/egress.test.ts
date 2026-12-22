@@ -98,10 +98,16 @@ describe('EgressLog', () => {
     const log = new EgressLog();
     watchEgress(context as unknown as WatchedContext, log);
     context.emit('page', popup);
-    for (const url of ['http://127.0.0.1:48732/run', 'http://engine.localhost/x', 'data:,x', 'https://user:pw@out.example/a/b?token=secret#frag']) context.emit('request', { url: () => url });
+    for (const url of ['http://127.0.0.1:48732/run', 'http://engine.localhost/x', 'data:,x', 'https://user:pw@out.example/a/b?token=secret#frag']) context.emit('request', { url: () => url, resourceType: () => 'fetch', serviceWorker: () => null, frame: () => ({ url: () => 'http://127.0.0.1:5173/?photo=private' }) });
     first.emit('websocket', { url: () => 'wss://live.example/socket?t=secret' });
     popup.emit('websocket', { url: () => 'ws://127.0.0.1:5173/?token=hmr' });
-    expect(log.blocked()).toEqual(['out.example/a/b', 'live.example/socket']);
+    context.emit('request', { url: () => 'https://gone.example/x', resourceType: () => 'image', serviceWorker: () => null, frame: () => { throw new Error('Frame is not available'); } });
+    expect(log.blocked()).toEqual(['out.example/a/b', 'live.example/socket', 'gone.example/x']);
+    expect(log.blockedDetails()).toEqual([
+      { address: 'out.example/a/b', type: 'fetch', askedBy: '127.0.0.1:5173' },
+      { address: 'live.example/socket', type: 'websocket', askedBy: null },
+      { address: 'gone.example/x', type: 'image', askedBy: null },
+    ]);
   });
 
   it('names a host once when both the page and the proxy saw it', () => {
@@ -119,6 +125,42 @@ describe('EgressLog', () => {
     log.seen('https://accounts.google.com/o/oauth2');
     expect(log.blocked()).toEqual(['accounts.google.com/o/oauth2']);
     expect(log.browserOwn()).toEqual([]);
+  });
+
+  const chromeAsk = { url: 'https://www.gstatic.com/ohttp_gateway/keys?key=secret', by: 'browser', type: 'request', initiator: null } as const;
+
+  it('fails a run on a refused host nothing explains, and not once the net log shows only Chrome asked', () => {
+    const log = new EgressLog();
+    log.refuse('https://www.gstatic.com:443');
+    expect(log.blockedDetails()).toEqual([{ address: 'www.gstatic.com', type: 'connection', askedBy: null }]);
+    log.explain([chromeAsk]);
+    expect(log.blocked()).toEqual([]);
+    expect(log.browserOwn()).toEqual(['www.gstatic.com/ohttp_gateway/keys']);
+  });
+
+  it("shortens the encoded form data in Chrome's own paths", () => {
+    const log = new EgressLog();
+    log.refuse('https://content-autofill.googleapis.com:443');
+    log.explain([{ ...chromeAsk, url: `https://content-autofill.googleapis.com/v1/pages/${'Q'.repeat(80)}` }]);
+    expect(log.browserOwn()).toEqual(['content-autofill.googleapis.com/v1/pages/...']);
+  });
+
+  it.each([
+    ['a request', 'https://www.gstatic.com/lib.js?key=secret', 'request', 'www.gstatic.com/lib.js'],
+    ['a preconnect', 'https://www.gstatic.com', 'preconnect', 'www.gstatic.com'],
+  ] as const)('still fails a run when the page makes %s to a host Chrome also asks for', (_what, url, type, address) => {
+    const log = new EgressLog();
+    log.refuse('https://www.gstatic.com:443');
+    log.explain([chromeAsk, { url, by: 'page', type, initiator: 'http://127.0.0.1:5173' }]);
+    expect(log.blockedDetails()).toEqual([{ address, type, askedBy: '127.0.0.1:5173' }]);
+    expect(log.browserOwn()).toEqual([]);
+  });
+
+  it("fails a run when a page Playwright did not see asks for one of Chrome's own hosts", () => {
+    const log = new EgressLog();
+    log.refuse('https://www.google.com:443');
+    log.explain([{ url: 'https://www.google.com/collect', by: 'page', type: 'request', initiator: 'http://127.0.0.1:5173' }]);
+    expect(log.blocked()).toEqual(['www.google.com/collect']);
   });
 
   it('sums up blocked hosts in one line and strips queries from page text', () => {
