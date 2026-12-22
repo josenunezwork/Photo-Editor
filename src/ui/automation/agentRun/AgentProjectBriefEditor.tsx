@@ -152,6 +152,8 @@ export function AgentProjectBriefEditor({
   const [decisionVerdict, setDecisionVerdict] = useState<LibraryProjectDecisionV1['verdict']>('kept');
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
+  /** The draft the last Clear took away; the same button offers it back until the next edit. */
+  const [clearedDraft, setClearedDraft] = useState<ProjectBriefDraftV1 | null>(null);
   const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
@@ -252,6 +254,7 @@ export function AgentProjectBriefEditor({
     draftRef.current = next;
     retainProjectBriefDraft(projectId, next);
     setDraft(next);
+    setClearedDraft(null);
     setNotice(null);
     setPersistenceError(null);
     cancelScheduledSave();
@@ -288,9 +291,10 @@ export function AgentProjectBriefEditor({
       await saveInFlight.current;
       await clearProjectBrief(projectId);
       discardProjectBriefDraft(projectId);
-      const clearedDraft = draftFromBrief(undefined);
-      draftRef.current = clearedDraft;
-      setDraft(clearedDraft);
+      const emptyDraft = draftFromBrief(undefined);
+      draftRef.current = emptyDraft;
+      setDraft(emptyDraft);
+      if (draftHasContent(capturedDraft)) setClearedDraft(capturedDraft);
       setPersistenceError(null);
       setNotice({
         tone: 'neutral',
@@ -327,6 +331,12 @@ export function AgentProjectBriefEditor({
     } finally {
       setClearBusy(false);
     }
+  };
+
+  const undoClear = () => {
+    if (closeRequest.current || clearBusy || !clearedDraft) return;
+    editDraft(clearedDraft);
+    void flushBrief();
   };
 
   const recordDecision = async () => {
@@ -495,17 +505,22 @@ export function AgentProjectBriefEditor({
         </p>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {/* One button, so focus stays put as Clear turns into its own undo. The second click of a double click does nothing. */}
+      {draftHasContent(draft) || clearBusy || clearedDraft ? <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-disabled={draftBusy || closePending || undefined}
           className={BUTTON_SECONDARY}
           data-project-brief-clear="true"
-          onClick={() => void clearBrief()}
+          onClick={(event) => {
+            if (event.detail > 1) return;
+            if (clearedDraft) undoClear();
+            else void clearBrief();
+          }}
           type="button"
         >
-          {clearBusy ? 'Clearing…' : 'Clear Instructions'}
+          {clearBusy ? 'Clearing…' : clearedDraft ? PROJECT_BRIEF_EDITOR_COPY.undoClear : 'Clear Instructions'}
         </button>
-      </div>
+      </div> : null}
 
       <section className="mt-4 border-t border-border pt-3" data-project-brief-decisions="true">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

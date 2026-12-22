@@ -214,6 +214,35 @@ describe('AgentProjectBriefEditor', () => {
     expect(screen.getByText('Warm grade at twelve')).not.toBeNull();
   });
 
+  it('offers Clear only when there is something to clear, then turns it into Undo Clear on the same button', async () => {
+    renderEditor();
+    expect(screen.queryByRole('button', { name: 'Clear Instructions' })).toBeNull();
+    cleanup();
+    renderEditor(project({ brief: BRIEF }));
+    const clear = screen.getByRole('button', { name: 'Clear Instructions' });
+    clear.focus();
+    fireEvent.click(clear);
+    const undo = await screen.findByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear });
+    expect(document.activeElement).toBe(undo);
+    // The second click of a double click must not undo at once.
+    fireEvent.click(undo, { detail: 2 });
+    expect((screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement).value).toBe('');
+    fireEvent.click(undo);
+    expect((screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement).value).toBe(BRIEF.objective);
+    await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', {
+      objective: BRIEF.objective, keep: BRIEF.keep, avoid: BRIEF.avoid, successChecks: BRIEF.successChecks,
+    }));
+    expect(screen.getByRole('button', { name: 'Clear Instructions' })).toBe(undo);
+  });
+
+  it('withdraws Undo Clear once new instructions are typed', async () => {
+    renderEditor(project({ brief: BRIEF }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Instructions' }));
+    await screen.findByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear });
+    fireEvent.change(screen.getByLabelText('Instructions for Ask goal'), { target: { value: 'A new goal' } });
+    expect(screen.queryByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear })).toBeNull();
+  });
+
   it('records the operator-authored closed verdict and clears the note only after persistence succeeds', async () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
     chooseSelectOption(screen.getByRole('combobox', { name: 'Project decision verdict' }), 'Undone');
