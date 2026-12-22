@@ -1,4 +1,3 @@
-
 export const cropActionStripCopy = {
   custom: 'Custom',
   customWidth: 'Custom aspect width',

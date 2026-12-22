@@ -1,4 +1,3 @@
-
 export const SUBJECT_SELECTION_COPY = {
   subject: 'Select Subject',
   background: 'Select Background',
