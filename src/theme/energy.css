@@ -36,6 +36,21 @@
   to { transform: translateX(325%) skewX(-20deg); }
 }
 
+/* The waiting family (`src/ui/primitives/Waiting.tsx`): a wait under 300 ms shows nothing. A CSS delay, not a timer, so
+   the busy pill still appears while a long kernel holds the main thread. Reduced motion keeps the delay, drops the fade. */
+@keyframes wait-arrive {
+  from { opacity: 0; }
+}
+
+.wait-quiet {
+  animation: wait-arrive var(--mo-swap) linear 300ms backwards;
+}
+
+/* A dialog replacing its own visible skeleton is already in place: it does not enter a second time. */
+:root[data-wait-handoff] [class*='state=open]:animate-'] {
+  animation-duration: 1ms !important;
+}
+
 @keyframes energy-travel {
   to {
     transform: rotate(1turn);
