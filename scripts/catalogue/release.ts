@@ -308,7 +308,8 @@ function smallerRelease(row: MethodRunRow | undefined, frame: ReleaseFrame | und
   // A product shown well under its neighbours' share, or on a frame cut to its own size, needs a look. The plain
   // smaller frame of a small original does not: the product keeps its share there.
   const under = typeof row.outputFill === 'number' && frame?.fill !== undefined && row.outputFill < frame.fill - RELEASE_REVIEW_GAP;
-  const review = under || (smallerFrame && row.fallback === 'limited-enlargement') ? { review: true as const } : {};
+  const cut = frame?.fill !== undefined && smallerFrame && row.fallback !== 'smaller-frame';
+  const review = under || cut ? { review: true as const } : {};
   if (smallerFrame) {
     return { width, height, note: `released at ${width}x${height}, smaller than ${of}${spans}: source too small`, ...fill, ...review };
   }
@@ -347,7 +348,11 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const fallback = method.find(row => sourceName(row.source) === source);
     const outlined = fallback?.status === 'needs-check'
       ? outline?.rows.find(row => row.status === 'written' && sourceName(row.source) === source) : undefined;
-    const written = fallback?.status === 'written' ? fallback : outlined;
+    const made = fallback?.status === 'written' ? fallback : outlined;
+    const enlargedOnly = entries.find(heldForEnlargementOnly);
+    // With --no-smaller a keep-size Look still shrinks the product inside Method and names no fallback. Prepare's
+    // full-size picture is what that option asks for.
+    const written = enlargedOnly && made?.keptOwnSize && !made.fallback ? undefined : made;
     const sent = outlined ? undefined : outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
@@ -358,7 +363,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     // Once the check ran, a released row it has no reading for is held, never released unchecked.
-    const finished = approved ?? (written ? undefined : entries.find(heldForEnlargementOnly));
+    const finished = approved ?? (written ? undefined : enlargedOnly);
     const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
     // A person or hand in the original: held as a lifestyle photo, whichever stage would have released it.
     const personHold = releasePersonHoldReason(reading);
@@ -533,6 +538,14 @@ function formatChangedSources(label: string, names: readonly string[]): string {
   return names.length > 3 ? `${label} ${shown} (+${names.length - 3} more)` : `${label} ${shown}`;
 }
 
+/** The Look without the digests that only name the tool version its helpers and checks came from. */
+function withoutImplementationDigests(method: unknown): unknown {
+  const { artifact, ...rest } = (method ?? {}) as { artifact?: Record<string, unknown> };
+  const plain = (entries: unknown) => Array.isArray(entries)
+    ? entries.map(({ digest: _digest, ...entry }: Record<string, unknown>) => entry) : entries;
+  return { ...rest, artifact: { ...artifact, helpers: plain(artifact?.helpers), checks: plain(artifact?.checks) } };
+}
+
 /** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
 function assertSameRelease(
   saved: unknown,
@@ -557,7 +570,10 @@ function assertSameRelease(
   const { maxEnlargement: ruleNow, ...specBefore } = (binding.spec ?? {}) as Record<string, unknown>;
   const savedSpec = (savedRecord.spec && typeof savedRecord.spec === 'object' ? savedRecord.spec : {}) as Record<string, unknown>;
   const olderRules = ruleNow !== undefined && savedRecord.spec !== undefined && savedSpec.maxEnlargement === undefined;
-  if (olderRules && canonical(saved) === canonical({ ...binding, spec: specBefore })) {
+  // That version also carried other digests for the same helpers and checks.
+  const sameTool = (method: unknown) => olderRules ? withoutImplementationDigests(method) : method;
+  if (olderRules && canonical({ ...savedRecord, method: sameTool(savedRecord.method) })
+    === canonical({ ...binding, method: sameTool(binding.method), spec: specBefore })) {
     throw new Error('This --out was started by an older version of this tool, before releases limited how far a small product is enlarged. '
       + 'Your photos and settings have not changed, and nothing in this folder was touched. Run the same command with a new, empty --out; the old folder stays usable as it is.');
   }
@@ -593,7 +609,7 @@ function assertSameRelease(
   };
   // --baseline and older releases have no enlargement limit; neither is a change to the Look.
   const comparedSpec = savedSpec.maxEnlargement === undefined ? specBefore : binding.spec;
-  if (canonical(savedRecord.method) !== canonical(binding.method) || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(comparedSpec))) {
+  if (canonical(sameTool(savedRecord.method)) !== canonical(sameTool(binding.method)) || canonical(specWithoutBaseline(savedRecord.spec)) !== canonical(specWithoutBaseline(comparedSpec))) {
     reasons.push('Look or settings changed');
   }
   if (olderRules && savedRecord.baseline === undefined) reasons.push('it was started by an older version of this tool with different size rules');
@@ -643,7 +659,8 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
   const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame: size, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
-  const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin };
+  // A --baseline release has no enlargement limit, so its rows are never marked for review for size.
+  const frame: ReleaseFrame = { ...size, ...(options.baseline === undefined ? { fill: 1 - 2 * spec.framing.margin } : {}) };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const brandMarksOption = brandMarksPath ? { brandMarks: brandMarksPath } : {};
   const baselineOption = options.baseline !== undefined ? { baseline: options.baseline } : {};

@@ -87,7 +87,7 @@ gives the number to review. Output names and folders are unchanged.
 What this means for some options:
 
 - `--no-smaller` turns off the smaller sizes above. A product past the limit is released from Prepare at the Look's full
-  size and marked `overEnlarged`. A photo Method would have had to fit stays held as `source-too-small`.
+  size and marked `overEnlarged`, also when the Look keeps small products at their own size. A photo Method would have had to fit stays held as `source-too-small`.
 - A Look with a 1x limit is now obeyed by Prepare as well. Its small products are shown at native scale, where Prepare
   used to enlarge them, and are marked for review.
 - `--baseline` releases have no limit in Prepare and are the same as before.

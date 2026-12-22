@@ -295,15 +295,18 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
         ({ requiredEnlargement: needs, enlargementLimit: limit } = (await run({ ...method, artifact })).receipt);
       }
       const { roleProgram } = input;
+      let refused: LocalMethodResult | undefined;
       for (const fit of needs === undefined || limit === undefined ? [] : smallProductFits(method, input.parameters, needs, limit)) {
         // The compiled program carries the Look's margin, and the runner refuses a program whose margin is not the frame's.
         const retry = await run(fit.method, fit.margin !== undefined && roleProgram?.reframe?.kind === 'frame'
           ? { ...capabilityOptions, roleProgram: { ...roleProgram, reframe: { ...roleProgram.reframe, margin: fit.margin } } } : capabilityOptions);
         if (retry.status === 'checks-passed') return { ...retry, framingFallback: { kind: fit.kind, method: fit.method } };
+        // Once the product fits, a later check's refusal is the photo's real reason, and lets the release keep a logo it cannot remove.
+        if (!tooSmall(retry)) refused ??= retry;
       }
       const kept = method.artifact.targetProfile;
       return held.status === 'checks-passed'
-        ? { ...held, framingFallback: { kind: kept.width === width && kept.height === height ? 'keep-size' : 'smaller-frame', method } } : held;
+        ? { ...held, framingFallback: { kind: kept.width === width && kept.height === height ? 'keep-size' : 'smaller-frame', method } } : refused ?? held;
     };
     let result: CatalogueMethodResult = await run(input.method);
     // A ground line is placed inside the Look's own margin, so a baseline release keeps the older steps below.
