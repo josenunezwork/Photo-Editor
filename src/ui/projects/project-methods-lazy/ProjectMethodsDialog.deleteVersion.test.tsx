@@ -6,14 +6,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), remove: vi.fn(), use: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), remove: vi.fn(), use: vi.fn(), removeLook: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -21,6 +21,8 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
 }));
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: ports.use, readLookKeptPhotos: async () => null }));
+vi.mock('@/ui/projects/look-versions/wholeLookUse', () => ({ readWholeLookUse: async () => ({ kept: 0, drafts: 0, running: false }) }));
+vi.mock('@/ui/projects/look-versions/deleteSavedLook', () => ({ deleteSavedLook: ports.removeLook }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
 
 // Each wait is for a render or a focus move that is quick alone, but the default 1 s leaves little room beside a full
@@ -191,4 +193,36 @@ it('names the open list Versions, offers Hide Versions for it, marks the newest 
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   expect(await screen.findByRole('menuitem', { name: COPY.manageVersionsHide })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: COPY.manageVersions })).toBeNull();
+});
+
+it('offers Delete… last in the look\'s More menu, asks about the whole look, and Cancel returns to More', async () => {
+  const { user } = await openDelete(Promise.resolve(new Map()), true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  const rows = await screen.findAllByRole('menuitem');
+  expect(rows.at(-1)!.textContent).toBe(DELETE_LOOK_COPY.launch);
+  await user.click(rows.at(-1)!);
+  const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
+  await waitFor(() => expect(dialog.textContent).toContain('and all 2 of its versions? No photo in this project was made with it. This cannot be undone.'));
+  await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.cancel }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.reviewMore })));
+  expect(ports.remove).not.toHaveBeenCalled();
+});
+
+it('after a look is deleted, moves focus to the list and not to the row that is about to go', async () => {
+  const { user, project } = await openDelete(Promise.resolve(new Map()), true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
+  await user.click((await screen.findAllByRole('menuitem')).at(-1)!);
+  // The list is still being read again when the question closes, so the row is still there.
+  ports.saved.mockReturnValue(new Promise(() => {}));
+  ports.removeLook.mockResolvedValue(true);
+  const dialog = await screen.findByRole('alertdialog', { name: DELETE_LOOK_COPY.title });
+  await waitFor(() => expect(dialog.textContent).toContain('This cannot be undone.'));
+  await user.click(within(dialog).getByRole('button', { name: DELETE_LOOK_COPY.action }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(ports.removeLook).toHaveBeenCalledWith(project.id, expect.any(Array));
+  await waitFor(() => expect(document.activeElement?.id).toBe('project-methods-saved'));
 });

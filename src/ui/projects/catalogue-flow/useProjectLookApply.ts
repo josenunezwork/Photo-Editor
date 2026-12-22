@@ -9,6 +9,7 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { objectModelAllowed, subscribeObjectModelChoice } from '@/lib/segmentation/objectModelChoice';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { noteLookApplied, noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { savedLookDeleted } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
@@ -89,6 +90,10 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       else setMessage(COPY.runFailed);
       return null;
     }
+    if (await savedLookDeleted(project.id, target.version.methodId)) {
+      if (live.current) setMessage(COPY.lookDeleted);
+      return null;
+    }
     if (!live.current) return null;
     // A run never starts the look model's 176 MB download itself. The first run of a look that needs the model asks,
     // and the host shows the question with its Download button. After Not Now the run goes on without the model: its
@@ -117,6 +122,7 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
           ...(target.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
         }, signal, readValidPhotoPreps, ensureReadPermission);
       signal.throwIfAborted();
+      if (await savedLookDeleted(project.id, target.version.methodId)) throw new Error(COPY.lookDeleted);
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
       if (withoutModel) noteRunWithoutObjectModel(project.id, result.job.id);

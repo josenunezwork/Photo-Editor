@@ -528,6 +528,7 @@ describe('a scheduled run', () => {
     ['the project is gone for good', 'project-deleted', () => { fake.projects = []; }],
     ['the saved looks cannot be read', 'project-unreadable', () => { fake.unreadable = true; }],
     ['the look is no longer saved', 'look-missing', () => { fake.looks = []; }],
+    ['the look is deleted while its photos are read', 'look-missing', () => { fake.whileReading = async () => { fake.looks = []; }; }],
     ['the look is from an earlier editor', 'look-outdated', () => { fake.looks = [{ ...SAVED_LOOK, versions: [{ ...SAVED_LOOK.versions[0], stale: true }] }]; }],
     ['another run is reading photos', 'busy', () => { fake.busy = true; }],
     ['the start itself fails', 'failed', () => { fake.submit.mockRejectedValueOnce(new Error('no')); }],
@@ -535,6 +536,7 @@ describe('a scheduled run', () => {
     await tickSchedule();
     arrange();
     expect(await startScheduledRun(entry)).toBe(cause);
+    if (cause === 'look-missing') expect(fake.submit).not.toHaveBeenCalled();
   });
 
 });

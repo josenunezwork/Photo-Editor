@@ -727,6 +727,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {waiting ? null : followUps}
+    {/* Here before its words are, so they are heard: focus goes to the box, past the button they name. */}
+    <p aria-live="polite" data-ask-unsent-status="true" className="sr-only">{unsentEngineTurn && unsentEngineTurn.messageId === latestRequestId && working === null && !seatTaken ? ASK_STEP_COPY.askAgainCard : null}</p>
   </div>;
 }
 

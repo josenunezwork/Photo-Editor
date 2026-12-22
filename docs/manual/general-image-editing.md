@@ -20,8 +20,8 @@ disconnected, the **Image Engine Address** disclosure in Image Engine setup lets
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and
-image limit, then optional marking and references. **Esc** or **Back to Ask** closes the card without sending
-anything. Choose one of:
+image limit, then optional marking and references. **Esc** or **Back to Ask** closes the card; nothing
+leaves this computer. Choose one of:
 
 - **Send with photo** — also sends previews to the named model provider.
 - **Send only words to the planner** — the planner receives only your words and metadata; an image
@@ -33,6 +33,13 @@ picture; for a removal it names the object to remove and up to three things besi
 longer carries reviewer notes or follow-up text. The Send click captures the current
 photo and starts the request with the choices shown. Ask remembers the request setup in this tab.
 **What leaves this device** holds the full disclosure for the card. **Full setup** opens the full setup for references, masks, edit area, limits and sharing.
+
+If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
+
+When Ask opens the engine because it cannot make your change on this device, it always stops at the Send card and
+says so there, even when the tab remembers a setup.
 
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
