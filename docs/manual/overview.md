@@ -160,7 +160,7 @@ converts a file.
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
 - **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
-- **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
+- **Edit ▸ Preferences…** under **Workspace**, which shows the chosen option's first sentence —
   Essentials: "Shows the core tools and panels. Your photos, history and shortcuts are the same in both."; Pro: "Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both."
 
 The choice is saved locally on this device and is not embedded in project files. A browser profile

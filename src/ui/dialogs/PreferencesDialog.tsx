@@ -1,5 +1,5 @@
 import { AccountsDialogWait } from './accounts/AccountsDialogWait';
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
 
@@ -20,12 +20,16 @@ import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { estimateBrowserStorage, storageMeterMeta, type StorageMeterMeta } from '@/lib/library/storageUsage';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
 
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
+
+/** The button at a row's right edge: Reset Workspace and Accounts… look the same. */
+const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`;
 
 export function PreferencesDialog({
   accountsRequest = 0,
@@ -56,9 +60,6 @@ export function PreferencesDialog({
   onAccountsRequestHandled?: (request: number) => void;
   showPixelGrid: boolean;
 }) {
-  // The first section, not the header's close button and not the workspace
-  // cards inside it: Preferences scrolls, and Space on a focused workspace card
-  // would switch workspaces before the user has read the section it sits in.
   const showAskOnPhotoOpen = useAgentWorkspaceStore(state => state.showAskOnPhotoOpen);
   const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
   const paidImageGeneration = usePaidImageGenerationPreference(state => state.choice ?? true);
@@ -77,7 +78,10 @@ export function PreferencesDialog({
     window.addEventListener(APPEARANCE_RESOLVED_EVENT, handleResolved);
     return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, handleResolved);
   }, [open, appearance.theme]);
-  const experienceSectionRef = useRef<HTMLElement>(null);
+  // Opens focused on the first section, not the header's close button and not the
+  // workspace choice inside it: an arrow key on a focused choice would switch
+  // workspaces before the person has read the section it sits in.
+  const generalSectionRef = useRef<HTMLElement>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const host = getPlatformHost();
   const desktopAccounts = Boolean(host.keys) || Boolean(host.accounts);
@@ -153,7 +157,7 @@ export function PreferencesDialog({
     <Dialog
       footer={footer}
       icon={SlidersHorizontal}
-      initialFocusRef={returnToAccountsButton ? accountsButtonRef : experienceSectionRef}
+      initialFocusRef={returnToAccountsButton ? accountsButtonRef : generalSectionRef}
       onOpenChange={onOpenChange}
       open={open}
       returnFocusFallback={() => preferencesOpenerRef.current}
@@ -161,81 +165,66 @@ export function PreferencesDialog({
       title={COPY.title}
       tone="tool"
     >
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <section aria-labelledby="preferences-experience-heading" className="space-y-2.5 outline-none" ref={experienceSectionRef} tabIndex={-1}>
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-experience-heading">{COPY.modeHeading}</div>
-          <ToggleGroup
-            coarse="floor"
-            items={EXPERIENCE_MODE_OPTIONS.map((option) => ({
-              ariaLabel: 'Use ' + option.label + ' workspace',
-              describedBy: 'preferences-experience-parity',
-              label: option.label,
-              value: option.value,
-            }))}
-            label={COPY.modeHeading}
-            onValueChange={(value) => {
-              if (value !== experienceMode) onExperienceModeChange(value as ExperienceMode);
-            }}
-            value={experienceMode}
-          />
-          <div className="space-y-0.5 text-[11px] leading-4 text-muted">
-            <p>{experienceModeOption(experienceMode).description.replace(COPY.modeParity, '').trim()}</p>
-            <p id="preferences-experience-parity">{COPY.modeParity}</p>
-          </div>
-        </section>
-        <section aria-labelledby="preferences-appearance-heading" className="space-y-2.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
-          <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
-            <span className="pt-1.5" id="preferences-theme-label">{COPY.theme}</span>
-            <div className="space-y-1">
+      <div className="space-y-4">
+        <section aria-labelledby="preferences-general-heading" className="space-y-2 outline-none" ref={generalSectionRef} tabIndex={-1}>
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-general-heading">{COPY.generalHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceRow
+              description={experienceModeOption(experienceMode).description.replace(COPY.modeParity, '').trim()}
+              label={COPY.workspace}
+            >
+              <ToggleGroup
+                coarse="floor"
+                items={EXPERIENCE_MODE_OPTIONS.map((option) => ({
+                  ariaLabel: 'Use ' + option.label + ' workspace',
+                  describedBy: 'preferences-experience-parity',
+                  label: option.label,
+                  value: option.value,
+                }))}
+                label={COPY.workspace}
+                onValueChange={(value) => {
+                  if (value !== experienceMode) onExperienceModeChange(value as ExperienceMode);
+                }}
+                value={experienceMode}
+              />
+              <span className="sr-only" id="preferences-experience-parity">{COPY.modeParity}</span>
+            </PreferenceRow>
+            <PreferenceRow
+              description={appearance.theme === 'system' ? COPY.themeFollowing(resolvedSystemTheme) : undefined}
+              label={COPY.appearance}
+            >
               <ToggleGroup
                 coarse="floor"
                 items={(['system', 'light', 'dark'] as const).map((mode) => ({
                   label: COPY.themes[mode],
                   value: mode,
                 }))}
-                label={COPY.theme}
+                label={COPY.appearance}
                 onValueChange={(value) => {
                   if (value !== appearance.theme) onThemeChange(value as ThemeMode);
                 }}
                 value={appearance.theme}
               />
-              {appearance.theme === 'system' ? (
-                <p className="text-[11px] leading-4 text-muted">{COPY.themeFollowing(resolvedSystemTheme)}</p>
-              ) : null}
-            </div>
-          </div>
-        </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
-          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
-            <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-[12px] text-primary">{COPY.layout}</div>
-                {canResetWorkspace ? null : (
-                  <p className="text-[11px] leading-snug text-muted" id="preferences-reset-workspace-reason">{COPY.resetWorkspaceReason}</p>
-                )}
-              </div>
+            </PreferenceRow>
+            <PreferenceRow
+              description={canResetWorkspace ? COPY.resetWorkspaceHelp : COPY.resetWorkspaceReason}
+              descriptionId="preferences-reset-workspace-help"
+              label={COPY.layout}
+            >
               <button
-                aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
+                aria-describedby="preferences-reset-workspace-help"
                 aria-disabled={!canResetWorkspace}
-                className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+                className={ROW_BUTTON_CLASS}
                 onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
                 type="button"
               >
                 <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                 {COPY.resetWorkspace}
               </button>
-            </div>
+            </PreferenceRow>
           </div>
         </section>
-        <section aria-labelledby="preferences-ask-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+        <section aria-labelledby="preferences-ask-heading" className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-ask-heading">{COPY.askHeading}</div>
           <div className="divide-y divide-hairline rounded-floating bg-control-fill">
             <PreferenceCheck
@@ -254,7 +243,7 @@ export function PreferencesDialog({
               <div className="flex items-center justify-between gap-3 px-3 py-2">
                 <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
                 <button
-                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                  className={ROW_BUTTON_CLASS}
                   onClick={openAccountsFromPreferences}
                   ref={accountsButtonRef}
                   type="button"
@@ -266,6 +255,17 @@ export function PreferencesDialog({
             ) : null}
           </div>
         </section>
+        <DialogDetails summary={COPY.advanced}>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+            <StorageRow />
+          </div>
+        </DialogDetails>
       </div>
     </Dialog>
     {accountsOpen ? (
@@ -279,6 +279,48 @@ export function PreferencesDialog({
       </Suspense>
     ) : null}
     </>
+  );
+}
+
+/** A setting's name and its one line of help, with the control at the right edge. */
+function PreferenceRow({
+  children,
+  description,
+  descriptionId,
+  label,
+}: {
+  children: ReactNode;
+  description?: string;
+  descriptionId?: string;
+  label: string;
+}) {
+  return (
+    // The floor fits a name and a line of help, so a line that comes and goes never moves the rows below.
+    <div className="flex min-h-12 items-center justify-between gap-3 px-3 py-1.5">
+      <div className="min-w-0">
+        <div className="text-[12px] text-primary">{label}</div>
+        {description ? <p className="text-[11px] leading-snug text-muted" id={descriptionId}>{description}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A readout, read once each time Preferences opens; left out where the browser cannot say. */
+function StorageRow() {
+  const [meter, setMeter] = useState<StorageMeterMeta | null>(null);
+  useEffect(() => {
+    let live = true;
+    void estimateBrowserStorage().then((estimate) => {
+      if (live && estimate && estimate.quotaBytes > 0) setMeter(storageMeterMeta(estimate.usageBytes, estimate.quotaBytes));
+    });
+    return () => { live = false; };
+  }, []);
+  if (!meter) return null;
+  return (
+    <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
+      <span className="shrink-0 text-[12px] tabular-nums text-secondary">{COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</span>
+    </PreferenceRow>
   );
 }
 
