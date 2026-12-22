@@ -1,4 +1,5 @@
 import { normalizeHexColor } from '@/lib/color/color';
+import { parseColorText } from '@/lib/color/colorText';
 import { CLIPBOARD_COPY } from './clipboardCopy';
 
 export interface TextClipboard {
@@ -259,7 +260,11 @@ export async function readPaletteFromClipboard(clipboard: TextClipboardReader | 
     throw new Error(CLIPBOARD_COPY.readUnavailable);
   }
 
-  const { colors, translucent } = scanClipboardColors(await clipboard.readText());
+  return colorsFromClipboardText(await clipboard.readText());
+}
+
+function colorsFromClipboardText(text: string): string[] {
+  const { colors, translucent } = scanClipboardColors(text);
 
   if (colors.length === 0) {
     throw new Error(translucent > 0 ? CLIPBOARD_COPY.translucentColor : CLIPBOARD_COPY.noColors);
@@ -269,8 +274,13 @@ export async function readPaletteFromClipboard(clipboard: TextClipboardReader | 
 }
 
 export async function readHexColorFromClipboard(clipboard: TextClipboardReader | null = browserClipboardReader()): Promise<string> {
-  const colors = await readPaletteFromClipboard(clipboard);
-  const color = colors[0];
+  if (!clipboard) {
+    throw new Error(CLIPBOARD_COPY.readUnavailable);
+  }
+
+  const text = await clipboard.readText();
+  // The whole text as one color in any CSS format; else the first color found in it.
+  const color = parseColorText(text) ?? colorsFromClipboardText(text)[0];
 
   if (!color) {
     throw new Error(CLIPBOARD_COPY.noColors);

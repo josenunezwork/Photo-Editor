@@ -31,6 +31,7 @@ import {
   curvePointLabel,
   HISTOGRAM_SOURCE_LABEL,
   HISTOGRAM_SOURCE_TOOLTIP,
+  histogramLevelReadout,
 } from './toneWidgetsCopy';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
@@ -882,6 +883,8 @@ function graphFillForChannel(channel: CurveChannel | LevelsChannel, percentage: 
 export function HistogramStrip({ histogram }: { histogram: HistogramData | null }) {
   const [channel, setChannel] = useState<CurveChannel | LevelsChannel>('value');
   const [logScale, setLogScale] = useState(false);
+  const [level, setLevel] = useState<number | null>(null);
+  const counted = histogram && histogram.sampleCount > 0 ? histogram : null;
 
   return (
     <div className="p-2">
@@ -915,8 +918,23 @@ export function HistogramStrip({ histogram }: { histogram: HistogramData | null 
         <Tooltip content={HISTOGRAM_SOURCE_TOOLTIP} side="bottom">
           <span className="focus-ring truncate rounded" tabIndex={0}>{HISTOGRAM_SOURCE_LABEL}</span>
         </Tooltip>
+        {counted && level !== null ? (
+          <span className="numeric shrink-0 text-secondary">{histogramLevelReadout(level, channelHistogram(counted, channel)[level] ?? 0, counted.sampleCount)}</span>
+        ) : null}
       </div>
-      <HistogramGraph channel={channel} histogram={histogram} logScale={logScale} solo={channel !== 'value'} />
+      <div
+        className="relative"
+        onPointerLeave={() => setLevel(null)}
+        onPointerMove={(event) => {
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          if (width > 0) setLevel(Math.min(255, Math.max(0, Math.floor(((event.clientX - left) / width) * 256))));
+        }}
+      >
+        <HistogramGraph channel={channel} histogram={histogram} logScale={logScale} solo={channel !== 'value'} />
+        {counted && level !== null ? (
+          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-[var(--graph-guide)]" style={{ left: `${(level / 255) * 100}%` }} />
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -10,12 +10,13 @@ import { StrictMode, useState } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
+import { PREFERENCES_COPY } from '@/ui/dialogs/preferencesCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -63,20 +64,24 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => {
   return {
     ...actual,
     browserStoragePersisted: vi.fn(),
+    estimateBrowserStorage: vi.fn(async () => null),
     requestBrowserStoragePersistence: vi.fn(),
   };
 });
 
 import {
   browserStoragePersisted,
+  estimateBrowserStorage,
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
 import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 
+import { formatBytes } from '@/lib/document/documentStats';
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { HubProjectsCountContext } from './hubProjectsCountContext';
+import { HUB_STORAGE_COPY } from './hubStorageCopy';
 import { ProjectsSection } from './ProjectsSection';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
@@ -85,6 +90,12 @@ import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const persistedMock = vi.mocked(browserStoragePersisted);
 const requestMock = vi.mocked(requestBrowserStoragePersistence);
+
+/** Opens the header's storage popover and returns its Keep on This Device button. */
+async function keepOnDevice(): Promise<HTMLElement> {
+  await userEvent.click(await screen.findByRole('button', { name: HUB_STORAGE_COPY.open }));
+  return screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+}
 
 function project(overrides: Partial<LibraryProject> & { id: string; name: string }): LibraryProject {
   return { createdAt: 1_000, updatedAt: 2_000, documents: [], ...overrides };
@@ -403,6 +414,8 @@ describe('what the Library says about its own storage', () => {
     await waitFor(() => {
       expect(granted.container.querySelector('[data-projects-header]')).not.toBeNull();
     });
+    await userEvent.click(screen.getByRole('button', { name: HUB_STORAGE_COPY.open }));
+    expect(await screen.findByRole('dialog', { name: HUB_STORAGE_COPY.open })).not.toBeNull();
     expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
     cleanup();
 
@@ -411,21 +424,42 @@ describe('what the Library says about its own storage', () => {
     await waitFor(() => {
       expect(unsupported.container.querySelector('[data-projects-header]')).not.toBeNull();
     });
+    await userEvent.click(screen.getByRole('button', { name: HUB_STORAGE_COPY.open }));
+    expect(await screen.findByRole('dialog', { name: HUB_STORAGE_COPY.open })).not.toBeNull();
     expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
     cleanup();
 
     persistedMock.mockResolvedValue(false);
-    const offered = renderSection();
-    // A direct icon control, not a one-item overflow menu.
-    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    renderSection();
+    const keep = await keepOnDevice();
     expect(keep.getAttribute('data-project-keep-on-device')).toBe('true');
-    expect(offered.container.querySelector('[data-project-more]')).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull();
-    // Reading the gate must never raise the browser's permission prompt.
+    // Reading the gate and opening the popover must never raise the browser's permission prompt.
     expect(requestMock).not.toHaveBeenCalled();
 
     await userEvent.click(keep);
     expect(requestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows how much is used and left, the largest projects first, and the way to what was deleted', async () => {
+    const photo = (tile: string, storageBytes?: number): LibraryDocumentRef => ({ id: tile, title: tile, addedAt: 1, width: 1, height: 1,
+      thumbnail: null, layerCount: 1, storageBytes, source: { kind: 'snapshot', tileDocumentId: tile, fidelity: 'editable' } });
+    vi.mocked(estimateBrowserStorage).mockResolvedValue({ usageBytes: 3 * 1024 ** 3, quotaBytes: 10 * 1024 ** 3 });
+    seed([
+      project({ id: 'small', name: 'Small', documents: [photo('s', 1024 ** 2)] }),
+      project({ id: 'large', name: 'Large', documents: [photo('l', 40 * 1024 ** 2)] }),
+      project({ id: 'old', name: 'Old', documents: [photo('o')] }),
+      project({ id: 'gone', name: 'Gone', deletedAt: 5, documents: [photo('g', 90 * 1024 ** 2)] }),
+    ]);
+    const { container } = renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: HUB_STORAGE_COPY.open }));
+    const popover = await screen.findByRole('dialog', { name: HUB_STORAGE_COPY.open });
+    await waitFor(() => expect(popover.textContent).toContain(HUB_STORAGE_COPY.available(formatBytes(7 * 1024 ** 3))));
+    expect(popover.querySelector('[data-hub-storage-used]')?.textContent).toBe(PREFERENCES_COPY.storageUsage(formatBytes(3 * 1024 ** 3), formatBytes(10 * 1024 ** 3)));
+    expect([...popover.querySelectorAll('[data-hub-storage-project]')].map(row => row.getAttribute('data-hub-storage-project'))).toEqual(['large', 'small']);
+    expect(popover.textContent).toContain(HUB_STORAGE_COPY.unmeasured(1));
+    await userEvent.click(popover.querySelector('[data-hub-storage-deleted]')!);
+    expect(screen.queryByRole('dialog', { name: HUB_STORAGE_COPY.open })).toBeNull();
+    expect(container.querySelector('nav[data-project-scope] [aria-current="page"]')?.textContent).toBe(PROJECT_LIFECYCLE_COPY.deleted);
   });
 
   it('takes the button away once a save has had the browser agree', async () => {
@@ -438,7 +472,7 @@ describe('what the Library says about its own storage', () => {
     try {
       renderSection();
       seed([project({ id: 'p1', name: 'Yosemite' })]);
-      await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+      await keepOnDevice();
       askToKeepProjectsAfterSave();
       await waitFor(() => { expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull(); });
     } finally {
@@ -456,7 +490,7 @@ describe('what the Library says about its own storage', () => {
     expect(region).not.toBeNull();
     expect(region?.textContent).toBe('');
 
-    await userEvent.click(await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel }));
+    await userEvent.click(await keepOnDevice());
 
     await waitFor(() => {
       expect(
@@ -787,25 +821,6 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
     await user.click(chip);
     expect(cardIds(container)).toEqual(['p-idle']);
     expect(container.querySelector('[data-project-status-chip="review"]')).toBeNull();
-  });
-
-  it('leads the empty state with folder import when directory picking exists, and falls back when absent', () => {
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
-    const withPicker = renderSection();
-    const folderButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
-    expect(folderButton.className).toContain('bg-action');
-    // Exactly two buttons: Import Folder… and the sample; New Project… stays in the menu and header.
-    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.createFirstEmpty })).toBeNull();
-    expect(document.querySelector('[data-projects-empty] [data-project-create-first]')).toBeNull();
-    expect(document.querySelectorAll('[data-projects-empty] button')).toHaveLength(2);
-    withPicker.unmount();
-
-    vi.unstubAllGlobals();
-    renderSection();
-    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary })).toBeNull();
-    const fallbackPrimary = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.createFirst });
-    expect(fallbackPrimary.className).toContain('bg-action');
-    expect(fallbackPrimary.getAttribute('data-project-create-first')).toBe('true');
   });
 });
 

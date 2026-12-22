@@ -33,6 +33,7 @@ const TOOLBAR_ORDER: readonly ToolId[] = [
   'lasso',
   'magneticLasso',
   'wand',
+  'quickSelect',
   'crop',
   'brush',
   'pencil',
@@ -58,10 +59,10 @@ const TOOLBAR_ORDER: readonly ToolId[] = [
 /** Every family membership, in toolbar order — the order `toolsInFamily` returns. */
 const FAMILY_PINS: ReadonlyArray<readonly [ToolFamily, readonly ToolId[]]> = [
   ['paint-dab', ['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']],
-  ['brush-cursor', ['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
+  ['brush-cursor', ['quickSelect', 'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
   ['basic-paint', ['brush', 'pencil', 'eraser']],
   ['effect-brush', ['dodgeBurn', 'sponge', 'blurSharpen', 'smudge']],
-  ['selection', ['marquee', 'lasso', 'wand']],
+  ['selection', ['marquee', 'lasso', 'wand', 'quickSelect']],
   ['direct-manipulation', ['transform', 'crop']],
   ['quick-mask-paused', ['bucket', 'gradient', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
   ['channel-restricted', ['brush', 'pencil', 'eraser', 'bucket', 'dodgeBurn', 'sponge']],
@@ -85,7 +86,7 @@ describe('tool registry identity and placement', () => {
     expect(TOOL_IDS).toEqual(TOOL_DEFINITIONS.map((tool) => tool.id));
     expect(TOOL_IDS).toEqual(TOOLBAR_ORDER);
     expect(new Set(TOOL_IDS).size).toBe(TOOL_IDS.length);
-    expect(TOOL_IDS).toHaveLength(26);
+    expect(TOOL_IDS).toHaveLength(27);
   });
 
   it('splits the toolbar into two groups that partition every tool', () => {
@@ -113,6 +114,7 @@ describe('tool registry identity and placement', () => {
       'lasso',
       'magneticLasso',
       'wand',
+      'quickSelect',
       'pencil',
       'clone',
       'heal',
@@ -220,6 +222,7 @@ describe('tool registry shortcuts', () => {
       'Shift+o': 'sponge',
       p: 'pen',
       'Shift+p': 'shape',
+      q: 'quickSelect',
       s: 'clone',
       t: 'text',
       'Shift+t': 'text',
@@ -253,6 +256,7 @@ describe('tool registry shortcuts', () => {
       lasso: 'L',
       magneticLasso: 'Shift+W',
       wand: 'W',
+      quickSelect: 'Q',
       crop: 'C',
       brush: 'B',
       pencil: 'N',

@@ -2,7 +2,7 @@ import type { ToolId } from '@/model/toolRegistry';
 
 /** Tools whose canvas cursor is a plain crosshair; the brush-cursor tools draw their size ring over it. */
 const CROSSHAIR_TOOLS: ReadonlySet<ToolId> = new Set([
-  'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
+  'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'quickSelect',
   'crop', 'gradient', 'bucket', 'pen', 'shape',
 ]);
 

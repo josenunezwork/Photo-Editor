@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { posix, resolve as resolveFileSystemPath } from 'node:path';
@@ -7,6 +8,8 @@ import { posix, resolve as resolveFileSystemPath } from 'node:path';
 import ts from 'typescript';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
+import { openCleanFiles, type CleanFiles } from './clean-files';
+import { parseSourceFile, parseSourceFileStrict } from './source-parse';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Inventory Types and Dependents          — The pin kinds, their dependents, and the inventory shapes every reader below produces.
@@ -139,31 +142,6 @@ type StaticValue =
 type StaticSubstitutions = ReadonlyMap<ts.Node, StaticValue>;
 
 // ── 2. Scope and Binding Resolution ──────────────────────────────────────────
-function scriptKind(fileName: string): ts.ScriptKind {
-  return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-}
-
-function parseSourceFile(source: string, fileName: string): ts.SourceFile {
-  return ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind(fileName),
-  );
-}
-
-function parseSourceFileStrict(source: string, fileName: string): ts.SourceFile {
-  const sourceFile = parseSourceFile(source, fileName);
-  const diagnostics = (sourceFile as ts.SourceFile & {
-    readonly parseDiagnostics: readonly ts.Diagnostic[];
-  }).parseDiagnostics;
-  if (diagnostics.length === 0) return sourceFile;
-  const diagnostic = diagnostics[0]!;
-  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
-  throw new Error(`source pins: could not parse ${fileName}: ${message}`);
-}
-
 function lexicalScope(declaration: ts.Node): ts.Node {
   let current: ts.Node | undefined = declaration.parent;
   while (current) {
@@ -1219,8 +1197,17 @@ function importedSourceTestHelpers(
   importingTest: string,
   source: string,
   helperPaths: ReadonlySet<string>,
+  parsed?: CleanFiles,
 ): string[] {
+  // A specifier that resolves into src/test/ spells `test/`, unless the importer already sits there. Such a file is
+  // parsed only to refuse one with a syntax error, so a text that has parsed once need not be parsed again.
+  const cannotImport = !source.includes('test/') && !importingTest.startsWith('src/test/');
+  if (cannotImport && parsed?.has(importingTest, source)) return [];
   const sourceFile = parseSourceFileStrict(source, importingTest);
+  if (cannotImport) {
+    parsed?.add(importingTest, source);
+    return [];
+  }
   const imported = new Set<string>();
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
@@ -1293,6 +1280,7 @@ function finalizedEntries(entries: Map<string, MutableSourcePinEntry>): SourcePi
 // ── 8. Inventory Build, Validation and CLI ───────────────────────────────────
 export async function buildSourcePinInventory(
   repositoryRoot = DEFAULT_REPOSITORY_ROOT,
+  parsed?: CleanFiles,
 ): Promise<SourcePinInventory> {
   const entries = new Map<string, MutableSourcePinEntry>();
   const unresolved: UnresolvedSourceReader[] = [];
@@ -1331,13 +1319,15 @@ export async function buildSourcePinInventory(
     if (sourceAddressesFiles(source)) helperSources.set(helperPath, source);
   }
   const helperConsumers = new Map<string, string[]>();
+  const readerTests: { testPath: string; parsed: ParsedSourceReaders }[] = [];
   for (const testPath of testFiles) {
     const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
-    for (const helperPath of importedSourceTestHelpers(testPath, source, allHelperPaths)) {
+    for (const helperPath of importedSourceTestHelpers(testPath, source, allHelperPaths, parsed)) {
       const consumers = helperConsumers.get(helperPath) ?? [];
       consumers.push(testPath);
       helperConsumers.set(helperPath, consumers);
     }
+    if (sourceAddressesFiles(source)) readerTests.push({ testPath, parsed: parseSourceReaderTest(testPath, source) });
   }
   for (const [helperPath, source] of helperSources) {
     const parsed = parseSourceReaderTest(helperPath, source);
@@ -1355,10 +1345,7 @@ export async function buildSourcePinInventory(
     unresolved.push(...parsed.unresolved);
   }
 
-  for (const testPath of testFiles) {
-    const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
-    if (!sourceAddressesFiles(source)) continue;
-    const parsed = parseSourceReaderTest(testPath, source);
+  for (const { testPath, parsed } of readerTests) {
     for (const path of parsed.paths) {
       addPin(entries, {
         dependent: `source-reader:${testPath}`,
@@ -1390,16 +1377,19 @@ export async function buildSourcePinInventory(
   return { entries: finalizedEntries(entries), unresolved };
 }
 
-async function exactEntryExists(repositoryRoot: string, repositoryPath: string): Promise<boolean> {
+type DirectoryListings = Map<string, ReadonlyMap<string, Dirent> | null>;
+
+async function exactEntryExists(repositoryRoot: string, repositoryPath: string, listings: DirectoryListings): Promise<boolean> {
   if (isPhotoFixturePath(repositoryPath)) return false;
   let directory = repositoryRoot;
   for (const part of repositoryPath.split('/').filter(Boolean)) {
-    let entry;
-    try {
-      entry = (await readdir(directory, { withFileTypes: true })).find(candidate => candidate.name === part);
-    } catch {
-      return false;
+    let listing = listings.get(directory);
+    if (listing === undefined) {
+      listing = await readdir(directory, { withFileTypes: true })
+        .then((entries) => new Map(entries.map((entry) => [entry.name, entry])), () => null);
+      listings.set(directory, listing);
     }
+    const entry = listing?.get(part);
     if (!entry || entry.isSymbolicLink()) return false;
     directory = resolveFileSystemPath(directory, part);
   }
@@ -1906,6 +1896,7 @@ export async function danglingSourcePinEntries(
     ? await productionSourceFiles(repositoryRoot)
     : new Set<string>();
   const dangling: SourcePinEntry[] = [];
+  const listings: DirectoryListings = new Map();
 
   for (const entry of inventory.entries) {
     const chunkPinExists = !entry.dependents.includes('chunk-pin')
@@ -1914,17 +1905,22 @@ export async function danglingSourcePinEntries(
           ? sourceFiles.has(entry.path)
           : [...sourceFiles].some((path) => path.startsWith(entry.path)));
     const exactPinExists = !entry.matches.includes('exact')
-      || await exactEntryExists(repositoryRoot, entry.path)
+      || await exactEntryExists(repositoryRoot, entry.path, listings)
       || retiredHistoricalSourcePinExists(entry, repositoryRoot);
     if (!chunkPinExists || !exactPinExists) dangling.push(entry);
   }
   return dangling;
 }
 
+/** This checkout's test files that parsed before without a syntax error. */
+export const openParsedTests = (): CleanFiles => openCleanFiles(DEFAULT_REPOSITORY_ROOT, 'parsed-tests', ['scripts/source-parse.ts']);
+
 export async function assertSourcePinTargetsExist(
   repositoryRoot = DEFAULT_REPOSITORY_ROOT,
 ): Promise<void> {
-  const inventory = await buildSourcePinInventory(repositoryRoot);
+  const parsed = repositoryRoot === DEFAULT_REPOSITORY_ROOT ? openParsedTests() : undefined;
+  const inventory = await buildSourcePinInventory(repositoryRoot, parsed);
+  parsed?.save();
   const dangling = await danglingSourcePinEntries(inventory, repositoryRoot);
   if (dangling.length === 0) return;
   throw new Error([

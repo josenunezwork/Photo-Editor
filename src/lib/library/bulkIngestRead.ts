@@ -399,7 +399,7 @@ export function classifyFileName(name: string): IngestKind | null {
   }
 
   // The shared single-image list (openableImageFile.ts): browser formats plus TIFF.
-  // HEIC/HEIF joins them: `openImageFile` converts it through the lazy decoder (foreignImageDecode.ts).
+  // HEIC/HEIF and camera RAW join them: `openImageFile` converts them through the lazy decoder (foreignImageDecode.ts).
   if (isRasterImageFileName(lower) || hasForeignImageExtension(lower)) {
     return 'raster';
   }

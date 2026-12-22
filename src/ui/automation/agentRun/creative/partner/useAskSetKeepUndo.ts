@@ -36,7 +36,7 @@ import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { isUnreadableProjectRefusal, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
@@ -514,10 +514,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         return true;
       } catch (error) {
         const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, snapshotEstimate);
-        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
+        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to [\d,]+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isUnreadableProjectRefusal(error) || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {

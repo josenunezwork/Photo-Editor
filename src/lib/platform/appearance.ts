@@ -121,8 +121,10 @@ export function applyAppearance(state: AppearanceState): void {
   // track the theme too — colorScheme drives UA widgets, theme-color the chrome.
   root.style.colorScheme = resolvedTheme;
 
-  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e6e6' : '#1c1c1e');
+  // Both tags (index.html has one per system scheme) take the resolved theme, so an explicit choice wins over the system.
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.setAttribute('content', resolvedTheme === 'light' ? '#ececec' : '#1c1c1e');
+  }
 }
 
 /** Re-apply a System theme when the OS preference changes. */

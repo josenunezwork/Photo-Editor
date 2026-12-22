@@ -214,6 +214,8 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
     expect(model).toMatchObject({ stage: 'keeping', headline: 'Keeping 3 of 8 · Working out the time left…', primary: { kind: 'stop-keep', disabled: false } });
     expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 37, total: 300, stopping: false, pace: { perMinute: 12, secondsLeft: 1_315 } } })
       .headline).toBe('Keeping 37 of 300 · about 12 a minute · about 22 min left');
+    // Nothing is left to time once the last photo is in.
+    expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 1200, total: 1200, stopping: false } }).headline).toBe('Keeping 1,200 of 1,200…');
     expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 3, total: 8, stopping: true } }))
       .toMatchObject({ headline: COPY.stoppingKeep, primary: { kind: 'stop-keep', disabled: true } });
   });
@@ -329,6 +331,7 @@ describe('runPaceLine: nothing until there is a number', () => {
     expect(runPaceLine(pace, 14, 300, false)).toBe(RUN_COPY.pace(300, 57.2));
     expect(runPaceLine(null, 0, 40, false)).toBe(RUN_COPY.starting);
     expect(runPaceLine(null, 38, 40, false)).toBe(RUN_COPY.almostDone);
+    expect(runPaceLine(pace, 300, 300, false)).toBe(RUN_COPY.almostDone);
     expect(runPaceLine(null, 2, 40, true)).toBe(RUN_COPY.stillOnNext);
   });
 });

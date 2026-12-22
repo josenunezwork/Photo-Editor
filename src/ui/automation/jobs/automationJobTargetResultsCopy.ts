@@ -31,9 +31,9 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   evidence: 'Evidence',
   unavailable: 'Unavailable',
   noReason: '—',
-  missingEvidence: 'No durable ledger entry is available for this captured photo.',
-  corruptEvidence: 'This photo’s durable ledger entry could not be validated.',
-  mismatchedEvidence: 'The ledger identity does not match this captured photo.',
+  missingEvidence: 'No saved result was found for this photo.',
+  corruptEvidence: 'This photo’s saved result could not be read.',
+  mismatchedEvidence: 'The saved result is not for this photo.',
 });
 
 /** The reason as saved, for the CSV record. */

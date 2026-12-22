@@ -6,6 +6,7 @@ import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platfo
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import {
   keepProjectMethodResults,
@@ -42,6 +43,19 @@ describe('Keep stale-look check on unavailable saved-looks storage', () => {
     const { plan } = (await s.database.load('run-1')).job!;
     const refusal = await projectMethodRunLookRefusal(plan, async () => ({ status: 'unavailable' }));
     expect(refusal).toBe('look-unreadable');
+  });
+
+  it('keeps nothing from a look when a version of it could not be read, and another look is not held up', async () => {
+    const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
+    const s = await tenPhotoKeepProject(saveProvenProjectMethod);
+    const v1 = await sampleTestVersion();
+    await s.save(v1);
+    await s.run('run-1', v1, [0]);
+    const { plan } = (await s.database.load('run-1')).job!;
+    const looks = (unreadableMethodIds: readonly string[]) => async () => ({ status: 'ready' as const, methods: [v1], learning: [], selectedLearning: [],
+      evidence: [], selectedEvidence: [], fence: { incarnation: 'i', epoch: 'e' }, unreadableMethodIds }) as unknown as GeneralImageMethodList;
+    expect(await projectMethodRunLookRefusal(plan, looks([v1.methodId]))).toBe('look-unreadable');
+    expect(await projectMethodRunLookRefusal(plan, looks(['another-look']))).toBeNull();
   });
 
   it('keepProjectMethodResults refuses with stale-look when saved looks storage is unavailable', async () => {

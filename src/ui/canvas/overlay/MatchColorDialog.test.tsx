@@ -155,7 +155,7 @@ describe('MatchColorDialog header, preselection, swatches, and disabled Keep rea
     await user.clear(field);
     await user.type(field, '140{Enter}');
     expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('100');
-    expect(screen.getByText('Strength set to the 100 % maximum.')).toBeTruthy();
+    expect(screen.getByText('Strength set to the 100% maximum.')).toBeTruthy();
   });
 
   it('puts Strength back to 100% with Reset, and leaves the reference chosen', async () => {

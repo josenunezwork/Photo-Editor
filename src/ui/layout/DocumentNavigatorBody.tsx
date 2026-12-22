@@ -207,7 +207,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                       <button aria-current={tab.id === activeTabId ? 'page' : undefined}
                         aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
                         aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty, tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
-                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
+                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-dim '
                           + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
                         id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
                         onKeyDown={handleKeyDown} onClick={() => {

@@ -11,14 +11,14 @@ import type { LookVersionUse } from './lookVersionUse';
 
 const ports = vi.hoisted(() => ({ use: vi.fn(), remove: vi.fn() }));
 vi.mock('./wholeLookUse', () => ({ readWholeLookUse: ports.use }));
-vi.mock('./deleteSavedLook', () => ({ deleteSavedLook: ports.remove }));
+vi.mock('./lookTrash', () => ({ deleteSavedLook: ports.remove, MAX_DELETED_LOOKS: 20 }));
 
 const version = (n: number) => ({ version: { methodId: 'look', version: n, contentDigest: `digest-${n}` }, stale: false });
 const look = { methodId: 'look', name: 'Studio Grey', versions: [version(1), version(2)] } as unknown as SavedProjectMethod;
 const used = (running = false): LookVersionUse => ({ kept: 2, drafts: 2, running });
 const project = { id: 'shop' } as unknown as LibraryProject;
 
-beforeEach(() => { ports.remove.mockResolvedValue(true); });
+beforeEach(() => { ports.remove.mockResolvedValue({ status: 'deleted', deletionId: 'deletion' }); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 function open(answer: Promise<LookVersionUse | null>) {
@@ -38,11 +38,11 @@ it('holds Delete until the runs are read, starts on Cancel, then deletes the ver
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancel })));
   answer(used());
   await waitFor(() => expect(confirm.getAttribute('aria-disabled') === 'true').toBe(false));
-  expect(dialog.textContent).toContain('Delete “Studio Grey” and all 2 of its versions? 2 kept photos and 2 drafts were made with it.');
+  expect(dialog.textContent).toContain('Move “Studio Grey” and all 2 of its versions to Recently deleted? 2 kept photos and 2 drafts were made with it.');
   await user.click(confirm);
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(ports.remove).toHaveBeenCalledWith('shop', look.versions.map(entry => entry.version));
-  expect(onDeleted).toHaveBeenCalledTimes(1);
+  expect(onDeleted).toHaveBeenCalledExactlyOnceWith('deletion');
 });
 
 it('deletes nothing on Cancel', async () => {
@@ -63,14 +63,24 @@ it('refuses when a run started while the question was open', async () => {
   expect(ports.remove).not.toHaveBeenCalled();
 });
 
-it('stays open and says so when the library refuses', async () => {
-  ports.remove.mockResolvedValue(false);
+it.each([
+  ['failed', COPY.failed], ['changed', COPY.changed], ['full', COPY.full(20)],
+])('stays open and says so when nothing was deleted: %s', async (status, text) => {
+  ports.remove.mockResolvedValue({ status });
   const { user, onClose, onDeleted, confirm } = open(Promise.resolve(used()));
   await waitFor(() => expect(confirm.getAttribute('aria-disabled') === 'true').toBe(false));
   await user.click(confirm);
-  expect((await screen.findByRole('alert')).textContent).toBe(COPY.failed);
+  expect((await screen.findByRole('alert')).textContent).toBe(text);
   expect(onClose).not.toHaveBeenCalled();
-  // Some versions may have gone, so the list is still read again.
-  expect(onDeleted).toHaveBeenCalledTimes(1);
+  expect(onDeleted).not.toHaveBeenCalled();
   expect(confirm.getAttribute('aria-disabled') === 'true').toBe(false);
+});
+
+it('finishes without an Undo of its own when another tab deleted the look first', async () => {
+  ports.remove.mockResolvedValue({ status: 'gone' });
+  const { user, onClose, onDeleted, confirm } = open(Promise.resolve(used()));
+  await waitFor(() => expect(confirm.getAttribute('aria-disabled') === 'true').toBe(false));
+  await user.click(confirm);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(onDeleted).toHaveBeenCalledExactlyOnceWith(null);
 });

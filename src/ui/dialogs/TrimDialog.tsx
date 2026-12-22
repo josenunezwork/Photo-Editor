@@ -64,11 +64,13 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
   const scan = useTrimScan(document, open);
   const thumbnail = usePhotoThumbnail(open);
   const [draft, setDraft] = useState(START);
+  /** The margin as typed so far, shown on the photo before it is committed. */
+  const [typedMargin, setTypedMargin] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const change = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
   const basis = draft.basis ?? (scan ? startingTrimBasis(scan) : 'transparent');
-  const result = scan ? trimResult(scan, { ...draft, basis }) : null;
+  const result = scan ? trimResult(scan, { ...draft, basis, margin: typedMargin ?? draft.margin }) : null;
   const rect = result?.kind === 'trim' ? result.rect : null;
   const refusal = scan === null ? TRIM_COPY.failed
     : result === null ? TRIM_COPY.reading
@@ -90,7 +92,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { setDraft(START); setNotice(null); }}
+          onReset={() => { setDraft(START); setTypedMargin(null); setNotice(null); }}
         />
       )}
       icon={Scissors}
@@ -153,7 +155,8 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
               max={Math.max(document.width, document.height)}
               min={0}
               onClamp={(typed, kept) => setNotice(clampNoticeText('Leave margin', typed, kept, 'px'))}
-              onCommit={(margin) => { setNotice(null); change({ margin: Math.round(margin) }); }}
+              onCommit={(margin) => { setNotice(null); setTypedMargin(null); change({ margin: Math.round(margin) }); }}
+              onDraftValue={(margin) => { setNotice(null); setTypedMargin(margin === null ? null : Math.round(margin)); }}
               unit="px"
               value={draft.margin}
             />

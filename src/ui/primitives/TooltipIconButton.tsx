@@ -43,7 +43,7 @@ export function TooltipIconButton({
       <IconButton
         active={active}
         className={clsx(
-          disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:bg-transparent',
+          disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:bg-transparent',
           className,
         )}
         label={label}

@@ -5,12 +5,13 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { CREATIVE_SERIES_RUNTIME_COPY } from '@/lib/automation/project/jobs/creativeSeriesRuntimeCopy';
+import { projectBatchCancellationReportSummary, projectBatchPartialReportSummary, projectBatchReportSummary } from '@/lib/automation/project/jobs/projectBatchReport';
 import { PROJECT_METHOD_COPY, PROJECT_METHOD_LEGACY_REASONS } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { RECIPE_SUBJECT_CUTOUT_COPY } from '@/ui/canvas/pixelOps/recipeSubjectCutoutCopy';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { AS_STORED, IN_PLAIN_WORDS, STORED_TEXT_WITHHELD, storedRunReason, storedRunReportText, storedTextForDetails } from './storedRunReason';
+import { AS_STORED, IN_PLAIN_WORDS, REPORT_LINES, STORED_TEXT_WITHHELD, storedRunReason, storedRunReportName, storedRunReportText, storedTextForDetails } from './storedRunReason';
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const JOBS = 'src/lib/automation/project/jobs';
@@ -154,15 +155,34 @@ describe('stored run reasons', () => {
     expect(all.filter((text, index) => all.indexOf(text) !== index)).toEqual([]);
   });
 
-  it('shows anything about cancelling, sending or cost word for word', () => {
-    const guarded = /cancel|\bsen[dt]\b|upload|charge|\bcosts?\b|spend|\bpa(?:y|id)\b/iu;
-    const reworded = IN_PLAIN_WORDS.flatMap(row => row.stored).filter(text => guarded.test(text));
-    expect(reworded).toEqual([]);
-    for (const text of AS_STORED.filter(entry => guarded.test(entry))) {
+  it('shows anything about sending or cost word for word', () => {
+    const guarded = /\bsen[dt]\b|upload|charge|\bcosts?\b|spend|\bpa(?:y|id)\b/iu;
+    expect(IN_PLAIN_WORDS.flatMap(row => row.stored).filter(text => guarded.test(text))).toEqual([]);
+    for (const text of AS_STORED) {
       const stored = text.replaceAll('*', 'x');
       for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) expect(storedRunReason(stored, subject)).toEqual({ known: true, stored, text: stored });
     }
-    expect(AS_STORED.filter(entry => guarded.test(entry)).length).toBeGreaterThan(20);
+  });
+
+  it('does not call a run nearly finished when it may have been failing or pausing', () => {
+    expect(storedRunReason('Cancelled before automation completion was committed.', 'note').text).toBe('This run was canceled.');
+  });
+
+  it('says a canceled run was canceled, and never that its photos were left alone', () => {
+    const rows = IN_PLAIN_WORDS.filter(row => row.stored.some(text => /cancel/iu.test(text)));
+    expect(rows.flatMap(row => row.stored)).toHaveLength(26);
+    expect(AS_STORED.filter(text => /cancel/iu.test(text))).toEqual([]);
+    for (const text of rows.flatMap(row => row.stored)) {
+      const stored = text.replaceAll('*', 'x');
+      for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) {
+        const shown = storedRunReason(stored, subject);
+        expect(shown).toMatchObject({ known: true, stored });
+        expect(shown.text).toMatch(/\bcancel(?:ed|ing)\b/iu);
+        expect(shown.text).not.toMatch(/cancell|not changed|No photos were changed|Run it again/iu);
+      }
+      expect(storedRunReason(stored, 'run').text).toContain('Some photos may already be done.');
+      expect(storedRunReason(stored, 'photo').text).toContain('This photo may or may not be finished.');
+    }
   });
 
   it('writes the plain words without internal ones', () => {
@@ -227,17 +247,83 @@ describe('storedRunReason', () => {
   });
 
   it('keeps the cancel sentence ahead of the general one it would also match', () => {
-    expect(storedRunReason('The automation job could not cancel the batch.', 'run').text).toBe('The automation job could not cancel the batch.');
+    expect(storedRunReason('The automation job could not cancel the batch.', 'run').text).toBe('Canceling this run could not be saved on this device. Some photos may already be done. Open the project to check.');
     expect(storedRunReason('The automation job could not finish a target.', 'run').text).toContain('could not save its progress');
   });
 
-  it('rewrites only the reason lines of a report', () => {
-    const report = ['Project: Cups (p1)', 'Processed: 1; skipped: 2; browser download requests initiated: 0.',
-      'Skipped reasons: Project source was unavailable. | This photo is not a saved Library snap…'].join('\n');
-    const shown = storedRunReportText(report).split('\n');
-    expect(shown.slice(0, 2)).toEqual(report.split('\n').slice(0, 2));
-    expect(shown[2]).toBe('Skipped reasons: This photo could not be opened. This photo was not changed. Open the project to check. | This photo has no editable copy saved in the project. This photo was not changed. Open the project to check.');
-    const cancelled = 'Cancelled outcome: 1 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.';
-    expect(storedRunReportText(cancelled)).toBe(cancelled);
+  const reports = {
+    canceled: projectBatchCancellationReportSummary({ projectName: 'Cups (blue)', projectId: 'p1', recipeName: 'Web Export', processed: 2, skipped: 1,
+      exports: 2, remaining: 3, uncertain: 1, skippedReasons: ['Project source was unavailable.'], uncertainReasons: [], cancelledAt: 0 }),
+    settled: projectBatchCancellationReportSummary({ projectName: 'Cups', projectId: 'p1', recipeName: 'Web Export', processed: 1, skipped: 0,
+      exports: 0, remaining: 1, uncertain: 0, skippedReasons: [], uncertainReasons: [], cancelledAt: 0 }),
+    completed: projectBatchReportSummary({ projectName: 'Cups', projectId: 'p1', recipeName: 'Web Export', processed: 1, skipped: 2, exports: 0,
+      skippedReasons: [], completedAt: 0 }),
+    failed: projectBatchPartialReportSummary({ projectName: 'Cups', projectId: 'p1', recipeName: 'Web Export', processed: 1, exports: 1,
+      error: 'The project no longer exists.', completedAt: 0 }),
+  };
+
+  it('says how a canceled run ended without claiming more than the record', () => {
+    const lines = storedRunReportText(reports.canceled).split('\n');
+    expect(lines).toHaveLength(reports.canceled.split('\n').length);
+    expect(lines[0]).toBe('Project: Cups (blue)');
+    expect(lines[2]).toBe('When this run was canceled: 2 processed, 1 skipped, 3 left, 1 that may or may not be finished. Downloads requested: 2.');
+    expect(lines[4]).toBe('Exported files are not kept here, and this report cannot confirm that they were saved on this computer.');
+    expect(storedRunReportText(reports.settled)).toContain('When this run was canceled: 1 processed, 0 skipped, 1 left. Downloads requested: 0.');
+  });
+
+  it('says that counts are missing, and why only when the record does', () => {
+    const line = (cause: string) => storedRunReportText(`Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable ${cause}.`);
+    expect(line('because the checkpoint ledger is corrupt')).toBe('This run was canceled. Its photo and download counts are not available because its saved record is damaged.');
+    expect(line('for this legacy record')).toBe('This run was canceled. Its photo and download counts are not available because it was saved by an earlier version of the editor.');
+    expect(line('for another cause')).toContain('unavailable for another cause.');
+  });
+
+  it.each(Object.entries(reports))('shows a %s report with no internal words or raw times', (_name, stored) => {
+    const shown = storedRunReportText(stored);
+    expect(shown).not.toMatch(/cancell|outcome|initiated|target|ledger|filesystem|retained|batch|uncertain\b|\(p1\)|T00:00/iu);
+    // A skipped photo's reason may say its photo was not changed; the lines around it may not.
+    expect(shown.replace(/^Skipped reasons: .*$/mu, '')).not.toMatch(/not changed|unchanged/iu);
+  });
+
+  it('has a line for each count, notice and time the writers store', () => {
+    for (const { stored } of REPORT_LINES) {
+      const line = stored.replaceAll('#', '1').replace(/^(Cancelled|Completed): \*$/u, '$1: 2026-12-22T10:00:00.000Z')
+        .replace('unavailable *', 'unavailable for this legacy record').replaceAll('*', '1');
+      expect(storedRunReportText(line)).not.toBe(line);
+    }
+    const seen = [...Object.values(reports)].flatMap(report => report.split('\n'));
+    for (const line of seen.filter(text => !/^(Recipe|Skipped reasons|Failed): /u.test(text))) expect(storedRunReportText(line)).not.toBe(line);
+  });
+
+  it.each([
+    'Cancelled outcome: 2 processed; 1 skipped; 3 remaining; 1 uncertain; 4 failed; browser download requests initiated: 2.',
+    'Cancelled outcome: 2 processed; 5 paused; 1 skipped; 3 remaining; 1 uncertain; browser download requests initiated: 2.',
+    'Cancelled outcome: some processed; 1 skipped; 3 remaining; 1 uncertain; browser download requests initiated: 2.',
+    'Cancelled outcome: 2 processed; 1 skipped; 3 remaining; ; browser download requests initiated: 2.',
+    'Cancelled outcome: ٢ processed; ١ skipped; ٣ remaining; ٠ uncertain; browser download requests initiated: ٢.',
+    'Cancelled outcome: 1,234 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
+    'Partial outcome: 2 completed targets and 1 unfinished; skipped: unknown; browser download requests initiated: 2.',
+    'Processed: 1; skipped: 2; held: 4; browser download requests initiated: 0.',
+    'Skipped and uncertain reasons are unavailable for another cause.',
+    'Completed: time unavailable', 'Completed: 3', 'Completed: 2026-12-22', 'Completed: 5 of 10', 'Cancelled: by the person',
+    'Cancelled: 2026-13-45T10:00:00.000Z', 'A line from a later version: 4 # * (x)', '',
+  ])('shows a line it does not know exactly as saved: %s', line => {
+    expect(storedRunReportText(line)).toBe(line);
+    expect(storedRunReportText(`Recipe: Web\n${line}\nEnd`)).toBe(`Recipe: Web\n${line}\nEnd`);
+  });
+
+  it('shows the moment a report was stored in this device\'s time zone', () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'America/Los_Angeles';
+      expect(storedRunReportText('Completed: 2026-12-22T02:30:00.000Z')).toMatch(/^Ended: .*21.*6:30/u);
+      process.env.TZ = 'Asia/Tokyo';
+      expect(storedRunReportText('Completed: 2026-12-22T02:30:00.000Z')).toMatch(/^Ended: .*22.*11:30/u);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+  });
+
+  it('names reports in plain words and leaves any other name as stored', () => {
+    expect(storedRunReportName('Project Batch Cancellation Report')).toBe('Canceled run report');
+    expect(storedRunReportName('constructor')).toBe('constructor');
   });
 });

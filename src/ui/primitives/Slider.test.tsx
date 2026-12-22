@@ -100,7 +100,7 @@ describe('Slider', () => {
     expect(refusedThumb.getAttribute('aria-disabled')).toBe('true');
     expect(refusedRoot?.classList.contains('cursor-not-allowed')).toBe(true);
     expect(refusedRoot?.classList.contains('cursor-ew-resize')).toBe(false);
-    expect(refusedRoot?.classList.contains('opacity-40')).toBe(true);
+    expect(refusedRoot?.classList.contains('opacity-dim')).toBe(true);
     expect(refusedThumb.className).toContain('h-6');
     expect(refusedDot?.className).toContain('h-4');
   });

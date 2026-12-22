@@ -15,7 +15,7 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
 export const isSupportedImageType = (type: string): boolean => SUPPORTED_IMAGE_MIME_TYPES.has(type.toLowerCase());
 
 /**
- * A camera RAW is refused here by name, whatever type the system gives it: admitted, one RAW beside JPEGs
+ * A camera RAW the decoder does not read is refused here by name, whatever type the system gives it: admitted, one RAW beside JPEGs
  * turned a drop on Start into tabs instead of a project. `unsupportedOpenFileMessage` names it as RAW.
  */
 export function isSupportedImageFile(file: File): boolean {

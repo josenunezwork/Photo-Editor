@@ -48,7 +48,7 @@ describe('effectComparisonSummary', () => {
       available: false,
       effectCount: 0,
       label: 'No visible live effects',
-      scope: 'Open a document to compare live effects.',
+      scope: 'Open or create a document to compare live effects.',
       styleCount: 0,
       totalCount: 0,
     });
@@ -394,7 +394,7 @@ describe('effect comparison metadata', () => {
   it('disables entry honestly but never disables the exit from an active comparison', () => {
     expect(effectComparisonControlMeta(null, false)).toMatchObject({
       disabled: true,
-      disabledReason: 'Open or create a document before comparing effects',
+      disabledReason: 'Open or create a document to compare effects',
     });
     expect(effectComparisonControlMeta(documentWith([]), false)).toMatchObject({
       disabled: true,
