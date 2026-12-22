@@ -638,7 +638,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineColumnShown = active && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   // A paused engine request, which Activity lists under Needs You with the panel's own words.
   const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
+  const [engineStartShown, setEngineStartShown] = useState(false);
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onStartShown: setEngineStartShown, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
@@ -3098,7 +3099,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
-        onEngineFollowUp={engineFollowUp}
+        onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}

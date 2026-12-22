@@ -2224,6 +2224,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const draftLineSpend = view && presentedSelected ? generalImageResultLineSpend(draftSettledMicros, view.imageReceipts?.length ?? 0) : null;
   // A paused run shows in Ask's Activity as Needs You, with the same paused sentence this panel's status reads and the
   // spend its result shows (the line over the photo once it is on the photo, the panel's pill otherwise), copied as is.
+  const onStartShown = threadSeat?.onStartShown;
+  useEffect(() => {
+    if (!onStartShown || !settingUp) return undefined;
+    onStartShown(true);
+    return () => onStartShown(false);
+  }, [onStartShown, settingUp]);
   const onPausedTurn = threadSeat?.onPausedTurn;
   const pausedGoal = view?.taskId && view.phase === 'held' ? view.goal : null;
   const pausedSpend = resultOnPhoto ? draftLineSpend : draftSettledSpendLabel;
