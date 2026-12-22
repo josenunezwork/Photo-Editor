@@ -379,7 +379,7 @@ export function cursorClassForTransformHandle(handle: TransformHandle | null, co
 }
 
 /** The turning arrow wrapped round the box where the pointer is, so it keeps facing the middle through a drag. */
-export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): string {
+export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): `cursor-rotate-${string}` {
   const center = quadCentroid(corners);
   return rotateCursorClass(Math.atan2(pointer.y - center.y, pointer.x - center.x));
 }
@@ -480,12 +480,17 @@ export function cropPressTurns(rect: RectShape, point: LocalPoint, zoom: number,
   });
 }
 
-export type CropHoverTarget = RectDragKind | 'turn';
+type CropTurnCursor = ReturnType<typeof turningCursorClass>;
+/** What a press on the crop frame would do; a turn is named by its cursor, which faces the way the photo would go. */
+export type CropHoverTarget = RectDragKind | CropTurnCursor;
+
+/** The turning arrow for a crop: the photo turns about its own middle, wherever the crop box is. */
+export function cropTurnCursor(pointer: LocalPoint, { width, height }: { width: number; height: number }): CropTurnCursor {
+  return turningCursorClass([{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }], pointer);
+}
 
 export function cropCursorClass(target: CropHoverTarget | null): string | null {
   switch (target) {
-    case 'turn':
-      return 'cursor-transform-rotate';
     case 'move':
       return 'cursor-crop-move';
     case 'n':
@@ -503,6 +508,6 @@ export function cropCursorClass(target: CropHoverTarget | null): string | null {
     case 'draw':
       return 'cursor-crosshair';
     default:
-      return null;
+      return target;
   }
 }
