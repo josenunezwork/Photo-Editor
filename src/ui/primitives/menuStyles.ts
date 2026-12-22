@@ -50,3 +50,13 @@ export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: 8, sideOff
  * type-ahead, which leaves the reason to the pointer alone; this row keeps focus, and the caller refuses its select.
  */
 export const REFUSED_ROW_PROPS = { 'aria-disabled': true, 'data-disabled': '' } as const;
+
+/**
+ * A closing menu stays mounted while it fades. Radix still answers the pointer leaving a row there by focusing the
+ * menu, which takes focus from the field the chosen command has just opened; when the menu then goes, focus is lost.
+ * Put these on every row of a menu whose commands place focus themselves.
+ */
+export function ignoreInClosingMenu(event: { readonly currentTarget: Element; preventDefault: () => void }): void {
+  if (event.currentTarget.closest('[role="menu"]')?.getAttribute('data-state') === 'closed') event.preventDefault();
+}
+export const CLOSING_ROW_PROPS = { onPointerLeave: ignoreInClosingMenu, onPointerMove: ignoreInClosingMenu } as const;

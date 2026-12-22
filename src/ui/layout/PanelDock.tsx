@@ -423,7 +423,7 @@ export function PanelDock({
     const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
     if (panel && isProPanelDockLowerPanelId(panel)) {
       // The room effect sizes this panel first, then scrolls it into view on the new heights.
-      roomRevealRef.current = panel !== fromHeader && !useEditorStore.getState().panelDockFocusRequest;
+      roomRevealRef.current = panel !== fromHeader && !useEditorStore.getState().panelDockFocusRequest?.target;
       roomFocusRef.current = panel;
       setRoomFocus(panel);
       return;
@@ -452,6 +452,16 @@ export function PanelDock({
     if (useEditorStore.getState().collapsedPanels.color || customProSplit) return;
     togglePanel('color');
   }, [panelDockFocusRequest, experienceMode, customProSplit, togglePanel]);
+  // Go to Panel on a lower panel that is already open but squeezed: it gets the room a newly opened one gets.
+  useLayoutEffect(() => {
+    const request = panelDockFocusRequest;
+    if (!request || request.target || experienceMode === 'essentials' || customProSplit) return;
+    const { panel } = request;
+    if (!isProPanelDockLowerPanelId(panel) || useEditorStore.getState().collapsedPanels[panel]) return;
+    roomRevealRef.current = true;
+    roomFocusRef.current = panel;
+    setRoomFocus(panel);
+  }, [panelDockFocusRequest, experienceMode, customProSplit]);
   const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials'
     && !(roomFocus === 'automation' ? automationCollapsed : collapsedPanels[roomFocus as PanelDockPanelId]);
   useEffect(() => {
@@ -743,6 +753,10 @@ export function PanelDock({
 
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'nearest' });
+      // The nearest scroll can stop at the header's own edge; going to a panel shows what is in it.
+      const section = target.closest<HTMLElement>('section');
+      const group = section?.parentElement;
+      if (section && group?.dataset.proDockGroup === 'inspector') revealProPanelDockTarget(group, section, 0);
       state.acknowledgePanelDockFocus(requestGeneration);
       return true;
     };
