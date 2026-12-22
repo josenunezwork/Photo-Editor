@@ -380,6 +380,16 @@ it('sends preparation and follow-up replies to their request callbacks and butto
   expect(skipReply.mock.calls).toEqual(previousSkip);
 });
 
+it('refuses a crop of the set and leaves the drafts already made as they are', async () => {
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, vi.fn()));
+  const drafts = result.current.view.tiles.map(tile => tile.afterUrl);
+  await act(() => result.current.startSetDraft(compile('make all of these 16:9'), undefined, reply));
+  expect(reply.mock.calls).toEqual([[COPY.replyNoSetCrop, false]]);
+  expect(result.current.view.tiles.map(tile => tile.afterUrl)).toEqual(drafts);
+});
+
 it('settles a replaced preparation on its own request without leaving a stale preparing reply', async () => {
   let release: (value: null) => void = () => {};
   const pending = new Promise<null>(resolve => { release = resolve; });

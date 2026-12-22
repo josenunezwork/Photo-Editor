@@ -30,6 +30,9 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetLinkedFileStamp, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -793,12 +796,19 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const only = prepOptions?.only ?? null;
       const bindVia: AskSetVia = only ? 'offer' : requestedScopeOverride ? 'scope-change' : 'typed';
       const offerProjectId = only ? { offerProjectId: only.projectId } : {};
-      const targets = resolveAskSetTargets({ words: compiled.scope, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
+      const targets = resolveAskSetTargets({ words: compiled.scope, onDevice: compiled.engineStepWords === null, facts: bindFacts, via: bindVia, remembered: chosenScopeRef.current,
         override: requestedScopeOverride, only });
       const { scope: chosenScope, project, photos: chosenProjectDocs, tabs: docTabs, selectedIds, hubFocusRequest } = targets;
       const tabsState = useDocumentTabsStore.getState();
       const sampling = Boolean(prepOptions?.firstOnly) && chosenProjectDocs.length > 1;
       const targetCount = chosenScope === 'tabs' ? docTabs.length : chosenProjectDocs.length;
+      // Drafts cannot crop, so a crop is refused before the lifecycle moment too, and drafts already made stay. Words
+      // left for the image engine are its own to answer where this build has it.
+      const reshaping = compiled.directAdjustmentWords ?? (__AGENTIC_PROVIDERS__ || compiled.backgroundFill ? null : compiled.engineStepWords);
+      if (reshaping !== null && setWordsReshapePhotos(reshaping)) {
+        reply(COPY.replyNoSetCrop, false);
+        return;
+      }
       // Refuse sets over the interactive cap before the lifecycle moment so any open set stays intact and
       // thumbnails are never read for thousands of photos. Offer a Project Look run for project sets instead.
       if (targetCount > MAX_ASK_SET_PHOTOS) {
@@ -822,6 +832,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         }
         return;
       }
+      // The drafts take the grid from Ask's photo review; the photos it listed become the selection the set was made for.
+      if (project && targets.reviewed) selectProjectReviewPhotos(project.id, [...selectedIds]);
+      if (project && chosenScope !== 'tabs' && compiled.engineStepWords === null) clearProjectTriage();
 
       // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
       // ends it, the old set's engine Run included (stopEngineWork, the same abort Stop uses), and the window marker
@@ -1236,6 +1249,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const settledTiles = judgeSetBlur(medSharp);
       const outcomes = countAskSetOutcomes(settledTiles);
       const toneSummary = askSetToneSummary(settledTiles);
+      const unchanged = settledTiles.filter(tile => tile.noChange && !tile.skipped && !tile.isReferenceSource);
 
       const readyMs = Math.round(performance.now() - t0);
       if (recordedFirstMs === null) setFirstPreviewMs(readyMs);
@@ -1251,7 +1265,11 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
+      reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+          reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
+          unchanged: unchanged.map(tile => tile.name),
+          unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),
+        })
         : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,

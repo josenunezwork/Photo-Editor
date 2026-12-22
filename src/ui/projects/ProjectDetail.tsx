@@ -10,7 +10,7 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
-  type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
+  askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
@@ -587,17 +587,20 @@ function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; col
  * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
  * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
  */
-function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onNoticeDone }: {
+function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKey = 0, onNoticeDone }: {
   set: AskSetGridPublication;
   results: AskSetGridResults;
+  /** The photos a filter leaves on the grid: Keep still takes the drafts it hides, so the bar counts those. */
+  shownIds: readonly string[];
   before: CatalogueBefore | null;
   notice?: string | null;
   noticeKey?: number;
   onNoticeDone?: () => void;
 }) {
   const keeping = set.keepingAll;
+  const hiddenDrafts = useMemo(() => askSetHiddenDrafts(results, shownIds), [results, shownIds]);
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
-    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
+    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label, hiddenDrafts);
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
@@ -991,6 +994,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // A triage result lists picks in its own order; one id index keeps the projection linear for a 5,000-photo project.
   const visibleDocuments = useMemo(() => {
     if (!triageResult || triageResult.request.kind === 'eyes') return photoQuery.visibleDocuments;
+    // "Which ones" has no ranking to show: its finds keep the grid's order, so "the first one" stays the first one.
+    if (triageResult.request.kind === 'dark' || triageResult.request.kind === 'bright' || triageResult.request.kind === 'blur') {
+      const found = new Set(triageResult.photos.map(pick => pick.id));
+      return photoQuery.visibleDocuments.filter(ref => found.has(ref.id));
+    }
     const shownById = new Map<string, LibraryDocumentRef>();
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
@@ -1087,6 +1095,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
+  // Ask numbers its photos as this grid shows them, and offers a filter's photos as a choice.
+  const shownPhotoIds = useMemo(() => visibleDocuments.map(ref => ref.id), [visibleDocuments]);
+  useEffect(() => { publishShownGridPhotos(project.id, shownPhotoIds); }, [project.id, shownPhotoIds]);
+  useEffect(() => () => publishShownGridPhotos(project.id, null), [project.id]);
   const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
   const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
@@ -3502,8 +3514,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)}
-        lookStateWord={askResult ? askResult.number !== null && lookState !== 'none' ? ASK_SET_GRID_COPY.numbered(projectLookStateWord(lookState), askResult.number) : undefined
-          : setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        lookStateWord={askResult ? askResult.number === null ? undefined
+          : lookState !== 'none' ? ASK_SET_GRID_COPY.numbered(projectLookStateWord(lookState), askResult.number)
+            : askResult.note ? ASK_SET_GRID_COPY.numbered(ASK_SET_GRID_COPY.tileNote[askResult.note], askResult.number) : undefined
+          : lookState !== 'none' && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -4169,7 +4183,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
       {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
         : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}

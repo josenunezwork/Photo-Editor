@@ -64,7 +64,7 @@ export const ASK_SET_SCOPE_COPY = {
   these: (count: number) => count === 1 ? 'This photo' : `These ${countNoun(count, 'photo')}`,
   openTabs: (count: number) => count === 1 ? 'The open photo' : `The ${countNoun(count, 'open photo')}`,
   /** Words that name a subject leave out the photos without one; which those are is known only once each is read. */
-  only: { product: 'products only', portrait: 'portraits only' },
+  only: { product: 'products only', portrait: 'portraits only', dark: 'only the dark ones', bright: 'only the bright ones', blur: 'only the soft ones' },
   drafts: (count: number) => count === 1 ? 'This draft' : `These ${countNoun(count, 'draft')}`,
   title: 'Photos to Change',
   show: (label: string) => `${label}. Show or change these photos`,
@@ -72,6 +72,9 @@ export const ASK_SET_SCOPE_COPY = {
   /** The number the set's drafts carry and words can use ("make #2 cooler"): the photo's place in the request. */
   photoNumber: (number: number) => `#${number}`,
   selected: (count: number) => count === 1 ? 'The selected photo' : `The ${countNoun(count, 'selected photo')}`,
+  /** The photos a filter leaves on the grid. */
+  shown: (count: number) => count === 1 ? 'The photo shown' : `The ${countNoun(count, 'photo')} shown`,
+  shownNow: (count: number) => `${count} shown`,
   needYou: (count: number) => count === 1 ? 'The photo that needs you' : `The ${countNoun(count, 'photo')} that need you`,
   group: (label: string, count: number) => `${label} (${count})`,
   fromWords: 'Your words name these photos. Change the words to choose others.',
@@ -96,6 +99,11 @@ export const ASK_SET_REVIEW_THREAD_COPY = {
   savedPhotoUnavailable: 'Saved photo unavailable',
   savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
+  /** Words for the photos that look one way: they are measured first, on this device. */
+  measuringLooks: 'Checking these photos on this device…',
+  /** The check was replaced by another request or closed before it answered. */
+  measuringEnded: 'The check ended before it finished.',
+  nothingToRepeat: 'No earlier change to a set of photos here to repeat. Say what to change.',
   replySetNotUnderstood: 'Not sure what to change on this set. Try “skip #2”, “make #3 warmer”, or “keep all”.',
 };
 

@@ -3,7 +3,7 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
-import { plainSetWords } from './setPlainWords';
+import { plainSetWords, withoutPurpose } from './setPlainWords';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -313,9 +313,8 @@ function localCompilerServesWords(words: string): boolean {
     historyEpoch: 0,
     resourceGeneration: 1,
     rendererGeneration: 1,
-    // No named frame has this shape: a square probe read "crop to square" as already done, and sent it to the engine.
     width: 1500,
-    height: 1130,
+    height: 1500,
     sourceDigest: digest,
     sourceDigestAlgorithm: 'sha256-native-source-v1' as const,
     sourceTier: 'S0' as const,
@@ -563,7 +562,7 @@ function compileAskSetRequest(
   }
   if (directAdjustmentWords) {
     // The drafts' title drops the stand-in "it": "crop it square" reads "Crop square".
-    summaryBits.push(directAdjustmentWords.replace(/^make it\s+/iu, '').replace(/\s+it\b/giu, ''));
+    summaryBits.push(withoutPurpose(directAdjustmentWords).replace(/^make it\s+/iu, '').replace(/\s+it\b/giu, ''));
   }
   if (engineStepWords && summaryBits.length === 0) {
     summaryBits.push(engineStepWords);

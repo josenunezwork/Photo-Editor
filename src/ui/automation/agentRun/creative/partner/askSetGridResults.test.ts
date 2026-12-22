@@ -12,7 +12,7 @@ import {
   publishAskSetGrid,
   type AskSetGridPublication,
 } from './askSetGridResults';
-import { askSetGridResultsFor } from '@/ui/projects/askSetGridBridge';
+import { askSetGridResultsFor, askSetHiddenDrafts, inShownGridOrder } from '@/ui/projects/askSetGridBridge';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -76,6 +76,27 @@ describe('askSetGridResults', () => {
     expect(order.pinned).toEqual([]);
   });
 
+  it('leaves an unchanged, skipped or reference photo in its place and says why it has no draft', () => {
+    const tiles = [tile(1, { noChange: true }), tile(2), tile(3, { skipped: true }), tile(4, { isReferenceSource: true })];
+    const results = askSetGridResults(tiles);
+    expect([1, 2, 3, 4].map(n => results.byRef.get(`photo-${n}`)?.note)).toEqual(['unchanged', null, 'skipped', 'reference']);
+    expect(results.drafts).toBe(1);
+    const ids = ['photo-0', 'photo-1', 'photo-2', 'photo-3', 'photo-4'];
+    expect(askSetGridOrder(ids, id => id, tiles, results).order).toEqual(['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-0']);
+  });
+
+  it('counts the drafts a filter hides, which Keep still takes', () => {
+    const results = askSetGridResults(six());
+    expect(askSetHiddenDrafts(results, ['photo-1', 'photo-2'])).toBe(4);
+    expect(askSetBarLine(results, 'warmer', 4)).toBe('6 drafts · Warmer · 4 not shown');
+  });
+
+  it('numbers photos as the grid shows them, the hidden ones after', () => {
+    const photos = ['a', 'b', 'c', 'd'].map(id => ({ id }));
+    expect(inShownGridOrder(photos, ['d', 'b']).map(photo => photo.id)).toEqual(['d', 'b', 'a', 'c']);
+    expect(inShownGridOrder(photos, null)).toBe(photos);
+  });
+
   it('keeps the set in Ask while it needs the engine, a product choice or the 100% view', () => {
     const base = { tiles: six(), inspection: null, engineRunning: false, engineStarted: false };
     expect(askSetNeedsPanel(base)).toBe(false);
@@ -135,6 +156,13 @@ describe('the bar\'s Keep button', () => {
 });
 
 describe('the panel line', () => {
+  it('names what was left alone, and the photo a match was made to', () => {
+    expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'brighter', { unchanged: ['Sparkling can'] })).toBe('Made 5 of 6 brighter. Sparkling can stayed the same.');
+    expect(ASK_SET_GRID_COPY.panelLine(2, 6, 'matched brightness', { unchanged: ['a', 'b', 'c', 'd'], unmatched: true })).toBe('Made 2 of 6 drafts on the grid. The other 4 have no similar photo to match.');
+    expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'matched to reference', { reference: 'Ceramic mug' })).toBe('Matched 5 photos to Ceramic mug. Check them on the grid.');
+    expect(ASK_SET_GRID_COPY.panelLine(0, 2, 'matched to reference', { reference: 'Ceramic mug', unchanged: ['Jar'] })).toBe('No drafts were made. The other photo already looks like Ceramic mug.');
+  });
+
   it('says what was made in one line and points at the grid', () => {
     expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'warmer')).toBe('Made all 6 warmer. Check them on the grid.');
     expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'warmer')).toBe('Made it warmer. Check it on the grid.');

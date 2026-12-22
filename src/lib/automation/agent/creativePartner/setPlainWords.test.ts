@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isRepeatLastSetRequest, readSetSubsetRequest } from './setPlainWords';
+import { setWordsReshapePhotos } from './setPhotoOperations';
 import { readAskSetRequest } from './setRequestCompiler';
 
 const read = (text: string) => readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 6 })!;
@@ -26,17 +27,18 @@ describe('set requests as a shop owner words them', () => {
   });
 
   it.each([
-    ['crop them all square for the marketplace', 'crop'], ['square crop', 'square crop'], ['crop all of them to a square', 'crop'],
-    ['make all of these 16:9', '16:9'], ['make all these brighter', 'brighter'], ['they look too yellow', 'too yellow'], ['these are too dark', 'too dark'],
+    ['brighten them all for the marketplace', 'brighten'],
+    ['make all these brighter', 'brighter'], ['they look too yellow', 'too yellow'], ['these are too dark', 'too dark'],
   ])('serves %s on this device', (words, label) => {
     const intent = read(words);
     expect(intent.engineStepWords).toBeNull();
     expect(intent.directAdjustmentWords).not.toBeNull();
     expect(intent.summaryLabel).toContain(label);
+    expect(intent.summaryLabel).not.toContain('marketplace');
     expect(intent.summaryLabel).not.toMatch(/\bit\b/u);
   });
 
-  it.each(['remove the shadows', 'make them ready for Amazon', 'translate the labels to French', 'make them look like the first one but at night'])('leaves %s to the engine, words whole', words => {
+  it.each(['crop them all square for the marketplace', 'remove the shadows', 'make them ready for Amazon', 'translate the labels to French', 'make them look like the first one but at night'])('leaves %s to the engine, words whole', words => {
     expect(read(words).engineStepWords).not.toBeNull();
   });
 });
@@ -52,4 +54,9 @@ it('reads which photos a change is for when it names them by how they look', () 
 it('knows a request to repeat the last one, and never an answer that only sounds like it', () => {
   for (const text of ['do the same as last time', 'same as last time', 'do the same thing again', 'apply the same edits as before', 'like last time', 'do the same to the new ones']) expect(isRepeatLastSetRequest(text)).toBe(true);
   for (const text of ['do it', 'do that', 'make them the same size', 'same size and centered', 'brighter again']) expect(isRepeatLastSetRequest(text)).toBe(false);
+});
+
+it('knows the words a set draft cannot show: a crop or a turn of the photo itself', () => {
+  for (const words of ['crop to 4:5', 'crop them to 4:5', 'crop all photos to 4:5', 'straighten all of these', 'crop it square', 'make it 16:9', 'warmer and crop to 4:5']) expect(setWordsReshapePhotos(words)).toBe(true);
+  for (const words of ['make it warmer', 'sharpen it', 'black and white']) expect(setWordsReshapePhotos(words)).toBe(false);
 });

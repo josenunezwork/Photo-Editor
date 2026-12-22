@@ -290,7 +290,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const productLabel = projectPhotoProductLabel(photo);
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
-  const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none';
+  const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none' || lookStateWord !== undefined;
 
   return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mb-1 mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
@@ -317,7 +317,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
             </span>
           </span>
           {PROJECT_GRID_COPY.runStates[runState]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} fixKind={fixKind} /> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} fixKind={fixKind} />
+          : lookStateWord ? <span className="min-w-0 truncate text-secondary" data-project-set-note="">{lookStateWord}</span> : null}
         {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {/* One fact per line: a tile that shows a state drops the size, so neighbours never differ by a wrapped, hidden span. */}

@@ -86,6 +86,17 @@ export function compileMeasuredDirectWordsForPhoto(
   return compileDirectWords(words, size, photoStatistics) ?? [];
 }
 
+/**
+ * Whether words cut or turn the photo itself. A set draft is a stack of adjustments, which can do neither: its preview
+ * would show the photo as it is, and its Keep would refuse it.
+ */
+export function setWordsReshapePhotos(words: string): boolean {
+  if (/^(?:straighten|rotate)\b/iu.test(words.trim())) return true;
+  // Not a named shape, or "crop to square" would read as done already.
+  const one = words.replace(/^(crop|cut|trim) (?:all of (?:them|these|those)|(?:all )?(?:them|these|those|(?:the |my )?(?:photos|images|pictures|products))|every(?: photo|thing)|it)(?: all)?\b/iu, '$1');
+  return (compileDirectWords(one, { width: 1500, height: 1130 }, null) ?? []).some(op => op.kind === 'crop' || op.kind === 'straighten');
+}
+
 type Operations = readonly CreativeAssignmentOperationValueV1[];
 type SetPhotoDraftSteps = Readonly<{ words: readonly string[]; undo: readonly Operations[] }>;
 
