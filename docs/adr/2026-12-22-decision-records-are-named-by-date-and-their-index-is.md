@@ -1,4 +1,4 @@
-# ADR draft — Decision records are named by date, and their index is printed
+# Decision records are named by date, and their index is printed
 
 Status: Accepted 2026-12-22. Stage 0 of the foundations plan.
 
