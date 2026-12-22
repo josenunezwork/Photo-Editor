@@ -11,6 +11,9 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
   'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence', 'image/x-icon', 'image/vnd.microsoft.icon',
 ]);
 
+/** Whether a held file's type alone promises it will open; SVG and `.xcf` are images the drop refuses. */
+export const isSupportedImageType = (type: string): boolean => SUPPORTED_IMAGE_MIME_TYPES.has(type.toLowerCase());
+
 export function isSupportedImageFile(file: File): boolean {
   const type = file.type.toLowerCase();
   return SUPPORTED_IMAGE_MIME_TYPES.has(type)

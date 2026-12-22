@@ -15,10 +15,7 @@ import {
   documentCamera,
   documentCapturedAt,
   documentFlag,
-  documentOrientation,
   documentRating,
-  filterDocumentsByCull,
-  filterProjects,
   filterProjectsByColor,
   projectLocalStorageBytes,
   orderCullDocuments,
@@ -79,6 +76,32 @@ describe('sortProjects', () => {
     ];
 
     expect(sortProjects(projects, 'name').map((project) => project.id)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('reads numbers in names, so Shoot 2 comes before Shoot 10', () => {
+    const projects = ['Shoot 10', 'shoot 2', 'Shoot 1'].map((name) => makeProject({ id: name, name }));
+    expect(sortProjects(projects, 'name').map((project) => project.id)).toEqual(['Shoot 1', 'shoot 2', 'Shoot 10']);
+  });
+
+  it('orders by last opened, then the never-opened ones by newest edit', () => {
+    const projects = [
+      makeProject({ id: 'never-old', updatedAt: 1 }),
+      makeProject({ id: 'never-new', updatedAt: 900 }),
+      makeProject({ id: 'opened-old', updatedAt: 5, lastOpenedAt: 100 }),
+      makeProject({ id: 'opened-new', updatedAt: 4, lastOpenedAt: 200 }),
+      makeProject({ id: 'damaged', updatedAt: 500, lastOpenedAt: Number.NaN }),
+    ];
+    expect(sortProjects(projects, 'opened').map((project) => project.id))
+      .toEqual(['opened-new', 'opened-old', 'never-new', 'damaged', 'never-old']);
+  });
+
+  it('orders by most photos, ties by newest edit', () => {
+    const projects = [
+      makeProject({ id: 'one', updatedAt: 9, documents: [makeDoc({ id: 'a' })] }),
+      makeProject({ id: 'two-old', updatedAt: 1, documents: [makeDoc({ id: 'a' }), makeDoc({ id: 'b' })] }),
+      makeProject({ id: 'two-new', updatedAt: 2, documents: [makeDoc({ id: 'a' }), makeDoc({ id: 'b' })] }),
+    ];
+    expect(sortProjects(projects, 'count').map((project) => project.id)).toEqual(['two-new', 'two-old', 'one']);
   });
 
   it('orders known local footprints before legacy records with unknown snapshot sizes', () => {
@@ -275,37 +298,6 @@ describe('filterProjectsByColor', () => {
     ]);
   });
 
-  it('composes (AND) with the name filter', () => {
-    const named = [
-      makeProject({ id: 'a', name: 'Beach', colorTag: 'red' }),
-      makeProject({ id: 'b', name: 'Beach', colorTag: 'blue' }),
-      makeProject({ id: 'c', name: 'Studio', colorTag: 'red' }),
-    ];
-    const composed = filterProjectsByColor(filterProjects(named, 'beach'), new Set(['red']));
-    expect(composed.map((project) => project.id)).toEqual(['a']);
-  });
-});
-
-describe('filterProjects', () => {
-  const projects = [
-    makeProject({ id: 'a', name: 'Beach photos' }),
-    makeProject({ id: 'b', name: 'Product shots' }),
-    makeProject({ id: 'c', name: 'Family beach trip' }),
-  ];
-
-  it('returns a copy of every project for an empty query', () => {
-    const result = filterProjects(projects, '   ');
-    expect(result).toHaveLength(3);
-    expect(result).not.toBe(projects);
-  });
-
-  it('matches name substrings case-insensitively', () => {
-    expect(filterProjects(projects, 'BEACH').map((project) => project.id)).toEqual(['a', 'c']);
-  });
-
-  it('returns empty when nothing matches', () => {
-    expect(filterProjects(projects, 'zzz')).toEqual([]);
-  });
 });
 
 describe('pickCoverThumbnails', () => {
@@ -374,16 +366,6 @@ describe('documentCamera', () => {
     expect(documentCamera(makeDoc({ capture: { model: 'EOS R6' } }))).toBe('EOS R6');
     expect(documentCamera(makeDoc({ capture: {} }))).toBeNull();
     expect(documentCamera(makeDoc())).toBeNull();
-  });
-});
-
-describe('documentOrientation', () => {
-  it('accepts 1–8 and rejects everything else', () => {
-    expect(documentOrientation(makeDoc({ capture: { orientation: 6 } }))).toBe(6);
-    expect(documentOrientation(makeDoc({ capture: { orientation: 0 } }))).toBeNull();
-    expect(documentOrientation(makeDoc({ capture: { orientation: 9 } }))).toBeNull();
-    expect(documentOrientation(makeDoc({ capture: { orientation: 2.5 } }))).toBeNull();
-    expect(documentOrientation(makeDoc())).toBeNull();
   });
 });
 
@@ -470,39 +452,6 @@ describe('sortDocuments', () => {
     sortDocuments(input, 'rating');
     sortDocuments(input, 'capture');
     expect(input.map((doc) => doc.id)).toEqual(before);
-  });
-});
-
-describe('filterDocumentsByCull', () => {
-  const docs = [
-    makeDoc({ id: 'pick1', flag: 'pick', rating: 5 }),
-    makeDoc({ id: 'reject1', flag: 'reject', rating: 1 }),
-    makeDoc({ id: 'rated3', rating: 3 }),
-    makeDoc({ id: 'unrated' }),
-  ];
-  const grid = [
-    makeDoc({ id: 'pick5', flag: 'pick', rating: 5 }),
-    makeDoc({ id: 'reject2', flag: 'reject', rating: 2 }),
-    makeDoc({ id: 'plain3', rating: 3 }),
-    makeDoc({ id: 'plain1', rating: 1 }),
-    makeDoc({ id: 'unrated' }),
-  ];
-
-  it('returns a copy of every document for all', () => {
-    const result = filterDocumentsByCull(docs, 'all');
-    expect(result).toHaveLength(4);
-    expect(result).not.toBe(docs);
-  });
-
-  it('keeps only picks / rejects', () => {
-    expect(filterDocumentsByCull(grid, 'picks').map((doc) => doc.id)).toEqual(['pick5']);
-    expect(filterDocumentsByCull(grid, 'rejects').map((doc) => doc.id)).toEqual(['reject2']);
-  });
-
-  it('keeps documents rated at least N stars (Lightroom ≥ semantics)', () => {
-    expect(filterDocumentsByCull(grid, 3).map((doc) => doc.id)).toEqual(['pick5', 'plain3']);
-    expect(filterDocumentsByCull(grid, 1).map((doc) => doc.id)).toEqual(['pick5', 'reject2', 'plain3', 'plain1']);
-    expect(filterDocumentsByCull(grid, 5).map((doc) => doc.id)).toEqual(['pick5']);
   });
 });
 

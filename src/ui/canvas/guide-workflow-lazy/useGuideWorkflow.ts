@@ -21,10 +21,19 @@ interface Draft {
   readonly outcome: string;
 }
 
+/** A visit opened from a guide on the canvas starts on that guide; one it cannot read starts on the list. */
+function openingDraft(visit: GuideWorkspaceProps['visit']): Draft {
+  const document = visit.document.deref();
+  const index = visit.guideId !== undefined && document && validGuideInventory(document)
+    ? document.guides.findIndex((guide) => guide.id === visit.guideId) : -1;
+  const selected = index >= 0 ? selectGuide(document, { ...document!.guides[index]!, ordinal: index + 1 }) : null;
+  return { visit, selected, coordinate: selected?.position.toString() ?? '', filter: 'all', page: selected ? Math.floor(index / GUIDE_PAGE_SIZE) : 0, deleteReview: false, outcome: '' };
+}
+
 /** Each explicit action rechecks the visit, and only exact native publication renews its source. */
 export function useGuideWorkflow(props: GuideWorkspaceProps) {
   const { visit, available, retire, close } = props;
-  const [draft, setDraft] = useState<Draft>({ visit, selected: null, coordinate: '', filter: 'all', page: 0, deleteReview: false, outcome: '' });
+  const [draft, setDraft] = useState<Draft>(() => openingDraft(visit));
   const draftRef = useRef(draft);
   draftRef.current = draft;
   useLayoutEffect(() => {

@@ -25,7 +25,7 @@ export const DRIVER_ANCHORS = {
   // Ask
   'ask-composer': { selector: 'textarea[data-ask-composer="true"]', note: 'The Ask text box.' },
   'ask-send': { selector: '[data-testid="drive-ask-send"]', note: 'The Ask send button (disabled until there are words).' },
-  'ask-starter': { selector: '[data-ask-starter]', note: 'A starting-point tile in Ask; the first one in the document.' },
+  'ask-starter': { selector: '[data-ask-job-row]', note: 'A starter row in Ask; the first one in the document.' },
   'ask-keep-bar': { selector: '[data-ask-keep="bar"]', note: 'Keep on the draft bar over the photo, once Ask has a draft.' },
   'ask-point-tool': { selector: '[data-ask-area-tool="point"]', note: 'Ask Point, which marks an object.' },
   'ask-brush-tool': { selector: '[data-ask-area-tool="brush"]', note: 'Ask Brush, which marks an area.' },
@@ -50,6 +50,7 @@ export const DRIVER_ANCHORS = {
   'project-detail-back': { selector: '[data-project-detail-back]', note: 'Back from the open project.' },
   'project-options': { selector: '[data-project-options-trigger]', note: 'The Project options menu trigger.' },
   'catalogue-look-proposal': { selector: '[data-catalogue-look-proposal]', note: 'The look proposal; its value says preparing, ready, starting or stuck.' },
+  'look-model-question': { selector: '[data-object-model-ask="ask"]', note: 'The line that asks before the look model downloads, while nobody has answered it.' },
 
   // Review
   'automation-job': { selector: '[data-automation-job]', note: 'A job row in the Automation jobs dialog; the first one in the document.' },

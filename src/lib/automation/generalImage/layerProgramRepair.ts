@@ -1312,10 +1312,10 @@ export function tryParametricFollowupDiff(
     return updateAdjustLayer('exposure', 'exposure', -magnitude * 1.2, -8, 8, 'Darken the photo.');
   }
   if (/\b(?:warmer|more\s+warmth)\b/i.test(text)) {
-    return updateAdjustLayer('color-temperature', 'temperature', magnitude * 0.6, -1, 1, 'Warm the colour temperature.');
+    return updateAdjustLayer('color-temperature', 'temperature', magnitude * 0.6, -1, 1, 'Warm the color temperature.');
   }
   if (/\b(?:cooler|colder|less\s+warm)\b/i.test(text)) {
-    return updateAdjustLayer('color-temperature', 'temperature', -magnitude * 0.6, -1, 1, 'Cool the colour temperature.');
+    return updateAdjustLayer('color-temperature', 'temperature', -magnitude * 0.6, -1, 1, 'Cool the color temperature.');
   }
   if (/\b(?:more\s+contrast|punchier|higher\s+contrast)\b/i.test(text)) {
     return updateAdjustLayer('brightness-contrast', 'contrast', magnitude * 0.5, -1, 1, 'Increase contrast.');
@@ -1324,10 +1324,10 @@ export function tryParametricFollowupDiff(
     return updateAdjustLayer('brightness-contrast', 'contrast', -magnitude * 0.5, -1, 1, 'Reduce contrast.');
   }
   if (/\b(?:more\s+saturated|more\s+vibrant|richer\s+colou?rs?)\b/i.test(text)) {
-    return updateAdjustLayer('vibrance', 'saturation', magnitude * 0.5, -1, 1, 'Increase colour saturation.');
+    return updateAdjustLayer('vibrance', 'saturation', magnitude * 0.5, -1, 1, 'Increase color saturation.');
   }
   if (/\b(?:less\s+saturated|muted|less\s+vibrant|desaturate)\b/i.test(text)) {
-    return updateAdjustLayer('vibrance', 'saturation', -magnitude * 0.5, -1, 1, 'Reduce colour saturation.');
+    return updateAdjustLayer('vibrance', 'saturation', -magnitude * 0.5, -1, 1, 'Reduce color saturation.');
   }
 
   // Parametric margin adjustment on an active frame reframe.
@@ -1422,7 +1422,7 @@ export function describeConcreteFixForDoubt(
       return Object.freeze({
         id,
         layerId: doubt.layerId,
-        label: 'Re-centre and snap margins',
+        label: 'Re-center and snap margins',
         description: 'Snaps subject centering and frame margins on your device.',
         action: 'reframe-snap' as const,
         rung: step.rung,
@@ -1459,9 +1459,9 @@ export function describeConcreteFixForDoubt(
       : src && 'inpaint' in src && src.inpaint === 'lama'
         ? 'Try local inpainting'
         : src && 'op' in src && src.op === 'recolor-surface'
-          ? 'Switch recolour edge blending'
+          ? 'Switch recolor edge blending'
           : src && 'op' in src && src.op === 'ground-composite'
-            ? 'Keep shadow only without colour shift'
+            ? 'Keep shadow only without color shift'
             : 'Adjust this edit’s strength';
     return Object.freeze({
       id,

@@ -49,7 +49,6 @@ src/
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
         provider/     # browser-provider controls and bounded transport selection
         creative/     # continuous asking, regional correction, and explicit candidate review
-          instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
           partner/    # persistent Ask presentation and explicit decisions
             area/     # transient area gestures, signature wash, and composer chip
@@ -69,6 +68,7 @@ src/
     dialogs/         # shared editor dialogs
     hooks/           # shared React UI hooks
     hosted/          # optional hosted-access and Cloud-backup UI
+    icons/           # the drawings that replace the library's, split by whether start-up may load them
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery

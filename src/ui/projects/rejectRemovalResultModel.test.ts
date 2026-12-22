@@ -2,11 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
-import {
-  removeRejectedDocumentsInBatches,
-  removeRejectedDocumentsSequentially,
-  rejectRemovalSummary,
-} from './rejectRemovalResultModel';
+import { removeRejectedDocumentsInBatches, rejectRemovalSummary } from './rejectRemovalResultModel';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 
 const documents = [
@@ -17,21 +13,10 @@ const documents = [
 
 const emptyProject = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject;
 
-describe('removeRejectedDocumentsSequentially', () => {
-  it('continues after a failure and returns a recoverable aggregate result', async () => {
-    const attempted: string[] = [];
-    const result = await removeRejectedDocumentsSequentially(documents, async (id) => {
-      attempted.push(id);
-      if (id === 'second') throw new Error('IndexedDB write failed.');
-    });
-
-    expect(attempted).toEqual(['first', 'second', 'third']);
-    expect(result).toEqual({
-      attempted: 3,
-      failed: [{ message: PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, title: 'Second reject' }],
-      removed: 2,
-    });
-    expect(rejectRemovalSummary(result)).toBe('Removed 2 of 3 rejected documents. 1 document needs attention.');
+describe('rejectRemovalSummary', () => {
+  it('counts what was removed and what needs attention', () => {
+    const failed = [{ message: PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, title: 'Second reject' }];
+    expect(rejectRemovalSummary({ attempted: 3, failed, removed: 2 })).toBe('Removed 2 of 3 rejected documents. 1 document needs attention.');
   });
 });
 

@@ -14,9 +14,9 @@ import { undoneProject } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectCardDocumentSummary } from './browserModel';
-import { activeNonTitleFilterCount } from './ProjectPhotoFilterBar';
+import { projectPhotoActiveFilters, projectPhotoQueryEmptyMessage } from './projectPhotoActiveFilters';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { projectPhotoFilterSummary, projectPhotoQueryEmptyMessage, projectPhotoShownCount } from './projectPhotoQueryCopy';
+import { projectPhotoShownCount } from './projectPhotoQueryCopy';
 import {
   EMPTY_PROJECT_PHOTO_QUERY,
   filterProjectPhotos,
@@ -127,18 +127,17 @@ describe('filters, counts, boundaries, and odd characters', () => {
       expect(filterProjectPhotos([special, plain], query({ title: needle })).map((r) => r.id)).toEqual(['special']);
     }
     expect(filterProjectPhotos([special, plain], query({ camera: 'camera:Canon EOS R5 (Mark II)' })).map((r) => r.id)).toEqual(['special']);
-    expect(projectPhotoFilterSummary(query({ title: '  [2x]  ', camera: 'camera:Canon EOS R5 (Mark II)' }))).toBe(
-      'Name contains “[2x]” · Camera: “Canon EOS R5 (Mark II)”',
-    );
+    expect(projectPhotoActiveFilters(query({ title: '  [2x]  ', camera: 'camera:Canon EOS R5 (Mark II)' })).map(filter => filter.label))
+      .toEqual(['“[2x]”', 'Canon EOS R5 (Mark II)']);
     expect(projectPhotoQueryEmptyMessage(query({ title: '  [nope]+  ' }), true)).toBe('No photos match “[nope]+”.');
   });
 
-  it('counts active non-title filters, shown counts, and card summaries consistently across empty, one, and many photos', () => {
-    expect(activeNonTitleFilterCount(query())).toBe(0);
-    expect(activeNonTitleFilterCount(query({ title: 'only title' }))).toBe(0);
+  it('counts active filters, shown counts, and card summaries consistently across empty, one, and many photos', () => {
+    expect(projectPhotoActiveFilters(query())).toHaveLength(0);
+    expect(projectPhotoActiveFilters(query({ title: 'only title' }))).toHaveLength(1);
     // Both From and To count as one combined date filter.
-    expect(activeNonTitleFilterCount(query({ from: '2026-01-01', to: '2026-12-31' }))).toBe(1);
-    expect(activeNonTitleFilterCount(query({
+    expect(projectPhotoActiveFilters(query({ from: '2026-01-01', to: '2026-12-31' }))).toHaveLength(1);
+    expect(projectPhotoActiveFilters(query({
       flag: 'pick',
       rating: 4,
       size: 'under-1000',
@@ -150,7 +149,7 @@ describe('filters, counts, boundaries, and odd characters', () => {
       source: 'snapshot',
       structure: 'editable',
       versions: 'recorded',
-    }))).toBe(8); // size under-1000, flag pick and rating 4 are quick-filter defaults and no longer count (88c8293a7d)
+    }))).toHaveLength(11);
 
     expect(projectPhotoShownCount(0, 0)).toBe('');
     expect(projectPhotoShownCount(5, 5)).toBe('');

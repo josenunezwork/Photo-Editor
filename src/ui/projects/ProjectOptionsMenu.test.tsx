@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS } from '@/ui/primitives/menuStyles';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
@@ -94,15 +95,14 @@ describe('ProjectOptionsMenu', () => {
     expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).getAttribute('aria-label')).toBeNull();
   });
 
-  it('keeps every enabled item in primary text on one line, with Delete in the danger colour', async () => {
+  it('draws its rows as every other menu does, on one line, with Delete in the danger colour', async () => {
     setup();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     const rename = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction });
-    expect(rename.className).toContain('text-primary');
-    expect(rename.className).not.toContain('text-secondary');
-    expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain('text-primary');
-    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).className).toContain('text-ai-error-raised');
+    expect(rename.className).toContain(MENU_ROW_CLASS);
+    expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain(MENU_ROW_CLASS);
+    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).className).toContain(MENU_ROW_DANGER_CLASS);
     // The description is read by assistive technology but shown only as a tooltip, so no row has a second line.
     const description = document.getElementById(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby') ?? '');
     expect(description?.className).toContain('sr-only');
@@ -115,7 +115,7 @@ describe('ProjectOptionsMenu', () => {
     expect(screen.getByText(name).className).toContain('truncate');
     const menu = screen.getByRole('menu').className;
     expect(menu).toContain('overflow-y-auto');
-    expect(menu).toContain('max-h-[var(--radix-dropdown-menu-content-available-height)]');
+    expect(menu).toContain('max-h-[var(--radix-popper-available-height,');
   });
 
   it('runs an action, and leaves a refused one doing nothing with the menu still open', async () => {

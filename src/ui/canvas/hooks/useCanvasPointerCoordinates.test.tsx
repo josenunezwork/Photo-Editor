@@ -90,5 +90,10 @@ describe('useCanvasPointerCoordinates', () => {
     });
     expect(result.current.getLocalPoint(170, 200)).toEqual({ x: 100, y: 100 });
     expect(rectSpy).toHaveBeenCalledTimes(4);
+
+    // Moved without a resize or scroll (a sibling grew): a press measures again.
+    currentLeft = 60;
+    act(() => { result.current.remeasure(); });
+    expect(result.current.getLocalPoint(170, 200)).toEqual({ x: 110, y: 100 });
   });
 });

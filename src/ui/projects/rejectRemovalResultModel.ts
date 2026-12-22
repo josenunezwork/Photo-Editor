@@ -17,33 +17,6 @@ export interface RejectRemovalResult {
 }
 
 /**
- * Process each ref in order so the Library mutator can clean up every snapshot.
- * A failure is recorded rather than aborting the remaining rejects, making a
- * partial outcome visible and safely retryable.
- */
-export async function removeRejectedDocumentsSequentially(
-  documents: readonly LibraryDocumentRef[],
-  removeDocument: (documentId: string) => Promise<void>,
-): Promise<RejectRemovalResult> {
-  const failed: RejectRemovalFailure[] = [];
-  let removed = 0;
-
-  for (const document of documents) {
-    try {
-      await removeDocument(document.id);
-      removed += 1;
-    } catch {
-      failed.push({
-        message: COPY.mutationFailed,
-        title: document.title,
-      });
-    }
-  }
-
-  return { attempted: documents.length, failed, removed };
-}
-
-/**
  * Removes rejected documents in bounded IndexedDB transactions (default 25 per
  * chunk), reporting progress after each chunk and stopping cleanly between
  * chunks when requested. A chunk failure falls back to per-photo removal for

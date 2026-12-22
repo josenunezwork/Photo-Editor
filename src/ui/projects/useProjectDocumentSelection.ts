@@ -11,9 +11,9 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { inProjectTurn, newestProjectChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
+import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { undoProjectGridChange } from './projectGridUndo';
+import { redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
@@ -120,11 +120,15 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     if (targetProjectId !== projectId) return;
     const available = new Set(documents.map(ref => ref.id));
     const selected = ids.filter(id => available.has(id));
-    setSelection({ projectId, enabled: true, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
+    // Ask's scope line hands over an empty list for the whole project: that is browsing, not selecting nothing.
+    setSelection({ projectId, enabled: selected.length > 0, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
       rangeIds: new Set<string>() });
   }), [projectId, documents]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
+  // This page's own removal is running, as opposed to other work holding the reservation.
+  const removingRef = useRef(false);
+  const [removing, setRemoving] = useState(false);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
   // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
   // first would make a later Cmd+Z restore a value from before the result.
@@ -279,11 +283,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     };
   };
   const stopRemovalRef = useRef(false);
+  const setRemovingNow = (value: boolean) => { removingRef.current = value; setRemoving(value); };
   const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
     stopRemovalRef.current = false;
+    if (operation.kind === 'remove') setRemovingNow(true);
     setResult(null); setResultChange(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
     try {
       let completed: ProjectDocumentBatchResult;
@@ -358,6 +364,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         return true;
       }
     } finally {
+      if (operation.kind === 'remove') setRemovingNow(false);
       request.finish();
     }
     return false;
@@ -401,6 +408,32 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           if (request.current()) say(projectDocumentFailureMessage(error));
           return false;
         }
+      } finally {
+        request.finish();
+      }
+    });
+  };
+  /** Shift+Cmd+Z: makes the last taken-back change again, under the same turn and reservation as Undo. */
+  const redoMarks = (): Promise<boolean> => {
+    const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
+    if (createdAt === undefined || projectTriageFlagging(projectId)) return Promise.resolve(false);
+    const pressed = visitRef.current;
+    const held = reserveTurn();
+    return inProjectTurn(projectId, async () => {
+      if (!held) await new Promise(resolve => setTimeout(resolve));
+      const request = held ?? (pressed === visitRef.current ? reserveTurn() : null);
+      if (!request) return false;
+      const say = (message: string) => {
+        if (request.current()) setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+      };
+      try {
+        const change = request.current() ? newestTakenBackChange(projectId, createdAt) : null;
+        if (!change) return false;
+        say(await redoProjectGridChange(change));
+        return true;
+      } catch (error) {
+        say(projectDocumentFailureMessage(error));
+        return false;
       } finally {
         request.finish();
       }
@@ -473,11 +506,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       anchorId: id,
       rangeIds: new Set([id]),
     })),
-    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false) =>
+    /** `origin` is the photo a keyboard range starts on: with no anchor yet, it is the range's first photo. */
+    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false, origin?: string) =>
       setSelection(value => {
         const targetIndex = shown.findIndex(ref => ref.id === id);
         if (targetIndex < 0) return value;
         let anchorIndex = value.anchorId ? shown.findIndex(ref => ref.id === value.anchorId) : -1;
+        if (anchorIndex < 0 && origin !== undefined) anchorIndex = shown.findIndex(ref => ref.id === origin);
         if (anchorIndex < 0) {
           anchorIndex = shown.findIndex(ref => value.ids.has(ref.id));
         }
@@ -517,6 +552,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: adding ? new Set([id]) : new Set<string>(),
       };
     }),
+    /** The whole selection at once, as a dragged box sets it; leaves Select mode as it is. */
+    replace: (next: ReadonlySet<string>, anchorId: string | null) => setSelection(value => ({
+      ...value, ids: new Set(next), anchorId, rangeIds: new Set<string>(),
+    })),
     selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
       if (shown.length === 0) return value;
       return {
@@ -589,16 +628,17 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     stopRemoval: () => { stopRemovalRef.current = true; },
-    closeRemoval: () => { if (!owner.current) setRemoval(null); },
+    closeRemoval: () => { if (!removingRef.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
     /** The shown result's change while it can be undone. */
     undoable,
-    undoMarks,
+    undoMarks, redoMarks,
     markNotice: activeMarkNotice?.message ?? null,
     markNoticeId: activeMarkNotice?.id ?? 0,
     /** Clears the current notice (or only the notice matching `id`, so an expired timer never wipes a newer one). */
     clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
+    removing,
     result: result?.projectId === projectId ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
   };

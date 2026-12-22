@@ -4,12 +4,12 @@
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
 dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
-Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification centre** behind the bell in the
+Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification center** behind the bell in the
 bottom-right corner.
 
 None of them edit pixels. Preferences changes how the workspace is presented; the action bar is a
 shortcut into commands you already have; the handoff pack is a text report about the current state;
-the notification centre is where messages the app already showed you go to be re-read. On Windows
+the notification center is where messages the app already showed you go to be re-read. On Windows
 and Linux, **Cmd** reads as **Ctrl** throughout.
 
 ---
@@ -28,50 +28,46 @@ The dialog is titled **Preferences**. Close it with **Close** in the footer, the
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
-[![Preferences dialog showing Workspace, Appearance, and Editor controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+[![Preferences dialog showing the workspace, appearance and Ask controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
 
-<sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
+<sub>Preferences over the layered sample · workspace, appearance and Ask controls · click for full resolution</sub>
 
-Preferences opens on Workspace, the first of its four sections: Workspace, Appearance, Editor and Ask.
+Preferences has two sections, **General** and **Ask**, then a closed **Advanced** fold. General holds
+three rows: **Workspace**, **Appearance** and **Panels and view**.
 
 ### Workspace
 
-A segmented control, **Essentials** and **Pro**, showing the active workspace's description below it —
-the same description each workspace carries everywhere else in the app:
+A segmented control, **Essentials** and **Pro**, described everywhere else in the app as:
 
 | Workspace | Description |
 | --- | --- |
 | **Essentials** | *Shows the core tools and panels. Your photos, history and shortcuts are the same in both.* |
 | **Pro** | *Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* |
 
-Preferences shows the first sentence for the chosen workspace and, on its own line below, the part
-that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
-carries that line as its accessible description.
+Preferences shows the first sentence for the chosen workspace under the row's name. Each option
+carries the part that never changes as its accessible description.
 
-Picking the other workspace switches immediately and raises a success notification of the form
-*Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
+Picking the other workspace switches immediately. The choice is stored on this
 device and applied on the next boot.
 
-This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
-Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
-switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
-*Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* See
+This is the same switch as the top-bar workspace control and **Search Commands (Cmd+K) → Use Essentials
+Workspace** / **Use Pro Workspace**. See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
 
-- **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
+- **Appearance** — a three-way segmented control: **System**, **Light**, **Dark**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
 
 The theme is saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
-native form controls and scrollbars, the browser/PWA chrome colour, and the WebGL canvas backdrop,
+native form controls and scrollbars, the browser/PWA chrome color, and the WebGL canvas backdrop,
 so the solid area around the document matches the surface palette. The accent is
 a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
-### Editor
+### Panels and view
 
 **Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
 the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
@@ -79,33 +75,28 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences):
-
-| Control | What it does | Equivalent elsewhere |
-| --- | --- | --- |
-| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
-| **Reset Workspace** | In the *Panels and view* row. Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
+The row holds one button, **Reset Workspace**, the same as **Window ▸ Reset Workspace**. Rulers and the
+panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences.
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
-appears under the row's name to say so. When it is live, pressing it opens a confirmation that
+appears under the row's name to say so. When it is live, the row reads *Puts panels, rulers and
+guides back to their defaults.* and pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
 > Adjust), hide rulers, and hide the pixel grid. The current document, layers, and history stay
 > unchanged.
 
-The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,
+The confirm button is labeled **Reset Workspace**. What the reset restores: the panel dock shown,
 panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Adjust
 expanded; History, Color, Scopes, and Navigator collapsed) or **Layers** as the focused panel in
 Essentials — each without rewriting
 the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
 shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Before/After effects
-comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
-touch the document, and it does not delete presets or saved colours.
+comparison off with its split centered. It does not change the Essentials/Pro choice, it does not
+touch the document, and it does not delete presets or saved colors.
 
 ### Ask
-
-The last section:
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
@@ -120,12 +111,21 @@ closes Preferences and opens the Accounts dialog, the same one **Settings…** o
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
 Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
 
+### Advanced
+
+A closed fold at the end of the dialog:
+
+| Row | What it does | Equivalent elsewhere |
+| --- | --- | --- |
+| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
+| **Storage used** | A readout of the space GIMPshop uses on this device and how much it may use: *Projects, recovery copies and app files, not exported photos.* Left out where the browser cannot say | The storage line in a project's details |
+
 ### What Preferences persists, and what it does not
 
 | Setting | Survives a reload? |
 | --- | --- |
 | Workspace (Essentials / Pro) | Yes — saved locally |
-| Theme | Yes — saved locally |
+| Appearance | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
@@ -149,7 +149,7 @@ offering up to **three** suggested next commands (its accessible name is **Sugge
 From left to right:
 
 - The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
-  rationale, such as *Improve light and contrast non-destructively.*, is its tooltip and part of
+  rationale, such as *Balance light and contrast.*, is its tooltip and part of
   its accessible name.
 - Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
   whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
@@ -188,7 +188,7 @@ Seven conditions have to hold at once. Any one of them turns the bar off:
 | Suggestions | The current state produced none |
 | A draft on the photo | An Ask draft or engine result is showing and waiting for **Keep** |
 
-It also keeps clear of the right dock while the dock is shown, and of the **Jobs** launcher in the corner,
+It also keeps clear of the right dock while the dock is shown, and of the **Activity** launcher in the corner,
 and stops reserving the dock's space at narrow widths where the
 dock becomes a drawer.
 
@@ -199,7 +199,7 @@ edit again; **Ask** stays available when it is closed. A draft or reply over the
 the strip step aside. Previewing a suggestion on hover or focus changes no History.
 
 Suggestions are resolved from the live command list by stable command id, and a command that is
-currently unavailable is skipped rather than offered greyed-out. The shape of the list depends on
+currently unavailable is skipped rather than offered grayed-out. The shape of the list depends on
 what you are working on:
 
 | Situation | What you get |
@@ -213,7 +213,7 @@ what you are working on:
 | A text layer | **Edit Text** (opens the Adjust panel), **Fit Text to Canvas**, **Center Text in Canvas**, **Copy Text HTML and CSS** |
 | An adjustment layer | **Edit Adjustment** (opens the Adjust panel), **Duplicate Layer**, **New Layer** |
 
-Two of those chips are relabelled for the bar: the text and adjustment entries both run
+Two of those chips are relabeled for the bar: the text and adjustment entries both run
 **Focus Adjust Panel**, and the bar shows them as **Edit Text** and **Edit Adjustment** instead.
 Every other chip carries the command's own palette title, with the menu ellipsis stripped — so
 **Place as Layer…** reads **Place as Layer**.
@@ -245,14 +245,11 @@ is what you paste into a bug report, a message to a colleague, or a chat with an
 cannot see your screen. It reads state only: it changes no pixels, adds no history entry, and does
 not mark the document dirty.
 
-### Three ways to get it
+### Two ways to get it
 
 - **Edit ▸ Share Details ▸ Copy Full Editor Report** (Pro menu; Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
-- The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
-  *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
-  open, *Copy full editor report with current workspace state*.
 
 On success a notification says **Copied the full editor report.**
 
@@ -313,60 +310,67 @@ section each:
 
 ---
 
-## The notification centre
+## The notification center
 
-Every message the app shows you — a success confirmation, an informational hint, an error — is a
-*notification*. It appears briefly over the canvas, and it is kept in a short local history you can
+A message about something you cannot see on screen — an export, a refusal, an error — is a
+*notification*. When the result is already in front of you, it is its own confirmation. A notification appears briefly over the canvas, and it is kept in a short local history you can
 re-open from the bell.
 
 ### Toasts
 
-Notifications appear stacked at the top-centre of the canvas area. There are three tones, and the
-tone decides both the styling and how long it stays:
+Notifications appear stacked at the top-center of the canvas area. There are three tones, and the
+tone decides both the styling and the least time it stays:
 
-| Tone | Auto-dismiss | Announced as |
+| Tone | Stays at least | Announced |
 | --- | --- | --- |
-| **Error** | Never — it stays until you dismiss it | An assertive alert |
-| **Success** | ~4.2 seconds | A polite status message |
-| **Info** | ~5.2 seconds | A polite status message |
+| **Error** | 8 seconds | At once |
+| **Success** | ~4.2 seconds | When the screen reader is free |
+| **Info** | ~5.2 seconds | When the screen reader is free |
 
-At most three notifications are shown over the canvas at once. When more arrive the newest are
-shown — an error is never displaced by a later success or informational message, because an error
-never dismisses itself — and a line under the stack counts the rest, for example **2 more in Recent
-notifications**. Nothing is lost: every notification is in the bell's history either way. The stack
+A long message stays long enough to read, and one with a button or details stays at least 10 seconds. The
+clock stops while the pointer or keyboard focus is on a notification and while the page is hidden. A
+message about a lasting condition, such as lost crash protection, stays until the condition ends. Each
+message is announced once.
+
+At most two notifications are shown at once: errors first, then those with a button, then the newest.
+The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
 also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
-Again**. Pressing the action both dismisses the toast and runs the action.
+Again**. Pressing the action both dismisses the toast and runs the action. Press **F8** to move keyboard
+focus to the notification, or to **Recent notifications** when none is showing, and **F8** or **Esc** to
+go back. Opening a file raises no toast; it is read aloud and listed in the bell.
 
 ### The bell
 
 The bell sits in the bottom-right corner, above the zoom bar. **It only exists once there is
 something in the history** — on a fresh session with no messages yet, there is no bell.
 
-Its tooltip is *Recent notifications* and its accessible name counts what is inside,
+Its tooltip is *Recent notifications* with its key, **F8**, and its accessible name counts what is inside,
 e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors appears on the
 bell when an error arrives, and goes once you open the panel.
 
-Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, *3 min ago*, *2 hr ago*, then
+Activating it opens a panel headed **Recent notifications**. Anything that needs you, such as a
+warning that still holds or a new failure you can act on, comes first under **Needs you**; the rest is newest
+first, and unread lines are heavier. Each line has a tone icon, the message, its action if it still applies,
+and a relative age. The same message again adds a count (×3) instead of a line. Ages read **Just now**, *3 min ago*, *2 hr ago*, then
 *Yesterday*, the weekday, and after a week the date. Hover it for the exact time.
 The ages keep up while the panel is open.
 Opening the panel moves keyboard focus to its first enabled action, **Copy diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.
-A notification that carried an action keeps that action button in the history row. The panel holds
-the **24** most recent notifications; older ones fall off the end.
+An action that belongs to another document shows again when you return to that document. The panel keeps
+every notification of the session.
 
 Three controls in the panel header:
 
 | Control | Tooltip | What it does |
 | --- | --- | --- |
 | **Copy diagnostics** | *Copy diagnostic details for a bug report* | Writes the diagnostic log — see below |
-| **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it |
+| **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it. A warning that still holds stays, with the panel open |
 | **Close recent notifications** | — | Closes the panel and returns focus to the bell |
 
-**Esc** also closes the panel and returns focus to the bell; clicking outside it closes it without
+**Esc** also closes the panel and returns focus to the bell, or to where you pressed **F8**; clicking outside it closes it without
 moving focus.
 
 After clearing history, a new notification brings back the bell with the panel closed until you
@@ -398,11 +402,11 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 
 ## What can go wrong
 
-**"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
+**"Reset Workspace is grayed out."** Nothing has drifted from the defaults, so there is nothing to
 reset; the dialog says *Already the default layout.* beside the button.
 
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
-zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
+zoom or higher — the switch says so: *Visible at 800% zoom and higher.*
 
 **"My guides visibility or Performance HUD reset after a reload."** Rulers and the pixel grid are saved
 locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen
@@ -454,18 +458,17 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
-- The **Pro top-bar handoff button** is the only part of the handoff feature that is
-  workspace-gated. The menu command and **Shift+Cmd/Ctrl+H** work in both workspaces.
+- The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
 - The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project
-  file and are not synchronised anywhere.
+  file and are not synchronized anywhere.
 - For the authoritative statement of what ships versus what is gated — including hosted-only and
   local-development-only surfaces — see [Capability Matrix](../CAPABILITY_MATRIX.md).
 
 Related reading: [Overview and first run](overview.md) ·
 [Canvas navigation and view](canvas-and-view.md) ·
 [Shortcuts and Search Commands](shortcuts-and-command-palette.md) ·
-[Colour, profiles, and scopes](color-management.md) ·
+[Color, profiles, and scopes](color-management.md) ·
 [Performance, storage, offline, and privacy](performance-and-privacy.md) ·
 [Capability Matrix](../CAPABILITY_MATRIX.md)

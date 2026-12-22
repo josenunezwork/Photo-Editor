@@ -2,7 +2,7 @@ export const LAYER_CLIPPING_WORKFLOW_COPY = {
   launcher: 'Review Clipping…',
   tooltip: 'See which layers clip to which before changing one',
   loading: 'Loading clipping relationships…',
-  loadFailed: 'Clipping review could not load. Close and open it again when available.',
+  loadFailed: 'Review Clipping could not load. Check your connection, then close this and try again.',
   close: 'Close',
   unavailable: 'Open or create a document to review clipping relationships',
   retired: 'The layers changed while this was open. Review them again before another edit.',

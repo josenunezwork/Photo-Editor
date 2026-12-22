@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
-import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
+import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
 import {
   clipboardPasteErrorMessage,
@@ -537,8 +539,11 @@ describe('clipboard image choice and paste notices', () => {
   });
 
   it('says why Paste Photo could not read the clipboard', () => {
-    expect(clipboardPasteErrorMessage(new Error('no read'), false)).toBe(CLIPBOARD_COPY.readUnavailable);
-    expect(clipboardPasteErrorMessage(new DOMException('denied', 'NotAllowedError'), true)).toBe(CLIPBOARD_COPY.permission);
+    const shortcut = shortcutDisplayLabel('Cmd+V');
+    expect(clipboardPasteErrorMessage(new Error('no read'), false)).toBe(CLIPBOARD_PASTE_COPY.unavailable(shortcut));
+    expect(clipboardPasteErrorMessage(new DOMException('denied', 'NotAllowedError'), true)).toBe(CLIPBOARD_PASTE_COPY.blocked(shortcut));
+    expect(clipboardPasteErrorMessage(new DOMException('Document is not focused.', 'NotAllowedError'), true)).toBe(CLIPBOARD_COPY.focus);
+    expect(clipboardPasteErrorMessage(new FileOpenRefusal('Too large for this device.'), true)).toBe('Too large for this device.');
     expect(clipboardPasteErrorMessage(new Error('decode failed'), true)).toBe(EDITOR_ACTION_ERROR_COPY.paste);
   });
 });
@@ -552,6 +557,33 @@ describe('canvas paste from a focused non-text control', () => {
     const event = pasteImage(control);
     expect(event.defaultPrevented).toBe(true);
     expect(ports.openImage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['treegrid', 'row'], ['listbox', 'option']])('takes an image pasted while a %s %s has focus', (container, role) => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const panel = document.createElement('div');
+    panel.setAttribute('role', container);
+    const row = document.createElement('div');
+    row.setAttribute('role', role);
+    row.dataset.historyIndex = '0';
+    const rename = document.createElement('input');
+    row.append(rename);
+    panel.append(row);
+    document.body.append(panel);
+    expect(pasteImage(row).defaultPrevented).toBe(true);
+    expect(ports.openImage).toHaveBeenCalledTimes(1);
+    pasteImage(rename);
+    expect(ports.openImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a paste alone on a row inside a dialog', () => {
+    const ports = mountKeyboard({ isEditableTarget });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.innerHTML = '<div role="row"></div>';
+    document.body.append(dialog);
+    pasteImage(dialog.firstElementChild as HTMLElement);
+    expect(ports.openImage).not.toHaveBeenCalled();
   });
 
   it('still leaves a paste in a text field alone', () => {
