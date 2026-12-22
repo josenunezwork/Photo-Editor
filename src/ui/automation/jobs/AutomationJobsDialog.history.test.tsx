@@ -95,3 +95,10 @@ it('opens the fold when a request points at an older run, so its row can take fo
   await waitFor(() => { expect(document.activeElement).toBe(row('older')); });
   expect(row('older').closest('details')?.open).toBe(true);
 });
+
+it('says how many photos a stopped run never reached, and why a run whose project is gone has no Review Results', () => {
+  open([run('stopped', 2_000, { status: 'cancelled', done: 3, total: 40 }), run('orphan', 1_000, { projectId: 'deleted' })]);
+  expect(within(row('stopped')).getByText('Stopped · 3 done · 37 not reached')).toBeTruthy();
+  expect(within(row('orphan')).getByText('Project no longer available')).toBeTruthy();
+  expect(within(row('orphan')).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+});

@@ -155,6 +155,8 @@ export function automationJobsBatchOutcomeSummary(
 export function activityLookRunSummary(
   status: AutomationJobRecord['status'],
   counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number } | null,
+  /** Photos the run ended before reaching; a finished run has none. */
+  notReached = 0,
 ): string {
   const parts: string[] = [];
   if (counts) {
@@ -173,5 +175,6 @@ export function activityLookRunSummary(
       : status === 'interrupted'
         ? 'Interrupted'
         : PROJECT_RUN_STATUS_COPY.paused;
+  if (notReached > 0) parts.push(`${notReached} not reached`);
   return parts.length > 0 ? `${head} · ${parts.join(' · ')}` : head;
 }

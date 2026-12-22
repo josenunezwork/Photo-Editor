@@ -49,6 +49,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -1190,7 +1191,9 @@ function JobRow({
     copyModelActivity,
   };
   const needsYou = !isRunningLook && (statCounts?.needsCheck ?? 0) > 0;
-  const compactSummary = activityLookRunSummary(job.status, statCounts);
+  const compactSummary = activityLookRunSummary(
+    job.status, statCounts, job.outcome && job.batchSummary ? job.batchSummary.total - job.batchSummary.completed : 0,
+  );
   // The compact row's More: after the actions on a running Look, before them otherwise.
   const moreDetails = (
     <CompactJobRowMore moreDetailsProps={moreDetailsProps}>
@@ -1431,6 +1434,10 @@ function JobRow({
             >
               {JOB_OUTCOME_COPY.reviewMethodResults}
             </button>
+          ) : null}
+          {/* Why this row has no Review Results. */}
+          {project && !project.available ? (
+            <span className="text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
           ) : null}
           {isRunningLook && interactiveRun.showGenericRunnerControls ? (
             <button

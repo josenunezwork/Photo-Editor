@@ -50,6 +50,8 @@ it('formats compact finished Look counts without zeros', async () => {
     .toBe('Failed');
   expect(activityLookRunSummary('failed', { processed: 1, skipped: 0, needsCheck: 0 }))
     .toBe('Failed · 1 done');
+  expect(activityLookRunSummary('cancelled', { processed: 3, skipped: 0, needsCheck: 0 }, 37))
+    .toBe('Stopped · 3 done · 37 not reached');
 });
 
 it('speaks of photos, not targets, in the batch summary and the results buttons', async () => {
