@@ -12,7 +12,7 @@ import type { GeneralImageProviderState } from './providerState';
 export const GENERAL_IMAGE_ENGINE_PROBLEM_HEADER = 'X-Gimpshop-Engine-Problem';
 
 export const GENERAL_IMAGE_ENGINE_PROBLEM_KINDS = Object.freeze([
-  'cli-signed-out', 'cli-missing', 'usage-limit', 'key-missing', 'key-refused', 'sandbox-down', 'offline', 'provider-refused', 'timed-out', 'cli-updated',
+  'cli-signed-out', 'cli-missing', 'usage-limit', 'key-missing', 'key-refused', 'sandbox-down', 'offline', 'provider-refused', 'timed-out', 'cli-updated', 'cli-not-accepted',
 ] as const);
 export type GeneralImageEngineProblemKind = typeof GENERAL_IMAGE_ENGINE_PROBLEM_KINDS[number];
 
@@ -34,7 +34,7 @@ export const GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS = 8 * 86_400_000;
 
 const CLI_TOOLS: ReadonlySet<GeneralImageEngineProblemTool> = new Set(['claude-cli', 'codex-cli', 'agy-cli']);
 /** The kinds a status read can find by itself, so only they can be `checked`. */
-const CHECKABLE: ReadonlySet<GeneralImageEngineProblemKind> = new Set(['cli-missing', 'cli-updated', 'key-missing', 'sandbox-down']);
+const CHECKABLE: ReadonlySet<GeneralImageEngineProblemKind> = new Set(['cli-missing', 'cli-updated', 'cli-not-accepted', 'key-missing', 'sandbox-down']);
 const validTime = (value: number) => Number.isSafeInteger(value) && value > 0;
 const isKind = (value: unknown): value is GeneralImageEngineProblemKind => (GENERAL_IMAGE_ENGINE_PROBLEM_KINDS as readonly unknown[]).includes(value);
 

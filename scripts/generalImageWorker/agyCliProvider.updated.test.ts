@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { createAgyAcpWarmRunner, verifyAgyExecutable, type VerifiedClaudeExecutable } from './agyCliProcess';
+import { AgyCliCleanupUncertainError, createAgyAcpWarmRunner, verifyAgyExecutable, type VerifiedClaudeExecutable } from './agyCliProcess';
 import { createAgyCliGeneralImageProviderBackend, createAgyCliRoutingPolicy } from './agyCliProvider';
 import { createGeneralImageHybridBackend } from './hybridBackend';
+import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 
 // A stand-in `agy` that really runs: it logs every start and every frame it receives, and never reaches a network.
@@ -28,15 +29,16 @@ const request = (taskId = 'task-1'): GeneralImageModelRequest => ({
 const signal = () => new AbortController().signal;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-async function fakeAgy(options: Readonly<{ refuseFirstSessions?: number; initializeDelayMs?: number }> = {}) {
+async function fakeAgy(options: Readonly<{ refuseFirstSessions?: number; initializeDelayMs?: number; promptDelayMs?: number; closeDelayMs?: number }> = {}) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-updated-'));
   roots.push(root);
-  const path = join(root, 'agy'), log = join(root, 'log');
+  const path = join(root, 'agy'), log = join(root, 'log'), cwd = join(root, 'cwd');
   await writeFile(log, '');
   const body = `#!${process.execPath}
 const fs = require('node:fs');
 if (process.argv.includes('--version')) { fs.appendFileSync(${JSON.stringify(log)}, 'version\\n'); console.log('1.0.0'); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(log)}, 'start ' + process.pid + '\\n');
+fs.writeFileSync(${JSON.stringify(cwd)}, process.cwd());
 const out = value => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\\n');
 const answer = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } });
 let sessions = 0;
@@ -50,20 +52,24 @@ lines.on('line', line => {
     if (opened <= ${options.refuseFirstSessions ?? 0}) out({ id: m.id, error: { code: -32000, message: 'not now' } });
     else out({ id: m.id, result: { sessionId: 's' + (++sessions) } });
   }
-  else if (m.method === 'session/prompt') {
+  else if (m.method === 'session/prompt') setTimeout(() => {
     out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } } } });
     out({ id: m.id, result: { stopReason: 'end_turn', usage: { inputTokens: 60, outputTokens: 10, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 70 } } });
-  } else if (m.id !== undefined) out({ id: m.id, result: {} });
+  }, ${options.promptDelayMs ?? 0});
+  else if (m.id !== undefined) out({ id: m.id, result: {} });
 });
-lines.on('close', () => process.exit(0));
+lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs ?? 0}));
 `;
   /** Replaces the file the way an installer does: a new file renamed over the old one. */
   const install = async (text: string) => { await writeFile(`${path}.new`, text); await chmod(`${path}.new`, 0o700); await rename(`${path}.new`, path); };
   await install(body);
-  const profile = { version: 'fixture', versionLine: '1.0.0', bytes: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex') };
+  const profileOf = (text: string) => ({ version: 'fixture', versionLine: '1.0.0', bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') });
+  const profile = profileOf(body);
   const entries = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean);
   return {
-    path, profile, body, install,
+    path, profile, profileOf, body, install,
+    /** Makes the running process's cleanup unprovable, by taking its workspace away. */
+    loseWorkspace: async () => { const dir = await readFile(cwd, 'utf8'); await chmod(dir, 0o700); await rm(dir, { recursive: true, force: true }); },
     clearLog: () => writeFile(log, ''),
     starts: async () => (await entries()).filter(entry => entry.startsWith('start ')).map(entry => Number(entry.slice(6))),
     versions: async () => (await entries()).filter(entry => entry === 'version').length,
@@ -73,11 +79,17 @@ lines.on('close', () => process.exit(0));
 }
 type Fake = Awaited<ReturnType<typeof fakeAgy>>;
 
-function engine(agy: Fake, onUnavailable?: (reason: string) => void) {
-  const backend = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: agy.profile, ...(onUnavailable ? { onUnavailable } : {}) });
+/** As the launcher starts it with `installed`: the pin was read from the build found at this start. */
+function engine(agy: Fake, onUnavailable?: (reason: string) => void, profileFollowsInstall = true) {
+  const backend = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: agy.profile, profileFollowsInstall, ...(onUnavailable ? { onUnavailable } : {}) });
   closers.push(() => backend.close?.());
   return backend;
 }
+
+const approve = (agy: Fake, text: string) => verifyAgyExecutable(agy.path, signal(), performance.now() + 5000, agy.profileOf(text));
+const turnOn = (runner: ReturnType<typeof createAgyAcpWarmRunner>) => (executable: VerifiedClaudeExecutable, beforeDispatch?: () => void) => runner.runTurn({
+  executable, model: 'gemini-4-hydrogen-low', effort: 'low', systemAppend: 'x', promptBlocks: [{ type: 'text', text: 'hello' }], deadline: performance.now() + 10_000, ...(beforeDispatch ? { beforeDispatch } : {}),
+}, signal());
 
 describe('Antigravity is updated while the engine runs', () => {
   it('keeps working after a reinstall of the same build: verified again in full, one prompt per turn', async () => {
@@ -90,8 +102,9 @@ describe('Antigravity is updated while the engine runs', () => {
     await expect(backend.propose(request('task-2'), signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
     expect(await agy.prompts()).toBe(2);
     expect(await agy.versions()).toBe(2);
-    expect(await agy.starts()).toHaveLength(2);
-    expect(alive(first!)).toBe(false);
+    // The running process was started from the same approved build, so it is kept.
+    expect(await agy.starts()).toEqual([first]);
+    expect(alive(first!)).toBe(true);
     expect((await backend.status(signal())).providerReady).toBe(true);
   });
 
@@ -120,13 +133,53 @@ describe('Antigravity is updated while the engine runs', () => {
     expect(await agy.versions()).toBe(1);
   });
 
-  it('does not call a build it never accepted updated, and names a removed tool as missing', async () => {
+  it('lets requests already being answered finish on their own process when the same build is reinstalled, one prompt each', async () => {
+    const agy = await fakeAgy({ promptDelayMs: 800 });
+    const backend = engine(agy);
+    const first = backend.propose(request('task-a'), signal());
+    await expect.poll(() => agy.prompts(), { timeout: 5000 }).toBe(1);
+    await agy.install(agy.body);
+    const second = backend.propose(request('task-b'), signal());
+    await expect.poll(() => agy.prompts(), { timeout: 5000 }).toBe(2);
+    await agy.install(agy.body);
+    await first;
+    const third = backend.propose(request('task-c'), signal());
+    for (const turn of [first, second, third]) await expect(turn).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+    expect(await agy.prompts()).toBe(3);
+    expect(await agy.starts()).toHaveLength(1);
+    // Both reinstalled files were still checked in full.
+    expect(await agy.versions()).toBe(3);
+  });
+
+  it('says a fixed pin does not accept the installed build, before and after a restart, never that restarting helps', async () => {
     const agy = await fakeAgy();
-    const wrongPin = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: { ...agy.profile, bytes: 1 } });
-    closers.push(() => wrongPin.close?.());
-    const refused = await wrongPin.status(signal());
-    expect(refused.providerReady).toBe(false);
-    expect(refused).not.toHaveProperty('engineProblem');
+    const running = engine(agy, undefined, false);
+    await running.propose(request(), signal());
+    await agy.install(`${agy.body}\n// new`);
+    const restarted = engine(agy, undefined, false);
+    for (const backend of [running, restarted]) {
+      expect(await backend.status(signal())).toMatchObject({ providerReady: false, engineProblem: { kind: 'cli-not-accepted', tool: 'agy-cli' } });
+      await expect(backend.propose(request('task-2'), signal())).rejects.toMatchObject({ receipt: null, problem: { kind: 'cli-not-accepted' } });
+    }
+    expect(await agy.starts()).toHaveLength(1);
+    expect(await agy.prompts()).toBe(1);
+  });
+
+  it('through the launcher, says restarting helps only when the pin was read from the installed build at start', async () => {
+    for (const [prefix, kind] of [[FOLLOWS_INSTALL_PREFIX, 'cli-updated'], ['', 'cli-not-accepted']] as const) {
+      const agy = await fakeAgy();
+      const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([
+        '--planner-provider', 'agy-cli', '--planner-executable', agy.path, '--planner-executable-profile', `${prefix}${agy.profile.bytes}:${agy.profile.sha256}:1.0.0`,
+      ]), {}, 'worker');
+      closers.push(() => backend.close?.());
+      expect((await backend.status(signal())).providerReady).toBe(true);
+      await agy.install(`${agy.body}\n// new`);
+      expect((await backend.status(signal())).engineProblem).toMatchObject({ kind });
+    }
+  });
+
+  it('names a removed tool as missing', async () => {
+    const agy = await fakeAgy();
     const backend = engine(agy);
     expect((await backend.status(signal())).providerReady).toBe(true);
     await rm(agy.path);
@@ -144,19 +197,66 @@ describe('Antigravity is updated while the engine runs', () => {
     expect(await agy.starts()).toEqual([]);
   });
 
-  it('starts one replacement, not one per turn, when several turns meet the reinstalled build together', async () => {
+  it('starts one replacement, not one per turn, when several turns meet another approved build together', async () => {
     const agy = await fakeAgy({ initializeDelayMs: 50 });
     const runner = createAgyAcpWarmRunner();
     closers.push(() => runner.close());
-    const turn = (executable: VerifiedClaudeExecutable) => runner.runTurn({ executable, model: 'gemini-4-hydrogen-low', effort: 'low', systemAppend: 'x', promptBlocks: [{ type: 'text', text: 'hello' }], deadline: performance.now() + 10_000 }, signal());
-    const verify = () => verifyAgyExecutable(agy.path, signal(), performance.now() + 5000, agy.profile);
-    await turn(await verify());
-    await agy.install(agy.body);
+    const turn = turnOn(runner);
+    await turn(await approve(agy, agy.body));
+    const other = `${agy.body}\n// other approved build`;
+    await agy.install(other);
     await agy.clearLog();
-    const again = await verify();
+    const again = await approve(agy, other);
     const results = await Promise.all([turn(again), turn(again), turn(again)]);
     expect(results.map(result => result.receipt.failure)).toEqual([null, null, null]);
     expect(await agy.starts()).toHaveLength(1);
+  });
+
+  it('stops every turn waiting for a replacement, starting nothing, when the old process cannot be proved gone', async () => {
+    const agy = await fakeAgy();
+    const runner = createAgyAcpWarmRunner();
+    closers.push(() => runner.close());
+    const turn = turnOn(runner);
+    await turn(await approve(agy, agy.body));
+    await agy.loseWorkspace();
+    const other = `${agy.body}\n// other approved build`;
+    await agy.install(other);
+    await agy.clearLog();
+    const again = await approve(agy, other);
+    const results = await Promise.all([turn(again), turn(again), turn(again)]);
+    expect(results.map(result => result.receipt.failure)).toEqual(['cleanup-uncertain', 'cleanup-uncertain', 'cleanup-uncertain']);
+    expect(await agy.starts()).toEqual([]);
+    expect(await agy.prompts()).toBe(0);
+  });
+
+  it('halts both requests when a crashed process cannot be cleaned up, and starts no other beside it', async () => {
+    const agy = await fakeAgy();
+    const backend = engine(agy);
+    await backend.propose(request(), signal());
+    const [first] = await agy.starts();
+    await agy.loseWorkspace();
+    process.kill(first!, 'SIGKILL');
+    await expect.poll(() => alive(first!)).toBe(false);
+    await agy.clearLog();
+    const outcomes = await Promise.allSettled([backend.propose(request('task-1b'), signal()), backend.propose(request('task-2b'), signal())]);
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['rejected', 'rejected']);
+    expect(await agy.starts()).toEqual([]);
+    expect(await backend.status(signal())).toMatchObject({ providerReady: false, providerState: { kind: 'halted' } });
+  });
+
+  it('reports an unproved cleanup from close when a replacement was under way', async () => {
+    const agy = await fakeAgy({ closeDelayMs: 150 });
+    const runner = createAgyAcpWarmRunner();
+    const turn = turnOn(runner);
+    await turn(await approve(agy, agy.body));
+    await agy.loseWorkspace();
+    const other = `${agy.body}\n// other approved build`;
+    await agy.install(other);
+    const again = await approve(agy, other);
+    let closing: Promise<unknown> | undefined;
+    const result = await turn(again, () => { setTimeout(() => { closing = runner.close().then(() => 'closed', (error: unknown) => error); }, 30); });
+    expect(result.receipt.failure).toBe('cleanup-uncertain');
+    expect(await closing).toBeInstanceOf(AgyCliCleanupUncertainError);
   });
 });
 

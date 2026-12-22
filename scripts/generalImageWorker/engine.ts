@@ -20,7 +20,7 @@ import {
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
   prepareEngineLaunch,
 } from './engineSettings';
-import { GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER } from './launcherBackend';
+import { FOLLOWS_INSTALL_PREFIX, GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER } from './launcherBackend';
 
 const given = process.argv.slice(2);
 if (given.includes('--help') || given.includes('-h')) {
@@ -81,7 +81,7 @@ if (plannerUsesInstalledProfile) {
       ? AGY_CLI_DEFAULT_EXECUTABLE
       : CODEX_CLI_DEFAULT_EXECUTABLE;
   const profile = await installedPlannerProfile(provider, executable);
-  args = [...args.slice(0, profileAt + 1), profile, ...args.slice(profileAt + 2)];
+  args = [...args.slice(0, profileAt + 1), FOLLOWS_INSTALL_PREFIX + profile, ...args.slice(profileAt + 2)];
   process.stdout.write(`Using the planner build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
 }
 const criticProviderAt = args.indexOf('--critic-provider');
@@ -97,8 +97,8 @@ if (criticIsCli && ((criticProfileAt >= 0 && args[criticProfileAt + 1] === INSTA
       : CODEX_CLI_DEFAULT_EXECUTABLE;
   const criticProfile = await installedPlannerProfile(criticProvider, criticExecutable);
   args = criticProfileAt >= 0
-    ? [...args.slice(0, criticProfileAt + 1), criticProfile, ...args.slice(criticProfileAt + 2)]
-    : [...args, '--critic-executable-profile', criticProfile];
+    ? [...args.slice(0, criticProfileAt + 1), FOLLOWS_INSTALL_PREFIX + criticProfile, ...args.slice(criticProfileAt + 2)]
+    : [...args, '--critic-executable-profile', FOLLOWS_INSTALL_PREFIX + criticProfile];
   process.stdout.write(`Using the critic build that is installed, not the reviewed pin: ${criticProfile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
 }
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });

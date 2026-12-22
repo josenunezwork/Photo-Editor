@@ -19,7 +19,13 @@ const MAX_ARGUMENT_BYTES = 262_144;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
-export interface VerifiedClaudeExecutable { readonly path: string; readonly requestedPath: string; readonly identity: string }
+export interface VerifiedClaudeExecutable {
+  readonly path: string;
+  readonly requestedPath: string;
+  readonly identity: string;
+  /** The approved build these bytes were verified as (size, sha256, version line); set only by a check that proved all three. */
+  readonly build?: string;
+}
 /** A build other than the approved one. The message carries what was found and how to approve it at launch, so a routine CLI update is not a silent "provider unavailable". */
 export class PlannerExecutableProfileError extends Error {
   constructor(what: string, readonly target: string, readonly observedBytes: number, readonly observedSha256: string | null, extra = '') {

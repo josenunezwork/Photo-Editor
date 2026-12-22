@@ -17,6 +17,7 @@ describe('engine problem words: one sentence with the next step, per closed reas
     expect(engineProblemSentence({ kind: 'cli-signed-out' }, web)).toBe('The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.');
     expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t installed on this computer. Install it and sign in, then send again.');
     expect(engineProblemSentence({ kind: 'cli-updated', tool: 'agy-cli' }, web)).toBe('Antigravity was updated. Restart the engine, then send again.');
+    for (const options of [web, desktop]) expect(engineProblemSentence({ kind: 'cli-not-accepted', tool: 'agy-cli' }, options)).toBe('This engine accepts only one version of Antigravity, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, web)).toBe('Codex has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
     expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 90 * 60_000 }, { ...web, locale: 'en-US' }))
       .toBe(`Claude Code has reached its usage limit until ${new Date(NOW + 90 * 60_000).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}. Try again then, or restart the engine with a different model.`);

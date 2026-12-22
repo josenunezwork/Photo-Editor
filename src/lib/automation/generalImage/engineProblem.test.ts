@@ -74,6 +74,11 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(generalImageEngineProblemForStatus(claude, false, NOW)).toEqual({ kind: 'sandbox-down', checked: true });
     expect(generalImageEngineProblemForStatus(claude, true, NOW)).toBeNull();
   });
+  it('names a changed tool before a sandbox that is not running: waiting for the sandbox never cures a changed build', () => {
+    for (const kind of ['cli-updated', 'cli-not-accepted'] as const) {
+      expect(generalImageEngineProblemForStatus({ provider: 'agy-cli', engineProblem: { kind } }, false, NOW)).toEqual({ kind, tool: 'agy-cli', checked: true });
+    }
+  });
   it('reports a remembered sign-out, refused key or used-up quota unchecked, for every tool', () => {
     for (const tool of ['claude-cli', 'codex-cli', 'agy-cli'] as const) {
       expect(generalImageEngineProblemForStatus({ provider: tool, providerState: { kind: 'signed-out', since: 1 } }, true, NOW)).toEqual({ kind: 'cli-signed-out', tool });
@@ -98,7 +103,7 @@ describe('engine side: the problem the status reports before Send', () => {
 
 describe('whether Send is offered', () => {
   it('is withheld only for a problem checked just now', () => {
-    for (const kind of ['cli-missing', 'cli-updated', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
+    for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
     expect(parseGeneralImageEngineProblemHeader('cli-signed-out;tool=claude-cli;checked')).toBeUndefined();
   });
   it('is offered on remembered news of every kind, and with no problem', () => {

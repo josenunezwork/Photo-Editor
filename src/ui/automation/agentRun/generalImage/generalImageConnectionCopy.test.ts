@@ -23,6 +23,8 @@ it('names the repository folder and quotes spaces and apostrophes for the termin
 });
 it('marks the repository location for shipped builds instead of including a developer machine path', () => {
   expect(engineSetupCommand(null, 'engine')).toBe("cd '/path/to/gimpshop-web' && npm run engine");
+  expect(engineSetupCommand(null, 'engine', null, '--planner-executable-profile installed')).toBe("cd '/path/to/gimpshop-web' && npm run engine -- --planner-executable-profile installed");
+  expect(engineSetupCommand(null, 'engine', 'http://127.0.0.1:5173', '--planner-executable-profile installed')).toBe("cd '/path/to/gimpshop-web' && npm run engine -- --origin 'http://127.0.0.1:5173' --planner-executable-profile installed");
 });
 
 it.each(['http://127.0.0.1:43500', 'http://localhost:43100', 'https://editor.example'])('limits start and doctor commands to the page origin %s', origin => {

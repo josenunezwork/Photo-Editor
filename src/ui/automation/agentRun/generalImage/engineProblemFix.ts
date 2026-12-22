@@ -44,6 +44,8 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
       return desktop ? [OPEN_ACCOUNTS, RESTART] : [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart }];
     case 'cli-updated':
       return [desktop ? RESTART : { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart }];
+    case 'cli-not-accepted':
+      return [{ kind: 'copy-command', command: ENGINE_CONNECTION_COPY.acceptInstalledCommand, label: ENGINE_CONNECTION_COPY.copyStart }];
     case 'usage-limit': {
       const until = generalImageEngineProblemResetAt(problem, now);
       const wait: EngineProblemFixAction[] = until === null ? [] : [{ kind: 'wait-until', until }];

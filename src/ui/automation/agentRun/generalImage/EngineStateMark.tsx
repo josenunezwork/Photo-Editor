@@ -16,7 +16,7 @@ export type EngineStateMarkSize = 12 | 14 | 16 | 20 | 24 | 32;
 
 /** The Record keeps the table exhaustive when the engine names a new problem. */
 const PROBLEM_MARK: Readonly<Record<GeneralImageEngineProblemKind, EngineStateMarkKind>> = {
-  'cli-signed-out': 'signed-out', 'cli-missing': 'tool-missing', 'cli-updated': 'unknown', 'usage-limit': 'usage-limit', 'key-missing': 'key', 'key-refused': 'key',
+  'cli-signed-out': 'signed-out', 'cli-missing': 'tool-missing', 'cli-updated': 'unknown', 'cli-not-accepted': 'unknown', 'usage-limit': 'usage-limit', 'key-missing': 'key', 'key-refused': 'key',
   'sandbox-down': 'sandbox', offline: 'offline', 'provider-refused': 'refused', 'timed-out': 'timed-out',
 };
 

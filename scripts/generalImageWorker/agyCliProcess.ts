@@ -202,7 +202,7 @@ export async function verifyAgyExecutable(
       ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`,
     );
   }
-  return verified;
+  return Object.freeze({ ...verified, build: `${String(profile.bytes)}:${profile.sha256}:${profile.versionLine}` });
 }
 
 const AGY_ACP_ARGUMENTS = Object.freeze(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
@@ -819,6 +819,12 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     return server.teardownPromise;
   };
 
+  /** Tears a server down; an unproved cleanup is an error every caller must stop on, never a detail to drop. */
+  const collectServer = async (server: WarmAcpServer, deadline: number): Promise<void> => {
+    const torn = await teardownServer(server, deadline);
+    if (!torn.groupAbsent || !torn.workspaceRemoved) throw new AgyCliCleanupUncertainError();
+  };
+
   const sendRpc = (
     server: WarmAcpServer,
     method: string,
@@ -1040,29 +1046,32 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const errText = msg.error !== undefined ? JSON.stringify(msg.error).slice(0, 512) : 'invalid initialize result';
         server.stderrTail = `${errText} ${server.stderrTail}`.slice(0, MAX_STDERR_TAIL_CHARS);
         failServer(server, 'protocol-error');
-        await teardownServer(server, Math.max(deadline, performance.now() + 3000));
         throw new Error(`initialize:${errText}`);
       }
       server.initFrameLine = rawLine;
       return server;
     } catch (error) {
-      await teardownServer(server, Math.max(deadline, performance.now() + 3000));
+      await collectServer(server, Math.max(deadline, performance.now() + 3000));
       const detail = error instanceof Error ? error.message : '';
       const combined = `${detail} ${server.stderrTail}`.trim();
       throw new Error(detail.startsWith('initialize:') ? `initialize:${combined.slice('initialize:'.length)}` : `boot:${combined}`);
     }
   };
 
-  /** The started server, or null when that start failed; rejects as soon as the waiting caller is aborted. */
+  /**
+   * The started server, or null when that start failed; rejects as soon as the waiting caller is aborted. An unproved
+   * cleanup rejects every waiter alike, so none of them starts another process beside one that may still run.
+   */
   const settledOrAborted = (pending: Promise<WarmAcpServer>, signal: AbortSignal): Promise<WarmAcpServer | null> =>
     new Promise((resolve, reject) => {
       const onAbort = () => reject(new Error('aborted'));
       if (signal.aborted) { onAbort(); return; }
       signal.addEventListener('abort', onAbort, { once: true });
-      void pending.then(value => value, () => null).then(value => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      });
+      const settle = (finish: () => void) => { signal.removeEventListener('abort', onAbort); finish(); };
+      void pending.then(
+        value => settle(() => resolve(value)),
+        (error: unknown) => settle(() => { if (error instanceof AgyCliCleanupUncertainError) reject(error); else resolve(null); }),
+      );
     });
 
   const ensureServer = async (
@@ -1071,8 +1080,12 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     deadline: number,
     signal: AbortSignal,
   ): Promise<WarmAcpServer> => {
+    // A reinstall of the same build keeps the running process and its open turns: `executable` passed the full check as
+    // that build, and the process was started from a file that passed the same check.
+    const sameBuild = (running: VerifiedClaudeExecutable) =>
+      running.identity === executable.identity || (executable.build !== undefined && running.build === executable.build);
     const usable = (server: WarmAcpServer | null): server is WarmAcpServer =>
-      server !== null && !server.broken && !server.closed && server.executable.identity === executable.identity;
+      server !== null && !server.broken && !server.closed && sameBuild(server.executable);
     // Every waiter looks again after a start it did not own, so a failed start is replaced by one server, not one per waiter.
     while (startingServer) {
       const pending = startingServer;
@@ -1086,10 +1099,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     currentServer = null;
     // Collecting the replaced server and starting the next one is a single shared start.
     const boot = (async () => {
-      if (replaced) {
-        const torn = await teardownServer(replaced, Math.max(deadline, performance.now() + 3000));
-        if (!torn.groupAbsent || !torn.workspaceRemoved) throw new AgyCliCleanupUncertainError();
-      }
+      if (replaced) await collectServer(replaced, Math.max(deadline, performance.now() + 3000));
       // Waiting for another start or a teardown may have taken seconds since the caller's own check.
       await recheckClaudeExecutable(executable, signal, deadline);
       if (runnerClosed) throw new Error('ACP runner is closed.');
@@ -1099,7 +1109,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     try {
       const server = await boot;
       if (runnerClosed) {
-        await teardownServer(server, performance.now() + 3000);
+        await collectServer(server, performance.now() + 3000);
         throw new Error('ACP runner is closed.');
       }
       currentServer = server;
@@ -1560,8 +1570,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       } catch (error) {
         // A turn already using this server keeps it; otherwise the next turn starts clean.
         if (server.turns.size === 0) {
-          const torn = await teardownServer(server, performance.now() + 4000);
-          if (!torn.groupAbsent || !torn.workspaceRemoved) throw new AgyCliCleanupUncertainError();
+          await collectServer(server, performance.now() + 4000);
         }
         throw error;
       }
@@ -1587,17 +1596,17 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         try {
           const booted = await startingServer;
           booted.warmSessions.clear();
-          await teardownServer(booted, performance.now() + 4000);
-        } catch { /* Boot already cleaned up on failure. */ }
+          await collectServer(booted, performance.now() + 4000);
+        } catch (error) {
+          // Any other failed start already cleaned up after itself.
+          if (error instanceof AgyCliCleanupUncertainError) throw error;
+        }
       }
       if (currentServer) {
         const srv = currentServer;
         srv.warmSessions.clear();
         for (const turn of srv.turns) turn.failTurn?.('aborted');
-        const torn = await teardownServer(srv, performance.now() + 4000);
-        if (!torn.groupAbsent || !torn.workspaceRemoved) {
-          throw new AgyCliCleanupUncertainError();
-        }
+        await collectServer(srv, performance.now() + 4000);
       }
     },
   };

@@ -135,6 +135,8 @@ export interface AgyCliGeneralImageProviderOptions {
   /** Maximum silence on the ACP output stream before retrying a hung turn once (default 120 s). */
   readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: AgyCliExecutableProfile;
+  /** The profile was read from the installed build at this start, so a restart accepts an updated one; false for a fixed pin. */
+  readonly profileFollowsInstall?: boolean;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -322,8 +324,6 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     }
   };
   let verified: VerifiedClaudeExecutable | null = null;
-  // True once this engine run accepted the installed build: a refused build after that is an update, not a wrong pin.
-  let acceptedBefore = false;
   /**
    * The approved executable. A file that is no longer the one verified (updated, reinstalled) is accepted again only by
    * the same full check as at start: approved size, sha256 and version line. Different bytes are refused.
@@ -340,13 +340,13 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       }
     }
     const checked = await verifyAgyExecutable(path, signal, deadline, profile);
-    acceptedBefore = true;
     verified = checked;
     return checked;
   };
   const executableProblem = (error: unknown): GeneralImageEngineProblem | null =>
-    acceptedBefore && error instanceof PlannerExecutableProfileError
-      ? { kind: 'cli-updated', tool: AGY_CLI_PLANNER_PROVIDER }
+    error instanceof PlannerExecutableProfileError
+      // A fixed pin refuses this build after a restart too, so only a pin read at start may say that restarting helps.
+      ? { kind: options.profileFollowsInstall ? 'cli-updated' : 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER }
       : generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
   const warmRunner = createAgyAcpWarmRunner();
   const warmupAbort = new AbortController();
@@ -471,6 +471,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
         for (;;) {
           stage = 'process';
+          // Another turn's cleanup may have become uncertain since this one was admitted.
+          if (halted && firstDispatch()) throw new GeneralImageModelTurnError('model-provider-unavailable');
           let result: AgyProcessResult;
           const live = reuseKey !== null ? liveSessions.get(reuseKey) : undefined;
           const sendContinuation = live !== undefined && continuation !== null;

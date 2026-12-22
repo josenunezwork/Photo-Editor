@@ -7,12 +7,14 @@ import { engineProblemToolCommand } from './engineProblemCopy';
 
 const NOW = 1_800_000_000_000;
 const restartCommand = { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.command, label: ENGINE_CONNECTION_COPY.copyRestart };
+const acceptInstalled = { kind: 'copy-command', command: ENGINE_CONNECTION_COPY.acceptInstalledCommand, label: 'Copy Start Command' };
 
 /** Each kind on the desktop app and on the web, with the tool the sentence names and, for the limit, a reset an hour away. */
 const CASES: ReadonlyArray<readonly [GeneralImageEngineProblem, readonly unknown[], readonly unknown[]]> = [
   [{ kind: 'cli-signed-out', tool: 'claude-cli' }, [{ kind: 'open-accounts' }], [{ kind: 'copy-command', command: 'claude', label: ENGINE_PROBLEM_FIX_COPY.copySignIn }]],
   [{ kind: 'cli-missing', tool: 'codex-cli', checked: true }, [{ kind: 'open-accounts' }], []],
   [{ kind: 'cli-updated', tool: 'agy-cli', checked: true }, [{ kind: 'restart-engine' }], [restartCommand]],
+  [{ kind: 'cli-not-accepted', tool: 'agy-cli', checked: true }, [acceptInstalled], [acceptInstalled]],
   [{ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 3_600_000 }, [{ kind: 'wait-until', until: NOW + 3_600_000 }, { kind: 'open-accounts' }], [{ kind: 'wait-until', until: NOW + 3_600_000 }]],
   [{ kind: 'key-missing', tool: 'gemini', checked: true }, [{ kind: 'open-accounts' }, { kind: 'restart-engine' }], [restartCommand]],
   [{ kind: 'key-refused', tool: 'openai' }, [{ kind: 'open-accounts' }, { kind: 'restart-engine' }], [restartCommand]],
