@@ -1,3 +1,4 @@
+import { effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
@@ -1556,6 +1557,15 @@ export function createGeneralImageProgramTask<RequestToken>(
       // The near-miss second call: crop-only, and it may only take the turn's near-miss slot (generalImageSpendLedger).
       const nearMiss = req.nearMiss === true;
       if (nearMiss && !cropOnly) throw new SourceUnavailableError('source:generative', 'The near-miss second call must run crop-only.');
+      // The first call's real bill can arrive after its reply. The worker's ledger is read before a second try, and a bill
+      // above its hold, or a read that fails, sends nothing more.
+      if (nearMiss && worker.spendLedger) {
+        const ledger = await ports.spend.syncFromWorkerLedger();
+        if (ledger === null || ledger.blocked || ports.spend.state.ledgerState !== 'ready'
+          || ledger.calls.some(call => call.taskId === ports.view().taskId && effectiveSpendCallOverageMicros(call) > 0)) {
+          throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
+        }
+      }
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
       const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed

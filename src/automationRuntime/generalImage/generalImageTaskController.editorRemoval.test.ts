@@ -18,7 +18,7 @@ const SIZE = 32;
 type Dispatch = Parameters<typeof workerSources.createGeneralImageProgramWorkerSources>[1]['dispatchGenerativeSource'];
 
 /** The editor's task shape (GeneralImageTaskHost): the follow-up controller around a task controller with local variants. */
-function editorTask(maxImageCostMicros: number, options: GeneralImageTaskControllerOptions = {}) {
+function editorTask(maxImageCostMicros: number, options: GeneralImageTaskControllerOptions = {}, spendLedger?: GeneralImageWorkerPort['spendLedger']) {
   const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(SIZE, SIZE, new Uint8Array(SIZE * SIZE * 4).fill(120))! };
   const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'engine', runtime: 'ready', provider: 'openai', model: 'fixture',
     providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: gemini, layerProgram: true, layerSources: ['remove-mark', 'donor', 'lama'] };
@@ -36,6 +36,7 @@ function editorTask(maxImageCostMicros: number, options: GeneralImageTaskControl
           pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1 }, opacity: 1 } }],
           reframe: null, post: [], summary: 'Brighten.' })),
     experiment: vi.fn(), imageEdit, cancel: vi.fn().mockResolvedValue(undefined),
+    ...(spendLedger ? { spendLedger } : {}),
   };
   const binding = { documentId: 'doc', revision: 1, generation: 1 };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => ({ asset: source, binding, sourceKey: 'k' })), publish: vi.fn() };
@@ -115,14 +116,15 @@ describe('editor removal: the paid regional route after a turn that used its one
 describe('editor removal: the second try shown at Start, through the real controller, program task and ledger', () => {
   const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
   /** Drives the flow's own ports in the first turn: what they answer after the first call, and what each further call does. */
-  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' | 'refused' | 'overbilled' | 'overbilled-block' = 'picture', allowance = 2_000_000) {
+  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' | 'refused' | 'overbilled' | 'overbilled-block' = 'picture', allowance = 2_000_000,
+    spendLedger?: GeneralImageWorkerPort['spendLedger']) {
     let dispatch: Dispatch | null = null;
     const realSources = workerSources.createGeneralImageProgramWorkerSources;
     const sourcesSpy = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((worker, ports) => {
       dispatch = ports.dispatchGenerativeSource;
       return realSources(worker, ports);
     });
-    const f = editorTask(allowance, options);
+    const f = editorTask(allowance, options, spendLedger);
     if (first !== 'picture') f.imageEdit.mockImplementationOnce(async request => {
       if (first === 'refused' || first === 'overbilled' || first === 'overbilled-block') {
         throw new GeneralImageImageServiceError('invalid', 'sent', undefined, first === 'overbilled-block' ? undefined : 'overlay-structure-changed',
@@ -175,6 +177,25 @@ describe('editor removal: the second try shown at Start, through the real contro
       expect(calls, first).toBe(1);
       expect(seen, first).toMatchObject({ ordinary: false, secondTry: false, second: 'refused-or-failed' });
       expect(routeOpen, first).toBe(false);
+    }
+  });
+
+  it("the worker's own ledger is read before the second try: a late bill above the hold, or no answer, sends nothing", async () => {
+    for (const late of ['overage', 'within', 'fails'] as const) {
+      let answered = 0;
+      const ledger = vi.fn<NonNullable<GeneralImageWorkerPort['spendLedger']>>(async assignmentId => {
+        // The controller's own reads after the call are slow; the bill is known only when they answer.
+        await new Promise(done => setTimeout(done, 30));
+        answered += 1;
+        if (late === 'fails' && answered > 1) throw new Error('The engine did not answer.');
+        const charged = late === 'overage' ? 390_000 : 40_000;
+        return { ledgerState: 'ready', unconfirmed: [], assignment: answered === 1 ? null : { assignmentId: assignmentId!, allowanceMicros: 2_000_000, settledMicros: charged,
+          heldMicros: 0, unconfirmedMicros: 0, remainingMicros: 2_000_000 - charged, calls: [{ reservationId: 'r1', assignmentId: assignmentId!, taskId: 'task-1',
+            status: 'settled', reservedMicros: REGIONAL_1K_RESERVATION_MICROS, chargedMicros: charged, costStatus: 'actual', heldAt: 1 }] } } as Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['spendLedger']>>>;
+      });
+      const { seen, calls } = await turn(screenControllerPaidOptions(), 'refused', 2_000_000, ledger);
+      expect(seen.second, late).toBe(late === 'within' ? 'sent' : 'refused-or-failed');
+      expect(calls, late).toBe(late === 'within' ? 2 : 1);
     }
   });
 

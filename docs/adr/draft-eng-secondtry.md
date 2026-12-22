@@ -16,6 +16,7 @@ two, never both.
 - The picture must have come back for this removal. Another layer's call, or a call refused before it was sent, opens
   nothing.
 - A reply billed above its hold, delivered or refused, stops the image service for the turn. No second try follows.
+  The worker's own ledger is read first, so a bill that arrives late counts too, and a failed read sends nothing.
 - A second draft that would repeat the first request (same prompt, crop and mask, because the marked area or a protected
   part leaves no room for a wider zone) is not sent.
 - A turn shown as one call has no slot and sends one call.
