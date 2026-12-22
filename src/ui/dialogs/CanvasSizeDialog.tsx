@@ -183,8 +183,6 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
       tone="tool"
     >
       <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        {/* Lets Enter in a number field submit while the visible action sits in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <ToggleGroup
@@ -262,6 +260,8 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
             {notes.length > 0 ? <p className="text-[11px] leading-4 text-muted">{notes.join(' ')}</p> : null}
           </div>
         ) : null}
+        {/* Lets Enter in a number field submit while the visible action sits in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

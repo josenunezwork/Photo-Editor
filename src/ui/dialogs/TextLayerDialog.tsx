@@ -234,9 +234,6 @@ export function TextLayerDialog({
           }
         }}
       >
-        {/* Keeps DraftNumberInput's Enter-to-submit and out-of-range clamp interception active with a pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
-
         <div
           aria-label={TEXT_LAYER_DIALOG_COPY.previewLabel}
           className="flex h-[72px] w-full items-center overflow-hidden rounded-floating px-3.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
@@ -419,6 +416,8 @@ export function TextLayerDialog({
             {clampNotice}
           </p>
         ) : null}
+        {/* Keeps DraftNumberInput's Enter-to-submit and out-of-range clamp interception active with a pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

@@ -365,8 +365,6 @@ export function SizeOnlyDialog({
           onSubmit();
         }}
       >
-        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
@@ -497,6 +495,8 @@ export function SizeOnlyDialog({
           </DialogDetails>
         ) : null}
         {note ? <p className="text-[12px] leading-4 text-secondary">{note}</p> : null}
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

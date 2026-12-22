@@ -151,9 +151,6 @@ export function DocumentSizeDialog({
           onSubmit();
         }}
       >
-        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
-
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
           <div className="grid grid-cols-3 gap-2">
@@ -270,6 +267,8 @@ export function DocumentSizeDialog({
             <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
           </div>
         </div>
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

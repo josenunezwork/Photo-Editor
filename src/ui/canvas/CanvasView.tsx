@@ -12003,6 +12003,8 @@ export function CanvasView() {
             height={PICKER_LOUPE_CANVAS_SIZE}
             width={PICKER_LOUPE_CANVAS_SIZE}
           />
+          {/* A white or black half of the ring would melt into the plate without an edge of its own. */}
+          <span className="absolute inset-0 rounded-full border border-strong" />
         </div>
         <div className="flex flex-col items-center">
           <span className="font-medium" data-picker-loupe-hex="" />
