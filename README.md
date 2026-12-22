@@ -237,8 +237,9 @@ browser it adds:
 - running SAM 3.1 selections on the Mac GPU, once a `desktop.json` file points at the model;
 - **Watch Folder…** on a project page: new photos dropped into a folder you choose are added to the
   project and get a saved Look, and kept results are saved into a folder inside it;
-- scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
-  and a notice when the run finishes.
+- scheduling a saved Look to run on a project at a chosen time while the app is open;
+- the progress of any project run: the Dock icon shows how many photos are left, or how many need you,
+  the menu bar shows the count done, and a notice tells you when a run ends while the window is hidden.
 
 There is no download. You build the app on your own Mac; it is signed ad hoc only (not with a
 developer identity, not notarised), has no auto-update, and is never published. The shell itself

@@ -12,12 +12,12 @@ const SUBMIT = 'btn btn-solid focus-ring mo-press min-h-8 rounded border border-
 
 export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
   const controller = useBookmarkReturnReview(props);
-  const { interval, result, revealFailed, revealRepeatAnnouncement } = controller.display;
+  const { interval, result, pending, revealFailed, revealRepeatAnnouncement } = controller.display;
   const phase = props.workflow.visit?.phase;
   const ready = phase === 'reviewed' && !!interval && !result;
   const missing = phase === 'missing' || (phase === 'reviewed' && !interval);
   const message = result?.status === 'confirmed' ? COPY.confirmed : result?.status === 'missing' ? COPY.missing
-    : result?.status === 'unconfirmed' ? COPY.unconfirmed : result ? COPY.refused : missing ? COPY.missing : phase === 'stale' ? COPY.stale : '';
+    : result?.status === 'unconfirmed' ? COPY.unconfirmed : result ? COPY.refused : pending ? COPY.pending : missing ? COPY.missing : phase === 'stale' ? COPY.stale : '';
   return (
     <div className="space-y-2 text-[11px] text-secondary">
       <h3 className="font-medium text-primary">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}</h3>
@@ -51,7 +51,7 @@ export function HistoryBookmarkReturnReview(props: BookmarkReturnReviewProps) {
       </> : null}
       <div className="flex flex-col gap-1">
         <button aria-disabled={!ready} className={SUBMIT} onClick={() => { if (ready) controller.submit(); }} type="button">{COPY.submit}</button>
-        <button className={CONTROL} onClick={controller.refresh} type="button">{COPY.refresh}</button>
+        <button aria-disabled={!!pending} className={CONTROL} onClick={controller.refresh} type="button">{COPY.refresh}</button>
         <button className={CONTROL} onClick={event => controller.showCurrent(event.currentTarget)} type="button">
           {props.filtering ? COPY.inspectFiltered : COPY.inspect}
         </button>
