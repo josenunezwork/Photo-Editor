@@ -284,7 +284,7 @@ describe('StartSection', () => {
     expect(samples).toHaveLength(1);
     expect(within(samples[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(samples[0].querySelectorAll('img')).toHaveLength(1);
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
+    expect(screen.queryByText('Or Try a Sample')).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
     expect(screen.queryByRole('button', { name: input.sampleMeta.ariaLabel })).toBeNull();
     const user = userEvent.setup();

@@ -117,7 +117,7 @@ describe('Start has one door', () => {
     expect(within(rows[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(document.querySelectorAll('[data-sample-tile]')).toHaveLength(2);
     // The old doors are gone: no second sample heading, no separate "Try a Sample Project" button.
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
+    expect(screen.queryByText('Or Try a Sample')).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 

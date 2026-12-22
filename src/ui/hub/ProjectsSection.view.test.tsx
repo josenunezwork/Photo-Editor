@@ -170,7 +170,7 @@ afterEach(() => {
 it('shows one empty state on an empty device, with no second photo hero, and no photo entry bar above existing projects', () => {
   const empty = renderSection();
   expect(empty.container.querySelector('[data-hub-photo-entry]')).toBeNull();
-  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
   expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('A project is a set of product photos you edit together. Drop a folder here to start one.');
@@ -191,7 +191,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
     PROJECTS_SECTION_COPY.dropHint,
   );
-  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
 });
 
 it('keeps the drop hint for a small library and drops it once there are four projects (the drag itself says it then)', () => {
