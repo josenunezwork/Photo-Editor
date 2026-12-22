@@ -452,7 +452,8 @@ The tile's action row offers:
   the existing tab and works even when no new tab can be added. Its edits may differ from the saved
   Library source. The Hub closes only after activation is confirmed and this navigation still owns
   the view. A failed or uncertain activation leaves a visible outcome.
-- **Open in Editor** — opens the document in a new tab. It reads **Open Saved Version** when a linked session is already open. The hub closes after success if you are still
+- **Open in Editor** — opens the document in a new tab. When the photo is already open, this reads **Open Saved Version** and opens
+  the saved photo in a second tab; every other way of opening the photo shows the tab it already has. The hub closes after success if you are still
   viewing the same project and section. Navigating elsewhere while opening continues keeps
   your chosen destination. Snapshot documents reopen from their stored snapshot; File documents
   reopen the original after a read-permission re-grant. A successful head open links the tab before
@@ -574,7 +575,8 @@ sort order. **Export Selected…** exports them the same way as Export Shown.
 You can apply or clear a rating, set Pick or Reject, or clear flags across the set.
 
 **Open Selected…** reviews up to 24 selected local snapshot heads in the captured order, including
-hidden selections. **Open Tabs** opens them one at a time while keeping the Hub visible. Linked-file
+hidden selections. **Open Tabs** opens them one at a time while keeping the Hub visible. A photo that is
+already open keeps its own tab, with its unsaved edits, instead of opening twice. Linked-file
 originals and missing-source placeholders require their individual Open or recovery route; they are
 never silently omitted from a selected set.
 

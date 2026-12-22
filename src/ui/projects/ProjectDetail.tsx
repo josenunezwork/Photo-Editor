@@ -256,6 +256,7 @@ import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type Pro
 import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
+import { openProjectPhotoTab } from './openProjectPhotoTab';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
@@ -1138,6 +1139,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const snapshotProjectId = project.id;
   const snapshotOpen = useProjectSnapshotOpenWorkflow(snapshotProjectId, {
     reserve: selection.reserveWork,
+    openTab: target => actions ? openProjectPhotoTab({ id: snapshotProjectId, createdAt: project.createdAt }, target.id, actions) : null,
     open: async target => {
       if (!actions) return { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
       if (target.tileDocumentId) return actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true });
@@ -1756,14 +1758,42 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
 
-  /** `onReported` hears when this open told the person why it failed (a toast or the page's open status). */
-  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false, onReported?: () => void): Promise<boolean> => {
+  /**
+   * Shows the photo's open tab when it has one; otherwise opens the saved photo. `savedCopy` (Open Saved Version)
+   * always opens the saved photo in its own tab. `onReported` hears when this open told the person why it failed
+   * (a toast or the page's open status).
+   */
+  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project, keepHubOpen = false, onReported?: () => void,
+    savedCopy = false): Promise<boolean> => {
     if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
       return false;
     }
-    const attempt = documentOpenWorkflow.begin(requestedProject, ref);
+    const attempt = documentOpenWorkflow.begin(requestedProject, ref, undefined, undefined, savedCopy);
     if (!attempt) return false;
     warmEditorEntry();
+    const openTab = savedCopy ? null : openProjectPhotoTab(requestedProject, ref.id, actions);
+    if (openTab) {
+      setWorking(true);
+      let shown = false;
+      try {
+        const result = await openTab.show();
+        shown = result.shown;
+        if (result.shown) {
+          if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
+        } else {
+          const message = result.busy ? PROJECT_OPEN_SESSION_COPY.busy : PROJECT_OPEN_SESSION_COPY.refused;
+          const currentView = documentOpenWorkflow.report(attempt, 'refused', message);
+          if (currentView && result.busy) actions.showToast(message, 'error');
+          if (currentView || !result.busy) onReported?.();
+        }
+      } catch {
+        const message = PROJECT_OPEN_SESSION_COPY.refused;
+        if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
+      } finally {
+        if (documentOpenWorkflow.finish(attempt)) setWorking(false);
+      }
+      return shown;
+    }
     // A stored thumbnail is shown through the object URL its tile already loaded.
     const transitionSource = isLibraryThumbnailReference(ref.thumbnail) ? peekLibraryThumbnailUrl(ref.thumbnail) : ref.thumbnail;
     // The frame outlives the tile that loaded it, so the URL is held until the open settles.
@@ -1901,7 +1931,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!target.versionDescription) return;
       void handleOpenVersionCopy(target.ref, target.version, target.versionDescription, target.project);
     } else {
-      void handleOpenDocument(target.ref, target.project);
+      void handleOpenDocument(target.ref, target.project, false, undefined, target.savedCopy);
     }
   };
 
@@ -3503,7 +3533,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 className="btn btn-ghost focus-ring mo-press inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                 data-project-doc-open={ref.id}
                 aria-disabled={working || isPlaceholder || undefined}
-                onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
+                onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref, project, false, undefined, hasSessionAbove); }}
                 type="button"
               >
                 <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />

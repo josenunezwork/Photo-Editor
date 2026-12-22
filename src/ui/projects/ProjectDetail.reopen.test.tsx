@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabTransitionObserver, DocumentTabTransitionOutcome } from '@/lib/document/documentTabTransitionOutcome';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -18,7 +20,9 @@ import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
 import { clearProjectDocumentLinks, getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { writeProjectGridView } from './projectGridViewState';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
+import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { ProjectDetail } from './ProjectDetail';
 
 function InstallActions({ actions }: { actions: CanvasActions }) {
@@ -273,5 +277,106 @@ describe('ProjectDetail reopening a photo that is already open', () => {
     await waitFor(() => expect(useEditorStore.getState().hubOpen).toBe(false));
     expect(native.switchDocumentTab).toHaveBeenCalledExactlyOnceWith('tab-1', expect.any(Function));
     expect(native.openedTiles).toEqual(['tile-p1', 'tile-p2']);
+  });
+
+  it('Review and Send from Ask shows the photo\'s edited tab, with no tab to spare, instead of opening it again', async () => {
+    const project = await storedProject();
+    const native = nativeTabs();
+    renderDetail(native.actions);
+
+    fireEvent.doubleClick(photoTarget('p1'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-1')?.refId).toBe('p1'));
+    const edited = editOpenPhoto();
+    const history = useEditorStore.getState().history;
+    const link = getProjectDocumentLink('doc-1');
+    backToProject();
+    fireEvent.doubleClick(photoTarget('p2'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-2')?.refId).toBe('p2'));
+    native.actions.canAddDocumentTab = false;
+    backToProject();
+
+    act(() => { selectProjectReviewPhotos(project.id, ['p1']); });
+    act(() => { expect(openHubAskPhotoForEngine(project.id, 'replace the background')).toBe(true); });
+
+    await waitFor(() => expect(useEditorStore.getState().hubOpen).toBe(false));
+    expect(native.openedTiles).toEqual(['tile-p1', 'tile-p2']);
+    expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['tab-1', 'tab-2']);
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('tab-1');
+    expect(useEditorStore.getState().document).toBe(edited);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(getProjectDocumentLink('doc-1')).toBe(link);
+    expect(native.actions.showToast).not.toHaveBeenCalled();
+  });
+
+  it('says why and stays on the project when Review and Send finds the tab but another action holds the tabs', async () => {
+    const project = await storedProject();
+    const native = nativeTabs();
+    renderDetail(native.actions);
+
+    fireEvent.doubleClick(photoTarget('p1'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-1')?.refId).toBe('p1'));
+    backToProject();
+    fireEvent.doubleClick(photoTarget('p2'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-2')?.refId).toBe('p2'));
+    backToProject();
+    native.switchDocumentTab.mockImplementationOnce(async (_tabId, observer) => {
+      observer?.({ phase: 'settled', outcome: { disposition: 'refused', code: 'busy' } });
+    });
+
+    act(() => { selectProjectReviewPhotos(project.id, ['p1']); });
+    act(() => { openHubAskPhotoForEngine(project.id, 'replace the background'); });
+
+    await waitFor(() => expect(native.actions.showToast).toHaveBeenCalledExactlyOnceWith(PROJECT_OPEN_SESSION_COPY.busy, 'error'));
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(native.openedTiles).toEqual(['tile-p1', 'tile-p2']);
+  });
+
+  it('Open Saved Version still opens the saved photo when its first try failed and is tried again', async () => {
+    await storedProject();
+    const native = nativeTabs();
+    renderDetail(native.actions);
+
+    fireEvent.doubleClick(photoTarget('p1'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-1')?.refId).toBe('p1'));
+    editOpenPhoto();
+    backToProject();
+    native.openLibrarySnapshotInTab.mockResolvedValueOnce({ opened: false, reason: 'No room' } as never);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Mailbox one') }));
+    await user.click(screen.getByRole('button', { name: PROJECT_OPEN_SESSION_COPY.savedVersionLabel('Mailbox one') }));
+    await user.click(await screen.findByRole('button', { name: new RegExp(PROJECT_DETAIL_COPY.openRetry) }));
+
+    await waitFor(() => expect(getProjectDocumentLink('doc-2')?.refId).toBe('p1'));
+    expect(native.switchDocumentTab).not.toHaveBeenCalled();
+    expect(native.openedTiles).toEqual(['tile-p1', 'tile-p1']);
+  });
+
+  it('Open Selected shows the tab of a photo that is already open and does not open it twice', async () => {
+    await storedProject();
+    const native = nativeTabs();
+    renderDetail(native.actions);
+
+    fireEvent.doubleClick(photoTarget('p1'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-1')?.refId).toBe('p1'));
+    const edited = editOpenPhoto();
+    const link = getProjectDocumentLink('doc-1');
+    backToProject();
+    fireEvent.doubleClick(photoTarget('p2'));
+    await waitFor(() => expect(getProjectDocumentLink('doc-2')?.refId).toBe('p2'));
+    backToProject();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Select Photos' }));
+    await user.click(photoTarget('p1'));
+    await user.click(await screen.findByRole('button', { name: /^More/ }));
+    await user.click(await screen.findByRole('menuitem', { name: new RegExp(PROJECT_SNAPSHOT_OPEN_COPY.launch) }));
+    await user.click(await screen.findByRole('button', { name: 'Open 1 Tab' }));
+    await user.click(await screen.findByRole('button', { name: PROJECT_SNAPSHOT_OPEN_COPY.continue }));
+
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(native.openedTiles).toEqual(['tile-p1', 'tile-p2']);
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('tab-1');
+    expect(useEditorStore.getState().document).toBe(edited);
+    expect(getProjectDocumentLink('doc-1')).toBe(link);
   });
 });
