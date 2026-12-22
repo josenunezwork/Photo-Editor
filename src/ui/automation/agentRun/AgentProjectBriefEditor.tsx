@@ -157,6 +157,7 @@ export function AgentProjectBriefEditor({
   const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const goalRef = useRef<HTMLTextAreaElement>(null);
 
   const mounted = useRef(true);
   const draftRevision = useRef(0);
@@ -215,7 +216,7 @@ export function AgentProjectBriefEditor({
           pendingSave.current = pending;
         }
         if (mounted.current && pending.revision === draftRevision.current) {
-          setPersistenceError('These instructions could not be saved on this device.');
+          setPersistenceError(PROJECT_BRIEF_EDITOR_COPY.saveFailed);
         }
         return false;
       }
@@ -461,6 +462,7 @@ export function AgentProjectBriefEditor({
           onBlur={() => void flushBrief()}
           onChange={(event) => editDraft({ ...draft, objective: event.currentTarget.value })}
           placeholder="Describe the result this project should achieve"
+          ref={goalRef}
           value={draft.objective}
         />
       </label>
@@ -481,12 +483,20 @@ export function AgentProjectBriefEditor({
         </p>
       ) : null}
       {persistenceError ? (
-        <p
-          className="mt-3 rounded border border-danger bg-danger-surface px-2.5 py-2 text-[11px] leading-4 text-primary"
-          role="alert"
-        >
-          {persistenceError}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-danger bg-danger-surface px-2.5 py-2 text-[11px] leading-4 text-primary">
+          <p className="min-w-0 flex-1" role="alert">{persistenceError}</p>
+          {persistenceError === PROJECT_BRIEF_EDITOR_COPY.saveFailed ? (
+            <button
+              className={BUTTON_SECONDARY}
+              data-project-brief-retry="true"
+              // The button leaves once the save lands, so focus moves to the words it saved.
+              onClick={() => { goalRef.current?.focus(); void flushBrief(); }}
+              type="button"
+            >
+              {PROJECT_BRIEF_EDITOR_COPY.saveAgain}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {notice ? (
         <p

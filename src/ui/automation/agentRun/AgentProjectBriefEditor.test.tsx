@@ -185,6 +185,11 @@ describe('AgentProjectBriefEditor', () => {
     fireEvent.blur(objective);
 
     expect(await screen.findByText('These instructions could not be saved on this device.')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.saveAgain }));
+    expect(document.activeElement).toBe(objective);
+    await waitFor(() => expect(screen.queryByText(PROJECT_BRIEF_EDITOR_COPY.saveFailed)).toBeNull());
+    expect(libraryState.setProjectBrief).toHaveBeenCalledTimes(2);
+    expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', expect.objectContaining({ objective: 'A durable local result' }));
   });
 
   it('cancels an earlier valid save when the visible draft becomes unsafe', () => {
