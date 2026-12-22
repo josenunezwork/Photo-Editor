@@ -824,6 +824,8 @@ describe('AppShell narrow inspector drawer', () => {
   it('leaves the project page lit and in reach while a Keep saves photos behind it, with the menus closed to use', async () => {
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: true, zenMode: false, automationDocumentIsolationActive: true });
+    const library = useLibraryStore.getState();
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'kept-project' });
     const end = beginHubKeep();
     try {
       render(<AppShell />);
@@ -832,12 +834,21 @@ describe('AppShell narrow inspector drawer', () => {
       await waitFor(() => expect(document.querySelector('[data-menu-bar]')!.closest('[inert]')).not.toBeNull());
       expect(chrome.hasAttribute('inert')).toBe(false);
       expect(dim()).toBeNull();
+      // Any other hub screen has no Stop and refuses nothing itself, so it waits as it did before.
+      act(() => useLibraryStore.setState({ hubProjectId: null }));
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
+      expect(dim()).not.toBeNull();
+      act(() => useLibraryStore.setState({ hubProjectId: 'kept-project' }));
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(false));
       act(end);
       await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
       expect(dim()).not.toBeNull();
     } finally {
       end();
-      act(() => useEditorStore.setState({ hubOpen: false, automationDocumentIsolationActive: false }));
+      act(() => {
+        useEditorStore.setState({ hubOpen: false, automationDocumentIsolationActive: false });
+        useLibraryStore.setState({ hubSection: library.hubSection, hubProjectId: library.hubProjectId });
+      });
     }
   });
 });

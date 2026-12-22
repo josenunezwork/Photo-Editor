@@ -661,6 +661,9 @@ export function beginHubKeep(): () => void {
   };
 }
 
+/** Said when a press or chord outside the project page is refused while Ask keeps photos behind it. */
+export const HUB_KEEP_WAIT = 'Ask is still keeping photos. Try again when it finishes.';
+
 export function hubKeepRunning(): boolean {
   return useAgentWorkspaceStore.getState().hubKeepCount > 0;
 }

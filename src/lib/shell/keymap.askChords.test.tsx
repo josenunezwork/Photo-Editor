@@ -9,6 +9,8 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { AskWorkspaceFrame } from '@/ui/automation/agentRun/creative/partner/AskWorkspaceFrame';
 import { Dialog } from '@/ui/primitives/Dialog';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { beginHubKeep, HUB_KEEP_WAIT } from './agentWorkspaceLayout';
 import { useGlobalKeymap } from './keymap';
 
 const initialEditor = useEditorStore.getState();
@@ -60,6 +62,27 @@ function AskFrame({ sheet = false, task = false }: { sheet?: boolean; task?: boo
     composer={<><textarea aria-label="Request" /><button>{ASK_AREA_COPY.pointTool}</button></>}
   />;
 }
+
+it('refuses Search Commands, New, Open and Save from the hub while Ask keeps photos behind it, and says why', () => {
+  const calls = { toggleCommandPalette: vi.fn(), openNewDocument: vi.fn() }, openFilePicker = vi.fn(), save = vi.fn(), showToast = vi.fn();
+  function Host() {
+    useGlobalKeymap({ showToast, openFilePicker, saveCurrentDocument: save, canSaveCurrentDocumentInHub: () => true } as unknown as CanvasActions, {
+      ...calls, toggleShortcuts: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return <button type="button">Hub tile</button>;
+  }
+  useEditorStore.setState({ hubOpen: true });
+  render(<Host />);
+  const tile = screen.getByRole('button', { name: 'Hub tile' });
+  const end = beginHubKeep();
+  try {
+    for (const key of ['k', 'n', 'o', 's']) expect(fireEvent.keyDown(tile, { key, metaKey: true })).toBe(false);
+    expect(showToast.mock.calls).toEqual(Array.from({ length: 4 }, () => [HUB_KEEP_WAIT, 'info']));
+    for (const call of [calls.toggleCommandPalette, calls.openNewDocument, openFilePicker, save]) expect(call).not.toHaveBeenCalled();
+  } finally { end(); }
+  fireEvent.keyDown(tile, { key: 'k', metaKey: true });
+  expect(calls.toggleCommandPalette).toHaveBeenCalledOnce();
+});
 
 describe('document chords from Ask controls', () => {
   it.each([

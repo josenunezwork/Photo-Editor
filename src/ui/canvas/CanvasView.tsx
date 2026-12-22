@@ -1,5 +1,5 @@
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
-import { hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
+import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
@@ -2333,6 +2333,8 @@ export function CanvasView() {
       }
       if (event.cancelable) event.preventDefault();
       event.stopImmediatePropagation();
+      // No dim says the window is busy during such a Keep, so a refused press does.
+      if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
     };
     const blockedEvents = [
       'beforeinput',

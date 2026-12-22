@@ -596,7 +596,8 @@ export function AppShell() {
   const agentHubAskProjectId = useAgentWorkspaceStore((state) => state.hubAskProjectId);
   const agentHubAskTransientLease = useAgentWorkspaceStore((state) => state.hubAskTransientLeaseCount > 0);
   // Ask is saving photos behind the project page: the page stays lit and in reach (it refuses its own writes meanwhile).
-  const keepBehindPage = useAgentWorkspaceStore((state) => state.hubKeepCount > 0) && hubOpen;
+  const projectPageOpen = useLibraryStore((state) => state.hubSection === 'projects' && state.hubProjectId !== null);
+  const keepBehindPage = useAgentWorkspaceStore((state) => state.hubKeepCount > 0) && hubOpen && projectPageOpen;
   const hubProjectMatch = useLibraryStore((state) =>
     state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === agentHubAskProjectId);
   const pendingPhotoId = useAgentWorkspaceStore((state) => state.pendingPhotoId);
