@@ -31,6 +31,7 @@ const PRIVATE_DATABASES = [
   'gimpshop-spatial-masks',
   'gimpshop-generated-references',
   'gimpshop-batch-result-previews',
+  'gimpshop-brand-kits',
 ] as const;
 
 function isGimpshopKey(key: string): boolean {
