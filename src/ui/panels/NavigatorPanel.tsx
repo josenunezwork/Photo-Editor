@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Map, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -10,7 +10,7 @@ import {
   navigatorNudgePan,
   navigatorRecenterPan,
   navigatorThumb,
-  navigatorViewRect,
+  navigatorViewBox,
   navigatorViewSummary,
   type NavigatorPanDirection,
   type NavigatorRect,
@@ -29,7 +29,8 @@ import {
 } from '@/lib/shell/viewportZoom';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
-import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
+import { settleSliderZoom, sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
+import type { Viewport } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { inkCasing, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
@@ -41,7 +42,8 @@ import { NavigatorViewMemory } from './NavigatorViewMemory';
 
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 150;
-const SAMPLE_MAX_EDGE = 240;
+/** Twice the drawn size, so the small map is sharp on a retina screen. */
+const SAMPLE_MAX_EDGE = 480;
 // Keyboard pan step as a fraction of the visible document span along the moved
 // axis. Shift takes a larger stride for coarse navigation.
 const NUDGE_STEP = 0.1;
@@ -186,12 +188,12 @@ export function NavigatorPanel() {
     : null;
   const fitMeta = {
     label: viewportZoomActionLabel('fit', hasDocument),
-    tooltip: viewportZoomActionTooltip('fit', hasDocument),
+    tooltip: viewportZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
   };
   const actualSizeMeta = {
     // Speech input needs the "100%" the button prints (UX7 floating-chrome-3).
     label: viewportActualSizeButtonLabel(hasDocument),
-    tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
+    tooltip: viewportZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomOutMeta = {
     label: canvasHudZoomActionLabel('zoom-out', hasDocument),
@@ -267,7 +269,7 @@ export function NavigatorPanel() {
       context.drawImage(thumbnail.canvas, thumb.x, thumb.y, thumb.w, thumb.h);
     }
 
-    const rect = navigatorViewRect(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
+    const rect = navigatorViewBox(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
     const canvasInk = readCanvasInk();
     const accent = canvasInk.ink;
     const x = rect.x + 0.75;
@@ -391,7 +393,7 @@ export function NavigatorPanel() {
     }
 
     const thumb = navigatorThumb(document.width, document.height, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-    const rect = navigatorViewRect(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
+    const rect = navigatorViewBox(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
     const point = minimapPoint(event);
 
     if (thumb.scale <= 0 || point.x <= rect.x || point.x >= rect.x + rect.w || point.y <= rect.y || point.y >= rect.y + rect.h) {
@@ -405,6 +407,9 @@ export function NavigatorPanel() {
     };
   }, [minimapPoint]);
 
+  // The view a drag started from, for Escape to put back.
+  const dragStartViewRef = useRef<Viewport | null>(null);
+
   const setCursor = useCallback((cursor: 'grab' | 'grabbing' | '') => {
     if (canvasRef.current) canvasRef.current.style.cursor = cursor;
   }, []);
@@ -412,6 +417,7 @@ export function NavigatorPanel() {
   const endDrag = useCallback((pointerId: number) => {
     if (admittedPointerIdRef.current === pointerId) {
       admittedPointerIdRef.current = null;
+      dragStartViewRef.current = null;
       grabOffsetRef.current = { x: 0, y: 0 };
       setCursor('');
     }
@@ -431,6 +437,14 @@ export function NavigatorPanel() {
       return;
     }
 
+    if (event.key === 'Escape' && dragStartViewRef.current && admittedPointerIdRef.current !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      setViewport(dragStartViewRef.current);
+      endDrag(admittedPointerIdRef.current);
+      return;
+    }
+
     if (event.key === 'Home') {
       event.preventDefault();
       setViewport(navigatorCenterPan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
@@ -446,7 +460,7 @@ export function NavigatorPanel() {
     event.preventDefault();
     const fraction = event.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP;
     setViewport(navigatorNudgePan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport, direction, fraction));
-  }, []);
+  }, [endDrag]);
 
   const fitTarget = useCallback((target: NavigatorRect | null) => {
     const { canvasSize: currentCanvasSize, document, setViewport } = useEditorStore.getState();
@@ -505,6 +519,7 @@ export function NavigatorPanel() {
               const admittedPointerId = admittedPointerIdRef.current;
               if (admittedPointerId !== null && event.currentTarget.hasPointerCapture(admittedPointerId)) return;
               admittedPointerIdRef.current = event.pointerId;
+              dragStartViewRef.current = useEditorStore.getState().viewport;
               // Inside the rectangle the drag keeps its grip point and a plain click changes nothing;
               // anywhere else the view centres on the click first, so a click still works even if
               // pointer capture is unavailable, and the drag then carries it along.
@@ -562,7 +577,7 @@ export function NavigatorPanel() {
                 label="Canvas zoom"
                 max={1}
                 min={0}
-                onChange={(position) => { zoomViewportAtCenter(useEditorStore.getState, sliderPositionToZoom(position)); }}
+                onChange={(position) => { zoomViewportAtCenter(useEditorStore.getState, settleSliderZoom(useEditorStore.getState().viewport.zoom, sliderPositionToZoom(position))); }}
                 step={0.001}
                 tooltip="Drag to zoom in or out"
                 value={zoomToSliderPosition(viewport.zoom)}
@@ -581,9 +596,16 @@ export function NavigatorPanel() {
             </NavigatorIconButton>
           </div>
           <NavigatorZoomRow onStep={stepZoom} zoom={viewport.zoom}>
-            <NavigatorIconButton label={fitMeta.label} onClick={fitView} tooltip={fitMeta.tooltip}>
-              <Scan aria-hidden="true" className="h-4 w-4" />
-            </NavigatorIconButton>
+            <Tooltip content={fitMeta.tooltip} side="top">
+              <button
+                aria-label={fitMeta.label}
+                className={TEXT_BUTTON_CLASS + ' h-8 [@media(pointer:coarse)]:h-11'}
+                onClick={fitView}
+                type="button"
+              >
+                Fit
+              </button>
+            </Tooltip>
             <Tooltip content={actualSizeMeta.tooltip} side="top">
               <button
                 aria-label={actualSizeMeta.label}

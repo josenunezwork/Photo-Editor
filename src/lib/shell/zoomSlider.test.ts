@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ZOOM_SLIDER_MAX,
   ZOOM_SLIDER_MIN,
+  settleSliderZoom,
   sliderPositionToZoom,
   zoomToSliderPosition,
 } from './zoomSlider';
@@ -39,5 +40,19 @@ describe('zoomSlider', () => {
       expect(zoom).toBeGreaterThan(previous);
       previous = zoom;
     }
+  });
+});
+
+describe('settleSliderZoom', () => {
+  it('stops on 100% when a drag nears it or passes it', () => {
+    expect(settleSliderZoom(0.9, 0.97)).toBe(1);
+    expect(settleSliderZoom(0.8, 1.3)).toBe(1);
+    expect(settleSliderZoom(1.3, 1.03)).toBe(1);
+  });
+
+  it('lets the next move leave, however small, and leaves other moves alone', () => {
+    expect(settleSliderZoom(1, 1.008)).toBe(1.008);
+    expect(settleSliderZoom(1.008, 1.016)).toBe(1.016);
+    expect(settleSliderZoom(0.4, 0.5)).toBe(0.5);
   });
 });

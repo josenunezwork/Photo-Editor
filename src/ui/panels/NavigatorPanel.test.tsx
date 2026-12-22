@@ -203,7 +203,7 @@ describe('NavigatorPanel', () => {
       name: /^Navigator view at 200%, showing 400 × 250 px, 6\.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document\./,
     });
     expect(minimap).not.toBeNull();
-    expect(captureCompositeSample).toHaveBeenCalledWith(240);
+    expect(captureCompositeSample).toHaveBeenCalledWith(480);
     expect(canvasContext.createImageData).toHaveBeenCalledWith(4, 1);
     expect(canvasContext.putImageData).toHaveBeenCalled();
     const thumbnailImage = canvasContext.putImageData.mock.calls[0]?.[0] as ImageData | undefined;
@@ -303,8 +303,8 @@ describe('NavigatorPanel', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Canvas zoom' }), { target: { value: '1' } });
     expect(useEditorStore.getState().viewport.zoom).toBe(64);
 
-    // Scan means fit; Maximize2 is kept for "open larger".
-    expect(screen.getByRole('button', { name: 'Fit on screen' }).querySelector('svg')?.getAttribute('class')).toMatch(/lucide-scan\b(?!-)/);
+    // The same word as the zoom bar, beside the same 100%.
+    expect(screen.getByRole('button', { name: 'Fit on screen' }).textContent).toBe('Fit');
     await user.click(screen.getByRole('button', { name: 'Fit on screen' }));
     expect(useEditorStore.getState().viewport).toEqual({ panX: 56, panY: 56, zoom: 0.388 });
 
@@ -753,6 +753,17 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(minimap.style.cursor).toBe('grabbing');
     fireEvent.pointerCancel(minimap, { pointerId: 1 });
     expect(minimap.style.cursor).toBe('');
+  });
+
+  it('puts the view back when Escape interrupts a drag', () => {
+    const minimap = mountZoomedIn();
+    const before = useEditorStore.getState().viewport;
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 45, clientY: 75, isPrimary: true, pointerId: 1 });
+    fireEvent.pointerMove(minimap, { clientX: 60, clientY: 75, pointerId: 1 });
+    fireEvent.keyDown(minimap, { key: 'Escape' });
+    expect(useEditorStore.getState().viewport).toEqual(before);
+    fireEvent.pointerMove(minimap, { clientX: 90, clientY: 75, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual(before);
   });
 
   it('fits the view on a double-click of the thumbnail', () => {
