@@ -1,6 +1,5 @@
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
-import { fitObjectEdgeToPhoto } from '@/lib/selection/objectEdgeFit';
 import { defaultFeatherRadius } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster';
 import { promptSegmentationClient, type PromptDownloadProgress, type PromptMode, type PromptSegmentationClient, type PromptUnavailableReason } from './promptSegmentationClient';
 
@@ -137,7 +136,8 @@ async function fitToPhoto(options: AskObjectSelectionOptions, mask: Float32Array
       ? (options.readAt ? await options.readAt(Math.max(docWidth, docHeight)) : null)
       : (typeof options.read === 'function' ? options.read() : options.read);
     if (signal.aborted || !pixels || pixels.width !== docWidth || pixels.height !== docHeight || pixels.data.length < docWidth * docHeight * 4) return mask;
-    return fitObjectEdgeToPhoto(mask, pixels, featherRadiusPx);
+    const { fitObjectEdgeToPhoto } = await import('@/lib/selection/objectEdgeFit');
+    return signal.aborted ? mask : fitObjectEdgeToPhoto(mask, pixels, featherRadiusPx);
   } catch {
     return mask;
   }
