@@ -59,7 +59,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  PROJECT_BUSY_REFUSAL, PROJECT_EDITOR_NOT_READY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName,
+  PROJECT_BUSY_REFUSAL, PROJECT_CHANGE_STILL_FINISHING, PROJECT_EDITOR_NOT_READY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName,
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -121,6 +121,7 @@ import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsC
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -1668,7 +1669,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
 
   const confirmDelete = async () => {
-    if (deleteBusy) return;
+    if (deleteBusy) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     setDeleteBusy(true);
     try {
       await deleteProject(project.id);
@@ -1687,7 +1688,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const target = removeTarget;
     const projectId = project.id;
     if (!target) return;
-    if (documentWorkRef.current) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    if (documentWorkRef.current) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     setWorking(true);
     try { await removeDocumentFromProject(projectId, target.id); }
     finally { setWorking(false); }
@@ -2009,7 +2010,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
     if (!request) {
-      setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+      setRejectRemovalError(PROJECT_CHANGE_STILL_FINISHING);
       return;
     }
     const projectId = project.id;
@@ -3347,7 +3348,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
 
   const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null
-      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} removing={selection.removing} projectName={project.name} progress={selection.progress}
         exportProjectName={batchExport.view?.projectName}
         exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
         busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
