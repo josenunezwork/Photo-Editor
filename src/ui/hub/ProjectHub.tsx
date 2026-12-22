@@ -931,15 +931,18 @@ export function ProjectHub(props: ProjectHubProps) {
         <h1 className={clsx('min-w-[2.5rem] sm:shrink-0 truncate text-[15px] font-semibold text-primary', !projectsCountLabel && 'sm:w-20', inProjectDetail && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
+        {/* The short count is for the eye; a screen reader hears the full words beside it. */}
         {projectsCountLabel ? (
-          <span
-            className={clsx('numeric shrink-0 whitespace-nowrap text-[11px] text-secondary', mobileSearchOpen && 'max-sm:hidden')}
-            aria-label={PROJECTS_SECTION_COPY.projectCountSpoken(projectsCountLabel)}
-            role="img"
-            data-project-count
-          >
-            {projectsCountLabel}
-          </span>
+          <>
+            <span
+              aria-hidden="true"
+              className={clsx('numeric shrink-0 whitespace-nowrap text-[11px] text-secondary', mobileSearchOpen && 'max-sm:hidden')}
+              data-project-count
+            >
+              {projectsCountLabel}
+            </span>
+            <span className="sr-only">{PROJECTS_SECTION_COPY.projectCountSpoken(projectsCountLabel)}</span>
+          </>
         ) : null}
 
         {/* Hub-wide search — gated on the library having content to search (empty
