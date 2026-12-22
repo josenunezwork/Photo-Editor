@@ -258,7 +258,7 @@ import {
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -480,6 +480,7 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   guideAccessibleLabel,
@@ -1108,6 +1109,8 @@ export interface OverlayLiveSignature {
   readonly selectionCarry: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
+  readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
   readonly antsCommittedStep: number;
   /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
@@ -1194,7 +1197,8 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.pressBlocked === live.pressBlocked
+    && painted.liquifyMark === live.liquifyMark;
 }
 
 /**
@@ -1807,6 +1811,7 @@ export function CanvasView() {
   const {
     brushCursorRef,
     pressBlockedRef,
+    altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -4926,6 +4931,9 @@ export function CanvasView() {
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         pressBlocked: pressBlockedRef.current,
+        liquifyMark: activeTool === 'liquify'
+          ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
+          : 'none',
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
@@ -5350,6 +5358,7 @@ export function CanvasView() {
           context.beginPath();
           context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
           context.stroke();
+          drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }
 

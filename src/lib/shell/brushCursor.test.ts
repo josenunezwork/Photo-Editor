@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import { SPOT_HEAL_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_MAX_DIAMETER, HEAL_MAX_RADIUS } from '@/lib/shell/healReadout';
-import { brushCursorMetrics } from './brushCursor';
+import { brushCursorMetrics, liquifyRingMark } from './brushCursor';
 
 const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'> = {
   brushHardness: 80,
@@ -105,4 +105,13 @@ it('sizes the heal core from the Heal hardness and the brush core from the Brush
   const split = { brushSize: 100, brushHardness: 30, healHardness: 60, healAutomatic: false, liquifySize: 60 };
   expect(brushCursorMetrics('heal', split, 1)).toEqual({ outerRadius: 50, innerRadius: 30 });
   expect(brushCursorMetrics('brush', split, 1)).toEqual({ outerRadius: 50, innerRadius: 15 });
+});
+
+describe('liquifyRingMark', () => {
+  it('shows each mode and what Alt turns it into, and nothing for Push', () => {
+    expect([liquifyRingMark('grow', false), liquifyRingMark('grow', true)]).toEqual(['out', 'in']);
+    expect([liquifyRingMark('shrink', false), liquifyRingMark('shrink', true)]).toEqual(['in', 'out']);
+    expect([liquifyRingMark('twirl', false), liquifyRingMark('twirl', true)]).toEqual(['counterclockwise', 'clockwise']);
+    expect([liquifyRingMark('push', false), liquifyRingMark('push', true)]).toEqual(['none', 'none']);
+  });
 });

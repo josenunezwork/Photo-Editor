@@ -599,7 +599,8 @@ Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 Liquify accumulates a displacement field on a coarse grid (capped at 512 on the long edge) that the
 GPU samples back at full resolution, so the cost does not grow with document size. It uses its own
 Size — the Brush's Size slider does not affect it — and it draws the brush ring with no inner falloff
-ring.
+ring. Small arrows on the ring show which way a press moves pixels: out for Grow, in for Shrink, round
+for Twirl. Holding Alt turns them.
 
 **The whole drag is one undo step**, recorded as **Liquify**. Esc during a drag puts the pixels back.
 
