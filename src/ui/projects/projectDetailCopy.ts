@@ -193,7 +193,7 @@ export const PROJECT_FOOTER_COPY = {
   details: 'Project Info',
   count: projectItemCount,
   size: (bytes: string) => bytes,
-  projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
+  projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
   /** The footer is one short line, so "18 minutes ago" reads "18 min ago". */
   edited: (time: string) => `edited ${sentenceFragment(time).replace(/\b(\d+) minutes? ago\b/u, '$1 min ago')}`,
   layers: 'Layers',

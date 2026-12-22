@@ -189,7 +189,9 @@ describe('Project Detail footer', () => {
       expect(footer.queryByText(label)).toBeNull();
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
-    expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    // Storage is one more figure in the same list, set like Megapixels and Created.
+    const figure = (label: string) => footer.getByText(label).parentElement!;
+    expect(figure(FOOTER_COPY.browserStorage).className).toBe(figure(FOOTER_COPY.created).className);
     expect(FOOTER_COPY.browserStorage).toBe('GIMPshop storage');
     expect(FOOTER_COPY.size('1.0 MB')).toBe('1.0 MB');
     expect(FOOTER_COPY.storageUsage('170 MB', '801 GB')).toBe('170 MB of 801 GB');

@@ -4461,7 +4461,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           {projectDetailsOpen ? (
             <>
             <ProjectJobOutcome projectId={project.id} />
-            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
+            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
               {showLayerCountRow(project.documents.length, rollup.layerCount)
                 ? <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
                 : null}
@@ -4472,13 +4472,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
               ))}
               {meter && !showStorageMeter ? (
-                <div className="flex basis-full flex-wrap items-baseline gap-x-2 text-[11px]">
-                  <dt className="text-muted">{storageLabel}</dt>
-                  <dd className="numeric text-secondary">{PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</dd>
-                </div>
+                <CompactStat label={storageLabel} value={PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)} />
               ) : null}
             </dl>
-            {footerSummary.size ? <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
+            {footerSummary.size ? <p className="mt-2 text-[11px] text-muted">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
             {evictionPlacement === 'details' ? <p className="mt-1 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p> : null}
             </>
           ) : null}
