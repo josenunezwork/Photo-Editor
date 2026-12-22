@@ -37,8 +37,8 @@ export const PROJECT_SUBSET_COPY = {
   absent: 'The created project is no longer available in Projects.',
   unconfirmed: 'Creating the project was interrupted. Check Projects before creating it again.',
   sourceUnavailable: 'This project could not be read. Reopen Projects and try again.',
-  openFailed: 'The project was created, but navigation did not open it. You can use Open Project again without creating another project.',
+  openFailed: 'The project was created, but it did not open. Choose Open Project to try again without creating another project.',
   sourceChanged: 'Some selected photos are no longer available. Review your selection and try again.',
-  placeholder: 'Every selected photo must be available locally. Resolve photos on another device before creating this project.',
-  refused: 'The project could not be created from this request. Return to the selection and review it again.',
+  placeholder: 'Some selected photos are not on this device. Leave them out, or get them first.',
+  refused: 'The project was not created. Return to the selection, review it and try again.',
 } as const;

@@ -88,7 +88,7 @@ export const PROJECT_DETAIL_COPY = {
       : `“${title}” from “${projectName}” was not opened.`,
   openRetry: 'Try Again',
   openDismiss: 'Dismiss',
-  openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
+  openTargetUnavailable: 'That photo or version changed or is no longer available. Check the project and choose Open again.',
   openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
   openPixelsUnavailable: 'This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file to the project again.',
@@ -113,7 +113,7 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionClose: 'Close',
   restoreVersionWorking: 'Restoring…',
   restoreVersionNotRestored: 'The selected version was not restored. View the available versions before choosing another restore.',
-  restoreVersionUnconfirmed: 'The restore outcome could not be confirmed. It may already have changed this document. View the available versions before choosing another restore.',
+  restoreVersionUnconfirmed: 'Couldn’t confirm the restore. It may already have changed this photo. Check its versions before restoring again.',
   restoreVersionBusy: 'Finish the current document work, then review Versions before choosing Restore again.',
   restoreVersionView: 'View Versions',
   restoreVersionViewUnavailable: 'Versions are unavailable for this document in the current project. Close to review the project.',
@@ -341,7 +341,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,
   removalUnconfirmed: 'Removal was not confirmed as changed. Inspect this project before trying again.',
-  rejectFailureNotice: 'Couldn’t confirm every removal. Inspect this project before retrying Remove rejects; a rejected call may already have changed it.',
+  rejectFailureNotice: 'Couldn’t confirm every removal. Some photos may already be removed. Check the project before trying again.',
 } as const;
 
 export function versionHistoryLabel(title: string): string {
