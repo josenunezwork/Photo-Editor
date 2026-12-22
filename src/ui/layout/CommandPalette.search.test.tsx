@@ -89,4 +89,15 @@ describe('CommandPalette search', () => {
     expect(section.textContent).toBe('Suggested nextGaussian BlurSoften the photo.Filter');
     expect(section.querySelector('[title]')).toBeNull();
   });
+
+  it('shows the Enter key in the footer only when Enter runs the active row', () => {
+    const dead = command({ id: 'layer.dead', title: 'Dead Command', group: 'Layer', enabled: false, disabledReason: 'Select a layer first' });
+    renderPalette([blur, dead]);
+    const footerIcon = () => document.querySelector('.bg-dialog-footer svg.lucide-corner-down-left');
+    type('blur');
+    expect(footerIcon()).not.toBeNull();
+    type('dead');
+    expect(document.querySelector('.bg-dialog-footer')!.textContent).toContain('Select a layer first');
+    expect(footerIcon()).toBeNull();
+  });
 });

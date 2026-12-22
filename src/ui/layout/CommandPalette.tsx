@@ -1216,7 +1216,7 @@ export function CommandPalette({
 
           <div className="flex h-8 flex-nowrap items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-3 text-[11px] text-secondary">
             <span className="flex min-w-0 flex-1 items-center gap-1">
-              <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" />
+              {!selectionMissing && !showContextualHome && activeMatch?.command.enabled ? <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}
               <span className="min-w-0 flex-1 truncate">
                 {selectionMissing ? missingSelectionHint : showContextualHome
                   ? 'Arrow keys to choose, Enter to run'
