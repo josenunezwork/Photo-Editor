@@ -10,6 +10,8 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, Creat
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskReferenceRoute } from './askReferenceAttachmentState';
 import type { AskEngineOpenTarget } from './askEngineOpenRoute';
+import type { AskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
+import type { AskStarterFit } from './askStarterFit';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -116,6 +118,8 @@ export interface AskStarterThumbnailsView {
   readonly looks: Readonly<Record<string, string | null>>;
   /** Outcome of background cutout preparation for the current photo. */
   readonly subjectStatus?: AskStarterSubjectStatus;
+  /** Read from the plain thumbnail; absent until it arrives. */
+  readonly facts?: AskPhotoFacts;
 }
 
 /**
@@ -129,6 +133,8 @@ export interface AskPhotoPorts {
   readonly measuredEnhance?: CreativeAssignmentGraphV1 | null;
   /** Live local look thumbnails for the open photo; absent when no photo is open or rendering is unavailable. */
   readonly starterThumbnails?: AskStarterThumbnailsView | null;
+  /** Which jobs suit the open photo, chosen on this device. */
+  readonly starterFit?: AskStarterFit | null;
   /** Signals when More Moods opens so its extra looks render on demand. */
   readonly onMoreMoodsOpenChange?: (open: boolean) => void;
   /** Ends any audition, restoring a draft it displaced. */

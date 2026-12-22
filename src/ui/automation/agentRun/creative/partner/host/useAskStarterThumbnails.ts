@@ -8,6 +8,7 @@ import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } f
 import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askJobThumbnailStarters } from '@/ui/automation/agentRun/creative/partner/askJobRows';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
+import type { AskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
 export interface UseAskStarterThumbnailsInput {
@@ -32,18 +33,20 @@ interface CachedStarterThumbnails {
   looks: Record<string, string | null>;
   ranked?: readonly string[];
   subjectStatus?: AskStarterSubjectStatus;
+  facts?: AskPhotoFacts;
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
 /** A photo whose starters have not reported yet: the grid holds unlabelled tiles instead of guessing an order. */
 const PENDING_VIEW: AskStarterThumbnailsView = Object.freeze({ plainUrl: null, looks: Object.freeze({}) });
 
-function starterView(entry: Readonly<Pick<CachedStarterThumbnails, 'plainUrl' | 'looks' | 'ranked' | 'subjectStatus'>>): AskStarterThumbnailsView {
+function starterView(entry: Readonly<Pick<CachedStarterThumbnails, 'plainUrl' | 'looks' | 'ranked' | 'subjectStatus' | 'facts'>>): AskStarterThumbnailsView {
   return {
     plainUrl: entry.plainUrl,
     looks: withAskStarterPlainUrl({ ...entry.looks }, entry.plainUrl),
     ranked: entry.ranked,
     subjectStatus: entry.subjectStatus,
+    ...(entry.facts ? { facts: entry.facts } : {}),
   };
 }
 
@@ -127,6 +130,7 @@ export function useAskStarterThumbnails({
           && previous.view.ranked === cached.ranked
           && previous.view.plainUrl === cached.plainUrl
           && previous.view.subjectStatus === cached.subjectStatus
+          && previous.view.facts === cached.facts
           && Object.keys(previous.view.looks).length === Object.keys(cached.looks).length
           && Object.entries(cached.looks).every(([key, value]) => previous.view.looks[key] === value)
         ) {
@@ -167,6 +171,7 @@ export function useAskStarterThumbnails({
           plainUrl: previous?.plainUrl ?? null,
           looks: {},
           ...(previous?.ranked ? { ranked: previous.ranked } : {}),
+          ...(previous?.facts ? { facts: previous.facts } : {}),
         };
         cacheRef.current = entry;
         const fresh = entry;
@@ -201,6 +206,11 @@ export function useAskStarterThumbnails({
           entry.contentKey = session.peekStarterThumbnailKey?.() ?? entry.contentKey;
           if (entry.plainUrl === plainUrl) return;
           entry.plainUrl = plainUrl;
+          scheduleFlush();
+        },
+        onFacts: facts => {
+          if (abort.signal.aborted || cacheRef.current !== entry) return;
+          entry.facts = facts;
           scheduleFlush();
         },
         onRanked: texts => {

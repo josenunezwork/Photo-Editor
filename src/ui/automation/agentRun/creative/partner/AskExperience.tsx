@@ -963,6 +963,7 @@ export function AskExperience(props: AskExperienceProps) {
       recent: jobListRecent,
       looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
       setSize: jobListMode === 'set' ? setJobSize : undefined,
+      fit: photo?.starterFit,
     }) !== null;
   const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const replySettled = viewSettled && pickedAt.current === null;
@@ -1891,7 +1892,8 @@ export function AskExperience(props: AskExperienceProps) {
           area={jobListMode === 'photo' ? areaStarters : false} engine={jobEngine} jobs={jobListMode}
           measuredEnhance={jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null}
           recent={jobListRecent} thumbnails={jobListMode === 'photo' ? starterThumbnails : null}
-          setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} setSize={jobListMode === 'set' ? setJobSize : undefined} />
+          setPhotos={jobListMode === 'set' ? setJobPhotos : undefined} setSize={jobListMode === 'set' ? setJobSize : undefined}
+          fit={photo?.starterFit ?? null} />
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />

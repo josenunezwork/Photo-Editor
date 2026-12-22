@@ -63,6 +63,7 @@ import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creativ
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
+import { fitAskStarters, readAskProjectWants } from '@/ui/automation/agentRun/creative/partner/askStarterFit';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
@@ -362,6 +363,8 @@ interface AskProjectWorkspaceBinding {
   /** Records the request in the project thread and returns the message so an open photo can show it too. */
   readonly requestExport: (text: string) => AskMessage | null;
   readonly photoId: string | null;
+  /** The project's Look in words, or its saved name; null when the open photo is not the project's or it has none. */
+  readonly look: string | null;
 }
 function activeProjectExport(props: CreativePartnerWorkspaceHostProps): boolean {
   return props.active && props.presentation !== 'editor-panels' && props.presentation !== 'sheet-peek';
@@ -431,8 +434,9 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const photoProjectId = documentId ? getProjectDocumentLink(documentId)?.projectId ?? null : null;
   const savedProjectLook = useProjectSavedLookLabel(project && photoProjectId === project.id ? project.id : null);
   const stillHeld = useAskProjectStillHeld(project && documentId && photoProjectId === project.id ? documentId : null);
+  const projectLook = project && photoProjectId === project.id ? askProjectLookPort(project.id)?.summary?.() ?? savedProjectLook?.name ?? null : null;
   const pinnedRowFor = (kept: boolean) => project && documentId ? askProjectPinnedRow({ photoProjectId, project,
-    look: askProjectLookPort(project.id)?.summary?.() ?? savedProjectLook?.name ?? null, needYou: askProjectNeedYouCount(stillHeld, kept) }) : null;
+    look: projectLook, needYou: askProjectNeedYouCount(stillHeld, kept) }) : null;
   const pinnedRow = pinnedRowFor(false);
   const returnToProject = (projectId: string) => {
     useLibraryStore.getState().selectHubProject(projectId);
@@ -454,7 +458,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     clearThread: projectThreadVisible ? () => { projectConversation.clear(); setExportPlan(null); } : null,
     hasExportPlan: exportPlan !== null, controls: projectControls,
     recordKeptFix: fix => { projectConversation.update(lines => withAskProjectKeptFix(lines, fix)); },
-    requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
+    requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null, look: projectLook } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
@@ -1284,6 +1288,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     measuredEnhance,
     session,
   });
+  // Every fact here is already on this device; choosing starters sends nothing and asks no model.
+  const starterFacts = starterThumbnails?.facts ?? null, starterSubject = starterThumbnails?.subjectStatus ?? null;
+  // The rules follow `currentAskProject`, as the refusal does. What a project wants counts only for its own photos.
+  const starterBrief = currentAskProject()?.brief, starterLook = projectWorkspace?.look ?? null;
+  const ownProjectPhoto = projectWorkspace !== null && projectWorkspace.photoId !== null;
+  const starterFit = useMemo(() => {
+    if (currentDocumentId === null) return null;
+    const rules = mapProjectBriefRules(starterBrief);
+    return fitAskStarters({ photoId: currentDocumentId, facts: starterFacts, subjectStatus: starterSubject, rules,
+      wants: readAskProjectWants(ownProjectPhoto ? rules.noted : [], starterLook) });
+  }, [currentDocumentId, ownProjectPhoto, starterBrief, starterFacts, starterLook, starterSubject]);
   const onRepositionCrop = useCallback((position: Readonly<{ x: number; y: number }>) => {
     return sessionRef.current?.repositionCrop?.(position) ?? false;
   }, []);
@@ -1296,11 +1311,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       captureSpotlight: session.captureSpotlight,
       measuredEnhance,
       starterThumbnails,
+      starterFit,
       onMoreMoodsOpenChange,
       onRepositionCrop,
       peekSquareCropChoice: session.peekSquareCropChoice,
     } : undefined),
-    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, onMoreMoodsOpenChange, onRepositionCrop],
+    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, starterFit, onMoreMoodsOpenChange, onRepositionCrop],
   );
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo(conversation.keptUndo);
