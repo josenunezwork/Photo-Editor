@@ -1,7 +1,10 @@
-import { access, mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:net';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { build } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
@@ -83,6 +86,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 
 const openLedgers: ImageReservationLedger[] = [];
 const openServers: Server[] = [];
+const engines: ChildProcess[] = [];
 let tempDir: string | null = null;
 
 async function openTracked(filePath: string): Promise<ImageReservationLedger> {
@@ -91,7 +95,57 @@ async function openTracked(filePath: string): Promise<ImageReservationLedger> {
   return ledger;
 }
 
+async function listenOn(port: number): Promise<Server> {
+  const server = createServer(socket => { socket.on('error', () => undefined); });
+  openServers.push(server);
+  server.listen({ host: '127.0.0.1', port, exclusive: true });
+  await once(server, 'listening');
+  return server;
+}
+
+/** Starts a separate process and resolves with its first line of output. */
+async function startEngine(args: readonly string[]): Promise<{ child: ChildProcess; state: string }> {
+  const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  engines.push(child);
+  const [line] = await once(child.stdout!, 'data') as [Buffer];
+  return { child, state: line.toString().trim() };
+}
+
+async function kill(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exited;
+}
+
+/** This version's ledger as a separate process: opens the record, tries one hold, then stays open. */
+async function engineScript(folder: string): Promise<string> {
+  const outfile = join(folder, 'engine.mjs');
+  await build({
+    stdin: {
+      contents: `import { openImageReservationLedger } from './imageReservationLedger';
+        const ledger = await openImageReservationLedger(process.argv[2]);
+        await ledger.ensureAssignment('asg', 2_000_000);
+        const held = await ledger.reserve({ reservationId: 'r' + process.pid, assignmentId: 'asg', taskId: 't', reservedMicros: 1 });
+        process.stdout.write(ledger.health() + ' ' + held + '\\n');
+        setInterval(() => {}, 1_000);`,
+      resolveDir: resolve('scripts/generalImageWorker'), loader: 'ts',
+    },
+    outfile, bundle: true, platform: 'node', format: 'esm', alias: { '@': resolve('src') }, logLevel: 'error',
+  });
+  return outfile;
+}
+
+/** The lock as engines before 2026-12-22 take it. Frozen: this must not follow later changes to the ledger. */
+const OLDER_ENGINE = `
+  const port = 49152 + require('node:crypto').createHash('sha256').update(process.argv[1]).digest().readUInt32BE(0) % 16384;
+  const server = require('node:net').createServer(socket => socket.destroy());
+  server.once('error', () => { process.stdout.write('locked'); });
+  server.listen({ host: '127.0.0.1', port, exclusive: true }, () => { process.stdout.write('ready'); });
+  setInterval(() => {}, 1000);`;
+
 afterEach(async () => {
+  while (engines.length > 0) await kill(engines.pop()!);
   while (openLedgers.length > 0) {
     await openLedgers.pop()?.close();
   }
@@ -399,6 +453,96 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await locked.reserve({ reservationId: 'res-f1', assignmentId: 'asg-foreign', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(false);
     // Must not have created the ledger file or initialization marker while locked.
     expect(await readdir(tempDir)).toEqual([]);
+  });
+
+  it('opens once another program that briefly held the lock port has let go of it', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-brief-port-'));
+    const filePath = join(tempDir, 'image-reservations.json');
+    const port = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath));
+
+    let foreign = await listenOn(port);
+    setTimeout(() => foreign.close(), 200);
+    const ledger = await openTracked(filePath);
+    expect(ledger.health()).toBe('ready');
+    await ledger.close();
+
+    // The same for a turn that finds the record locked, and turns arriving together share the wait.
+    foreign = await listenOn(port);
+    const waiting = await openTracked(filePath);
+    expect(waiting.health()).toBe('locked');
+    setTimeout(() => foreign.close(), 200);
+    expect(await Promise.all([waiting.retryLock(), waiting.retryLock()])).toEqual(['ready', 'ready']);
+  });
+
+  it.runIf(process.platform === 'darwin')('opens while an ordinary outgoing connection uses the lock port', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-connection-'));
+    const filePath = join(tempDir, 'image-reservations.json');
+    const port = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(filePath));
+    const remote = await listenOn(0);
+    const outgoing = connect({ host: '127.0.0.1', port: (remote.address() as AddressInfo).port, localAddress: '127.0.0.1', localPort: port });
+    try {
+      await once(outgoing, 'connect');
+      expect(outgoing.localPort).toBe(port);
+      expect((await openTracked(filePath)).health()).toBe('ready');
+    } finally {
+      outgoing.destroy();
+    }
+  });
+
+  it('lets exactly one of several engines have the record, and the next one after it is killed', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-engines-'));
+    const script = await engineScript(tempDir);
+    const folder = join(tempDir, 'record');
+    const alias = join(tempDir, 'alias');
+    await mkdir(folder);
+    await symlink(folder, alias, 'junction');
+    const paths = [folder, alias, folder, alias].map(path => join(path, 'image-reservations.json'));
+
+    const started = await Promise.all(paths.map(path => startEngine([script, path])));
+    expect(started.map(engine => engine.state).sort()).toEqual(['locked false', 'locked false', 'locked false', 'ready true']);
+    const winner = started.find(engine => engine.state === 'ready true')!;
+    const record = JSON.parse(await readFile(paths[0]!, 'utf8')) as { records: { reservationId: string }[] };
+    expect(record.records.map(entry => entry.reservationId)).toEqual([`r${String(winner.child.pid)}`]);
+
+    await kill(winner.child);
+    expect((await startEngine([script, paths[1]!])).state).toBe('ready true');
+    expect((await readdir(folder)).sort()).toEqual(['image-reservations.json', 'image-reservations.json.initialized']);
+  }, 20_000);
+
+  it('excludes an older engine whichever starts first', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-older-'));
+    const script = await engineScript(tempDir);
+    const filePath = join(await realpath(tempDir), 'image-reservations.json');
+
+    const older = await startEngine(['-e', OLDER_ENGINE, filePath]);
+    expect(older.state).toBe('ready');
+    expect((await startEngine([script, filePath])).state).toBe('locked false');
+    await kill(older.child);
+
+    expect((await startEngine([script, filePath])).state).toBe('ready true');
+    expect((await startEngine(['-e', OLDER_ENGINE, filePath])).state).toBe('locked');
+  }, 20_000);
+
+  it('keeps one lock for a record that is itself a symlink', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-link-'));
+    const target = join(tempDir, 'target.json');
+    const link = join(tempDir, 'link.json');
+    await writeFile(target, JSON.stringify({ version: 2, assignments: [], records: [], unmatched: [] }), 'utf8');
+    await symlink(target, link);
+
+    const first = await openTracked(link);
+    expect(await first.ensureAssignment('asg', 2_000_000)).toBe(true);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect((await openTracked(link)).health()).toBe('locked');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('gives the lock back when the record cannot be written', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-readonly-'));
+    const filePath = join(tempDir, 'image-reservations.json');
+    await chmod(tempDir, 0o500);
+    await expect(openTracked(filePath)).rejects.toThrow();
+    await chmod(tempDir, 0o700);
+    expect((await openTracked(filePath)).health()).toBe('ready');
   });
 
   it('Ruling 3: checks admission at dispatch time against assignment totals including overages and releases queued options that no longer fit', async () => {

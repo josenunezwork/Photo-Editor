@@ -112,6 +112,8 @@ const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
 const LOCK_PORT_MIN = 49_152;
 const LOCK_PORT_MAX = 65_535;
 const LOCK_PORT_SPAN = LOCK_PORT_MAX - LOCK_PORT_MIN + 1;
+const LOCK_RETRY_MS = 1_000;
+const LOCK_RETRY_INTERVAL_MS = 40;
 
 interface LedgerDiskState {
   assignments: Map<string, number>;
@@ -162,20 +164,19 @@ export function deriveSpendLedgerLockPort(realLedgerPath: string): number {
   return LOCK_PORT_MIN + (digest.readUInt32BE(0) % LOCK_PORT_SPAN);
 }
 
-async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
-  const port = deriveSpendLedgerLockPort(realLedgerPath);
-  return await new Promise<Server | null>(resolveLock => {
+async function tryLoopbackLock(port: number): Promise<Server | 'in-use' | 'unavailable'> {
+  return await new Promise(resolveLock => {
     const server = createServer(socket => {
       socket.destroy();
     });
-    const onError = () => {
+    const onError = (error: NodeJS.ErrnoException) => {
       server.off('listening', onListening);
       try {
         server.close();
       } catch {
         // Ignore close errors on an unbound listener.
       }
-      resolveLock(null);
+      resolveLock(error.code === 'EADDRINUSE' ? 'in-use' : 'unavailable');
     };
     const onListening = () => {
       server.off('error', onError);
@@ -189,6 +190,24 @@ async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | nul
     server.once('listening', onListening);
     server.listen({ host: '127.0.0.1', port, exclusive: true });
   });
+}
+
+/**
+ * Other programs are handed ports from the same range, so a taken port may belong to one of them. That is retried
+ * briefly and then refused: the holder cannot be told apart from an engine, and an older engine excludes this one
+ * only through this port, so writing without holding it could let two engines write one record.
+ * What blocks the bind depends on the system. macOS: only a listener on 127.0.0.1. Linux: also an outgoing loopback
+ * connection, until about a minute after it closes.
+ */
+async function acquireLoopbackLock(realLedgerPath: string, cancelled: () => boolean): Promise<Server | null> {
+  const port = deriveSpendLedgerLockPort(realLedgerPath);
+  const deadline = performance.now() + LOCK_RETRY_MS;
+  while (true) {
+    const attempt = await tryLoopbackLock(port);
+    if (typeof attempt !== 'string') return attempt;
+    if (attempt === 'unavailable' || cancelled() || performance.now() >= deadline) return null;
+    await new Promise<void>(resume => { setTimeout(resume, LOCK_RETRY_INTERVAL_MS); });
+  }
 }
 
 async function releaseLoopbackLock(server: Server): Promise<void> {
@@ -611,6 +630,21 @@ async function loadDiskLedgerAfterLock(
   return { health: 'ready', state: parsed.state };
 }
 
+/** Takes the lock, then reads the record. Null means the lock is not held; a failed read gives the lock back. */
+async function openDiskLedger(filePath: string, cancelled: () => boolean = () => false) {
+  const realPath = await resolveSpendLedgerRealPath(filePath);
+  const lockServer = await acquireLoopbackLock(realPath, cancelled);
+  if (!lockServer) return null;
+  try {
+    // The record is written at the path the lock names, so a symlink to the record is never replaced by a second one.
+    const disk: DiskBacking = { filePath: realPath, lockServer };
+    return { disk, loaded: await loadDiskLedgerAfterLock(realPath) };
+  } catch (error) {
+    await releaseLoopbackLock(lockServer);
+    throw error;
+  }
+}
+
 function buildLedger(
   initialHealth: GeneralImageSpendLedgerHealth,
   initialState: LedgerDiskState,
@@ -625,6 +659,8 @@ function buildLedger(
     [...initialState.records.values()].filter(record => record.status === 'unconfirmed'),
   );
   let closed = false;
+  let closing = false;
+  let lockRetry: Promise<GeneralImageSpendLedgerHealth> | null = null;
   let opChain: Promise<unknown> = Promise.resolve();
   let changes = new AbortController();
   const dispatchObservers = new Set<() => void>();
@@ -1156,23 +1192,25 @@ function buildLedger(
       }
       return total;
     },
-    async retryLock() {
-      return await enqueue<GeneralImageSpendLedgerHealth>(async () => {
+    retryLock() {
+      // Turns that arrive together share one wait instead of queueing one each.
+      lockRetry ??= enqueue<GeneralImageSpendLedgerHealth>(async () => {
         if (closed || healthState !== 'locked' || !lockedFilePath) return healthState;
-        const realPath = await resolveSpendLedgerRealPath(lockedFilePath);
-        const lockServer = await acquireLoopbackLock(realPath);
-        if (!lockServer) return 'locked';
-        disk = { filePath: lockedFilePath, lockServer };
-        const loaded = await loadDiskLedgerAfterLock(lockedFilePath);
+        const opened = await openDiskLedger(lockedFilePath, () => closing);
+        if (!opened) return 'locked';
+        const { loaded } = opened;
+        disk = opened.disk;
         cache = loaded.state;
         startupUnconfirmed = Object.freeze(
           [...loaded.state.records.values()].filter(record => record.status === 'unconfirmed'),
         );
         healthState = loaded.health;
         return healthState;
-      });
+      }).finally(() => { lockRetry = null; });
+      return lockRetry;
     },
     async close() {
+      closing = true;
       await enqueue(async () => {
         if (closed) return;
         closed = true;
@@ -1192,14 +1230,9 @@ function buildLedger(
  * until explicitly reset by the person.
  */
 export async function openImageReservationLedger(filePath: string): Promise<ImageReservationLedger> {
-  const realPath = await resolveSpendLedgerRealPath(filePath);
-  const lockServer = await acquireLoopbackLock(realPath);
-  if (!lockServer) {
-    return buildLedger('locked', emptyState(false), null, filePath);
-  }
-  const disk: DiskBacking = { filePath, lockServer };
-  const loaded = await loadDiskLedgerAfterLock(filePath);
-  return buildLedger(loaded.health, loaded.state, disk, filePath);
+  const opened = await openDiskLedger(filePath);
+  if (!opened) return buildLedger('locked', emptyState(false), null, filePath);
+  return buildLedger(opened.loaded.health, opened.loaded.state, opened.disk, filePath);
 }
 
 /** Same state machine in memory for tests or workers without a disk path. */
