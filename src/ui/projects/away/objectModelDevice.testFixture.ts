@@ -73,3 +73,14 @@ export function photoThatNeedsTheModel(): Pick<LocalMethodSource, 'width' | 'hei
   }
   return { width, height, rgba };
 }
+
+/** A studio photo: a smooth vignette backdrop and a product two levels above the tone it sits on. */
+export function faintProductOnVignette(): Pick<LocalMethodSource, 'width' | 'height' | 'rgba'> {
+  const width = 320, height = 320, rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const fall = 1 - 0.5 * Math.hypot((x - 160) / 160, (y - 160) / 160) ** 2;
+    const lift = x >= 110 && x < 210 && y >= 90 && y < 240 ? 2 : 0;
+    rgba.set([130 * fall + lift, 150 * fall + lift, 200 * fall + lift, 255], (y * width + x) * 4);
+  }
+  return { width, height, rgba };
+}

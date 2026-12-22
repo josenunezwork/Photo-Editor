@@ -240,7 +240,8 @@ Select a word on the canvas, or in the Adjust panel content field, and the font,
 weight, color, bold and italic controls change only that word. The panel's heading reads **Selected
 Text** with the words beside it; **Style Whole Text** goes back to all of the text. A choice made for
 all of the text replaces what single words had for that setting. Underline, strikethrough and caps are
-always for the whole text.
+always for the whole text. The line stays where it is when part of it gets its own style; text
+that clips to a box moves down slightly.
 
 To change several settings in one History step, select the words in the content field and choose
 **Format Selected Text…**.

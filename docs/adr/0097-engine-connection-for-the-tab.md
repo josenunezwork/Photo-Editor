@@ -48,3 +48,15 @@ never remembered. A value stored before these fields existed reads as off, and a
 the whole stored setup. An express start uses the image service only while the paired worker names that same service;
 otherwise it returns the person to the form with the choice cleared. Storage is unchanged: `sessionStorage` for the
 tab only, nothing in `localStorage`, IndexedDB, a project or a server.
+
+## Note — 2026-12-22: an automatic open never starts
+
+When Ask's own reply is that it cannot make the change on this device, Ask still opens the engine with the person's
+words, once per send. That open now always stops at the Send card, also when the tab remembers a setup. Before, a
+remembered setup let it start at once and send the words, and the previews if they had been shared earlier, although
+the line under the box could have said the request stays on this device. An express start now needs the person's own press:
+Send while the line names the engine, or an engine button. A press that leaves out an older mark, because the click
+replacing it is still being found, also stops at the Send card: without the mark the words can mean another request.
+A Send card Ask opened by itself says that Ask can't do the request on this device. That line says nothing about sending:
+with a remembered setup that shares previews, the open card already gives the photo to the engine on this computer.
+Decided under the owner's delegation by the lane that built it.
