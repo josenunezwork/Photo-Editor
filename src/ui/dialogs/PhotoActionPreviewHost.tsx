@@ -398,7 +398,7 @@ export function PhotoActionPreviewHost({
       ) : null}
       {previewState.ready && !previewError ? (
         <button
-          aria-label="Hold to compare original"
+          aria-label="Hold for original"
           aria-pressed={comparingOriginal}
           className={
             'focus-ring absolute bottom-2 right-2 inline-flex h-6 select-none items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium backdrop-blur-sm transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +

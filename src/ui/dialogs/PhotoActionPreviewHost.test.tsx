@@ -298,7 +298,7 @@ describe('PhotoActionPreviewHost', () => {
       );
 
       // Compare control stays hidden until the first filtered frame arrives.
-      expect(screen.queryByRole('button', { name: 'Hold to compare original' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Hold for original' })).toBeNull();
 
       // Resolve initial draft worker frame (pixel value 7).
       await act(async () => { await Promise.resolve(); });
@@ -307,7 +307,7 @@ describe('PhotoActionPreviewHost', () => {
         await Promise.resolve();
       });
 
-      const compare = screen.getByRole('button', { name: 'Hold to compare original' });
+      const compare = screen.getByRole('button', { name: 'Hold for original' });
       expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
       expect(painted[painted.length - 1]?.first).toBe(7);
 
