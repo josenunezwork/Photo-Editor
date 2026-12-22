@@ -334,5 +334,3 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
 | 0326 | [Draft ADR: pushes run the related tests, releases rest on the full run](0326-draft-adr-pushes-run-the-related-tests-releases-rest-on-the.md) |
 | 0327 | [a catalogue batch finishes by itself](0327-a-catalogue-batch-finishes-by-itself.md) |
-| 0350 | [Check Consistency measures a project on this device and fixes through set drafts](0350-check-consistency-measures-a-project-on-this-device-and-fixes.md) |
-| 0351 | [Set Keep can crop and straighten](0351-set-keep-can-crop-and-straighten.md) |
