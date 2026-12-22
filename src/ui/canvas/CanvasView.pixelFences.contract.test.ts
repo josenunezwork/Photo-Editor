@@ -1,0 +1,161 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Source-level guards for the pixel edits in CanvasView that wait before they write a whole layer.
+ *
+ * Each case is an ordering whose loss would silently overwrite a stroke, or write a result onto another document, with
+ * a success message and a clean History entry. CanvasView has no unit harness, so no runtime test can observe it.
+ */
+const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+
+function sliceBetween(start: string, end: string): string {
+  const from = source.indexOf(start);
+  expect(from, `${start} must exist`).toBeGreaterThan(-1);
+  const to = source.indexOf(end, from);
+  expect(to, `${end} must follow ${start}`).toBeGreaterThan(from);
+  return source.slice(from, to);
+}
+
+/** The body of `runSelectionFill`, from its declaration to the first command that wraps it. */
+function runSelectionFillBody(): string {
+  return sliceBetween('const runSelectionFill = useCallback(', 'const contentAwareFill = useCallback(');
+}
+
+/** The body of `contentAwareScale`, from its declaration to the callback that follows it. */
+function contentAwareScaleBody(): string {
+  return sliceBetween('const contentAwareScale = useCallback(', 'const extractImagePalette = useCallback(');
+}
+
+/** The body of `runWholeLayerPixelOp`, from its declaration to the action map that follows it. */
+function runWholeLayerPixelOpBody(): string {
+  const start = source.indexOf('const runWholeLayerPixelOp = useCallback(');
+  expect(start, 'runWholeLayerPixelOp must exist').toBeGreaterThan(-1);
+  const end = source.indexOf('const wholeLayerFilterActions = useMemo(', start);
+  expect(end, 'the action map must follow the runner').toBeGreaterThan(start);
+  return source.slice(start, end);
+}
+
+describe('selection fill in CanvasView', () => {
+  it('holds the live-raster fence before admission and again after the yield', () => {
+    // A paint, clone or liquify gesture writes GPU coverage on every pointer event and publishes
+    // to history only when the gesture ends, so `document.revision` can be unchanged while the
+    // layer's pixels are not. The document/revision/bridge/lock checks this fill already had
+    // therefore do NOT see a live stroke, and the full-layer fallback below rewrites every texel
+    // of the layer — so a stroke painted during the yield would be discarded silently, under a
+    // success toast and a clean history entry. Same predicate, same reason, as
+    // `runWholeLayerPixelOp` and the reviewed Content-Aware Fill / Regional Blur paths.
+    const body = runSelectionFillBody();
+    expect(body).toContain('const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId');
+    expect(body).toContain('cloneRef.current?.layerId === layerId');
+    expect(body).toContain('liquifyRef.current?.layerId === layerId');
+    // Exactly two CALL sites — once before the yield is paid for, once inside the post-yield
+    // fence. The declaration above is `= (layerId: string): boolean =>`, so it does not match.
+    expect(body.match(/hasActiveRasterEditSession\(/g) ?? []).toHaveLength(2);
+
+    const preAdmission = body.indexOf('if (hasActiveRasterEditSession(layer.id)) {');
+    const defer = body.indexOf('await deferHeavyWork(');
+    const postYield = body.indexOf('hasActiveRasterEditSession(liveLayer.id)');
+    expect(preAdmission, 'the pre-admission refusal must exist').toBeGreaterThan(-1);
+    expect(defer, 'the yield must follow the pre-admission refusal').toBeGreaterThan(preAdmission);
+    expect(postYield, 'the fence inside the callback must re-check it').toBeGreaterThan(defer);
+  });
+
+  it('reads the layer pixels only after the post-yield fence, never before the yield', () => {
+    // Two things break when the readback sits above `deferHeavyWork`: the synchronous GPU→CPU
+    // stall lands on the frame the busy overlay needs in order to paint, and the snapshot is up
+    // to ~250 ms old by the time `prepareSelectionFill` consumes it (`deferHeavyWork`'s timeout
+    // fallback on a backgrounded tab). The second is the data-loss half.
+    const body = runSelectionFillBody();
+    expect(body.match(/const sourcePixels = /g) ?? []).toHaveLength(1);
+
+    const defer = body.indexOf('await deferHeavyWork(');
+    const fence = body.indexOf('if (live.document !== currentDocument');
+    const readback = body.indexOf('const sourcePixels = (rect: RectShape) => compositor.readLayerRegionPixelsSrgb(liveLayer, rect)');
+    expect(fence, 'the identity fence must be inside the deferred callback').toBeGreaterThan(defer);
+    expect(readback, 'the readback must follow the identity fence').toBeGreaterThan(fence);
+    // Every read of the layer, region or whole, comes after the fence.
+    for (const read of body.matchAll(/readLayer(?:Region)?PixelsSrgb\(/g)) expect(read.index).toBeGreaterThan(fence);
+    // The fill consumes the layer the fence just proved live, so a retained pre-yield capture
+    // cannot be smuggled back in by re-pointing the readback at it.
+    expect(body).toContain('prepareSelectionFill(liveLayer, sourcePixels, selection, kind)');
+  });
+});
+
+describe('Content-Aware Scale in CanvasView', () => {
+  it('reserves cancellation before the busy yield and re-establishes its exact document, epoch, resource, and raster fence', () => {
+    // The scale dialog captures its document before `deferHeavyWork` gives the
+    // browser two frames to paint. A layer stroke can begin in that interval
+    // without changing the document revision, and a document command can
+    // replace the object outright. Either one makes the captured composite an
+    // unsafe predecessor for a flattening operation.
+    const body = contentAwareScaleBody();
+    const controller = body.indexOf('const controller = new AbortController();');
+    const reserve = body.indexOf('contentAwareScaleOperationRef.current = controller;');
+    const defer = body.indexOf('await deferHeavyWork(contentAwareScaleBusyLabel');
+    const fence = body.indexOf('if (controller.signal.aborted || !workIsCurrent())');
+    const readback = body.indexOf('readCompositePixelsSrgb(');
+
+    expect(controller, 'the operation controller must be minted').toBeGreaterThan(-1);
+    expect(reserve, 'the operation token must be reserved before work').toBeGreaterThan(controller);
+    expect(defer, 'the busy yield must exist').toBeGreaterThan(reserve);
+    expect(fence, 'the deferred callback must fence its captured document').toBeGreaterThan(defer);
+    expect(readback, 'the composite readback must follow that fence').toBeGreaterThan(fence);
+    expect(body).toContain('rasterEditActive: sourceDocumentEditIsActive()');
+    expect(body).toContain('documentReplacementEpoch: live.documentReplacementEpoch');
+    expect(body).toContain('resourceBridge: live.resourceBridge');
+    expect(body).toContain('compositorHealthy: !compositor.isContextLost()');
+    expect(body).toContain('compositor.captureDocumentResourceWitness(currentDocument)');
+    expect(body).toContain('compositor.documentResourceWitnessMatches(sourceResourceWitness');
+  });
+});
+
+describe('whole-layer filters in CanvasView', () => {
+  it('holds the live-raster fence at both fences, not just the first', () => {
+    // A paint, clone or liquify gesture writes GPU coverage on every pointer event and publishes
+    // to history only when the gesture ends, so the document revision can be unchanged while the
+    // layer's pixels are not. A document/revision check alone would let a worker result computed
+    // from the pre-stroke layer overwrite the stroke.
+    const body = runWholeLayerPixelOpBody();
+    expect(body).toContain('const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId');
+    expect(body).toContain('cloneRef.current?.layerId === layerId');
+    expect(body).toContain('liquifyRef.current?.layerId === layerId');
+    // Exactly two CALL sites — once before the readback, once immediately before the upload. The
+    // declaration above is `= (layerId: string) =>`, so it does not match this pattern.
+    expect(body.match(/hasActiveRasterEditSession\(/g) ?? []).toHaveLength(2);
+  });
+
+  it('compares the document by object identity at the publication fence', () => {
+    // The store's resource-only commit explicitly cannot use its exact-predecessor check after the
+    // GPU has been mutated, so a stale result is NOT rejected downstream. An A→B→A switch produces
+    // a document equal on every scalar; only `!==` on the retained object catches it.
+    const body = runWholeLayerPixelOpBody();
+    expect(body).toContain('|| mutationDocument !== currentDocument');
+    expect(body).toContain('|| mutationDocument.revision !== currentDocument.revision');
+    expect(body).toContain('if (workerHost.generation !== identity.generation) {');
+    expect(body).toContain('|| compositor.isContextLost()');
+  });
+
+  it('admits no yield between the publication fence and the checked transaction', () => {
+    // This is the property the whole design rests on. `commitWholeLayerPixelOpTransaction`'s
+    // contract is that nothing interleaves between the fence, the upload, the checked snapshots
+    // and the history witness; one `await` slipped in here would reopen exactly the window the
+    // fence exists to close.
+    const body = runWholeLayerPixelOpBody();
+    const fence = body.indexOf('const mutationState = useEditorStore.getState();');
+    const transaction = body.indexOf('commitWitness = commitWholeLayerPixelOpTransaction({');
+    expect(fence, 'the publication fence must exist').toBeGreaterThan(-1);
+    expect(transaction, 'the transaction must follow it').toBeGreaterThan(fence);
+    expect(body.slice(fence, transaction)).not.toMatch(/\bawait\b/);
+  });
+
+  it('aborts an in-flight job the moment its document stops being current', () => {
+    // The publication fence would refuse the result anyway; this is what stops a worker burning a
+    // core for a second on a result that can never be applied, and it is what bumps the generation
+    // so an A→B→A switch back to a structurally identical document cannot revive the old reply.
+    const canvas = source;
+    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was canceled.');");
+    expect(effect, 'the document-invalidation abort must exist').toBeGreaterThan(-1);
+    expect(canvas.slice(effect, effect + 200)).toContain('}, [document]);');
+  });
+});

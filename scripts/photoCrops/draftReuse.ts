@@ -33,18 +33,16 @@ export async function readHistorical(request: DraftRequest, pass: Pass) {
     && typeof j.input === 'string' && sha(j.implementation) && r.implementation === j.implementation && r.job === hash(j), 'invalid-historical-job');
   const state = await snapshot(localPath(j.input)), ts = targets(j.targets);
   demand(json(state) === json(j.snapshot), 'historical-source-snapshot-changed');
-  demand(state.entries.length > 0 && state.entries.length <= CAPS.photos && state.entries.every(e => !e.directory && e.size > 0 && e.size <= CAPS.file)
+  demand(state.entries.length > 0 && state.entries.length <= CAPS.photos && state.entries.every(e => !e.directory && e.size <= CAPS.file)
     && state.entries.reduce((s, e) => s + e.size, 0) <= CAPS.bytes && state.entries.length * ts.length <= CAPS.pairs, 'historical-source-limit');
   demand(Array.isArray(j.photos) && j.photos.length === state.entries.length, 'invalid-historical-photos');
-  let pixels = 0;
   for (const [i, p] of j.photos.entries()) {
     exactKeys(p, ['id', 'name', 'sha256', 'bytes', 'width', 'height', 'orientation', 'status', 'reason', 'preview']);
     demand(p.id === `photo-${String(i + 1).padStart(3, '0')}` && p.name === state.entries[i]!.name && p.bytes === state.entries[i]!.size && sha(p.sha256)
       && p.orientation === 1 && typeof p.width === 'number' && typeof p.height === 'number' && Number.isSafeInteger(p.width) && Number.isSafeInteger(p.height)
-      && p.width >= 0 && p.height >= 0 && p.width <= 8192 && p.height <= 8192 && p.width * p.height <= 16_000_000, 'invalid-historical-photo');
-    pixels += p.width * p.height; demand(pixels <= CAPS.pixels, 'historical-source-pixel-limit');
-    demand(p.status === 'admitted' ? p.width > 0 && p.height > 0 && p.reason === null && [ `proof/${p.id}.png`, `proof/${p.id}.jpg` ].includes(String(p.preview))
-      : p.status === 'held' && p.preview === null && typeof p.reason === 'string' && p.reason.length > 0 && p.reason.length <= 140, 'invalid-historical-admission');
+      && p.width >= 0 && p.height >= 0 && (p.status !== 'admitted' || (p.width <= CAPS.side && p.height <= CAPS.side && p.width * p.height <= CAPS.sourcePixels)), 'invalid-historical-photo');
+    demand(p.status === 'admitted' ? p.width > 0 && p.height > 0 && p.reason === null && ['png', 'jpg', 'webp'].some(e => p.preview === `proof/${p.id}.${e}`)
+      : p.status === 'held' && p.preview === null && typeof p.reason === 'string' && p.reason.length > 0 && p.reason.length <= 400, 'invalid-historical-admission');
   }
   const job = j as unknown as Job;
   await sourceFence(job.input, state, job.photos);
@@ -60,7 +58,9 @@ export async function readHistorical(request: DraftRequest, pass: Pass) {
     jobFiles.push(p.preview);
     for (const files of [previous.files, rendered.files]) demand(files.some(d => d.file === p.preview && d.sha256 === p.sha256 && d.bytes === p.bytes), 'historical-preview-mismatch');
   }
-  fileSet(previous.files, jobFiles);
+  // Jobs written before per-photo verdicts have no report.json.
+  const own = (files: { file: string }[]) => files.filter(d => d.file !== 'report.json');
+  fileSet(own(previous.files), jobFiles);
   const renderFiles = [...jobFiles];
   demand(Array.isArray(r.rows) && r.rows.length === job.photos.length * ts.length, 'historical-render-row-count');
   for (const [i, v] of r.rows.entries()) {
@@ -79,7 +79,7 @@ export async function readHistorical(request: DraftRequest, pass: Pass) {
     } else demand(v.reason === ('reason' in g ? g.reason : null) && v.crop === null && v.centered === null && v.file === null && v.sha256 === null
       && v.pixels === null && v.bytes === 0 && v.oracleMaxError === null, 'invalid-historical-held-row');
   }
-  fileSet(rendered.files, renderFiles);
+  fileSet(own(rendered.files), renderFiles);
   await pass.check();
   pass.metrics.historicalValidationCount++;
   pass.metrics.historicalValidationSeconds += (performance.now() - started) / 1000;

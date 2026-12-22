@@ -18,12 +18,12 @@ export interface CanvasDraft {
   readonly mark?: unknown;
 }
 
-/** Puts back a box Undo closed; false when it no longer fits the document. */
+/** Puts back the point or box Undo took; false when it no longer fits. */
 export type RestoreCanvasDraft = () => boolean;
 
 interface CanvasDraftPort {
   readonly read: () => CanvasDraft | null;
-  /** Returns how to bring the draft back when this step discarded a whole box. */
+  /** Returns the way to put the step back, where there is one. */
   readonly stepBack: () => RestoreCanvasDraft | void;
 }
 
@@ -50,7 +50,7 @@ const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   'transform-selection': { port: null, draft: null, steps: [] },
 };
 let dragPort = null as CanvasDragPort | null;
-/** Boxes Undo closed, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
+/** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
 let undone: { readonly label: string; readonly time: number; readonly restore: RestoreCanvasDraft }[] = [];
 let restoring = false;
 let undoLabel = null as string | null;
@@ -69,7 +69,7 @@ const newestDraft = (): OwnedDraft | null => {
   return newest;
 };
 
-/** The closed box Redo brings back, when it was undone after the document edit Redo would replay. */
+/** The point or box Redo brings back, when it was undone after the document edit Redo would replay. */
 const newestUndone = () => {
   const edit = useEditorStore.getState().history.redoStack.at(-1);
   const box = undone.at(-1);
@@ -168,16 +168,25 @@ export function undoCanvasDraft(): boolean {
   }
   readDrafts();
   const own = newestDraft();
-  if (!own?.port || !own.draft) return false;
-  const { label } = own.draft;
-  const restore = own.port.stepBack();
-  timeDraft(own, own.port.read());
-  if (restore) undone.push({ label, time: ++clock, restore });
-  refreshLabels();
+  if (!own?.port) return false;
+  takeBack(own, own.port.stepBack);
   return true;
 }
 
-/** Brings back the box the last Undo closed; false leaves Redo to History. */
+function takeBack(own: OwnedDraft, step: CanvasDraftPort['stepBack']): void {
+  const label = own.draft?.label ?? '';
+  const restore = step();
+  if (own.port) timeDraft(own, own.port.read());
+  if (restore) undone.push({ label, time: ++clock, restore });
+  refreshLabels();
+}
+
+/** Backspace in a draft of the tools: takes the step back whatever is newer, and Redo can return it. */
+export function takeBackCanvasDraft(step: CanvasDraftPort['stepBack']): void {
+  takeBack(owned.tools, step);
+}
+
+/** Brings back the point or box the last Undo took; false leaves Redo to History. */
 export function redoCanvasDraft(): boolean {
   const box = newestUndone();
   if (!box) return false;
@@ -196,7 +205,7 @@ export function redoCanvasDraft(): boolean {
 /** Names what the next Undo takes back from the canvas, or `null` when it is a document edit. */
 export const canvasDraftUndoLabel = (): string | null => undoLabel;
 
-/** Names the box the next Redo brings back, or `null` when it is a document edit. */
+/** Names the point or box the next Redo brings back, or `null` when it is a document edit. */
 export const canvasDraftRedoLabel = (): string | null => redoLabel;
 
 export function subscribeCanvasDraftUndo(listener: () => void): () => void {

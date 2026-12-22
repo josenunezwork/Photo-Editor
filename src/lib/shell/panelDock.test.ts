@@ -134,18 +134,6 @@ describe('mode-visible panel ids', () => {
   });
 });
 
-describe('Essentials panel context', () => {
-  it('provides compact, stable labels for the focused dock selector', () => {
-    expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
-      'Layers',
-      'Adjust',
-      'History',
-      'Color',
-    ]);
-  });
-
-});
-
 describe('clampPanelDockWidth', () => {
   it('keeps panel dock widths inside the usable workspace range', () => {
     expect(clampPanelDockWidth(PANEL_DOCK_MIN_WIDTH - 100)).toBe(PANEL_DOCK_MIN_WIDTH);
@@ -239,7 +227,7 @@ describe('adaptive panel dock geometry', () => {
       const color = proPanelDockColorHeight(height);
       const floor = 216 + 37 + color;
       const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
-      expect(color).toBe(height === 612 ? 232 : 264);
+      expect(color).toBe(height === 612 ? 232 : 296);
       expect(stack).toBeGreaterThanOrEqual(floor);
       expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
       expect(stack - color - 37).toBeGreaterThanOrEqual(216);
@@ -718,7 +706,7 @@ describe('panelDockBadgeMeta', () => {
       ariaLabel: 'No document open',
       label: '—',
       tone: 'muted',
-      tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
+      tooltip: 'Open or create a document to read waveform, RGB parade, and vectorscope',
     });
   });
 

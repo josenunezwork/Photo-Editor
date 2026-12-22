@@ -10,7 +10,7 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
-import { PRIMARY } from './projectMethodsStyles';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 
@@ -51,10 +51,10 @@ const row = (ordinal: number, state: 'kept' | 'undone') => ({ jobId: 'job', ordi
   methodKeep: state === 'kept' ? { state, operationId: `keep-${ordinal}` } : { state, operationId: `keep-${ordinal}` } });
 const putBack = (ordinal: number) => { items.value[ordinal] = row(ordinal, 'undone'); return 'undone'; };
 
-function renderReview() {
+function renderReview(onExportKept?: () => void) {
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onExportKept={onExportKept} project={project} />);
   return within(footer);
 }
 const card = (title: string) => within(screen.getByRole('heading', { name: title }).closest('li')!);
@@ -110,6 +110,15 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect((await footer.findByRole('button', { name: COPY.keepAgain(2) })).className).toBe(PRIMARY);
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('keeps Export Kept as the forward action after one Undo, with Keep Again beside it', async () => {
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
+  const footer = renderReview(vi.fn());
+  await screen.findByRole('heading', { name: 'Photo a' });
+  await userEvent.setup().click(await card('Photo a').findByRole('button', { name: COPY.undo }));
+  expect((await footer.findByRole('button', { name: COPY.keepAgain(1) })).className).toBe(BUTTON);
+  expect(footer.getByRole('button', { name: COPY.exportKept }).className).toBe(PRIMARY);
 });
 
 it('keeps the undone drafts again together only after a separate click', async () => {

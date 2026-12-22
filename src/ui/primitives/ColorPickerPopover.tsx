@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 
 import { clsx } from 'clsx';
 
-import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
+import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import type { ColorValueFormat } from '@/lib/color/hsl';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
 import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
@@ -88,6 +88,7 @@ const FORMAT_ITEMS: ReadonlyArray<{ label: string; value: ColorValueFormat }> = 
   { label: 'Hex', value: 'hex' },
   { label: 'RGB', value: 'rgb' },
   { label: 'HSL', value: 'hsl' },
+  { label: 'Lab', value: 'lab' },
 ];
 
 export const colorPickerCopy = {
@@ -99,7 +100,7 @@ export const colorPickerCopy = {
   alphaValue: (a: number) => `${Math.round(a * 100)}%`,
   format: 'Color format',
   hex: 'Hex',
-  hexInvalid: 'Type a hex color such as #3366cc.',
+  hexInvalid: 'Type a color such as #3366cc, rgb(51 102 153) or tomato.',
   brandKits: 'Brand kits',
   palette: 'Palette',
   recent: 'Recent',
@@ -180,7 +181,7 @@ interface ColorPickerPanelProps {
 
 /**
  * The app's own colour picker (dialog-language.md "Controls" → Colour): a saturation/brightness square, a hue strip,
- * an optional opacity strip, the value as hex, RGB or HSL, and the recent, saved
+ * an optional opacity strip, the value as hex, RGB, HSL or Lab, and the recent, saved
  * and brand kit colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
@@ -261,10 +262,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
 
   /** Applies a hex or CSS colour from outside the sliders (paste, eyedropper). A colour without alpha keeps the current opacity. */
   const applyHex = (text: string): boolean => {
-    const norm = parseCssColorInput(text, { alpha }) ?? parseCssColorInput(text);
+    const norm = parseColorText(text, { alpha }) ?? parseColorText(text);
     if (!norm) return false;
     const next = hexToHsva(norm);
-    const hasAlpha = alpha && norm.length === 9 && (parseCssColorInput(text, { alpha: false }) === null || /rgba\s*\(|\//i.test(text));
+    const hasAlpha = alpha && norm.length === 9 && (parseColorText(text, { alpha: false }) === null || /\w+a\s*\(|\//i.test(text));
     const withAlpha = alpha ? { ...next, a: hasAlpha ? next.a : hsva.a } : { ...next, a: 1 };
     commit(withAlpha.s === 0 ? { ...withAlpha, h: hsva.h } : withAlpha);
     revertHexDraft();
@@ -300,8 +301,8 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
   const goBackLabel = changed ? colorPickerCopy.goBack(startedWith) : colorPickerCopy.goBackSame;
   const halfStyle = (hex: string) => ({ backgroundColor: hex.slice(0, 7), opacity: alpha ? parseInt(hex.slice(7, 9), 16) / 255 : 1 });
   // A half-typed hex or rgb() is not an error: only an impossible character, or Enter on an unfinished one, is.
-  const draftValid = hexDraft === null || parseCssColorInput(hexDraft, { alpha }) !== null
-    || (!hexTried && isPartialCssColorDraft(hexDraft, alpha));
+  const draftValid = hexDraft === null || parseColorText(hexDraft, { alpha }) !== null
+    || (!hexTried && isPartialColorText(hexDraft, alpha));
   const revertHexDraft = () => {
     setHexDraft(null);
     setHexTried(false);
@@ -309,7 +310,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
   /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
   const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
-    const norm = parseCssColorInput(hexDraft, { alpha });
+    const norm = parseColorText(hexDraft, { alpha });
     if (norm) {
       const next = hexToHsva(norm);
       // A typed grey keeps the hue the user had, so the square does not jump to red.

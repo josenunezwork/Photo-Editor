@@ -41,7 +41,7 @@ It is row 1; the first retained command is row 2.
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
 | Pro | Right dock, in the upper group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History** (checkable toggle) |
-| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ History**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
+| Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ History**; a tick marks the tab that is showing |
 
 To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In Search Commands (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
@@ -505,10 +505,16 @@ and annotation add/move/edit/delete. Set-aware actions on a multi-layer selectio
 command for the whole action, and undo restores the exact prior set.
 
 **Does not touch history:** viewport changes (zoom, pan, fit), theme and workspace changes,
-Essentials/Pro switching, showing or hiding panels and annotations, effect **Solo** and effect
+Essentials/Pro switching, showing or hiding panels and annotations, folding or opening layer groups, effect **Solo** and effect
 **Compare** viewing modes, look-preset previews before you apply them, the pixel provenance
 inspector, and the history scrubber preview itself. Switching workspace never changes pixels or
 clears history.
+
+### While a path or lasso is unfinished
+
+Until you finish it, a Pen path, a Polygon Lasso or a Magnetic Lasso takes **Undo** and **Redo**: each press removes or
+puts back its last point, and **Edit ▸ Undo** names it (*Undo Pen anchor*, *Undo Lasso point*). The document and this
+panel do not change. When no points are left, the next Undo is the document's again.
 
 ### Ask and history
 

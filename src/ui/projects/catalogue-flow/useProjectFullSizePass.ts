@@ -12,7 +12,7 @@ export interface ProjectFullSizePass {
   readonly total: number;
   /** Ready drafts that passed at full size. */
   readonly passedOrdinals: ReadonlySet<number>;
-  /** Photos of ready drafts not yet measured; their tiles read as still working. */
+  /** Photos of ready drafts not yet measured; their tiles read as measuring. */
   readonly pendingPhotoIds: ReadonlySet<string>;
   /**
    * Photos of ready drafts the ended pass could not measure (see `FullSizePassState.unmeasured`). Not ready and not
@@ -128,7 +128,7 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
 
   return useMemo(() => {
     const passedOrdinals = new Set(readyOrdinals.filter(ordinal => state?.passed.has(ordinal)));
-    // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as working.
+    // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as measuring.
     const unmeasured = new Set(state && !state.working ? readyOrdinals.filter(ordinal => state.unmeasured.has(ordinal) && !passedOrdinals.has(ordinal)) : []);
     // Moved to "need you" by the pass, still listed ready until the jobs refresh lands: neither working nor keepable.
     const failed = state?.failedOrdinals ?? NO_ORDINALS;

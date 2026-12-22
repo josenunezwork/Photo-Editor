@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useEffect } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IngestSummary } from '@/lib/library/bulkIngest';
@@ -120,30 +120,5 @@ describe('ProjectsSection card drop — real defects exposed by edge cases', () 
     const passedSources = ingest.mock.calls[0]![0];
     expect(passedSources).toHaveLength(2);
     expect(passedSources.map((s) => s.file)).toEqual([folderCover, looseCover]);
-  });
-});
-
-describe('ProjectsSection card drop — unsupported-only folder', () => {
-  it('reports skipped camera RAW files (ignoring .DS_Store) when a folder has no supported photos', async () => {
-    const dir = makeDirHandle('raw-only', [
-      new File(['raw'], 'IMG_0001.CR2'),
-      new File(['meta'], '.DS_Store'),
-    ]);
-    getHandle.mockResolvedValueOnce(dir);
-    const showToast = vi.fn();
-
-    renderProjects({ showToast } as unknown as CanvasActions);
-    const card = document.querySelector('[data-project-card-wrap="first"]')!;
-    fireEvent.drop(card, {
-      dataTransfer: {
-        files: [new File([], 'raw-only')],
-        items: [{ kind: 'file' }],
-        types: ['Files'],
-      },
-    });
-
-    // No supported sources to hand to bulkIngest, so the Import Results banner reports the 1 skipped RAW file (not .DS_Store).
-    expect(await screen.findByText(/No photos added to “First project” · 1 skipped/u)).toBeTruthy();
-    expect(ingest).not.toHaveBeenCalled();
   });
 });

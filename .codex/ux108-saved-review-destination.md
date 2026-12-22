@@ -45,7 +45,7 @@ choices. Do not retain vanished outcomes as newly confirmed records.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts
+npm test -- SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts
 npm run verify:quick
 npm run gate
 ```

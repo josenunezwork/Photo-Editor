@@ -193,7 +193,7 @@ describe('public/_headers hardening', () => {
   it('caches non-hashed public assets with bounded revalidation', () => {
     for (const asset of [
       '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',
-      '/og-image.jpg', '/og-image.svg', '/manifest.webmanifest',
+      '/og-image.jpg', '/og-image.svg', '/manifest.webmanifest', '/theme.js',
     ]) {
       const block = new RegExp(
         `^${asset.replace(/[.]/g, '\\.')}\\s*\\n\\s+Cache-Control:\\s*public, max-age=86400, must-revalidate`,

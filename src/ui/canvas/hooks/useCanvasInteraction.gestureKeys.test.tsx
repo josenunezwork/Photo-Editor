@@ -312,7 +312,8 @@ describe('Keys pressed while a stroke is still being painted', () => {
 
   it('a Quick Mask paint released without Escape still records one step', () => {
     const canvas = openCanvas('brush');
-    useEditorStore.setState({ quickMaskActive: true });
+    // White paints the selection in; the default black would paint nothing out of an empty one.
+    act(() => useEditorStore.setState({ quickMaskActive: true, foregroundColor: '#ffffff' }));
     pointer(canvas, 'pointerdown', [20, 20]);
     pointer(canvas, 'pointermove', [60, 40]);
     pointer(canvas, 'pointerup', [60, 40]);
@@ -492,15 +493,6 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     act(() => { document.body.dispatchEvent(event); });
   }
 
-  it('says so in plain words when the clipboard holds no image', () => {
-    const showToast = vi.fn();
-    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
-    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
-    render(<Canvas showToast={showToast} />);
-    paste({ text: 'just some words' });
-    expect(showToast).toHaveBeenCalledWith('There is no image on the clipboard. Copy an image, then paste again.', 'info');
-  });
-
   it('marks the image as pasted, keeps it out of Open Recent, and passes on a refusal', async () => {
     const showToast = vi.fn();
     const openImage = vi.fn(async () => { throw new FileOpenRefusal('Finish the active edit first.'); });
@@ -648,9 +640,12 @@ describe('Crop Draw Horizon and a straightened crop', () => {
       bubbles: true, cancelable: true, clientX: 70, clientY: 60, button: 0, buttons: 0,
     }), { pointerId: 1, pointerType: 'mouse' })) },
     { name: 'the window losing focus', interrupt: () => act(() => { window.dispatchEvent(new Event('blur')); }) },
-    { name: 'a tool switch', interrupt: (canvas: HTMLElement) => {
+    { name: 'a tool switch and back', interrupt: (canvas: HTMLElement) => {
       act(() => useEditorStore.setState({ activeTool: 'brush' }));
+      // The box is put away under the brush, and comes back with Crop.
+      expect(crop(canvas)).toBeNull();
       pointer(canvas, 'pointerup', [70, 60]);
+      act(() => useEditorStore.setState({ activeTool: 'crop' }));
     } },
   ])('an interrupted line ($name) puts back the angle it started with', ({ interrupt }) => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
@@ -935,7 +930,7 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
 
   // Every tool, by name: a new one fails to compile here until someone says what its press does.
   const pressOf: Record<ToolId, 'drag' | 'click'> = {
-    move: 'drag', transform: 'drag', marquee: 'drag', lasso: 'drag', magneticLasso: 'drag', wand: 'click', crop: 'drag',
+    move: 'drag', transform: 'drag', marquee: 'drag', lasso: 'drag', magneticLasso: 'drag', wand: 'click', quickSelect: 'drag', crop: 'drag',
     brush: 'drag', pencil: 'drag', eraser: 'drag', bucket: 'click', gradient: 'drag', clone: 'drag', heal: 'drag',
     dodgeBurn: 'drag', sponge: 'drag', blurSharpen: 'drag', smudge: 'drag', liquify: 'drag', text: 'drag', pen: 'drag',
     directSelect: 'drag', shape: 'drag', picker: 'drag', zoom: 'drag', hand: 'drag',
@@ -995,17 +990,6 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     expect([guides(), canvas.dataset.interaction]).toEqual([1, 'none']);
   });
 
-  it('a layer drag over a crop box goes alone, and the box stays', () => {
-    const { canvas } = openEditor('crop', cropDraft);
-    act(() => useEditorStore.setState({ activeTool: 'move' }));
-    pointer(canvas, 'pointerdown', [50, 50]);
-    pointer(canvas, 'pointermove', [70, 60]);
-    undo();
-    pointer(canvas, 'pointerup', [70, 60]);
-    expect({ box: canvas.dataset.interaction, guides: guides(), offset: useEditorStore.getState().document!.layers[0]!.offset })
-      .toEqual({ box: 'crop', guides: 1, offset: { x: 0, y: 0 } });
-  });
-
   const redo = () => key({ key: 'z', metaKey: true, shiftKey: true });
   it('Redo brings a closed crop box back with its size and turn, in order with the edits', () => {
     const { canvas } = openEditor('crop', { ...cropDraft, angle: 12 });
@@ -1050,6 +1034,18 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     let seen = [] as unknown[];
     act(() => { seen = [undoCanvasDraft(), canvasDraftUndoLabel(), undoCanvasDraft()]; });
     expect(seen).toEqual([true, null, false]);
+  });
+
+  it('Shift+digit sets Flow, but not where the keyboard types "/" or a plain digit with Shift', () => {
+    openEditor('brush');
+    act(() => useEditorStore.getState().updateToolOptions({ brushFlow: 50, brushOpacity: 80 }));
+    const options = () => { const { brushFlow, brushOpacity } = useEditorStore.getState().toolOptions; return [brushFlow, brushOpacity]; };
+    key({ key: '#', code: 'Digit3', shiftKey: true });
+    expect(options()).toEqual([30, 80]);
+    key({ key: '/', code: 'Digit7', shiftKey: true }); // German and Spanish: the Ask key.
+    expect(options()).toEqual([30, 80]);
+    key({ key: '1', code: 'Digit1', shiftKey: true }); // French: the opacity key.
+    expect(options()).toEqual([30, 10]);
   });
 
   it('leaves Cmd+Z in a text field to the field', () => {

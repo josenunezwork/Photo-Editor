@@ -4,6 +4,8 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { canvasDraftUndoLabel } from '@/lib/shell/canvasDraftUndo';
+import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
@@ -69,9 +71,16 @@ function Canvas({ compositor = null }: { readonly compositor?: Compositor | null
   );
 }
 
+const dialogs = {
+  toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(),
+  openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+};
+// The editor keymap owns Undo and Redo; the canvas owns its drafts.
+function Keymap() { useGlobalKeymap(null, dialogs); return null; }
+
 function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso', compositor: Compositor | null = null) {
   useEditorStore.getState().setActiveTool(tool);
-  render(<TooltipProvider><Toolbar /><Canvas compositor={compositor} /></TooltipProvider>);
+  render(<TooltipProvider><Toolbar /><Keymap /><Canvas compositor={compositor} /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
   const toolButton = screen.getByRole('button', { name: tool === 'lasso' ? /^Lasso tool/ : /^Magnetic Lasso tool/i });
@@ -162,6 +171,52 @@ describe('anchored lasso completion', () => {
 
     expect(document.activeElement).toBe(canvas);
     expectOneSelectionAndUndo(canvas, before, label);
+  });
+
+  it.each([
+    ['lasso', 'Polygon lasso select'],
+    ['magneticLasso', 'Magnetic lasso select'],
+  ] as const)('takes %s points back and puts them back with Undo and Redo, leaving History alone', (tool, label) => {
+    const { canvas } = openEditor(tool);
+    act(() => useEditorStore.getState().setLayerName(useEditorStore.getState().activeLayerId!, 'Renamed'));
+    const before = useEditorStore.getState();
+    const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+    corners.forEach((point) => click(canvas, point));
+
+    expect(chord()).toBe(false);
+    chord();
+    expect(canvas.dataset.vertices).toBe('2');
+    chord(true);
+    expect(canvas.dataset.vertices).toBe('3');
+    fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+    expect(canvas.dataset.vertices).toBe('2');
+    chord(true);
+    chord(true);
+    chord(true);
+    expect(canvas.dataset.vertices).toBe('4');
+    const trace = liveInteractionRef.current;
+    if (trace?.type === 'magneticLasso') expect(trace.segments).toHaveLength(3);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expectOneSelectionAndUndo(canvas, before, label);
+
+    click(canvas, corners[0]);
+    expect(chord()).toBe(false);
+    expect(canvas.dataset.vertices).toBe('0');
+    chord();
+    expect(useEditorStore.getState().document!.selection?.bounds ?? null).toBeNull();
+  });
+
+  it.each(['lasso', 'magneticLasso'] as const)('drops an unfinished %s trace when the photo changes, so Undo is the new photo\'s', (tool) => {
+    const { canvas } = openEditor(tool);
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    expect(canvas.dataset.vertices).toBe('3');
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
+    expect(canvas.dataset.vertices).toBe('0');
+    expect(canvasDraftUndoLabel()).toBeNull();
+    click(canvas, corners[0]);
+    expect(canvas.dataset.vertices).toBe('1');
   });
 
   it('uses the final double-click as one polygon vertex, even when the pointer shifts', () => {

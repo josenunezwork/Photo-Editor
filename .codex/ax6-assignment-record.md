@@ -260,7 +260,7 @@ segment**, and one small bridge module for AX9 to call on the way out.
 
 - `src/ui/hub/hubModel.ts:27-31` declares `HUB_SECTION_METAS` as exactly three entries
   (`projects` / `recents` / `start`), consumed by `ProjectHub.tsx:422`, `:595`, `:630`.
-- `src/ui/hub/hubModel.test.ts:26-33` pins both the section list **and** the label list by exact
+- `hubModel.test.ts:26-33` pins both the section list **and** the label list by exact
   array equality.
 - `nextHubSection` (`hubModel.ts:88-108`) does modular roving over that array; `initialHubSection`
   (`:40-42`) is a binary projects/start decision.
@@ -655,7 +655,7 @@ An implementer lane may create or edit **only** these. Everything else in the re
 `AgentRunWorkspace.tsx`, the three region files, `AgentRunWorkspace.regions.test.ts`,
 `src/lib/agentWorkspaceGoalDraft.ts`, `src/lib/automation/project/jobs/**`, `scripts/chunk-policy.ts`,
 `scripts/check-bundle-budget.ts`, `vite.config.ts`, `src/ui/hub/hubModel.ts`,
-`src/ui/hub/hubModel.test.ts`, `AGENTS.md`, `docs/adr/**`, and `PLAN.md` — is **out of bounds**; if
+`hubModel.test.ts`, `AGENTS.md`, `docs/adr/**`, and `PLAN.md` — is **out of bounds**; if
 you believe one must change, stop and say so in the report.
 
 - `src/lib/automation/agent/agentAssignmentRecord.ts` *(new)*

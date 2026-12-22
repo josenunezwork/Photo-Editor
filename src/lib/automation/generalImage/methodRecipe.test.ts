@@ -156,7 +156,7 @@ describe('portable recipe method reader', () => {
     const invalid = definition(); change(invalid);
     expect(parseStoredGeneralImageMethodDefinition(invalid)).toBeNull();
     await store(invalid);
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: [expect.any(String)], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
   });
 
   it('detaches helper/check data and preserves the existing recipe string-variable grammar', () => {
@@ -175,6 +175,6 @@ describe('portable recipe method reader', () => {
       const row = rows.find(item => (item as { version?: unknown }).version) as Record<string, unknown>;
       db.put({ ...row, version: { ...method, definition: { ...definition(), guidance: 'Changed under the old digest' } } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: [expect.any(String)], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
   });
 });

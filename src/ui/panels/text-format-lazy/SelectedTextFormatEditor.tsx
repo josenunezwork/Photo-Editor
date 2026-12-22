@@ -91,7 +91,7 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
         : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - unit : value + unit;
     onChange(snapScrub(next, min, max, step));
   };
-  return <div className={'flex items-center gap-2 ' + (disabled ? 'opacity-40' : '')} data-text-scrub={field}>
+  return <div className={'flex items-center gap-2 ' + (disabled ? 'opacity-dim' : '')} data-text-scrub={field}>
     <TextFormatGlyph field={field} value={value} />
     <div aria-disabled={disabled || undefined} aria-label={`${label} slider`} aria-valuemax={max} aria-valuemin={min} aria-valuenow={value}
       className="focus-ring relative h-8 min-w-0 flex-1 touch-none select-none overflow-hidden rounded bg-control-track [@media(pointer:fine)]:cursor-ew-resize aria-disabled:cursor-not-allowed"
@@ -204,7 +204,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           onChange={event => setDraft(previous => ({ ...previous, defaults: event.target.checked }))} />
       </div>
 
-      <fieldset className="space-y-2.5 disabled:opacity-40" disabled={draft.defaults}>
+      <fieldset className="space-y-2.5 disabled:opacity-dim" disabled={draft.defaults}>
         <div className="space-y-2.5 rounded-floating bg-control-fill p-2.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.font} &amp; {COPY.color}</div>
 

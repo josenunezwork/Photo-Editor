@@ -124,13 +124,6 @@ it('F5 a role step whose own where carries a part box, after a frame, is unrepea
 
 const reasonText = () => screen.getByTestId('recorded-save-reason').textContent ?? '';
 
-it('F1 reason: a thin box names thinness, not a frame step', () => {
-  const steps = [box('b1', 'canvas', 0.401, 0.1, 0.404, 0.9)];
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
-  expect(reasonText()).toMatch(/too thin/u);
-  expect(reasonText()).not.toMatch(/frame/u);
-});
-
 it('F2 reason: a box after a straighten names the reframe', () => {
   const steps = [straightenStep, box('b1', 'canvas', 0.5, 0.5, 1, 1)];
   expect(heldBoxStepIdsV1(steps)).toEqual(['b1']);

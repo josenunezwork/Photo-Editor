@@ -28,6 +28,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   new: 'new document new canvas create blank document canvas start',
   open: 'import load file browse',
   'place as layer': 'import embed insert picture photo logo watermark',
+  'brand kits': 'brand kit colors fonts logo my brand house style',
   'try sample': 'demo example layered sample showcase tour',
   'try sample: editable type': 'editable type demo text typography properties headline sample tour',
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',
@@ -293,7 +294,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'refine edge': 'hair fringe matte decontaminate cutout edge',
   // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
   // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
-  // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
+  // check ordinary searches as well as complete request phrases.
   subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
   background: 'select the background behind backdrop remove the background replace background',
   sky: 'select the sky replace the sky',
@@ -341,6 +342,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   lasso: 'freehand select draw remove object remove selected object select object first isolate unwanted object',
   'magnetic lasso': 'intelligent scissors edge snap magnetic livewire trace outline subject cut out select object',
   'magic wand': 'select similar contiguous wand auto',
+  'quick selection': 'select paint object edge grow smart auto',
   crop: 'trim cut frame crop photo reframe straighten level horizon composition',
   straighten: 'straighten horizon level tilt crooked align vertical edge crop',
   brush: 'paint draw stroke airbrush spray',
@@ -494,6 +496,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   hand: ['pan', 'pan around', 'pan canvas', 'pan image', 'pan photo', 'move canvas', 'drag canvas', 'move around'],
   lasso: ['lasso tool'],
   'magic wand': ['magic wand tool'],
+  'quick selection': ['quick selection tool', 'quick select', 'smart select'],
   pencil: ['pencil tool'],
   eraser: ['eraser tool'],
   smudge: ['smudge tool'],

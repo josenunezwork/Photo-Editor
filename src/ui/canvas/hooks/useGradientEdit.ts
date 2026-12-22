@@ -291,7 +291,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
     if (session && startContext !== null) useEditorStore.setState({ documentStartContext: startContext });
     const { toolOptions } = portsRef.current;
     commitCompletedResourceCommand(
-      GRADIENT_HISTORY_LABELS[toolOptions.gradientShape],
+      paintStrokeCopy.historyLabel(GRADIENT_HISTORY_LABELS[toolOptions.gradientShape], target.kind),
       () => portsRef.current.restoreTarget(target, finalId),
       () => portsRef.current.restoreTarget(target, backupId),
       [finalId, backupId],

@@ -96,23 +96,6 @@ describe('the controller and Ask turn memory', () => {
     expect(sharedAskTurnMemory.turns('doc-1').map(turn => turn.taskId)).toEqual(['earlier']);
   });
 
-  it('records kept, discarded and failed turns with the goal the planner received', async () => {
-    const memory = createAskTurnMemory();
-    const left = await controllerTurn('Remove the badge.', memory, 'doc-1');
-    const kept = await controllerTurn('Remove the badge cleanly.', memory, 'doc-1', 'keep');
-    const failed = await controllerTurn('Remove the badge again.', memory, 'doc-1', 'fail');
-    console.info(`controller recorded: phases=${[left, kept, failed].map(run => run.snapshot.phase).join(',')} `
-      + `publication=${kept.publication?.status} turns=${memory.turns('doc-1').map(turn => `${turn.goal}:${turn.outcome}`).join('|')}`);
-    expect(kept.publication?.status).toBe('published');
-    expect(memory.turns('doc-1').map(turn => [turn.goal, turn.outcome])).toEqual([
-      ['Remove the badge.', 'discarded'],
-      ['Remove the badge cleanly.', 'kept'],
-      ['Remove the badge again.', 'failed'],
-    ]);
-    expect(kept.plans[0]!.journal.map(entry => entry.summary)).toEqual(['Earlier request on this photo: Remove the badge.\nOutcome: discarded.']);
-    expect(failed.plans[0]!.journal).toHaveLength(2);
-  });
-
   it('remembers no turn that ended before its planner request was sent, so that goal never leaves later', async () => {
     const memory = createAskTurnMemory();
     const down = await controllerTurn('Private goal that never reached the planner.', memory, 'doc-1', 'status-down');

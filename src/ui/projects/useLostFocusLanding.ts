@@ -4,6 +4,8 @@ import { isWorkspaceBehind, lastProjectTileSpot, projectSpotLanding, projectTile
 /** The line or grid a tile sat in: a tile that leaves hands focus to the next tile there. */
 const TILE_ZONES = '[data-first-row-tiles], [data-project-doc-grid], [data-project-families-grid]';
 const TILE_TAB_STOP = '[data-project-photo-target][tabindex="0"]';
+/** The drafts bar speaks for the grid under it: once it is discarded, focus goes to the grid's photos. */
+const DRAFTS_BAR = '[data-ask-set-grid-bar]';
 /** The band is the page's landing place: it is focusable, it is named by its own line, and it is never an action. */
 const BAND = '[data-catalogue-band]';
 /** Always there, so the last resort once the wait for the band is over. */
@@ -43,6 +45,7 @@ export function useLostFocusLanding(pane: RefObject<HTMLElement>): void {
     /** The last element on this page to take focus (a dialog opened from it does not replace it), and its tile zone. */
     let pageLast: HTMLElement | null = null;
     let zone: Element | null = null;
+    let fromDraftsBar = false;
     let lostAt: number | null = null;
 
     const onFocusIn = (event: FocusEvent) => {
@@ -57,6 +60,7 @@ export function useLostFocusLanding(pane: RefObject<HTMLElement>): void {
       pageLast = target;
       if (target.closest(TILE_DETAILS)) return;
       zone = target.closest(TILE_ZONES);
+      fromDraftsBar = target.closest(DRAFTS_BAR) !== null;
       rememberProjectTileSpot(root, target);
     };
     /** A right-click opens a photo's menu without always focusing the photo. */
@@ -75,7 +79,8 @@ export function useLostFocusLanding(pane: RefObject<HTMLElement>): void {
         || (spot !== null && focused(projectSpotLanding(root, spot)))
         || (zone?.isConnected === true && focused(zone.querySelector<HTMLElement>(TILE_TAB_STOP)))
         || (spot !== null && focused(projectTileTarget(root, spot.id)))
-        || focused(root.querySelector<HTMLElement>(BAND));
+        || focused(root.querySelector<HTMLElement>(BAND))
+        || (fromDraftsBar && focused(root.querySelector<HTMLElement>(`[data-project-doc-grid] ${TILE_TAB_STOP}`)));
     };
     /** Focus sits on `<body>` because its last holder on this page left, not because the background was clicked. */
     const lost = () => {

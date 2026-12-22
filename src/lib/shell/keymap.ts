@@ -22,7 +22,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -41,7 +41,7 @@ import {
 // chord's accessible spelling in `shortcutAria.ts` and the focus and scope rules in
 // `shortcutBoundaries.ts`; their public names are re-exported here. The shortcuts sheet
 // (`shortcutHelp.ts`) is not: it loads only when opened, and an edge from here makes it start-up code.
-// Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
+// Readers that parse this file as text: none.
 export {
   SHORTCUTS,
   TOOL_SHORTCUTS,
@@ -1077,7 +1077,7 @@ export function brushKeyAdjustment(
  */
 export function brushKeyPatch(
   activeTool: ToolId,
-  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize'>,
+  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>,
   adjustment: BrushKeyAdjustment,
 ): Partial<ToolOptionsState> | null {
   // The ring is the registry's `brush-cursor` family; a tool without one has no brush to resize.
@@ -1088,9 +1088,10 @@ export function brushKeyPatch(
   if (adjustment.kind === 'hardness') {
     return brushHasHardness(activeTool, options) ? brushHardnessKeyPatch(activeTool, options, direction) : null;
   }
-  if (activeTool === 'liquify') {
-    const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));
-    return { liquifySize: Math.min(LIQUIFY_SIZE_MAX, Math.max(LIQUIFY_SIZE_MIN, next)) };
+  const own = ownBrushSize(activeTool);
+  if (own) {
+    const next = Math.round(options[own.option] + direction * brushSizeStep(options[own.option]));
+    return { [own.option]: Math.min(own.max, Math.max(own.min, next)) };
   }
   const size = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   return { brushSize: clampBrushSize(size + direction * brushSizeStep(size), activeTool, options.healAutomatic === true) };

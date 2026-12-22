@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, AGENTIC_TRIGGER_PATHS, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -92,8 +92,6 @@ describe('gate scope', () => {
     'scripts/gate/typecheck.test.ts',
     'scripts/gate/testFast.test.ts',
     'scripts/refresh-pins.test.ts',
-    'src/test/sourceText.test.ts',
-    'src/test/typedArrayEquality.test.ts',
     'src/test/perspectiveRoomFixture.ts',
     'src/test/markedSpotHealFixture.ts',
     'src/test/scenePickOverflowFixture.ts',
@@ -166,8 +164,6 @@ describe('test inventory', () => {
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
     expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
     expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
-    expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
-    expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
     for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
@@ -267,8 +263,8 @@ const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platf
   && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
 /** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
 const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
-const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
-const CHANGED_FILE = 'src/engine/blendModes.test.ts';
+const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendReference.test.ts'];
+const CHANGED_FILE = 'src/engine/blendReference.test.ts';
 /** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
  * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
  * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
@@ -300,7 +296,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
   if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/importedFiles.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
     const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
@@ -494,7 +490,8 @@ describe('the actual parallel config preserves the selected file union', () => {
 
   it.each(LISTED_GROUPS.map(value => ({ value })))('for %j', async ({ value }) => {
     const expected = tree()
-      .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
+      // The heavy tier runs only through `npm run test:heavy`.
+      .filter(file => /\.test\.tsx?$/.test(file) && !/\.heavy\.test\./.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
     const discover = () => parallelListing(`group ${JSON.stringify(value)}`);
     // Unsupported platforms retain the runner's refusal instead of widening its admission.
     if (!qualification.candidatePlatforms.includes(process.platform)
@@ -614,9 +611,9 @@ describe('related unit planning', () => {
     expect(() => selectUnitFiles([], all.slice(1))).toThrow('Missing required unit guard');
   });
   it('adds contract-linked scanners matching changed files, including .test.tsx edits', () => {
-    const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
+    const extraScanner = 'src/test/devPhotos.test.ts';
     const allWithContract = [...all, extraScanner];
-    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/dialogParts.test.tsx'])).toContain(extraScanner);
+    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/ExportDialog.test.tsx'])).toContain(extraScanner);
     expect(selectUnitFiles([], allWithContract, ['docs/README.md'])).not.toContain(extraScanner);
   });
   it('falls back for full, infrastructure, unknown and broad changes but keeps bounded source edits related', () => {
@@ -912,7 +909,8 @@ it('defers documentation completeness while retaining truth checks in the landin
 describe('hosted gate scope', () => {
   it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts',
-    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+    '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml'])(
     'runs hosted readiness for changes to %s', path => {
       expect(needsHostedCheck([path])).toBe(true);
     },
@@ -1390,6 +1388,82 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
+});
+
+describe('the production build and the checks that read it', () => {
+  it('are needed by anything the build or those checks take in', () => {
+    for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
+      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
+      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/gate/build.mjs']) {
+      expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
+    }
+    expect(artifactReason({ full: true }, [])).toBe('full');
+    expect(artifactReason({}, null)).toBe('changed files unknown');
+  });
+
+  it('are not needed by documents, script tests, pins or scripts nothing in the build imports', () => {
+    expect(artifactReason({}, ['docs/example.md', 'README.md', 'scripts/gate.test.ts', 'tests/e2e/example.spec.ts', 'scripts/check-docs.ts', 'scripts/featureProjects/workingSet/editor-source.json'])).toBeNull();
+    expect(artifactReason({}, [])).toBeNull();
+  });
+
+  it('leave the plan together, and only for a scoped gate', () => {
+    expect(staticSteps({ full: false, artifact: false }).map(step => step.name)).toEqual(staticSteps({ full: false }).map(step => step.name).filter(name => name !== 'build'));
+    expect(staticSteps({ full: true, artifact: false }).map(step => step.name)).toContain('build');
+    const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(quiet.stdout).toContain('SKIP build, bundle-budget, chunk-evaluation: no changed file');
+    const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
+    expect(touched.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: changed: src/App.tsx');
+    // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
+    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
+    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
+    expect(agentic.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: the agentic steps follow it');
+  });
+
+  it('a gate run without them stays green, and says so', () => {
+    const run = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(run.stdout, run.stderr).toContain('GATE_RESULT=GREEN');
+    expect(run.stdout).not.toMatch(/=== (?:build|bundle-budget|chunk-evaluation)\b/);
+  }, 120_000);
+});
+
+describe('the agentic chunk step', () => {
+  const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
+
+  it('is selected by an Ask, image-engine or chunk-policy change and by --full, and by nothing else', () => {
+    for (const file of [askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
+      'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
+      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts']) {
+      expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
+    }
+    expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
+    expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
+    for (const file of ['src/App.tsx', 'src/ui/panels/ColorPanel.tsx', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] });
+    }
+    expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
+    // A moved folder would leave its trigger matching nothing, and the step would never run again.
+    for (const path of AGENTIC_TRIGGER_PATHS) expect(existsSync(resolve(path)) || existsSync(resolve(`${path}.ts`)), path).toBe(true);
+  });
+
+  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle in it', () => {
+    const { steps } = agenticSteps({}, [askSource]);
+    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']]]);
+    expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
+    for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });
+  });
+
+  it('turns the landing red when the agentic chunks form a cycle, and leaves other landings alone', () => {
+    const cyclic = 'case "$*" in *--whole-manifest*) echo "Static import cycles across the manifest (1):"; exit 1;; esac; echo ok';
+    const green = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: askSource });
+    expect(green.status, green.stdout).toBe(0);
+    for (const name of ['agentic:build', 'agentic:chunk-cycles']) expect(green.stdout).toContain(`=== ${name} exit=0`);
+    const red = gateCli([], 'exit 0', cyclic, undefined, { changedPath: askSource });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:agentic:chunk-cycles');
+    const other = gateCli([], 'exit 0', cyclic, undefined, { changedPath: 'docs/example.md' });
+    expect(other.status, other.stdout).toBe(0);
+    expect(other.stdout).not.toContain('=== agentic:');
   }, 120_000);
 });
 

@@ -40,6 +40,17 @@ function Setup() {
 }
 
 describe('GeneralImageMethods', () => {
+  it('leaves out a look with a version that cannot be read, and says so once', async () => {
+    const other = { ...version, methodId: 'method-2', contentDigest: 'f'.repeat(64), definition: { ...version.definition, name: 'Bright whites' } };
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version, other], evidence: [], fence, unreadableMethodIds: [version.methodId] });
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]}
+      assignmentProjectId={null} assignmentFence={null} selected={[]} onSelectedChange={vi.fn()} controller={controller as never} methods={[]} started={false} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    expect(await screen.findAllByText(COPY.someUnreadable)).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: COPY.select('Bright whites') })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: COPY.select(version.definition.name) })).toBeNull();
+  });
+
   it('explains automatic exclusions while preserving explicit manual selection', async () => {
     store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [serviceVersion], evidence: [], fence });
     const onSelectedChange = vi.fn();

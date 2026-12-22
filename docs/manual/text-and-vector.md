@@ -282,8 +282,10 @@ Three of those rows are labeled for their role rather than their family: the Geo
 JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
 they do in the Text tool's four-entry font list.
 
-Two more groups appear conditionally:
+Three more groups appear conditionally:
 
+- **Brand kits** — first in the list when a [brand kit](project-hub.md#brand-kits) on this device has fonts.
+  Each row says the kit and whether it is the heading or body font, and is not repeated further down.
 - **Current document** — shown when the selected layer's font stack is not one of the
   entries above (for example a font that arrived from a PSD import). Its row detail reads
   *Stored with this document*.
@@ -556,7 +558,13 @@ Keys while a path is in progress:
 | --- | --- |
 | **Enter** | commits the path as it stands |
 | **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
+| **Cmd+Z** / **Ctrl+Z** | the same: removes the last anchor |
+| **Shift+Cmd+Z** / **Ctrl+Shift+Z** / **Ctrl+Y** | puts back the anchor just removed, until you place or reshape another |
 | **Esc** | abandons the whole path |
+
+While a path is unfinished, **Edit ▸ Undo** and **Redo** read *Undo Pen anchor* and *Redo Pen anchor* and do
+the same as the keys. An edit you made after the last anchor goes first, and the path stays. Once the last
+anchor is gone the path is over, and the next Undo is the document's.
 
 The tool hint reads: *Click for corners, drag for curves, Shift for 45°; Enter commits,
 Backspace undoes one, Esc cancels.*
@@ -803,7 +811,8 @@ annotation; if you want words in the picture, use a text layer.
 | Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
 | Cancel inline canvas text edit | **Esc** |
 | Commit pen path | **Enter** |
-| Remove last pen anchor | **Backspace** / **Delete** |
+| Remove last pen anchor | **Backspace** / **Delete**, or **Cmd+Z** / **Ctrl+Z** |
+| Put a removed pen anchor back | **Shift+Cmd+Z** / **Ctrl+Shift+Z** |
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
 | Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |

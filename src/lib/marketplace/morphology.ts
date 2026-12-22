@@ -19,7 +19,7 @@ export { labelComponents, type LabelledMask, type MaskComponent } from '@/lib/pi
  * The column input is only 0 or "no site", so the column pass is two linear sweeps (down, then up) for the nearest
  * site in the column; only the row pass needs the envelope. A column with no site carries `INF` into the row pass,
  * where every such parabola stays off the envelope inside the row once any finite value exists, so the output is
- * the same as running the envelope on both passes (morphology.exact.test.ts proves it per element).
+ * the same as running the envelope on both passes.
  */
 export function squaredDistanceTransform(sites: Uint8Array, width: number, height: number): Float64Array {
   const INF = 1e20;
@@ -267,13 +267,12 @@ export function nearestSiteIndex(sites: Uint8Array, width: number, height: numbe
   const nearest = new Int32Array(sites.length).fill(-1);
   // One Int32 queue holds every level in turn: a pixel is pushed only when it is claimed, so `sites.length` slots
   // always suffice, and level `step` is queue[from, to). Popping in queue order and pushing neighbours in the same
-  // dy/dx order as the level-by-level arrays it replaced gives every pixel the same index (morphology.checkerFast.test.ts
-  // compares it element-wise with that version).
+  // dy/dx order as the level-by-level arrays it replaced gives every pixel the same index.
   const queue = new Int32Array(sites.length);
   let tail = 0;
   // Only a site with a non-site 8-neighbour in the frame can claim anything: every neighbour of any other site is a
   // site, already claimed. Leaving those out of the first frontier skips no-op visits and keeps scan order, so every
-  // pixel gets the same index (morphology.exact.test.ts compares it element-wise with the all-sites seed).
+  // pixel gets the same index as the all-sites seed.
   for (let i = 0; i < sites.length; i += 1) if (sites[i]) nearest[i] = i;
   for (let y = 0; y < height; y += 1) {
     const top = y > 0 ? -width : 0, bottom = y < height - 1 ? width : 0;

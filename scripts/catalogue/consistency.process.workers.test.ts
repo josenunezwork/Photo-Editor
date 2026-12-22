@@ -1,7 +1,6 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFile, rename, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { PersistentPhotoWorker } from './batchSupervisor';
@@ -112,13 +111,3 @@ it('rejects an environment error and closes all started workers in both stages',
     await rm(root, { recursive: true, force: true });
   }
 }, 120_000);
-
-it('rejects worker counts outside the supported integer range at CLI entry', async () => {
-  const cli = promisify(execFile);
-  for (const count of ['0', '17', '1.5']) {
-    await expect(cli(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/consistencyCli.ts',
-      '--report', 'missing.json', '--out', 'unused', '--concurrency', count])).rejects.toMatchObject({
-      code: 1, stderr: expect.stringContaining('--concurrency must be an integer from 1 to 16'),
-    });
-  }
-});

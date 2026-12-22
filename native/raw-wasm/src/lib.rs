@@ -1,20 +1,25 @@
 //! Camera RAW to upright sRGB RGBA8, exported as plain `extern "C"` functions so the build needs only cargo and the
 //! wasm32-unknown-unknown target (no wasm-bindgen).
 //!
-//! rawloader (LGPL-2.1, see NOTICE) parses the container and unpacks the sensor data. The develop step below is
-//! this crate's own: black/white levels, camera white balance as shot (DNG `AsShotNeutral`), bilinear (default) or
-//! clean-room Ratio-Corrected Demosaicing (RCD, via `decode_raw_with_demosaic`), the camera-to-sRGB matrix derived
-//! from the file's XYZ-to-camera matrix (rows normalised so white stays white, as dcraw does), the sRGB transfer
-//! curve, 8-bit output and the file's orientation.
+//! `dng.rs` reads DNG containers; rawloader (LGPL-2.1, see NOTICE) reads the others (NEF and ARW are the ones the host
+//! admits). The develop step below is this crate's own: black/white levels, camera white balance as shot, bilinear or
+//! clean-room Ratio-Corrected Demosaicing (RCD), the camera-to-sRGB matrix derived from the file's XYZ-to-camera matrix
+//! (rows normalised so white stays white, as dcraw does), the sRGB transfer curve and the file's orientation.
 //!
-//! Protocol: the host calls `alloc(len)`, copies the file into it, calls `decode_raw(ptr, len, max_pixels)` (or
-//! `decode_raw_with_demosaic(ptr, len, max_pixels, mode)` where 0 = bilinear, 1 = RCD; or
-//! `decode_raw_linear_f16(ptr, len, max_pixels, mode)` for linear sRGB RGBA16F output), then
-//! reads `out_len()` bytes at `out_ptr()`, `out_width()` x `out_height()` (already upright), with
-//! `out_format()` returning 0 for straight-alpha sRGB RGBA8 (4 B/px) or 1 for linear sRGB RGBA16F (8 B/px).
+//! `decode_raw_photo` is what the app opens: it also clips highlights to white, applies the file's baseline exposure
+//! and a base tone curve. `decode_raw`, `decode_raw_with_demosaic` and `decode_raw_linear_f16` render the plain
+//! colorimetric values, without those three.
+//!
+//! Protocol: the host calls `alloc(len)`, copies the file into it, calls one of the decoders with
+//! `(ptr, len, max_pixels[, demosaic])` (demosaic 0 = bilinear, 1 = RCD), then reads `out_len()` bytes at `out_ptr()`,
+//! `out_width()` x `out_height()` (already upright), with `out_format()` returning 0 for straight-alpha sRGB RGBA8
+//! (4 B/px) or 1 for linear sRGB RGBA16F (8 B/px).
 //! Status: 1 decoded, 2 larger than `max_pixels` (refused from the header, before the sensor data is unpacked),
-//! 0 not a RAW this decoder reads (or unknown demosaic mode). A panic aborts (traps); the host then drops the instance.
+//! 3 sound but not read (a DNG compression or layout, a camera rawloader does not know), 0 anything else that cannot be decoded. A rawloader panic aborts
+//! (traps); the host then drops the instance.
 
+mod dng;
+mod ljpeg;
 mod rcd;
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -116,7 +121,13 @@ pub extern "C" fn decode_raw_with_demosaic(
     max_pixels: u32,
     demosaic: u32,
 ) -> u32 {
-    decode_raw_inner(ptr, len, max_pixels, demosaic, FORMAT_SRGB_RGBA8)
+    decode_raw_inner(ptr, len, max_pixels, demosaic, FORMAT_SRGB_RGBA8, false)
+}
+
+/// Decodes the RAW file of `len` bytes at `ptr` to sRGB RGBA8 as a finished picture: see the module comment.
+#[no_mangle]
+pub extern "C" fn decode_raw_photo(ptr: *const u8, len: usize, max_pixels: u32, demosaic: u32) -> u32 {
+    decode_raw_inner(ptr, len, max_pixels, demosaic, FORMAT_SRGB_RGBA8, true)
 }
 
 /// Decodes the RAW file of `len` bytes at `ptr` to linear sRGB RGBA16F (little-endian IEEE 754 binary16,
@@ -129,7 +140,7 @@ pub extern "C" fn decode_raw_linear_f16(
     max_pixels: u32,
     demosaic: u32,
 ) -> u32 {
-    decode_raw_inner(ptr, len, max_pixels, demosaic, FORMAT_LINEAR_RGBA16F)
+    decode_raw_inner(ptr, len, max_pixels, demosaic, FORMAT_LINEAR_RGBA16F, false)
 }
 
 fn decode_raw_inner(
@@ -138,27 +149,49 @@ fn decode_raw_inner(
     max_pixels: u32,
     demosaic: u32,
     format: u32,
+    photo: bool,
 ) -> u32 {
     release_output();
     if ptr.is_null() || len == 0 || demosaic > DEMOSAIC_RCD || format > FORMAT_LINEAR_RGBA16F {
         return 0;
     }
     let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
-    // The header pass reads the dimensions without unpacking the sensor data.
-    let Ok(header) = rawloader::decode_dummy(&mut Cursor::new(bytes)) else { return 0 };
-    let (w, h) = cropped_size(&header);
+    let (mut raw, exposure) = if dng::is_dng(bytes) {
+        match dng::read(bytes, max_pixels as u64) {
+            Ok(file) => (file.raw, file.exposure),
+            Err(dng::Refusal::TooLarge) => return 2,
+            Err(dng::Refusal::Unsupported) => return 3,
+            Err(dng::Refusal::Damaged) => return 0,
+        }
+    } else {
+        // The header pass reads the dimensions without unpacking the sensor data.
+        // It fails for a camera rawloader has no entry for.
+        let Ok(header) = rawloader::decode_dummy(&mut Cursor::new(bytes)) else { return 3 };
+        if (header.width as u64) * (header.height as u64) > max_pixels as u64 {
+            return 2;
+        }
+        let Ok(raw) = rawloader::decode(&mut Cursor::new(bytes)) else { return 0 };
+        // The makers' reduced-size variants (sRAW, sNEF) arrive as three planes with white balance already in them,
+        // and came out with wrong colour on a real file.
+        if raw.cpp != 1 {
+            return 3;
+        }
+        (raw, 0.0)
+    };
+    let (w, h) = cropped_size(&raw);
     if w == 0 || h == 0 {
         return 0;
     }
-    if (header.width as u64) * (header.height as u64) > max_pixels as u64 || (w as u64) * (h as u64) > max_pixels as u64 {
-        return 2;
-    }
-    let Ok(raw) = rawloader::decode(&mut Cursor::new(bytes)) else { return 0 };
     let developed = if format == FORMAT_LINEAR_RGBA16F {
         develop_linear_f16(&raw, demosaic)
+    } else if photo {
+        clip_highlights(&mut raw);
+        develop(&raw, demosaic, &photo_table(exposure))
     } else {
-        develop(&raw, demosaic)
+        develop(&raw, demosaic, srgb_table())
     };
+    // The sensor data goes before the next decode; the output is copied out by the host.
+    drop(raw);
     match developed {
         Some((width, height, rgba)) => {
             *out() = rgba;
@@ -237,6 +270,38 @@ fn srgb_encode(linear: f32) -> u8 {
         1.055 * linear.powf(1.0 / 2.4) - 0.055
     };
     (v * 255.0 + 0.5) as u8
+}
+
+/// Makes every channel reach its ceiling where green does, by lowering the white level by the channel's multiplier.
+/// Without it a blown highlight keeps red and blue above green and the matrix turns it pink.
+fn clip_highlights(raw: &mut RawImage) {
+    let wb = white_balance(raw);
+    let least = wb[0].min(wb[1]).min(wb[2]);
+    for c in 0..4 {
+        let gain = wb[if c > 2 { 1 } else { c }] / least;
+        let black = raw.blacklevels[c] as f32;
+        let range = (raw.whitelevels[c] as f32 - black).max(1.0);
+        raw.whitelevels[c] = (black + (range / gain).round().max(1.0)) as u16;
+    }
+    raw.wb_coeffs = [1.0, 1.0, 1.0, f32::NAN];
+}
+
+/// Linear value to sRGB byte through the base tone curve `x^p (1 + s) / (x^p + s)`. Sensor values shown as they are look
+/// dark and flat beside any camera's own picture. Mid grey (0.18) goes to `MID_GREY`, times the baseline exposure; the
+/// curve is fixed at 0 and 1, so black stays black and exposure never blows a highlight the sensor held. It is the
+/// same for every photo of a camera, never fitted to the picture: a set shot alike stays alike.
+fn photo_table(exposure: f32) -> Box<[u8; SRGB_STEPS + 1]> {
+    const POWER: f32 = 1.15;
+    const MID_GREY: f32 = 0.30;
+    let mid = 0.18f32.powf(POWER);
+    let target = (MID_GREY * exposure.exp2()).clamp(mid * 1.05, 0.9);
+    let shoulder = mid * (1.0 - target) / (target - mid);
+    let mut table = Box::new([0u8; SRGB_STEPS + 1]);
+    for (i, entry) in table.iter_mut().enumerate() {
+        let x = (i as f32 / SRGB_STEPS as f32).powf(POWER);
+        *entry = srgb_encode(x * (1.0 + shoulder) / (x + shoulder));
+    }
+    table
 }
 
 pub(crate) const SRGB_STEPS: usize = 16384;
@@ -760,7 +825,7 @@ fn develop_bayer_2x2(
 }
 
 /// Upright RGBA8 sRGB pixels of the decoded RAW, or None for a layout this develop step does not handle.
-fn develop(raw: &RawImage, demosaic: u32) -> Option<(usize, usize, Vec<u8>)> {
+fn develop(raw: &RawImage, demosaic: u32, table: &[u8; SRGB_STEPS + 1]) -> Option<(usize, usize, Vec<u8>)> {
     let RawImageData::Integer(ref data) = raw.data else { return None };
     let (w, h) = cropped_size(raw);
     let [top, _, _, left] = raw.crops;
@@ -773,7 +838,6 @@ fn develop(raw: &RawImage, demosaic: u32) -> Option<(usize, usize, Vec<u8>)> {
     }
     let wb = white_balance(raw);
     let matrix = camera_to_srgb(raw);
-    let table = srgb_table();
     let orientation = raw.orientation.to_u16();
 
     // Fast path for standard 2x2 Bayer mosaics (RGGB/BGGR/GRBG/GBRG) at >= 3x3.
@@ -828,6 +892,10 @@ fn develop(raw: &RawImage, demosaic: u32) -> Option<(usize, usize, Vec<u8>)> {
         if raw.cpp == 3 {
             let at = (top + y) * full_w + (left + x) * 3;
             return [norm(data[at], 0) * wb[0], norm(data[at + 1], 1) * wb[1], norm(data[at + 2], 2) * wb[2]];
+        }
+        if raw.cfa.width == 0 {
+            // A monochrome sensor.
+            return [norm(data[(top + y) * full_w + left + x], 1); 3];
         }
         let mut sum = [0.0f32; 3];
         let mut count = [0u32; 3];
@@ -1287,6 +1355,10 @@ fn develop_linear_f16(raw: &RawImage, demosaic: u32) -> Option<(usize, usize, Ve
         if raw.cpp == 3 {
             let at = (top + y) * full_w + (left + x) * 3;
             return [norm(data[at], 0) * wb[0], norm(data[at + 1], 1) * wb[1], norm(data[at + 2], 2) * wb[2]];
+        }
+        if raw.cfa.width == 0 {
+            // A monochrome sensor.
+            return [norm(data[(top + y) * full_w + left + x], 1); 3];
         }
         let mut sum = [0.0f32; 3];
         let mut count = [0u32; 3];

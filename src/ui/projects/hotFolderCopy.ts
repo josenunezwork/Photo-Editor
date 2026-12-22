@@ -1,4 +1,6 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { HotFolderPauseReason, HotFolderStatus } from '@/lib/automation/project/hotFolder/hotFolder';
+import { countText } from '@/lib/shell/copyFormat';
 import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFolderLedger';
 
 // Words for the project page's watched-folder panel (desktop app only).
@@ -45,13 +47,16 @@ export const HOT_FOLDER_COPY = {
    * kept already (while paused, or when a write failed), so it is not called "not kept" either.
    */
   counts: (queued: number, done: number, failed: number, notStarted: number) => [
-    `${queued} not saved yet`, `${done} kept and saved`,
-    ...(failed > 0 ? [`${failed} could not be added`] : []),
-    ...(notStarted > 0 ? [`${notStarted} added, look did not start`] : []),
+    `${countText(queued)} not saved yet`, `${countText(done)} kept and saved`,
+    ...(failed > 0 ? [`${countText(failed)} could not be added`] : []),
+    ...(notStarted > 0 ? [`${countText(notStarted)} added, look did not start`] : []),
   ].join(' · '),
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
     : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),
+  /** Records in the folder's saved list that could not be read. */
+  unreadable: (count: number) => (count === 1 ? 'The record for 1 photo couldn’t be read, so that photo is left alone.'
+    : `The records for ${countNoun(count, 'photo')} couldn’t be read, so those photos are left alone.`),
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {
       case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;

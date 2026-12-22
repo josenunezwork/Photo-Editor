@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TOOL_LABELS } from '@/lib/shell/keymap';
+import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
+import { TOOL_LABELS, useGlobalKeymap } from '@/lib/shell/keymap';
 import { newVectorPaint } from '@/lib/shell/toolStatus';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -54,8 +55,15 @@ function Canvas() {
   );
 }
 
+const dialogs = {
+  toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(),
+  openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+};
+// The editor keymap owns Undo and Redo; the canvas owns its drafts.
+function Keymap() { useGlobalKeymap(null, dialogs); return null; }
+
 function selectPen() {
-  render(<TooltipProvider><Toolbar /><Canvas /></TooltipProvider>);
+  render(<TooltipProvider><Toolbar /><Keymap /><Canvas /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   const rail = screen.getByRole('toolbar', { name: 'Editor tools' });
   const penTool = screen.getByRole('button', { name: new RegExp(`^${TOOL_LABELS.pen} tool`) });
@@ -142,6 +150,111 @@ describe('keyboard ownership of Pen pointer gestures', () => {
       expect(useEditorStore.getState().history).toBe(before.history);
     },
   );
+
+  it('takes anchors back and puts them back with Undo and Redo, never touching the document', () => {
+    const { canvas } = selectPen();
+    act(() => useEditorStore.getState().setLayerName(useEditorStore.getState().activeLayerId!, 'One'));
+    const before = useEditorStore.getState();
+    const chord = (shiftKey = false, repeat = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey, repeat });
+    const untouched = () => {
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+    };
+    expect(canvasDraftUndoLabel()).toBeNull();
+    anchors.forEach((point) => press(canvas, point));
+    expect([canvasDraftUndoLabel(), canvasDraftRedoLabel()]).toEqual(['Pen anchor', null]);
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('3');
+    chord();
+    chord();
+    expect([canvas.dataset.anchors, canvasDraftRedoLabel()]).toEqual(['1', 'Pen anchor']);
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('2');
+    act(() => { redoCanvasDraft(); });
+    expect([canvas.dataset.anchors, canvasDraftRedoLabel()]).toEqual(['3', null]);
+
+    // A new anchor retires the ones taken back.
+    chord();
+    press(canvas, [80, 80]);
+    chord(true);
+    expect(canvas.dataset.anchors).toBe('3');
+    untouched();
+
+    chord();
+    chord(false, true);
+    chord(false, true);
+    expect([canvas.dataset.anchors, canvasDraftUndoLabel()]).toEqual(['0', null]);
+    // Still the same held key: it stops with the draft. The next press is the document's own Undo.
+    chord(false, true);
+    untouched();
+    chord();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length - 1);
+  });
+
+  it.each([
+    ['a text field', '<input data-target>'],
+    ['the Ask composer', '<div data-automation-workspace-host data-ask-document-shortcuts><textarea data-target></textarea></div>'],
+    ['an open dialog', '<div role="dialog" aria-modal="true"><button data-target>Close</button></div>'],
+    ['an open menu', '<div role="menu"><div role="menuitem" tabindex="-1" data-target>Row</div></div>'],
+  ])('leaves Undo and Redo pressed in %s alone while a path is unfinished', (_name, html) => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = html;
+    const reached = vi.fn();
+    const target = host.querySelector<HTMLElement>('[data-target]')!;
+    target.addEventListener('keydown', reached);
+    try {
+      act(() => target.focus());
+      expect(fireEvent.keyDown(target, { key: 'z', metaKey: true })).toBe(true);
+      expect(fireEvent.keyDown(target, { key: 'z', metaKey: true, shiftKey: true })).toBe(true);
+      expect(reached).toHaveBeenCalledTimes(2);
+      expect(canvas.dataset.anchors).toBe('3');
+    } finally {
+      host.remove();
+    }
+  });
+
+  it.each([
+    ['another tool', () => useEditorStore.getState().setActiveTool('brush')],
+    ['another photo', () => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo'))],
+  ])('gives Undo back to the document after moving to %s with a path unfinished', (_name, leave) => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    act(leave);
+    expect(canvas.dataset.anchors).toBe('0');
+    expect(canvasDraftUndoLabel()).toBeNull();
+  });
+
+  it('takes back an Ask Keep that landed on an unfinished path first, and the path stays', () => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
+    const before = useEditorStore.getState();
+    act(() => { before.commitDocumentChange('Ask edit', before.document!, { ...before.document!, name: 'Kept' }); });
+    chord();
+    expect([canvas.dataset.anchors, useEditorStore.getState().document!.name]).toEqual(['3', before.document!.name]);
+    chord();
+    expect(canvas.dataset.anchors).toBe('2');
+    // Redo returns them in the opposite order.
+    chord(true);
+    expect([canvas.dataset.anchors, useEditorStore.getState().document!.name]).toEqual(['3', before.document!.name]);
+    chord(true);
+    expect(useEditorStore.getState().document!.name).toBe('Kept');
+  });
+
+  it('commits the anchors Undo and Redo left, as one History step', () => {
+    const { canvas } = selectPen();
+    const depth = useEditorStore.getState().history.undoStack.length;
+    anchors.forEach((point) => press(canvas, point));
+    fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(document.activeElement!, { key: 'y', ctrlKey: true });
+    fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true });
+    key('Enter');
+    const after = useEditorStore.getState();
+    expect(activeLayerOf(after.document)?.vector?.shapes[0]?.path.subpaths[0]?.anchors).toEqual(anchors.slice(0, 2).map(([x, y]) => ({ x, y })));
+    expect(after.history.undoStack).toHaveLength(depth + 1);
+  });
 
   it('keeps a Shift-placed anchor on 45° from the last one, and still closes on the first', () => {
     const { canvas } = selectPen();

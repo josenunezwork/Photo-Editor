@@ -13,7 +13,6 @@ import {
   type SelectionTransformBox,
   type SelectionTransformHandle,
 } from '@/lib/selection/transformSelection';
-import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
@@ -21,6 +20,8 @@ import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { closeTransformSelection, openTransformSelection, transformSelectionStart } from '@/ui/canvas/transformSelectionState';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
 
 const HANDLES: readonly SelectionTransformHandle[] = [
@@ -30,6 +31,7 @@ const HANDLES: readonly SelectionTransformHandle[] = [
 const HANDLE_REACH_PX = 12;
 /** Below this many screen pixels a side has no room for its middle handle beside the corners. */
 const SIDE_HANDLE_MIN_PX = 48;
+const MAX_SIDE_PX = 99_999;
 const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent px-2.5 text-[12px] font-medium ';
 
 type Grip = { readonly kind: 'move' } | { readonly kind: 'turn' } | { readonly kind: 'handle'; readonly handle: SelectionTransformHandle };
@@ -62,6 +64,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
   const [box, setBox] = useState(() => transformSelectionStart() ?? selectionTransformBox(bounds));
   const [hover, setHover] = useState<Grip>({ kind: 'move' });
   const [outside, setOutside] = useState(false);
+  const [clamp, setClamp] = useState<HeldClampNotice | null>(null);
   const drag = useRef<Drag | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const outline = useMemo(() => selectionOutlinePath(source), [source]);
@@ -183,6 +186,16 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     if (event.type === 'pointercancel') { dropDrag(); return; }
     drag.current = null;
   };
+  const onBarKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const field = event.target instanceof HTMLInputElement ? event.target : null;
+    if (!field) { onKeyDown(event); return; }
+    if (event.key === 'Tab') return;
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+    // The first Enter or Escape settles what is typed; the next one ends the transform.
+    if (field.dataset['draftActive']) { if (event.key === 'Escape') overlayRef.current?.focus({ preventScroll: true }); return; }
+    if (event.key === 'Escape') closeTransformSelection(); else if (!event.repeat) apply();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const command = event.metaKey || event.ctrlKey;
     // Space pans and Cmd with + − 0 1 zooms as ever; every other key would act on the photo under an open box.
@@ -209,7 +222,11 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     (corners[1]!.x - corners[0]!.x), (corners[1]!.y - corners[0]!.y),
     (corners[3]!.x - corners[0]!.x), (corners[3]!.y - corners[0]!.y), corners[0]!.x, corners[0]!.y,
   ].join(' ');
-  const size = dimensionText(Math.round(box.w), Math.round(box.h));
+  const fields = [
+    { ...COPY.width, value: Math.round(box.w), min: 1, max: MAX_SIDE_PX, set: (w: number) => ({ w }) },
+    { ...COPY.height, value: Math.round(box.h), min: 1, max: MAX_SIDE_PX, set: (h: number) => ({ h }) },
+    { ...COPY.angle, value: degrees, min: -180, max: 180, set: (turn: number) => ({ angle: turn * Math.PI / 180 }) },
+  ];
 
   return (
     <>
@@ -243,12 +260,15 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
           })}
         </svg>
       </div>
-      <div className={barClassName} data-transform-selection="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
+      <div className={barClassName} data-transform-selection="bar" onKeyDown={onBarKeyDown} onPointerDown={(event) => event.stopPropagation()}>
         <div className="flex min-h-7 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
           <span className="shrink-0 text-muted">{COPY.title}</span>
-          <span className="numeric min-w-0 break-words text-secondary" data-transform-selection-readout="">
-            {degrees === 0 ? size : `${size} · ${degrees}°`}
-          </span>
+          {fields.map(({ label, name, notice, value, min, max, set }) => (
+            <DraftNumberInput aria-label={name} className="!w-14 !px-1.5" key={name} label={label} max={max} min={min}
+              onClamp={(typed, kept) => setClamp(heldClampNotice(notice, typed, kept))}
+              onCommit={(next) => change({ ...box, ...set(next) })} step={1} value={value} />
+          ))}
+          <ClampNotice text={heldClampText(clamp, Object.fromEntries(fields.map(({ notice, value }) => [notice, value])))} />
           <span className={outside ? 'text-warn' : 'sr-only'} role="status">{outside ? COPY.outside : ''}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">

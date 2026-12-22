@@ -378,7 +378,7 @@ The entire MCP safety model is "a person loads and runs it in the tab", yet `Mcp
 
 **First commit:** Widen `McpInboxArrivalViewV1` with `effect` and a one-line `payloadDigest`, resolving `run-editor-command`/`preview-editor-command` ids against `PINNED_EDITOR_COMMANDS` inside mcpInboxProtocol.ts (never imported back into mcpToolCatalog.ts, whose narrow module graph the companion depends on).
 
-**Files:** `src/lib/automation/agent/mcpInboxProtocol.ts`, `src/ui/panels/AutomationPanel.tsx`, `src/lib/automation/agent/mcpToolCatalog.ts`, `src/lib/automation/recipe/editorCommandCatalogPin.ts`, `src/ui/panels/AutomationPanel.mcpInbox.test.tsx`
+**Files:** `src/lib/automation/agent/mcpInboxProtocol.ts`, `src/ui/panels/AutomationPanel.tsx`, `src/lib/automation/agent/mcpToolCatalog.ts`, `src/lib/automation/recipe/editorCommandCatalogPin.ts`, `AutomationPanel.mcpInbox.test.tsx`
 
 #### 7. Give the recipe lane the target subset its own validator already accepts
 
@@ -676,7 +676,7 @@ Nothing in the interactive text path ever asks whether the requested family exis
 
 *Skeptic.* Verdict is revise on two counts, not on the diagnosis — the diagnosis is airtight and the fix is the highest-value item in this lane. (1) Effort S is wrong. The alpha weight alone is S (three one-line edits plus a gain re-tune). Deriving the output width from the sample width is a separate change that alters canvas dimensions, scopeSampleMeta's label/detailLabel/ariaLabel/summaryText (scopes.ts:65-89), all three pinned digests and the byte-for-byte copy-summary assertion (ScopesPanel.test.tsx:159-195). Combined that is M. (2) Split them into two commits — they are independent defects with independent proofs, and per CLAUDE.md the new pins must be audited by mutation, which is far cheaper when only one variable moved. Trim the parade claim: I ran it, and 171->85 lights all 85 columns; parade only combs past roughly 1:3 aspect, so state that precisely rather than implying every portrait image combs the parade. The waveform comb, by contrast, hits every portrait document.
 
-*Files:* `src/lib/scopes.ts`, `src/ui/panels/ScopesPanel.tsx`, `src/lib/scopes.test.ts`, `src/ui/panels/ScopesPanel.test.tsx`
+*Files:* `src/lib/scopes.ts`, `src/ui/panels/ScopesPanel.tsx`, `src/lib/scopes.test.ts`, `ScopesPanel.test.tsx`
 
 **No histogram and no tone statistics anywhere in the human UI — only the agent gets them** · L/medium · _revise_
 
@@ -696,7 +696,7 @@ The Scopes panel offers waveform, parade and vectorscope and no histogram (`MODE
 
 *Skeptic.* Revise, and sequence it explicitly behind idea 1. The proposal is honest that this is a no-op without alpha-awareness, which is correct — but that makes it a dependent follow-on, not a parallel lane item, and it should be specified as such so a lane cannot pick it up standalone and ship a toggle that changes nothing. Two conditions on the brief: (a) hoist the pure masker to src/lib/ up front rather than 'if the bundle measurement demands it' — the neighbouring comment at agentImageInspectionSample.ts:71-74 records that this file's placement was a deliberate chunking decision, so importing it into a boot-resident panel is the default-wrong move and should not be left to a post-hoc measurement; (b) drop the 'apply the same toggle to the histogram mode from idea 2' clause, since I am recommending idea 2's histogram mode be cut. Effort M and impact medium are both honest — this is the one item in the lane where I have no quarrel with the sizing.
 
-*Files:* `src/ui/panels/ScopesPanel.tsx`, `src/ui/canvas/agentImageInspectionSample.ts`, `src/lib/scopes.ts`, `src/ui/panels/ScopesPanel.test.tsx`
+*Files:* `src/ui/panels/ScopesPanel.tsx`, `src/ui/canvas/agentImageInspectionSample.ts`, `src/lib/scopes.ts`, `ScopesPanel.test.tsx`
 
 **The Properties histogram is blank on adjustment layers, and Auto Levels/Color/Contrast/WB silently do nothing there** · S/medium · _revise_
 

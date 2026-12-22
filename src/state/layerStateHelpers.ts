@@ -329,6 +329,20 @@ export function insertClonesAfterSourceAnchors(
   ]);
 }
 
+/** The stack with the copied roots where a drop on `targetId` puts them, or null when there is no such place. */
+export function insertClonesAtDrop(
+  document: Document,
+  rootIds: readonly string[],
+  clones: readonly Layer[],
+  idMap: ReadonlyMap<string, string>,
+  { targetId, position }: { readonly targetId: string; readonly position: LayerDropPosition },
+): Layer[] | null {
+  const target = findLayerById(document.layers, targetId);
+  if (!target || (position === 'inside' && target.type !== 'group')) return null;
+  const cloneRootIds = rootIds.flatMap((id) => idMap.get(id) ?? []);
+  return reorderLayerSet({ ...document, layers: [...document.layers, ...clones] }, cloneRootIds, targetId, position).layers;
+}
+
 function getLayerAncestorIds(document: Document, layerId: string): Set<string> {
   const ancestorIds = new Set<string>();
   let parentId = findLayerById(document.layers, layerId)?.parentId ?? null;

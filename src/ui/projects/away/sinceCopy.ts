@@ -7,8 +7,8 @@ const newPhotos = (count: number, since: string) => `${figure(count)} new ${Math
 const lastExport = (when: string) => `last export ${when}`;
 
 /**
- * The words for coming back to a project: the band and hub-card line, and the grid's two captions. Every sentence
- * here has an entry in `sinceCopy.claims.test.ts` naming what backs it; a sentence nothing backs does not belong here.
+ * The words for coming back to a project: the band and hub-card line, and the grid's two captions. A sentence
+ * nothing in the project backs does not belong here.
  * The counts are handed in: these lines never work one out.
  */
 export const SINCE_COPY = {
