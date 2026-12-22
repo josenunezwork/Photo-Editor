@@ -190,7 +190,12 @@ describe('StatusBar', () => {
     const sizeField = expectStatusField('Image size: 20 × 10 px', '20 × 10 px');
     const sizeCell = sizeField.parentElement!.parentElement!;
     expect(sizeCell.className).toContain('min-[1024px]:inline');
-    expect(sizeCell.className).toContain("before:content-['·']");
+    // The photo's facts end the row, the size last; the middot stands only between the two of them.
+    expect(sizeCell).toBe(footer.lastElementChild);
+    expect(sizeCell.className).toContain("min-[1120px]:before:content-['·']");
+    act(() => useEditorStore.setState({ document: { ...document, selection: null } }));
+    expect(footer.lastElementChild!.className).not.toContain('before:content');
+    act(() => useEditorStore.setState({ document }));
     expectStatusField('Selection bounds: 10 × 5 px, bounding box covers 25% of the canvas at x 2, y 1');
 
     act(() => {
@@ -538,6 +543,8 @@ describe('StatusBar', () => {
       act(() => setAskAreaToolMode('point'));
       await waitFor(() => expect(screen.queryByText(/^Tool hint:/)).toBeNull());
       expect(screen.getByRole('contentinfo').children.length).toBe(fieldsBefore);
+      // An empty hint field leads with no middot: it would separate nothing.
+      expect(screen.getByRole('contentinfo').querySelector('[class*="min-[1280px]:min-w-[380px]"]')!.className).not.toContain('before:content');
 
       // Closing Ask unmounts its shell, which never resets the leftover mode; the bar must not keep claiming it.
       act(() => useAgentWorkspaceStore.setState({ open: false, retained: false }));
