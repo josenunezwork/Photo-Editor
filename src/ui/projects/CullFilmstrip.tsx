@@ -67,6 +67,12 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
       className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2"
       data-cull-film="true"
       onScroll={syncViewport}
+      // A plain mouse wheel only turns vertically, and the strip only scrolls sideways.
+      onWheel={(event) => {
+        if (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        const step = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? PHOTO_STRIDE / 3 : 1;
+        event.currentTarget.scrollLeft += event.deltaY * step;
+      }}
       ref={stripRef}
       role="listbox"
     >
@@ -108,6 +114,8 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
                   </div>
                 )}
                 value={ref.thumbnail}
+                // Rejects recede, so the picks and what is left stand out along the strip.
+                wrapperClassName={'block h-full w-full transition-opacity duration-150 ease-pro motion-reduce:transition-none ' + (flag === 'reject' && !isCurrent ? 'opacity-40' : '')}
               />
               {flag ? <ProjectFlagBadge flag={flag} label={flag === 'pick' ? 'Pick' : 'Reject'} /> : null}
               {rating !== null ? (

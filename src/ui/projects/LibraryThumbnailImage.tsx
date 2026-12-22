@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { WaitBlock } from '@/ui/primitives/Waiting';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 
 // Lists that render every photo (the cull filmstrip, the project panel) read a
 // stored thumbnail only while its row is near the screen, and let it go when the
@@ -48,10 +49,10 @@ export function LibraryThumbnailImage({ value, fallback, wrapperClassName = 'blo
   wrapperClassName?: string;
 }) {
   const { host, near } = useLibraryThumbnailVisibility<HTMLSpanElement>();
-  const source = useLibraryThumbnailSource(near ? value : null);
+  const { source, pending } = useLibraryThumbnail(near ? value : null);
   return (
     <span className={wrapperClassName} ref={host}>
-      {source ? <img alt="" {...image} src={source} /> : fallback}
+      {source ? <img alt="" {...image} src={source} /> : pending ? <span className="wait-quiet block h-full w-full"><WaitBlock className="h-full" /></span> : fallback}
     </span>
   );
 }

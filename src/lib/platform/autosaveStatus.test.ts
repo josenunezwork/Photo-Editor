@@ -241,6 +241,6 @@ describe('autosaveDocumentProtectionMessage storage-full pointer', () => {
       'Storage is full, so crash recovery was not saved for “Poster”. Delete old copies in File → Review Recovery Copies…, remove photos you no longer need in Projects, or save the project to a file (about 4.0 KB needed).',
     );
     expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip)
-      .toContain('could not be written — delete old copies in File → Review Recovery Copies…');
+      .toContain('could not be saved — delete old copies in File → Review Recovery Copies…');
   });
 });

@@ -5,6 +5,7 @@ import { SquareDashedMousePointer } from 'lucide-react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -16,7 +17,7 @@ const MARK_AREA_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary ` +
   'transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
   'hover:bg-control-fill-hover ' +
-  'aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary ' +
+  'aria-pressed:bg-accent-surface-strong aria-pressed:font-semibold aria-pressed:text-primary ' +
   'disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] disabled:active:scale-100';
 
 export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelProps) {
@@ -102,7 +103,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
         </p>
       )}
       {host && view.ready && area && createPortal(
-        <div aria-hidden="true" className="pointer-events-none absolute z-[8] border-2 border-dashed border-accent"
+        <div aria-hidden="true" className="pointer-events-none absolute z-[8] border border-dashed border-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
           style={{ left: viewport.panX + area.x * viewport.zoom, top: viewport.panY + area.y * viewport.zoom, width: area.w * viewport.zoom, height: area.h * viewport.zoom }} />,
         host,
       )}
@@ -113,6 +114,7 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
           data-refine-edge-area
           ref={overlay}
           role="group"
+          style={{ cursor: canvasCursor('cursor-crosshair', { tool: 'marquee' }) }}
           tabIndex={0}
           onPointerDown={event => {
             if (event.button !== 0) return;

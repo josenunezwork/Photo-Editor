@@ -10,6 +10,7 @@ import {
 import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { ProjectImportResult, ProjectImportUpgradeState } from '@/ui/projects/projectImportResultModel';
 import type {
@@ -463,7 +464,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
               title={stillOpenInCurrentTab ? PROJECT_IMPORT_UPGRADE_COPY.closeTabToRetryHint : undefined}
               type="button"
             >
-              {retrying ? PROJECT_IMPORT_UPGRADE_COPY.retryingAction : PROJECT_IMPORT_UPGRADE_COPY.tryAgainAction}
+              <SteadyLabel busy={retrying} rest={PROJECT_IMPORT_UPGRADE_COPY.tryAgainAction} working={PROJECT_IMPORT_UPGRADE_COPY.retryingAction} />
             </button>
           ) : null}
           {upgrade.undoReceipt ? (
@@ -476,7 +477,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
                 onClick={() => workflow.undoUpgrade?.(result.id)}
                 type="button"
               >
-                {upgrade.undoing ? PROJECT_IMPORT_UPGRADE_COPY.undoingAction : PROJECT_IMPORT_UPGRADE_COPY.undoAction}
+                <SteadyLabel busy={upgrade.undoing} rest={PROJECT_IMPORT_UPGRADE_COPY.undoAction} working={PROJECT_IMPORT_UPGRADE_COPY.undoingAction} />
               </button>
             </>
           ) : null}

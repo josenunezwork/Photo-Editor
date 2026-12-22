@@ -16,10 +16,10 @@ beforeEach(() => {
 });
 afterEach(() => { unsubscribe(); cleanup(); if (!store().showGuides) store().toggleGuides(); store().setDocument(null); });
 
-function open() {
+function open(guideId?: string) {
   const state = store();
   const visit: GuideVisit = {
-    token: 'test', canvas: new WeakRef(document.body), opener: new WeakRef(document.body),
+    token: 'test', guideId, canvas: new WeakRef(document.body), opener: new WeakRef(document.body),
     document: new WeakRef(state.document!), history: new WeakRef(state.history), documentId: state.document!.id,
     epoch: state.documentReplacementEpoch, width: 400, height: 300, zenMode: state.zenMode,
     experienceMode: state.experienceMode, revision: state.document!.revision, showGuides: state.showGuides,
@@ -40,6 +40,26 @@ function open() {
 }
 
 const rowName = (id: string, ordinal: number, position: number) => guideRowText({ id, ordinal, orientation: 'vertical', position });
+
+describe('opened from a guide on the canvas', () => {
+  it('starts on that guide with its position selected, ready to type over', () => {
+    store().addGuide('vertical', 40);
+    const id = store().addGuide('vertical', 120)!;
+    open(id);
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: COPY.positionX });
+    expect(field.value).toBe('120');
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 3]);
+    expect(store().history.undoStack).toHaveLength(2);
+  });
+
+  it('falls back to the list when that guide is gone', () => {
+    store().addGuide('vertical', 40);
+    open('missing');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(COPY.choose)).toBeTruthy();
+  });
+});
 
 describe('Show Guides keeps keyboard focus inside the workspace', () => {
   it('moves focus to Locate on Canvas when a guide is selected', () => {

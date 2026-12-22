@@ -1,4 +1,5 @@
 import { useLibraryStore } from '@/state/libraryStore';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 
@@ -24,7 +25,7 @@ export function ProjectCleanupNotice() {
         onClick={() => { if (!busy) void retry(); }}
         type="button"
       >
-        {busy ? PROJECT_CLEANUP_COPY.retrying : PROJECT_CLEANUP_COPY.retry}
+        <SteadyLabel busy={busy} rest={PROJECT_CLEANUP_COPY.retry} working={PROJECT_CLEANUP_COPY.retrying} />
       </button>
     </section>
   );

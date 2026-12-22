@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
-import { cloneSampleSourceToggleItems, healToolGuideText, paintToolStatusText, toolSliderMeta } from './toolStatus';
+import { cloneAlignmentToggleItems, cloneSampleSourceToggleItems, healToolGuideText, paintToolStatusText, toolSliderMeta } from './toolStatus';
 
 const heal: Pick<
   ToolOptionsState,
@@ -40,19 +40,23 @@ describe('heal hardness readouts', () => {
   });
 });
 
+describe('healing source alignment', () => {
+  it('is stated for Sampled healing, which follows it, and not for Spot Healing', () => {
+    expect(paintToolStatusText('heal', { ...heal, healAutomatic: false })).toContain('Same spot');
+    expect(paintToolStatusText('heal', { ...heal, healAutomatic: false, cloneAligned: true })).toContain('Aligned');
+    expect(paintToolStatusText('heal', { ...heal, cloneAligned: true })).not.toContain('Aligned');
+    for (const item of cloneAlignmentToggleItems('heal')) expect(item.ariaLabel + ' ' + item.tooltip).not.toMatch(/clone/i);
+  });
+});
+
 describe('sample-source toggle copy', () => {
-  it('speaks of healing when rendered for Heal', () => {
-    const items = cloneSampleSourceToggleItems('heal');
-    expect(items.map((item) => item.ariaLabel)).toEqual(['Heal from the merged visible image', 'Heal from the active layer']);
+  it('says Sample for both Clone and Heal, naming neither tool', () => {
+    const items = cloneSampleSourceToggleItems();
+    expect(items.map((item) => item.ariaLabel)).toEqual(['Sample all layers', 'Sample this layer']);
     expect(items.map((item) => item.value)).toEqual(['merged', 'layer']);
     for (const item of items) {
-      expect(item.ariaLabel + ' ' + item.tooltip).not.toMatch(/clone/i);
+      expect(item.ariaLabel + ' ' + item.tooltip).not.toMatch(/clone|heal/i);
     }
-  });
-
-  it('keeps the Clone copy by default', () => {
-    expect(cloneSampleSourceToggleItems().map((item) => item.ariaLabel)).toEqual(['Clone from the merged visible image', 'Clone from the active layer']);
-    expect(cloneSampleSourceToggleItems('clone')).toEqual(cloneSampleSourceToggleItems());
   });
 });
 

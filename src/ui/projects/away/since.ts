@@ -183,38 +183,6 @@ export function awaySummary(input: {
   return { total: counts.ready + counts.needYou + counts.working + counts.noLook, ...counts };
 }
 
-export interface AwayGrid {
-  readonly newReady: readonly string[];
-  readonly newNeedYou: readonly string[];
-  /** Photos kept before this stretch away: the part the grid folds. Empty unless a new photo is still waiting. */
-  readonly keptEarlier: readonly string[];
-  readonly rest: readonly string[];
-}
-
-/**
- * The grid's parts on a return. Every id lands in exactly one, in the order given. Nothing is folded away when
- * nothing new is waiting: `keptEarlier` is then empty and the kept photos stay in `rest`. With `measuredIds`, a new
- * draft not yet measured goes to `rest`, so the ready caption's count is the band's.
- */
-export function splitAwayGrid(
-  orderedIds: readonly string[],
-  newIds: Iterable<string>,
-  resolvedStates: LookStates,
-  measuredIds?: ReadonlySet<string> | null,
-): AwayGrid {
-  const fresh = new Set(newIds);
-  const waiting = orderedIds.some(id => fresh.has(id) && !settled(resolvedStates.get(id)));
-  const grid = { newReady: [] as string[], newNeedYou: [] as string[], keptEarlier: [] as string[], rest: [] as string[] };
-  for (const id of orderedIds) {
-    const state = resolvedStates.get(id);
-    if (!fresh.has(id)) (waiting && state === 'kept' ? grid.keptEarlier : grid.rest).push(id);
-    else if (needsPerson(state)) grid.newNeedYou.push(id);
-    else if (state === 'ready' && (!measuredIds || measuredIds.has(id))) grid.newReady.push(id);
-    else grid.rest.push(id);
-  }
-  return grid;
-}
-
 /**
  * "9:40" as the locale writes it. A twelve-hour clock keeps its morning or afternoon mark only when the time is in
  * the other half of the day from now; within the same half the bare time names one moment.

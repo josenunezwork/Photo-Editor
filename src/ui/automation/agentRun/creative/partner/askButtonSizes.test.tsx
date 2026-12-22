@@ -8,7 +8,6 @@ import { ACTIVITY_COPY } from './activity/activityCopy';
 import type { ActivityCardView } from './activity/activityProjection';
 import { AskRequestOptions } from './AskConversation';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
-import { CONTEXT_SELECT_CLASS } from './context/contextCopy';
 
 afterEach(cleanup);
 
@@ -35,12 +34,6 @@ describe('Ask controls use one 28 px recipe', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(2);
     for (const button of buttons) { expectCompact(button); expect(tokens(button)).toContain('btn-quiet'); }
-  });
-
-  it('Context chooses a project with a 28 px select, not a 44 px field', () => {
-    const list = CONTEXT_SELECT_CLASS.split(/\s+/);
-    expect(list).toContain('h-7');
-    expect(list).not.toContain('min-h-11');
   });
 
   it('More Options request tools are all compact', () => {

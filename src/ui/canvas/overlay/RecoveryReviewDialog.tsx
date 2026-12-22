@@ -1,5 +1,7 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { useId, useLayoutEffect, useRef } from 'react';
-import { FileImage, History, Trash2, TriangleAlert } from 'lucide-react';
+import { FileImage, History, TriangleAlert } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -187,8 +189,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                 })}
               </ul>
             </>
-          ) : phase === 'loading' ? <p className="p-6 text-center text-[12px] text-secondary">{copy.loading}</p>
-            : actionable ? <DialogEmptyState icon={History} message={copy.empty} /> : null}
+          ) : phase === 'loading' ? <WaitRows local className="p-1" name="your recovery copies" rows={4} status={copy.loading} />
+            : actionable ? <DialogEmptyState spot="setDone" message={copy.empty} /> : null}
         </div>
         <DialogDetails summary={copy.about}>
           <div className="space-y-2 text-[12px] leading-5">

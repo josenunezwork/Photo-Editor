@@ -65,7 +65,10 @@ describe('automation portal keymap boundary', () => {
   const files = sourceFiles(UI_AUTOMATION);
   const found: Record<string, number> = {};
   for (const path of files) {
-    const count = unmarkedPortals(path, readFileSync(path, 'utf8'));
+    const text = readFileSync(path, 'utf8');
+    // Only a file that names the call is worth parsing.
+    if (!text.includes('createPortal')) continue;
+    const count = unmarkedPortals(path, text);
     if (count > 0) found[relative(SRC_ROOT, path).split('\\').join('/')] = count;
   }
 

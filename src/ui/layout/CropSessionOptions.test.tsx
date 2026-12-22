@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useEditorStore } from '@/state/editorStore';
 import { sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
@@ -187,8 +188,21 @@ describe('Flip', () => {
     useCropSession.setState({ custom: true, width: 3, height: 2, flipped: false });
     const { flip, restart } = press();
     expect(restart).toHaveBeenCalledOnce();
-    expect(useCropSession.getState().flipped).toBe(true);
-    expect(flip.getAttribute('aria-pressed')).toBe('true');
+    // The two fields swap, so they always read as the box is.
+    expect(useCropSession.getState()).toMatchObject({ width: 2, height: 3, flipped: false });
+    expect(flip.hasAttribute('aria-pressed')).toBe(false);
+  });
+
+  it('turns a listed ratio, and shows that it is turned', () => {
+    useEditorStore.getState().updateToolOptions({ cropAspectRatio: '4:5' });
+    try {
+      const { flip, restart } = press();
+      expect(restart).toHaveBeenCalledOnce();
+      expect(useCropSession.getState().flipped).toBe(true);
+      expect(flip.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      useEditorStore.getState().updateToolOptions({ cropAspectRatio: 'free' });
+    }
   });
 
   it('refuses a ratio that reads the same turned, without redrawing the box', () => {
@@ -205,4 +219,18 @@ describe('Flip', () => {
     expect(flip.getAttribute('aria-disabled')).toBe('true');
     expect(restart).not.toHaveBeenCalled();
   });
+});
+
+it('an arrow steps a ratio side by 0.1, and by 1 with Shift, committing once on leaving the field', () => {
+  useCropSession.setState({ custom: true, width: 3, height: 2 });
+  const restart = vi.fn();
+  render(<CropSessionOptions restart={restart} />);
+  const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: COPY.customWidth });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  fireEvent.keyDown(field, { key: 'ArrowUp', shiftKey: true });
+  expect(field.value).toBe('4.1');
+  expect(restart).not.toHaveBeenCalled();
+  fireEvent.blur(field);
+  expect(useCropSession.getState().width).toBe(4.1);
+  expect(restart).toHaveBeenCalledTimes(1);
 });

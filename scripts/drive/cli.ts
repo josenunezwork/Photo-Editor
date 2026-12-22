@@ -1,6 +1,7 @@
 // `npm run app:drive -- <scenario> [options]`: drive the real app through a JSON scenario with a real
 // mouse and keyboard, and save 2x frames and run.json. Scenarios: scripts/drive/scenarios/*.json.
 import { DRIVE_USAGE, parseDriveArgs } from './lib/args';
+import { blockedHostsLine } from './lib/egress';
 import { driveScenario, listScenarios, loadScenario } from './lib/session';
 
 async function main(): Promise<number> {
@@ -21,8 +22,9 @@ async function main(): Promise<number> {
   }
   const { outDir, record } = await driveScenario(options);
   const steps = record.steps.filter((step) => step.ok).length;
-  console.log(`${record.ok ? 'OK' : 'FAILED'} ${record.scenario}: ${steps.toString()}/${record.steps.length.toString()} steps, ${record.shots.length.toString()} shot(s), ${record.frames.toString()} frame(s), ${record.pageErrors.length.toString()} page error(s), ${record.nonLoopbackRequests.length.toString()} non-loopback request(s)`);
+  console.log(`${record.ok ? 'OK' : 'FAILED'} ${record.scenario}: ${steps.toString()}/${record.steps.length.toString()} steps, ${record.shots.length.toString()} shot(s), ${record.frames.toString()} frame(s), ${record.pageErrors.length.toString()} page error(s)`);
   if (record.failure) console.error(record.failure);
+  console.log(blockedHostsLine(record.blockedRequests));
   console.log(`out: ${outDir}`);
   return record.exitCode;
 }

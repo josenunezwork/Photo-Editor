@@ -22,6 +22,7 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  startupIconFiles,
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -251,6 +252,30 @@ describe('isEagerReachable', () => {
     expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
     expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
     expect(cache.get('lazy-only')).toBe(false);
+  });
+});
+
+describe('startupIconFiles', () => {
+  const barrel = "export { default as Search, default as SearchIcon } from './icons/search.js';\nexport { default as Curves } from './icons/curves.js';";
+  const info = (hubCode: string | null): GetChunkPolicyModuleInfo => (id) => {
+    const node = (importers: string[], code: string | null, isEntry = false) => ({ isEntry, importers, dynamicImporters: [], code });
+    if (id === 'entry') return node([], '', true);
+    if (id === 'hub') return node(['entry'], hubCode);
+    if (id === 'panel') return node([], 'import { Curves } from "lucide-react";');
+    return id === 'barrel' ? node(['hub', 'panel'], barrel) : null;
+  };
+
+  it('keeps an icon only lazy surfaces name out of start-up, and follows aliases', () => {
+    const files = startupIconFiles('barrel', info('import { SearchIcon as Find } from "lucide-react";'), new Map());
+    expect([...files]).toEqual(['search']);
+  });
+
+  it.each([
+    ['a namespace import', 'import * as icons from "lucide-react";'],
+    ['a name the barrel does not list', 'import { Mystery } from "lucide-react";'],
+    ['unreadable source', null],
+  ])('answers unknown for %s, so every icon stays preloaded', (_, code) => {
+    expect(startupIconFiles('barrel', info(code), new Map())).toBe('unknown');
   });
 });
 
