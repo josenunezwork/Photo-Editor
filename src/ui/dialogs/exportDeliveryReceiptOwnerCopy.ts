@@ -23,6 +23,3 @@ export const EXPORT_DELIVERY_RECEIPT_OWNER_COPY = {
 export const exportDeliveryReceiptSummary = (counts: ExportDeliveryReceiptCounts) =>
   countNoun(counts.requested, 'file sent to Downloads', 'files sent to Downloads') + ' · ' + countNoun(counts.unconfirmed, 'file not sure to have downloaded', 'files not sure to have downloaded')
     + ' · ' + countNoun(counts.notRequested, 'file not sent', 'files not sent');
-export const exportDeliveryReceiptOmissions = (counts: ExportDeliveryReceiptCounts) =>
-  countNoun(counts.omitted, 'file you skipped', 'files you skipped') + ' · ' + countNoun(counts.earlierUnconfirmed, 'file that was unsure earlier', 'files that were unsure earlier')
-    + '. These can overlap the counts above.';

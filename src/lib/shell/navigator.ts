@@ -131,6 +131,23 @@ export function navigatorViewRect(
   return { x: horizontal.start, y: vertical.start, w: horizontal.length, h: vertical.length };
 }
 
+/** Smallest side of the drawn view box, in minimap pixels: far in, the true box is a dot nobody can grab. */
+const VIEW_BOX_MIN = 10;
+
+function grabbableSpan(start: number, length: number, min: number, max: number): { start: number; length: number } {
+  const wanted = Math.min(VIEW_BOX_MIN, max - min);
+  if (length <= 0 || length >= wanted) return { start, length };
+  return { start: clampNumber(start + (length - wanted) / 2, min, max - wanted), length: wanted };
+}
+
+/** The view rectangle as drawn and as grabbed: the true one, grown about its center when it is too small to use. */
+export function navigatorViewBox(thumb: NavigatorThumb, canvasWidth: number, canvasHeight: number, viewport: Viewport): NavigatorRect {
+  const view = navigatorViewRect(thumb, canvasWidth, canvasHeight, viewport);
+  const horizontal = grabbableSpan(view.x, view.w, thumb.x, thumb.x + thumb.w);
+  const vertical = grabbableSpan(view.y, view.h, thumb.y, thumb.y + thumb.h);
+  return { x: horizontal.start, y: vertical.start, w: horizontal.length, h: vertical.length };
+}
+
 /**
  * Pan that recenters the viewport on the document point under a minimap click,
  * keeping the current zoom. Returns the new pan in screen pixels.

@@ -50,7 +50,7 @@ export const DEFAULT_GUIDE_SNAP_THRESHOLD_PX = 6;
  * per-guide sibling, in `overlay/overlayPainters.tsx`.
  */
 export const CANVAS_GUIDE_INSTRUCTIONS =
-  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.';
+  'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide, or double-click it to type a position. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer or a guide to turn off snapping.';
 
 const GUIDE_EPSILON = 1e-6;
 
@@ -129,6 +129,23 @@ export function normalizeGuides(guides: readonly Guide[], bounds: GuideBounds): 
   }
 
   return normalized;
+}
+
+/** The guides with one moved by `delta`, stopping at the photo's edge; null when it cannot move. */
+export function nudgeGuide(
+  guides: readonly Guide[],
+  guideId: string,
+  delta: number,
+  bounds: GuideBounds,
+): Guide[] | null {
+  const guide = guides.find((candidate) => candidate.id === guideId);
+  const position = guide ? normalizeGuidePosition(guide.orientation, guide.position + delta, bounds) : null;
+
+  if (!guide || position === null || Math.abs(position - guide.position) < GUIDE_EPSILON) {
+    return null;
+  }
+
+  return guides.map((candidate) => (candidate.id === guideId ? { ...candidate, position } : candidate));
 }
 
 export function nearestGuideSnap(
@@ -220,20 +237,64 @@ function nearestLayerGuideSnap(
   return best;
 }
 
+export interface RectGuideSnap {
+  dx: number;
+  dy: number;
+  horizontal: LayerGuideSnapMatch | null;
+  vertical: LayerGuideSnapMatch | null;
+}
+
 /**
  * Snaps a box the person sees (a group's union, a free-transformed layer's
  * quad bounds) to the guides: the shift that puts its nearest edge or centre
- * on a guide, per axis, or 0 when no guide is within the threshold.
+ * on a guide, per axis, or 0 when no guide is within the threshold. The matches
+ * say which guide caught it, so the canvas can mark the spot.
  */
 export function snapRectToGuides(
   rect: GuideRect,
   guides: readonly Guide[],
   zoom: number,
   thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-): { dx: number; dy: number } {
+): RectGuideSnap {
+  const vertical = nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx);
+  const horizontal = nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx);
+  return { dx: vertical?.delta ?? 0, dy: horizontal?.delta ?? 0, horizontal, vertical };
+}
+
+/** Snaps a dragged corner: x to the nearest vertical guide, y to the nearest horizontal one. */
+export function snapPointToGuides(
+  point: Point,
+  guides: readonly Guide[],
+  zoom: number,
+  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+): Point {
   return {
-    dx: nearestLayerGuideSnap(rect, 'vertical', guides, zoom, thresholdPx)?.delta ?? 0,
-    dy: nearestLayerGuideSnap(rect, 'horizontal', guides, zoom, thresholdPx)?.delta ?? 0,
+    x: nearestGuideSnap(point.x, 'vertical', guides, zoom, thresholdPx)?.position ?? point.x,
+    y: nearestGuideSnap(point.y, 'horizontal', guides, zoom, thresholdPx)?.position ?? point.y,
+  };
+}
+
+/**
+ * Snaps a resize drag: only the edges `handle` moves look for a guide. The result is
+ * still a drag distance, so the caller's bounds and ratio rules run after the snap.
+ */
+export function snapResizeDeltaToGuides(
+  rect: GuideRect,
+  dx: number,
+  dy: number,
+  handle: string,
+  guides: readonly Guide[],
+  zoom: number,
+  thresholdPx = DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+): { dx: number; dy: number } {
+  const left = handle.includes('w');
+  const top = handle.includes('n');
+  const edge = { x: rect.x + (left ? 0 : rect.w) + dx, y: rect.y + (top ? 0 : rect.h) + dy };
+  const snapped = snapPointToGuides(edge, guides, zoom, thresholdPx);
+
+  return {
+    dx: left || handle.includes('e') ? dx + snapped.x - edge.x : dx,
+    dy: top || handle.includes('s') ? dy + snapped.y - edge.y : dy,
   };
 }
 

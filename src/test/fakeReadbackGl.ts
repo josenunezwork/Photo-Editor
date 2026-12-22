@@ -109,7 +109,12 @@ export function createFakeReadbackGl(): FakeReadbackGl {
         for (let column = 0; column < width; column += 1) {
           const at = offset + (row * width + column) * 4;
           if (at + 4 > target.length) throw new Error('readPixels overran the pack buffer.');
-          target.set(texture.pixel(x + column, y + row), at);
+          // Byte by byte: `set` with a four-number array is most of the cost of reading a 24 MP drawable.
+          const texel = texture.pixel(x + column, y + row);
+          target[at] = texel[0];
+          target[at + 1] = texel[1];
+          target[at + 2] = texel[2];
+          target[at + 3] = texel[3];
         }
       }
     },

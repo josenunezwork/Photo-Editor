@@ -8,7 +8,10 @@ import { useEffect, useRef } from 'react';
 
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
-import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
+import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
+import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
+import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
 
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
@@ -45,10 +48,15 @@ export function preferredClipboardImageType(types: readonly string[]): string | 
     ?? types.find((type) => type.startsWith('image/'));
 }
 
-/** The plain-words notice for a failed Edit → Paste Photo. */
+/** The plain-words notice for a failed paste. A refusal by the open path already says what to do. */
 export function clipboardPasteErrorMessage(error: unknown, clipboardReadSupported: boolean): string {
-  if (!clipboardReadSupported) return CLIPBOARD_COPY.readUnavailable;
-  if (error instanceof DOMException && error.name === 'NotAllowedError') return CLIPBOARD_COPY.permission;
+  if (error instanceof FileOpenRefusal) return error.message;
+  if (!clipboardReadSupported) return CLIPBOARD_PASTE_COPY.unavailable(shortcutDisplayLabel('Cmd+V'));
+  if (error instanceof DOMException && error.name === 'NotAllowedError') {
+    return /document is not focused/i.test(error.message)
+      ? CLIPBOARD_COPY.focus
+      : CLIPBOARD_PASTE_COPY.blocked(shortcutDisplayLabel('Cmd+V'));
+  }
   return EDITOR_ACTION_ERROR_COPY.paste;
 }
 
@@ -184,7 +192,7 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     };
     const onPaste = (event: ClipboardEvent) => {
       if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)
-        || ports.isEditableTarget(event.target)) return;
+        || (ports.isEditableTarget(event.target) && !rowPassesPasteToCanvas(event.target))) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
       const files = Array.from(clipboard.files);

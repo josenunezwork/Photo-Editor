@@ -147,8 +147,8 @@ therefore lose:
   longer denied by policy.
 - **`Referrer-Policy`**, **`Cross-Origin-Opener-Policy`**, and
   **`X-Content-Type-Options: nosniff`**.
-- **`Cross-Origin-Embedder-Policy`** — sent on the built folders now and on the
-  page once isolation is turned on (below). Without it the page is not
+- **`Cross-Origin-Embedder-Policy`** — sent on `/*`, which isolates the page
+  (below). Without it the page is not
   cross-origin isolated and the on-device models run on one thread. Results are
   the same, only slower.
 - The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
@@ -162,15 +162,32 @@ re-adds these headers.
 ### Turning isolation on, and rolling back
 
 Isolation lets the on-device models use several threads
-([decision](adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md)). It goes live in two deploys, in order:
+([decision](adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md)). This build isolates the page:
+`_headers` sends `Cross-Origin-Embedder-Policy: require-corp` once, on `/*`, which also covers every built folder.
 
-1. **Step 1 (this build).** `_headers` sends
-   `Cross-Origin-Embedder-Policy: require-corp` on every built folder
-   (`/assets/*`, `/worker-lazy/*`, `/segmentation-lazy/*`, …) but not on the
-   page, so nothing changes for people yet. The build fails if a folder it emits
-   has no such rule.
-2. **Step 2.** The header moves to `/*`, which isolates the page. Publish it only
-   after a step 1 build is live, and never roll back past step 1 afterwards.
+- **A first deployment** (no earlier build of the app has ever been live at that address) can start directly with
+  this build. No tab can be open on an older build, so there is nothing to prepare.
+- **A site that already runs an earlier build** goes in two deploys, in order:
+  1. **Step 1.** A build that sends the header on every built folder (`/assets/*`, `/worker-lazy/*`,
+     `/segmentation-lazy/*`, …) but not on the page, so nothing changes for people yet.
+  2. **Step 2 (this build).** Publish it only after a step 1 build is live, and never roll back past step 1
+     afterwards.
+
+Before publishing, check the live site:
+
+```bash
+npx vite-node scripts/check-isolation-ready.ts https://<your-site>/
+```
+
+It reads the live `sw.js`, asks for one script in each folder this build uses, and refuses unless every one arrives
+with the header. A folder new in this build passes when the live page is already isolated, because its host then sends
+the header on every path. `deploy-static.yml` runs it before uploading, against `STATIC_APP_URL` or the Pages project's own
+`pages.dev` address. An address with nothing live (`sw.js` answers 404) or that does not exist yet passes; any other
+failure to reach it refuses.
+
+Cloudflare Pages reads at most 100 rules from `_headers` and header lines of at most 2,000 characters, and ignores
+what goes past either without an error. The build fails before either limit is passed (`scripts/check-isolation-headers.ts`).
+This build uses 12 rules.
 
 > **After step 2, never republish a build from before step 1.** A tab opened on
 > an isolated build stays on it, and starts only workers whose script carries the

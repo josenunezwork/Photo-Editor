@@ -257,7 +257,7 @@ it('saves a look to a file and opens that file in a fresh project for sample tri
   }
 });
 
-it('shows a neutral placeholder tile with placeholder alt text instead of an original photo thumbnail when no sample preview exists', async () => {
+it('draws the look on a built-in sample instead of an original photo thumbnail when no sample preview exists', async () => {
   const originalThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const { mailboxes, lockers } = await seedCatalogues();
   await saveProject({
@@ -286,11 +286,10 @@ it('shows a neutral placeholder tile with placeholder alt text instead of an ori
   await screen.findByRole('heading', { name: COPY.otherProjectsTitle });
   const card = await screen.findByText('Unpreviewed Look');
   const row = card.closest('[data-project-method-other-look]') as HTMLElement;
-  expect(within(row).queryByRole('img', { name: COPY.otherLookSampleAlt('Unpreviewed Look', 'Mailboxes Catalogue') })).toBeNull();
-  const placeholder = within(row).getByRole('img', { name: COPY.otherLookPlaceholderAlt('Unpreviewed Look', 'Mailboxes Catalogue') });
-  expect(placeholder.getAttribute('data-project-method-other-placeholder')).toBe('true');
-  expect(placeholder.getAttribute('src')).not.toBe(originalThumb);
-  expect(decodeURIComponent(placeholder.getAttribute('src') ?? '')).toContain('Unpreviewed');
+  const picture = await within(row).findByRole('img', { name: COPY.otherLookSampleAlt('Unpreviewed Look', 'Mailboxes Catalogue') });
+  expect(picture.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+  expect(picture.getAttribute('src')).not.toBe(originalThumb);
+  expect(row.querySelector('[data-saved-look-thumbnail]')?.getAttribute('data-saved-look-thumbnail')).toBe('drawn');
 });
 
 it('visibly notes the 1.25x enlargement default when importing a look file that omitted maxEnlargement', async () => {

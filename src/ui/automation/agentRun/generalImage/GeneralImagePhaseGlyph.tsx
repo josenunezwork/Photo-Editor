@@ -1,6 +1,7 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
+import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
 
 /** One loop period for every glyph: the grammar's loop tempo. The live glyph is the rail's only loop. */
 const LOOP = { dur: MOTION_LOOP_DUR.tempo, repeatCount: 'indefinite' } as const;
@@ -10,7 +11,6 @@ const EASE_SETTLE = '0.16 1 0.3 1';
 const LINEAR = '0 0 1 1';
 
 /** The corner spark: where the engine acts, so only Drafting carries it. Nothing else in that glyph enters x > 8.25, y < 7.75. */
-const CORNER_SPARK = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
 const LENS = 'M2.25 8Q8 2.75 13.75 8Q8 13.25 2.25 8Z';
 /** The plan as a list of steps: a dot heads each of three lines. No diagonal, so it never reads as the drafting swath. */
 const PLAN_STEPS: readonly (readonly [y: number, end: number])[] = [[4.25, 13.5], [8, 11], [11.75, 12.5]];
@@ -20,7 +20,7 @@ const SWATH = 'M3.25 12Q4.75 7 7 9.25T9.75 7.75';
 const LOUPE_HANDLE = 'M10.4 10.4L13.75 13.75';
 const LOUPE_TICK = 'M4.9 7.1L6.4 8.6L9.1 5.5';
 
-const spark = <path data-general-image-rail-glyph-spark="true" d={CORNER_SPARK} fill="currentColor" strokeWidth={0.75} />;
+const spark = <path data-general-image-rail-glyph-spark="true" d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth={0.75} />;
 /** A stroke that draws itself needs a unit path length; a still one carries no dash at all. */
 const drawable = (moving: boolean) => (moving ? { pathLength: 1, strokeDasharray: 1 } : {});
 

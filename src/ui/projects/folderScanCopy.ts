@@ -18,6 +18,14 @@ export const PROJECT_INGEST_BUSY = 'Finish the current import before adding more
 export const PROJECT_INGEST_PREPARING_STOP_TOOLTIP = 'Stop before files are added';
 export const PROJECT_INGEST_STOP_TOOLTIP = 'Stop after any file already being added finishes';
 
+/** Leaving the project's page ends its import; what landed stays, and this says how much. */
+export function projectIngestStoppedOnLeave(projectName: string | undefined, added: number): string {
+  const target = projectName ? ` into “${projectName}”` : '';
+  return added > 0
+    ? `Import${target} stopped when you left the project: ${countNoun(added, 'photo')} added.`
+    : `Import${target} stopped when you left the project, before any photos were added.`;
+}
+
 export function projectIngestAdding(done: number, total: number): string {
   return `Adding ${done.toString()} of ${total.toString()}…`;
 }

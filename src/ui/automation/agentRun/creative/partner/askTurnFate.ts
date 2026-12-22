@@ -57,17 +57,19 @@ export function askKeepDropped(message: Pick<AskMessage, 'id' | 'text'>, keeps: 
 /**
  * What became of one request, read from the flags the session already sets: a reply that drafted is `unkept` until
  * Keep clears it or Discard marks it `discarded`. A thread read back from storage keeps only the words
- * (`replyDrafted` is absent), so its turns read as `said`: a saved reply is never claimed as kept.
+ * (`replyDrafted` is absent), so its turns read as `said` unless the photo itself still carries their Keep.
  *
  * A Keep undone without its draft coming back leaves the turn's flags as kept, so a kept turn is checked against
  * History too: it reads `kept` only while its Keep stands, `undone` while that Keep waits in Redo, and `said`
  * when History no longer holds it, because then whether it stands cannot be known.
  */
-export function askTurnFate(message: Pick<AskMessage, 'id' | 'text' | 'reply' | 'replyDrafted' | 'discarded' | 'unkept'>, keeps: AskKeepStanding): AskTurnFate | null {
+export function askTurnFate(message: Pick<AskMessage, 'id' | 'text' | 'reply' | 'replyDrafted' | 'discarded' | 'unkept' | 'restored'>, keeps: AskKeepStanding): AskTurnFate | null {
   if (message.discarded) return 'discarded';
   if (!message.reply) return null;
   if (message.unkept) return 'draft';
-  if (message.replyDrafted !== true) return 'said';
   const key = askTurnKey(message);
+  // Its Keep left with an earlier session's History; `withAskRestoredKeeps` lists it only while the photo carries it.
+  if (message.restored) return keeps.standing.has(key) ? 'kept' : 'said';
+  if (message.replyDrafted !== true) return 'said';
   return keeps.standing.has(key) ? 'kept' : keeps.undone.has(key) ? 'undone' : 'said';
 }

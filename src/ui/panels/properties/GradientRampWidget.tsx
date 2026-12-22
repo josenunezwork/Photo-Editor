@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { normalizeGradientStops } from '@/tools/paint/gradient';
@@ -22,13 +22,14 @@ type RampStop = GradientRamp['stops'][number];
 interface StopDrag {
   readonly id: string;
   readonly pointerId: number;
+  readonly grabPx: number;
   readonly startOffset: number;
   offset: number;
   removing: boolean;
   gesture: EffectGesture<GradientRamp> | null;
   began: boolean;
 }
-const ROW_GRID = 'grid grid-cols-[30px_1fr_1fr_28px] items-center gap-2';
+const ROW_GRID = 'grid grid-cols-[30px_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-2';
 
 /** Stored offset and opacity are 0-1; the fields show 0-100, like the tool's own gradient editor. */
 function toPercent(value: number, digits: number): number {
@@ -115,7 +116,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
   const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    const offset = offsetAt(event.clientX);
+    const offset = offsetAt(event.clientX - current.grabPx);
     const rect = track.current?.getBoundingClientRect();
     if (offset === null || !rect) return;
     const dy = Math.abs(event.clientY - (rect.top + rect.height / 2));
@@ -244,7 +245,10 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
                 setSelectedId(stop.id);
                 event.currentTarget.focus({ preventScroll: true });
                 event.currentTarget.setPointerCapture?.(event.pointerId);
-                drag.current = { id: stop.id, pointerId: event.pointerId, startOffset: stop.offset, offset: stop.offset, removing: false, gesture: null, began: false };
+                const ramp = track.current?.getBoundingClientRect();
+                // Pointer px from the stop's centre, so an off-centre grab does not move it.
+                const grabPx = ramp ? event.clientX - ramp.left - stop.offset * ramp.width : 0;
+                drag.current = { id: stop.id, pointerId: event.pointerId, grabPx, startOffset: stop.offset, offset: stop.offset, removing: false, gesture: null, began: false };
               }}
               onPointerMove={moveDrag}
               onPointerUp={(event) => endDrag(event, false)}
@@ -318,8 +322,8 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
 /**
  * The in-app picker reports every drag tick through `onChange` and is closed once when the pick
  * settles. Ticks preview one draft gesture; closing the picker (or unmounting) commits it, so a
- * whole pick is one History entry. If no gesture can start, the settled value is written once
- * through `onSet`.
+ * whole pick is one History entry, or none when Escape cancels it or it ends on its starting
+ * color. If no gesture can start, the settled value is written once through `onSet`.
  */
 export function EffectColorInput({ createGesture, label, onSet, value }: {
   createGesture: EffectGestureFactory<string>;
@@ -327,11 +331,11 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
   onSet: (value: string) => void;
   value: string;
 }) {
-  const gesture = useRef<{ handle: EffectGesture<string> | null; latest: string } | null>(null);
+  const gesture = useRef<{ handle: EffectGesture<string> | null; latest: string; start: string } | null>(null);
   const latest = useRef({ createGesture, onSet });
   latest.current = { createGesture, onSet };
   const tick = (next: string) => {
-    if (!gesture.current) gesture.current = { handle: latest.current.createGesture(), latest: next };
+    if (!gesture.current) gesture.current = { handle: latest.current.createGesture(), latest: next, start: value };
     const current = gesture.current;
     current.latest = next;
     if (current.handle && !current.handle.preview(next)) current.handle = null;
@@ -340,13 +344,19 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
     const current = gesture.current;
     gesture.current = null;
     if (!current) return;
-    if (current.handle) current.handle.commit();
+    if (current.latest.toLowerCase() === current.start.toLowerCase()) current.handle?.cancel();
+    else if (current.handle) current.handle.commit();
     else latest.current.onSet(current.latest);
+  };
+  const cancel = () => {
+    const current = gesture.current;
+    gesture.current = null;
+    current?.handle?.cancel();
   };
   const settleRef = useRef(settle);
   settleRef.current = settle;
   useEffect(() => () => settleRef.current(), []);
-  return <ColorSwatch hideLabel label={label} onChange={tick} onOpenChange={(open) => { if (!open) settle(); }} value={value} />;
+  return <ColorSwatch hideLabel label={label} onCancel={cancel} onChange={tick} onOpenChange={(open) => { if (!open) settle(); }} value={value} />;
 }
 
 /** The ramp's own colour and opacity at an offset (straight sRGB mix of the neighbours), for a new stop. */

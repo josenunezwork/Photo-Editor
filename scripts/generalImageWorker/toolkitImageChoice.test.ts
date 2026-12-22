@@ -49,6 +49,19 @@ describe('toolkit image choice', () => {
     expect(fallback.warning).toContain('no local LaMa inpainting');
   });
 
+  it('uses the newest installed image of our repository when nothing is named and the default is not installed', () => {
+    const v2 = image(repo('experimental-toolkit-v2'), '2026-11-20T10:00:00Z');
+    const foreign = image('gimpshop/general-image-worker-fork:new', '2026-12-06T10:00:00Z');
+    const choice = chooseToolkitImage({ commandLineImage: null, configuredImage: null, localImages: [v1, v2, foreign] });
+    expect(choice).toMatchObject({ image: v2.reference, from: 'newest local image', lama: false, autoSelected: true });
+    expect(choice.note).toContain(GENERAL_IMAGE_DOCKER_IMAGE);
+    expect(choice.warning).toContain('npm run engine:setup-fill');
+    // The default image, a saved name and a command-line name are never replaced by it.
+    const byDefault = image(GENERAL_IMAGE_DOCKER_IMAGE, '2026-10-01T10:00:00Z');
+    expect(chooseToolkitImage({ commandLineImage: null, configuredImage: null, localImages: [byDefault, v2] })).toMatchObject({ image: byDefault.reference, autoSelected: false, note: null });
+    expect(chooseToolkitImage({ commandLineImage: null, configuredImage: repo('gone'), localImages: [v2] })).toMatchObject({ image: repo('gone'), autoSelected: false });
+  });
+
   it('never picks an image from another repository, an untagged image, or a near-miss label', () => {
     const localImages = [
       v1,
@@ -89,7 +102,7 @@ describe('local toolkit images', () => {
       throw new Error('absent');
     };
     const images = await localToolkitImages('/run/d.sock', 'toolkit:1', command);
-    expect(images).toEqual([v1, v3lama]);
+    expect(images).toEqual([{ ...v1, imageId: `sha256:${'1'.repeat(64)}` }, { ...v3lama, imageId: `sha256:${'3'.repeat(64)}` }]);
     expect(calls[0]).toEqual(['--host', 'unix:///run/d.sock', 'image', 'ls', GENERAL_IMAGE_TOOLKIT_REPOSITORY, '--format', '{{.Repository}}:{{.Tag}}']);
     expect(calls.filter(call => call.includes('inspect')).map(call => call.at(-1))).toEqual([v1.reference, v3lama.reference, 'toolkit:1']);
     expect(await localToolkitImages('/run/d.sock', null, async () => { throw new Error('down'); })).toEqual([]);

@@ -9,7 +9,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
-import { rememberCatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
 import { ProjectDetail } from './ProjectDetail';
 
 // The one-at-a-time check strip is retired from the page: held photos are decided by group on the grid.
@@ -43,14 +42,11 @@ beforeEach(async () => {
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   await saveProject(project);
   strip.mounts = 0;
-  // A strip left open earlier in the session used to reopen with the page.
-  rememberCatalogueCheckSession(project.id, { jobId: 'job', refId: 'r1' });
   useEditorStore.setState({ hubOpen: true });
   useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, cullRequest: null, projectAutomationProjectId: null });
 });
 afterEach(() => {
   cleanup();
-  rememberCatalogueCheckSession(project.id, null);
   useLibraryStore.setState(initialLibrary);
   useEditorStore.setState(initialEditor);
   vi.unstubAllGlobals();

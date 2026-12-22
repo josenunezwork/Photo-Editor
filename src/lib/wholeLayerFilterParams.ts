@@ -310,6 +310,24 @@ export function photoActionCommandParameters(): Readonly<Record<string, readonly
   return Object.freeze(Object.fromEntries(entries));
 }
 
+/** The one setting that decides each filter's look, where its table does not already list it first. */
+const LEAD_PARAMS: Readonly<Record<string, string>> = {
+  adaptiveEqualize: 'clipLimit',
+  anisotropicSmooth: 'kappa',
+  cannyEdges: 'highPercentile',
+  dehazeImage: 'omega',
+  denoiseImage: 'h',
+};
+
+/**
+ * The order a person reads a filter's settings in, in its dialog and in History: the deciding setting, the rest,
+ * then passes, then the seed. The tables above keep their own order, which the published command descriptors use.
+ */
+export function photoActionParamsInOrder(method: string): readonly EditorCommandParamSpec[] {
+  const rank = (name: string) => (name === LEAD_PARAMS[method] ? 0 : name === 'iterations' ? 2 : name === 'seed' ? 3 : 1);
+  return [...(WHOLE_LAYER_FILTER_PARAMS[method]?.params ?? [])].sort((a, b) => rank(a.name) - rank(b.name));
+}
+
 /** Longest parameter suffix a one-line History row can carry before it starts eliding the action. */
 const MAX_LABELLED_PARAMS = 3;
 
@@ -334,7 +352,7 @@ export function photoActionHistoryLabel(
   if (!table || table.params.length === 0) return baseLabel;
 
   const changed: string[] = [];
-  for (const spec of table.params) {
+  for (const spec of photoActionParamsInOrder(method)) {
     const value = params[spec.name];
     if (value === undefined) continue;
     const fallback = table.defaults[spec.name];

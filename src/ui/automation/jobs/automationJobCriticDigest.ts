@@ -215,13 +215,3 @@ export function automationJobCriticDigestV1(
     summary: summaryText(input.terminal, processed, notFullyMeasured, withFindings, noFindings, clear),
   });
 }
-
-/**
- * The one aggregate sentence appended to a job's existing terminal status
- * narration. Never per target: eight spoken rows would drown the channel.
- */
-export function automationJobCriticNarrationV1(
-  digest: AutomationJobCriticDigestV1 | null,
-): string | null {
-  return digest ? digest.summary : null;
-}

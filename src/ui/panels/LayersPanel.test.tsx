@@ -380,8 +380,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      // The empty status line between the list and the footer takes no height; the closed Layer tools disclosure (28) now follows the list, so it is part of the Essentials tail.
-      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the mask controls (28) and the closed Layer tools disclosure (28) follow the list, so they are part of every tail.
+      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' || this.tagName === 'SUMMARY' || this.hasAttribute('data-layer-mask-slot') ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -394,8 +394,8 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    // Essentials counts what follows the list (disclosure, footer, status), since its panel fills the dock and has slack below it; the 28 px disclosure now below the list takes the fourth row's room in this mock.
-    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
+    // The 28 px disclosure below the list takes the fourth row's room in this mock, so the footer never covers it.
+    expect(box.style.maxHeight).toBe('161px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
@@ -800,8 +800,8 @@ describe('LayersPanel document and row presentation', () => {
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemradio', { name: 'Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemradio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();
@@ -817,7 +817,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('menuitem', { name: 'Blue' })).toBeTruthy();
 
     // The tick would claim a state for three layers on the evidence of one.
-    expect(screen.queryAllByRole('menuitemcheckbox')).toEqual([]);
+    expect(screen.queryAllByRole('menuitemradio')).toEqual([]);
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
@@ -863,12 +863,12 @@ describe('LayersPanel document and row presentation', () => {
 
     // Radix publishes the available height on Content and SubContent alike;
     // 100vh is the wrong reference for a menu anchored mid-column.
-    expect(menu.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
+    expect(menu.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
     expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
 
     await openContextSubmenu('Masks');
     const submenu = screen.getAllByRole('menu')[1];
-    expect(submenu?.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
+    expect(submenu?.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
   });
 
   it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
@@ -1006,7 +1006,12 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(row('Group Child')).toBeTruthy();
     expect(document.activeElement).toBe(row('Retouch Group'));
 
+    // An open group's Right enters the row's controls, as on any row; Down reaches the first child.
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(document.activeElement).toBe(within(row('Retouch Group')).getByRole('button', { name: /^Hide / }));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(useEditorStore.getState().activeLayerId).toBe(child.id);
     expect(document.activeElement).toBe(row('Group Child'));
 
@@ -1022,9 +1027,10 @@ describe('LayersPanel selection and direct row actions', () => {
 
     row('Retouch Group').focus();
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight', shiftKey: true });
-    expect(useEditorStore.getState().activeLayerId).toBe(child.id);
-    expect(selectedIds()).toEqual(new Set([child.id]));
-    expect(document.activeElement).toBe(row('Group Child'));
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id]));
+
+    act(() => useEditorStore.getState().setActiveLayer(child.id));
 
     fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft', shiftKey: true });
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
@@ -1484,7 +1490,7 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
     expect(layerById('layer-group').collapsed).toBe(true);
-    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(row('Group Child'));
   });
 
@@ -1829,7 +1835,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Background Plate');
     const merge = screen.getByRole('menuitem', { name: 'Merge Down, unavailable: No same-level layer below' });
     expect(merge.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('No same-level layer below')).toBeTruthy();
+    // The reason is the row's tooltip, not a chip that squeezes the label; focus shows it without a pointer.
+    act(() => merge.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('No same-level layer below');
   });
 
   it('targets an inactive right-click row before dispatching Duplicate', async () => {
@@ -1990,8 +1998,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     for (const gone of ['Disable Layer Mask', 'Apply Layer Mask', 'Delete Layer Mask', 'Invert Mask', 'Copy Mask']) {
       expect(screen.queryByRole('menuitem', { name: new RegExp('^' + gone) })).toBeNull();
     }
-    expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
-    expect(screen.queryAllByText('Add a layer mask first')).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: /, unavailable: Make a selection first$/ })).toHaveLength(3);
+    expect(screen.queryAllByRole('menuitem', { name: /Add a layer mask first/ })).toHaveLength(0);
   });
 
   it('explains how to enable Apply in the context submenu for a locked layer', async () => {
@@ -2025,7 +2033,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextSubmenu('Vector');
 
     expect(screen.getByRole('menuitem', { name: 'Rasterize Vector Layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Unlock the active vector layer first')).toBeTruthy();
 
     cleanup();
     installDocument(createDocument({ activeLayerId: vector.id, id: 'vector-document-2', layers: [base, vector], name: 'Vector', width: 100, height: 80 }));
@@ -2158,9 +2165,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Tone');
     await openContextSubmenu('Adjustment Scope');
-    const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Backdrop' });
+    const backdrop = screen.getByRole('menuitemradio', { name: 'Backdrop' });
     expect(backdrop.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('menuitemcheckbox', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('menuitemradio', { name: /^Parent Group/ }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 

@@ -50,13 +50,13 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
 }
 
 describe('ProjectCard cover', () => {
-  it('puts the sorted value on the meta line for Date created and Stored size', () => {
-    const line = (sortedBy: 'created' | 'size' | 'name', documents: LibraryDocumentRef[] = []) => {
+  it('puts the sorted value on the meta line for Last opened, Date created and Stored size', () => {
+    const line = (sortedBy: 'created' | 'size' | 'name' | 'opened', documents: LibraryDocumentRef[] = [], lastOpenedAt?: number) => {
       const { container, unmount } = render(
         <CanvasActionsProvider>
           <HostedAccessGate>
             <ProjectCard onDuplicate={() => false} onOpen={() => undefined}
-              project={{ ...project, createdAt: Date.now() - 3 * 86_400_000, updatedAt: Date.now(), documents }} sortedBy={sortedBy} />
+              project={{ ...project, createdAt: Date.now() - 3 * 86_400_000, updatedAt: Date.now(), documents, lastOpenedAt }} sortedBy={sortedBy} />
           </HostedAccessGate>
         </CanvasActionsProvider>,
       );
@@ -68,6 +68,10 @@ describe('ProjectCard cover', () => {
     expect(line('size')).toMatch(/^No photos yet · \d/);
     // A snapshot with no recorded size is unknown, never zero.
     expect(line('size', [photo(0)])).toBe('1 photo · Size unknown');
+    const opened = Date.now() - 2 * 86_400_000;
+    expect(line('opened', [], opened)).toBe(`No photos yet · Opened ${whenText(opened)}`);
+    // Never opened: the line keeps the edited time rather than naming a time that does not exist.
+    expect(line('opened')).toBe('No photos yet · Edited just now');
     expect(line('name')).toBe('No photos yet · Edited just now');
   });
 

@@ -86,7 +86,15 @@ it('dims only the picture of a skipped photo', () => {
 
 it('shows how far Keep has got on the header rule', () => {
   renderStrict(<AskSetReviewSurface {...props(view([tile(1), tile(2)], { keepingAll: true, keepProgress: { done: 1, total: 2 } }))} />);
-  expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > div')!.style.width).toBe('50%');
+  expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > span')!.style.transform).toBe('translateX(-50%)');
+});
+
+it('draws the kept tick only for a photo kept while its tile is on screen', () => {
+  const badge = (ordinal: number) => card(ordinal).querySelector('[data-ask-set-kept]')?.getAttribute('data-ask-set-kept');
+  const { rerender } = renderStrict(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2)]))} />);
+  expect([badge(1), badge(2)]).toEqual(['settled', undefined]);
+  rerender(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2, { status: 'kept' })]))} />);
+  expect([badge(1), badge(2)]).toEqual(['settled', 'drawn']);
 });
 
 it('says skipped when every photo is skipped, and speaks but does not repeat the kept count', () => {
@@ -126,12 +134,17 @@ it('backs out of the send confirmation with Esc or Cancel, sends nothing, and re
   });
   renderStrict(<AskSetReviewSurface {...shown} />);
   const review = screen.getByRole('button', { name: COPY.runEngine });
+  const strip = review.closest<HTMLElement>('[data-ask-set-engine-cost]')!;
+  Object.defineProperty(strip, 'scrollHeight', { value: 420 });
   for (const leave of [
     () => fireEvent.keyDown(screen.getByRole('button', { name: COPY.confirmEngine }), { key: 'Escape' }),
     () => fireEvent.click(screen.getByRole('button', { name: COPY.cancelEngine })),
   ]) {
     fireEvent.click(review);
     expect(review.getAttribute('aria-expanded')).toBe('true');
+    // The capped strip opens scrolled to the card's end, where Send and Cancel are.
+    expect(strip.scrollTop).toBe(420);
+    strip.scrollTop = 0;
     leave();
     expect(screen.queryByRole('button', { name: COPY.confirmEngine })).toBeNull();
     expect(document.activeElement).toBe(review);

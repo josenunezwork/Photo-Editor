@@ -1,4 +1,4 @@
-import { Ungroup } from 'lucide-react';
+import { Ungroup } from '@/ui/icons/moreIcons';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';

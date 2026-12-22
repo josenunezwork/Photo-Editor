@@ -2,6 +2,12 @@
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
+    // Without the `inset` color, `ring-inset` is only Tailwind's inner-ring utility. With it, the same class also
+    // painted the ring in --bg-inset, over the color the element asked for.
+    ringColor: ({ theme }) => {
+      const { inset: _inset, ...colors } = theme('colors');
+      return { DEFAULT: theme('colors.blue.500', '#3b82f6'), ...colors };
+    },
     extend: {
       colors: {
         canvas: 'var(--bg-canvas)',
@@ -13,6 +19,7 @@ export default {
         elevated: 'var(--bg-elevated)',
         'dialog-footer': 'var(--bg-dialog-footer)',
         hairline: 'var(--hairline)',
+        scrim: 'var(--scrim)',
         // Spec name `control-fill`; the CSS variable is --field-fill because --control-fill is the older opaque fill.
         'control-fill': 'var(--field-fill)',
         'control-fill-hover': 'var(--control-fill-hover)',
@@ -79,15 +86,31 @@ export default {
         'ai-error': 'var(--ai-error)',
         'ai-error-raised': 'var(--ai-error-raised)',
       },
+      // Without `inset`: a ring color of that name turns `ring-inset` into a color too, and it painted over the real one
+      // (every refused field drew a black or white edge instead of the danger hue).
+      ringColor: { inset: undefined },
       borderRadius: {
         DEFAULT: 'var(--radius)',
         md: 'var(--radius)',
+        lg: 'var(--radius)',
+        sm: 'var(--radius-mark)',
+        inner: 'var(--radius-inner)',
         panel: 'var(--radius-panel)',
         floating: 'var(--radius-floating)',
         dialog: 'var(--radius-dialog)',
       },
       boxShadow: {
+        // Three levels (docs/DESIGN_SYSTEM.md, Surfaces and chrome). Tailwind's size names land on them too, so a class
+        // written from habit cannot add a fourth depth; a `shadow-black/*` beside one has no effect.
+        raised: 'var(--elevation-raised)',
+        floating: 'var(--elevation-floating)',
         dialog: 'var(--shadow-dialog)',
+        sm: 'var(--elevation-raised)',
+        md: 'var(--elevation-raised)',
+        DEFAULT: 'var(--elevation-raised)',
+        lg: 'var(--elevation-floating)',
+        xl: 'var(--elevation-floating)',
+        '2xl': 'var(--shadow-dialog)',
         thumb: 'var(--thumb-shadow)',
       },
       spacing: {
@@ -164,7 +187,10 @@ export default {
         'palette-out': 'palette-out var(--motion-fast) var(--ease-in)',
         'pop-in': 'pop-in var(--motion-fast) var(--ease-out)',
         'pop-out': 'pop-out var(--motion-fast) var(--ease-in)',
-        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) both',
+        // `backwards`, not `both`: a held opacity keeps the element a backdrop root, so glass inside it stops blurring.
+        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) backwards',
+        // The tick on finished work, drawn left to right once. index.css owns the keyframes; a checkbox draws the same way.
+        done: 'check-draw var(--motion-slow) var(--ease-out)',
       },
     },
   },

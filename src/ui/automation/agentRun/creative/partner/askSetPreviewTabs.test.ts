@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createAskSetPreviewTabs } from './askSetPreviewTabs';

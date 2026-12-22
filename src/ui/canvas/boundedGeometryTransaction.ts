@@ -24,6 +24,7 @@ import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
 import {
   geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
   geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
@@ -37,6 +38,7 @@ export interface BoundedGeometryHost {
   readonly currentRuntime: () => Compositor | null;
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
+  readonly companion?: GeometryCompanion;
   readonly fitViewportOnAspectChange?: boolean;
   /**
    * The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. A named step's
@@ -68,7 +70,7 @@ function resolveReplayAdapter(
 }
 
 export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise<DocumentCommitWitness | undefined> {
-  const initial = useEditorStore.getState();
+  const initial = withGeometryCompanion(useEditorStore.getState(), host.companion);
   const before = initial.document;
   const bridge = initial.resourceBridge;
   if (!before || !bridge) return;
@@ -194,7 +196,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         {
           isolationToken: token,
           fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
           resourceReplayRecovery: {
             compensateRedo: () => compensateInvertible(true),
             compensateUndo: () => compensateInvertible(false),
@@ -303,7 +305,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       {
         isolationToken: token,
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
         spillController: spill,
         disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint(retainedBefore); },
         resourceReplayRecovery: {
