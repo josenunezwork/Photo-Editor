@@ -384,6 +384,10 @@
       "reason": "Reads temporary consistency sidecar output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/consistency.process.workers.test.ts",
+      "reason": "Reads temporary consistency worker output directories created inside each test."
+    },
+    {
       "test": "scripts/catalogue/catalogueFolderInput.test.ts",
       "reason": "Reads temporary cache directories created inside each test."
     },
@@ -392,8 +396,16 @@
       "reason": "Reads temporary direct-mark output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/legacyToneCli.process.test.ts",
+      "reason": "Reads temporary legacy-tone CLI output directories created inside each test."
+    },
+    {
       "test": "scripts/catalogue/methodCreate.test.ts",
       "reason": "Reads temporary method-create output directories created inside each test."
+    },
+    {
+      "test": "scripts/catalogue/methodEscalate.test.ts",
+      "reason": "Reads temporary method-escalate output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/methodPackage.test.ts",
