@@ -67,6 +67,7 @@ it('lists a finished export after Queued with the Recents summary verbatim, its 
   expect(within(rows[0]!).getByText(activityRowTime(finished.at))).toBeTruthy();
   const buttons = within(rows[0]!).getAllByRole('button');
   expect(buttons.map(button => button.textContent)).toEqual(['Open Project']);
+  expect(buttons[0]!.className).not.toContain('bg-action');
   fireEvent.click(buttons[0]!);
   expect(onOpenProject).toHaveBeenCalledExactlyOnceWith(project.id);
 });
