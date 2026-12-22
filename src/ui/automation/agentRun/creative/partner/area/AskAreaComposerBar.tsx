@@ -125,6 +125,10 @@ function areaToolAriaKeys(chord: string): string {
   return `Meta+Shift+${key} Control+Shift+${key}`;
 }
 
+function focusAskRequestBox(): void {
+  document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
+}
+
 /** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
 function focusAskAreaSurface(): void {
   requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ask-area-surface]')?.focus({ preventScroll: true }));
@@ -200,7 +204,8 @@ export function AskAreaComposerBar({
               height={openDocument.height}
               source={area.source ?? 'ask'}
               disabled={disabled}
-              onRemove={() => clearAskMarkedArea(openDocument)}
+              // The × that took focus is gone; the request box gets it, as removing a reference photo does.
+              onRemove={() => { clearAskMarkedArea(openDocument); focusAskRequestBox(); }}
               linked={areaLinked}
               onLinkChange={(on) => setAskAreaLinked(on ? 'chip' : null)}
               marking={area.toolMode !== 'idle'}
