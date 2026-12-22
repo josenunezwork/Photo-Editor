@@ -841,9 +841,16 @@ describe('hot folder counts say only what happened', () => {
     expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
     await h.hot.collectKept();
     expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
-    // Brought back: its look did start, so it is not said to have failed to.
+    // Brought back: its result waits for the person again, so it is counted, and a later Keep is saved.
     h.heads.set('doc1', 'h0');
-    expect(h.hot.status()).toMatchObject({ failed: 0, notStarted: 0, removed: 1 });
+    expect(h.hot.status()).toMatchObject({ queued: 2, failed: 0, notStarted: 0, removed: 0 });
+    await h.hot.collectKept();
+    expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(false);
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 1, done: 1, removed: 0 });
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
 
     const failing = harness(undefined, { run: () => 'failed' });
     await drop(failing, 'a.jpg', 'b.jpg');

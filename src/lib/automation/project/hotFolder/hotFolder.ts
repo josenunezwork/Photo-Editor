@@ -80,10 +80,7 @@ export type HotFolderStatus =
     readonly failed: number;
     /** In the project, but the Look failed to start on it. */
     readonly notStarted: number;
-    /**
-     * Photos no other number counts: they left the project before their result was saved. One brought back later stays
-     * here, because its entry has ended.
-     */
+    /** Photos no other number counts: they left the project before their result was saved. One brought back is counted again. */
     readonly removed: number;
     /** Added to the project, Look not started yet (for example a look not allowed to start by itself). */
     readonly waiting: number;
@@ -266,8 +263,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (entry.state === 'done') done += 1;
       // `failed` in the ledger covers three ends: never added (no photo), the Look never started, and removed by the person.
       else if (!entry.documentId) { if (entry.state === 'failed') failed += 1; else queued += 1; }
-      else if (deps.photoHead(entry.documentId) === null || (entry.state === 'failed' && entry.submitted)) removed += 1;
-      else if (entry.state === 'failed') notStarted += 1;
+      else if (deps.photoHead(entry.documentId) === null) removed += 1;
+      else if (entry.state === 'failed' && !entry.submitted) notStarted += 1;
       else {
         queued += 1;
         if (isWaiting(entry)) waiting += 1;
@@ -384,11 +381,12 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     try {
       for (const [key, entry] of Object.entries(ledger.entries)) {
         if (!running) return;
-        if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
+        // A `failed` entry whose Look started is a photo that left the project; one that came back waits for its Keep again.
+        if (entry.state === 'done' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
         const path = hotFolderSourcePath(key, entry);
         const head = deps.photoHead(entry.documentId);
-        if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
-        if (head === entry.head) continue;
+        if (head === null) { if (entry.state === 'queued') record(key, { ...entry, state: 'failed' }); continue; }
+        if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!running) return;

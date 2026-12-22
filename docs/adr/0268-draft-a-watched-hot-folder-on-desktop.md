@@ -51,8 +51,9 @@ Decided by the lane under the owner's delegation. The record now matches the app
   the page can still say `Watching` for a folder that is gone.
 - **Withdrawing before a run is submitted cancels it.** Reading the photos can take minutes. A pause, or taking the tick
   away, in that time submits nothing, leaves the photos as they were and shows no failure. A scheduled run follows the
-  same rule for its own tick, and its entry leaves the schedule as with `Cancel Run`. A run already submitted carries on.
+  same rule for its own tick, and its entry leaves the schedule as with `Cancel Run`; stopping the run by hand while its
+  photos are read does the same. No run was made, so Activity shows nothing for it. A run already submitted carries on.
   A tick that cannot be read also starts nothing.
 - **The counts say what happened.** `Could not add` counts only photos that are not in the project. A photo that was added
   but whose look failed to start is `Added, look did not start`. A photo the person removed from the project counts as
-  neither. The ledger's format does not change.
+  neither; one that comes back is counted again, and its Keep is saved. The ledger's format does not change.
