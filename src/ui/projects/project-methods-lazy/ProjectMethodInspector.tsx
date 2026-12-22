@@ -6,7 +6,7 @@ import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/
 import { ProjectMethodInspectorReferencePair, ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { ChevronLeft, ChevronRight, CircleMinus } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleMinus } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -122,6 +122,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
+  const [splitShare, setSplitShare] = useState(0.5);
   const beginBeforePeek = useBeforeKeyPeek();
   const [showGuides, setShowGuides] = useState(false);
   // Reference: the pinned result beside this one. Swapping outlives Previous and Next, like the side itself.
@@ -193,7 +194,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const keys = labels ? labels.keys
     : keyHelp ? COPY.keys.filter(({ cap }) => cap === 'Enter' ? Boolean(onKeep) : cap === 'H' ? Boolean(onHold) : true) : undefined;
   const pixels = <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
-    keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
+    keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} splitShare={splitShare} onSplitShare={setSplitShare} guides={showGuides ? guides : null}
     nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} onShown={onShown} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
@@ -271,17 +272,17 @@ export function ProjectMethodInspector(props: InspectorProps) {
           <div className="flex min-w-0 items-center gap-1">
             <Tooltip content={COPY.backTip} side="bottom">
               <button aria-label={COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
-            {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
-            {/* Previous and Next sit by the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
+            {/* Previous and Next stand either side of the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
             <Tooltip content={COPY.previous} side="bottom">
               <button {...busyRefusal(!previous, previous)} aria-label={COPY.previous} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
+            {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
             <Tooltip content={COPY.next} side="bottom">
               <button {...busyRefusal(!next, next)} aria-label={COPY.next} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
@@ -334,7 +335,7 @@ function ArrivingResult({ children }: { readonly children: ReactNode }) {
   return <div className="flex min-h-0 flex-1 flex-col" data-inspector-arriving ref={layer}>{children}</div>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, splitShare, onSplitShare, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly reference: ReferenceView | null;
   readonly keeping: boolean;
@@ -343,6 +344,8 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   readonly controlsSlot: HTMLElement | null;
   readonly onMode: (mode: InspectorMode) => void;
   readonly onSide: (side: InspectorSide) => void;
+  readonly splitShare: number;
+  readonly onSplitShare: (share: number) => void;
 }) {
   const [load, setLoad] = useState<ProjectMethodInspection | null | undefined>(undefined);
   useEffect(() => {
@@ -379,7 +382,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
     return value;
   } : readDraft;
   if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
-    controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
+    controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} splitShare={splitShare} onSplitShare={onSplitShare} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="wait-quiet p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
     subjectRoute: result.receipt.subject?.route,
@@ -406,7 +409,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   }
   return <>
     {controls}
-    <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} side={side} />
+    <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} onSplitShare={onSplitShare} side={side} splitShare={splitShare} />
   </>;
 }
 

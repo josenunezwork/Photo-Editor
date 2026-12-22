@@ -1,14 +1,15 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ToggleGroup } from '@/ui/primitives';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
+import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
 /**
- * `split` shows Before left of the view's centre line and After right of it, on the same aligned plane. `reference`
+ * `split` shows Before left of a line the person can drag and After right of it, on the same aligned plane. `reference`
  * shows a pinned result beside this one (`ProjectMethodInspectorReferencePair`); a single viewport shows it as After.
  */
 export type InspectorSide = 'before' | 'after' | 'split' | 'reference';
@@ -26,14 +27,20 @@ export interface InspectorViewportCandidate {
  * Presentation only: Fit/100%, pan and the aligned Before/After plane for pixels a wrapper already holds.
  * It never loads, copies or resamples the buffers; 100% shows one result pixel per CSS pixel.
  */
-export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSide, centerOnProduct = false, guides = null }: {
+export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSide, centerOnProduct = false, guides = null, splitShare, onSplitShare }: {
   readonly candidate: InspectorViewportCandidate;
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
   readonly centerOnProduct?: boolean;
   /** Drawn on the output plane, so they line up with the result at every zoom and on Before too. */
   readonly guides?: ProjectMethodGuides | null;
+  /** Where the Split divider stands, as a share of the view's width. The inspector owns it so it outlives one photo. */
+  readonly splitShare?: number;
+  readonly onSplitShare?: (share: number) => void;
 }) {
+  const [ownShare, setOwnShare] = useState(0.5);
+  const share = splitShare ?? ownShare;
+  const setShare = onSplitShare ?? setOwnShare;
   const side = chosenSide === 'reference' ? 'after' : chosenSide;
   // The mode this photo's pan was last computed for. A new photo starts in the inspector's current mode.
   const [shownMode, setShownMode] = useState(mode);
@@ -76,8 +83,8 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSi
   const position = pan === null ? initialInspectorPan(candidate, size, zoom) : clampInspectorPan(pan, candidate, size, zoom);
   const transform = candidate.transform;
   const beforeTransform = `matrix(${transform.scale}, 0, 0, ${transform.scale}, ${transform.translateX}, ${transform.translateY})`;
-  // The view's centre in plane pixels; Before covers everything left of it.
-  const splitAt = Math.min(candidate.width, Math.max(0, zoom ? (size.width / 2 - position.x) / zoom : candidate.width / 2));
+  // The divider in plane pixels; Before covers everything left of it.
+  const splitAt = Math.min(candidate.width, Math.max(0, zoom ? (size.width * share - position.x) / zoom : candidate.width * share));
   const splitRight = Math.round(candidate.width - splitAt);
   return <div aria-label={COPY.viewport} className="focus-ring relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas" ref={viewport} role="region" tabIndex={0}
       onKeyDown={event => {
@@ -101,22 +108,70 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSi
       <div data-inspector-plane style={{ position: 'relative', width: candidate.width, height: candidate.height, transformOrigin: '0 0',
         transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`, overflow: 'hidden' }}>
         {side === 'split' ? <>
-          <RgbaView actual className="block max-w-none" label={COPY.after} pixels={candidate.preview} />
-          {/* Before is clipped to the left of the view's centre, so the line stays put while the photo pans. */}
+          <div style={{ clipPath: `inset(0 0 0 ${candidate.width - splitRight}px)` }}>
+            <RgbaView actual className="block max-w-none checkerboard" label={COPY.after} pixels={candidate.preview} smooth={zoom !== 1} />
+          </div>
+          {/* Before is clipped to the left of the divider, and After to the right, so the line stays put while the photo
+              pans and neither shows through the other where a photo is transparent or narrower. */}
           <div data-inspector-split style={{ position: 'absolute', inset: 0, clipPath: `inset(0 ${splitRight}px 0 0)` }}>
             <div style={{ transformOrigin: '0 0', transform: beforeTransform }}>
-              <RgbaView actual className="block max-w-none" label={COPY.before} pixels={candidate.source} />
+              <RgbaView actual className="block max-w-none checkerboard" label={COPY.before} pixels={candidate.source} smooth={zoom * transform.scale !== 1} />
             </div>
           </div>
-          <div aria-hidden className="pointer-events-none absolute inset-y-0 border-l border-white/80" style={{ left: candidate.width - splitRight }} />
         </> : <div style={{ transformOrigin: '0 0', transform: side === 'before' ? beforeTransform : undefined }}>
-          <RgbaView actual className="block max-w-none" label={side === 'before' ? COPY.before : COPY.after}
+          <RgbaView actual className="block max-w-none checkerboard" smooth={(side === 'before' ? zoom * transform.scale : zoom) !== 1} label={side === 'before' ? COPY.before : COPY.after}
             pixels={side === 'before' ? candidate.source : candidate.preview} />
         </div>}
         {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
       </div>
       {side === 'after' ? null : <BeforePill className="left-2 top-2" />}
       {side === 'split' ? <BeforePill className="right-2 top-2" side="after" /> : null}
+      {side === 'split' ? <SplitDivider onShare={setShare} share={share} viewport={viewport} /> : null}
+  </div>;
+}
+
+const DIVIDER_STEP = 0.02;
+const DIVIDER_EDGE = 0.02;
+const clampDivider = (share: number) => Math.min(1 - DIVIDER_EDGE, Math.max(DIVIDER_EDGE, share));
+
+/** The line between Before and After: drag it, or focus it and use the arrow keys. Everywhere else a drag still pans. */
+function SplitDivider({ share, onShare, viewport }: {
+  readonly share: number;
+  readonly onShare: (share: number) => void;
+  readonly viewport: RefObject<HTMLDivElement>;
+}) {
+  // How far the press landed from the line, so taking hold of the edge of the grip does not move it.
+  const grab = useRef<{ readonly pointer: number; readonly offset: number } | null>(null);
+  const release = () => { grab.current = null; };
+  const percent = Math.round(share * 100);
+  return <div aria-label={COPY.splitDivider} aria-orientation="horizontal" aria-valuemax={100} aria-valuemin={0} aria-valuenow={percent}
+    className="group absolute inset-y-0 z-10 flex w-7 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center outline-none"
+    data-inspector-split-divider role="slider" style={{ left: `${share * 100}%` }} tabIndex={0}
+    onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const step = event.shiftKey ? DIVIDER_STEP * 5 : DIVIDER_STEP;
+      const next = event.key === 'ArrowLeft' ? share - step : event.key === 'ArrowRight' ? share + step : null;
+      if (next === null) return;
+      event.preventDefault(); event.stopPropagation();
+      onShare(clampDivider(next));
+    }}
+    onPointerDown={event => {
+      event.stopPropagation();
+      const view = viewport.current?.getBoundingClientRect();
+      if (event.button !== 0 || !view) return;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      grab.current = { pointer: event.pointerId, offset: event.clientX - view.left - view.width * share };
+    }}
+    onPointerMove={event => {
+      const view = viewport.current?.getBoundingClientRect();
+      if (!grab.current || grab.current.pointer !== event.pointerId || !view?.width) return;
+      onShare(clampDivider((event.clientX - grab.current.offset - view.left) / view.width));
+    }}
+    onDoubleClick={() => onShare(0.5)} onLostPointerCapture={release} onPointerCancel={release} onPointerUp={release}>
+    <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
+    <span aria-hidden="true" className="relative flex size-7 items-center justify-center rounded-full bg-panel-raised text-secondary shadow-raised transition-colors duration-150 ease-pro group-hover:text-primary group-focus-visible:ring-2 group-focus-visible:ring-accent-hover">
+      <CompareGripGlyph hook="data-inspector-split-grip" />
+    </span>
   </div>;
 }
 
@@ -184,7 +239,7 @@ export function ProjectMethodInspectorReferencePair({ left, right, leftLabel, ri
       onLostPointerCapture={() => { drag.current = null; }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
       <div data-inspector-plane style={{ position: 'relative', width: candidate.width, height: candidate.height, transformOrigin: '0 0',
         transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`, overflow: 'hidden' }}>
-        <RgbaView actual className="block max-w-none" label={label} pixels={candidate.preview} />
+        <RgbaView actual className="block max-w-none checkerboard" label={label} pixels={candidate.preview} smooth={zoom !== 1} />
         {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
       </div>
       <span aria-hidden className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{label}</span>
@@ -230,7 +285,7 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
       <ToggleGroup label={COPY.sideGroup} value={side} onValueChange={value => onSide(value as InspectorSide)} items={[
         { value: 'before', label: COPY.before, tooltip: 'Show Before (B); hold to peek' },
         { value: 'after', label: COPY.after, tooltip: 'Show After (B)' },
-        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Before left of center, After right of it (S)' }] : []),
+        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Before left of the line, After right of it; drag the line (S)' }] : []),
         ...(reference ? [{ value: 'reference', label: COPY.reference, tooltip: COPY.referenceTip,
           ...(reference.disabledReason ? { disabled: true, disabledReason: reference.disabledReason } : {}) }] : []),
       ]} />
