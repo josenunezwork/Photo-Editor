@@ -561,7 +561,7 @@ With the mask targeted, `\` toggles a red rubylith overlay over the hidden cover
 pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
 are inspection only and write no History.
 
-The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
+The **Mask Properties** button, under the layer list, names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
 **View** switches the canvas between the photo, the mask alone and the red overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
