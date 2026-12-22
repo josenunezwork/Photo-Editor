@@ -1,17 +1,15 @@
 {
-  "base": "a08691860cdf82d6eb955bd9a05f62417d1b0b1ea94b4f63ce24c9af1a2efd70",
-  "accepted": "0cdd20a2f9067b110799e9d8ec6faa52f88cc3255af3538aee80edfd6b4f3742",
+  "base": "d1dc9e061c16429231bd3736e432cebde4ff68d0ffb6e85ece4b142c1607396b",
+  "accepted": "4cbfeb7f0540fe37f0df9e445d79bc0fcc2c7f4dbb121751d2028d3112267c52",
   "declarations": [
     {
-      "lane": "cx-mb-decode-guard",
+      "lane": "revert-f3f07dc65",
       "files": [
         "scripts/catalogue/localMethod.ts",
-        "scripts/marketplaceBatch/decode.ts",
-        "scripts/marketplaceBatch/iccConvert.ts",
-        "scripts/marketplaceBatch/sourceGuard.ts"
+        "scripts/catalogue/methodWorker.ts"
       ],
       "kind": "identity-change",
-      "reason": "A saved Look run from the command line gives different pixels for a PNG that names only wide-gamut primaries (cHRM) and a JPEG that says Adobe RGB only in EXIF: both are now converted to sRGB instead of being read as sRGB. It holds photos it used to take: HDR or wide cICP that cannot be converted, a greyscale profile on a colour photo, two conflicting JPEG profiles, a PNG with missing rows, and PNG or JPEG files built to exhaust memory or time. Supplied mattes go through the same PNG guard. Every other photo decodes to the same bytes (120 real shop photos compared)."
+      "reason": "Automatic revert of f3f07dc65 (Merge branch cx/bat-enlarge) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
