@@ -6,7 +6,7 @@
 // Opaque: glass over a photo put a coloured cast behind the words.
 // The height cap reads Radix's popper variable, which the dropdown and the context menu both set, so one class serves
 // both. It is the space that really exists beside the anchor: a 100vh cap lets the last rows fall below the window.
-export const MENU_SURFACE_CLASS = 'z-50 max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] origin-[var(--radix-popper-transform-origin)] overflow-y-auto rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] origin-[var(--radix-popper-transform-origin)] overflow-y-auto rounded-floating border border-hairline bg-panel-raised p-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 
 // `group` lets a row dim its label and chord while a reason written in the row keeps full contrast: dimming the whole
 // row left the explanation the least legible thing in the menu (2.74:1).

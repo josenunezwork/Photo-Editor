@@ -708,7 +708,7 @@ describe('Toolbar', () => {
     const vectorTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
       tooltip.textContent?.includes(TOOL_LABELS.directSelect) ?? false
     ));
-    expect(vectorTooltip?.textContent).toContain('Drag anchors or handles');
+    expect(vectorTooltip?.textContent).toContain('Drag anchors, handles or corner grips');
     expect(vectorTooltip?.textContent).not.toContain(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
 });

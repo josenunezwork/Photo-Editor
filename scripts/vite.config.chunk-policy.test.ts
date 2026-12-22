@@ -318,8 +318,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(89);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(89);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(90);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(90);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);

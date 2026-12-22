@@ -179,9 +179,9 @@ describe('statusBarLayerMeta', () => {
     });
 
     expect(statusBarLayerMeta(layer, 4)).toEqual({
-      ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 children, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
-      label: 'Design stack · Group layer · Group · 4 children',
-      tooltip: 'Active layer Design stack · Group layer · Group · 4 children · visible · unlocked · Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 layers, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      label: 'Design stack · Group layer · Group · 4 layers',
+      tooltip: 'Active layer Design stack · Group layer · Group · 4 layers · visible · unlocked · Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
     });
   });
 });

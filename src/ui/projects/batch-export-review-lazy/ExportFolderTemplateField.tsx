@@ -58,7 +58,7 @@ export function ExportFolderTemplateField({
           value={value}
         />
         <Select
-          className="shrink-0"
+          className="h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
           label={COPY.insertLabel}
           onChange={(next) => {
             const token = FOLDER_TEMPLATE_TOKENS.find(item => item === next);
@@ -77,7 +77,7 @@ export function ExportFolderTemplateField({
         <p className={metaClassName} id={`${id}-help`}>{COPY.help}</p>
       )}
       {active && problem === null && previewPaths.length > 0 ? (
-        <div className="grid gap-0.5 rounded-lg bg-panel-raised px-3 py-2" data-batch-export-folder-paths="true">
+        <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-folder-paths="true">
           <span className={metaClassName}>{COPY.firstPaths}</span>
           <ul className="grid gap-0.5" role="list">
             {previewPaths.slice(0, 3).map(path => (

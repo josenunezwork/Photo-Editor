@@ -10,7 +10,7 @@ afterEach(cleanup);
 describe('ExportEncodingComparisonOwner launcher', () => {
   it('is a quiet filled secondary button, not a bordered one, and stays keyboard reachable', () => {
     render(<ExportEncodingComparisonOwner binding="b" publication={null} publicationNotice={null} isCurrent={() => false}
-      restoreSettings={() => false} exporting={false} backdropStyle={{}} ownerRef={createRef<ExportComparisonOwner>() as never}
+      restoreSettings={() => false} exporting={false} backdropStyle={{}} ownerRef={createRef<ExportComparisonOwner>() as never} viewControls={null}
       visit={{ active: true } as never}><span>kids</span></ExportEncodingComparisonOwner>);
     const button = screen.getByRole('button', { name: COPY.launch });
     expect(button.className).toContain('bg-button-fill');

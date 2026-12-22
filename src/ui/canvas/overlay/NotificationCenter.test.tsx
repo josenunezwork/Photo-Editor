@@ -24,7 +24,7 @@ describe('NotificationCenter toast card', () => {
     // the Continue strip and the Hub sections use. The global reduced-motion cap
     // in `index.css` flattens every animation, so no per-component guard is
     // needed and none should be added here.
-    expect(source).toContain("const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade'");
+    expect(source).toContain("const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade pointer-events-auto'");
     expect(source).not.toContain('TOAST_OVERFLOW_CLASS');
   });
 });
@@ -52,7 +52,7 @@ describe('NotificationCenter phone-peek inset', () => {
     expect(seats).toContain('sm:bottom-[calc(0.75rem+var(--agent-canvas-reply-peek-inset,0px))]');
     expect(seats).toContain('sm:right-[calc(0.75rem+var(--canvas-view-bar-w,0px)+0.375rem)]');
     expect(source).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
-    expect(source).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
+    expect(source).toContain("className={'absolute right-3 z-page ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
     expect(source).not.toContain('NOTIFICATION_TRIGGER_INSET_STYLE');
     // One declaration, not two: the bell must not grow a private copy back.
     expect(source).not.toContain('bottom-[calc(3.5rem');

@@ -587,14 +587,14 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
       expect(scrollHost).toBeTruthy();
       const initialItems = scrollHost.querySelectorAll('li');
       console.log(`[perf] windowed 300-row Ready: mounted=${initialItems.length} of ${N}`);
-      // Viewport 384px / 96px stride = 4 rows + 2 overscan = 7 rows x 5 cols = 35 mounted items (vs 300 unwindowed).
+      // Viewport 384px / 128px stride = 3 rows + overscan, 3 cols: about 18 mounted items (vs 300 unwindowed).
       expect(initialItems.length).toBeGreaterThan(0);
       expect(initialItems.length).toBeLessThan(60);
       expect(scrollHost.textContent).toContain('product-0.png');
       expect(scrollHost.textContent).not.toContain('product-299.png');
 
       // Scrolling down to the bottom renders the tail rows instead of the head rows.
-      Object.defineProperty(scrollHost, 'scrollTop', { configurable: true, writable: true, value: 5600 });
+      Object.defineProperty(scrollHost, 'scrollTop', { configurable: true, writable: true, value: 12_400 });
       fireEvent.scroll(scrollHost);
       await waitFor(() => expect(scrollHost.textContent).toContain('product-299.png'));
       expect(scrollHost.textContent).not.toContain('product-0.png');

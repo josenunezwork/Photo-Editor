@@ -7,7 +7,6 @@ import {
   emptyCanvasSampleTourItems,
   FILE_DROP_OVERLAY_LABELS,
   layersPanelExtraDroppedFilesMessage,
-  UNSUPPORTED_FILE_DROP_MESSAGE,
 } from './emptyCanvas';
 import type { DocumentSizePreset } from '@/lib/document/documentPresets';
 
@@ -132,12 +131,6 @@ describe('emptyCanvasDropOverlayMeta', () => {
 });
 
 describe('file drop copy helpers', () => {
-  it('exports the shared unsupported-file drop sentence', () => {
-    expect(UNSUPPORTED_FILE_DROP_MESSAGE).toBe(
-      'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
-    );
-  });
-
   it('names the left-out file count for both place and open modes', () => {
     expect(layersPanelExtraDroppedFilesMessage(2, 'place')).toBe(
       'Placed 1 of 2 — 1 file left out. Drop it on its own, or onto the canvas.',

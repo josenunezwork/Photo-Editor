@@ -72,7 +72,8 @@ describe('Try a sample project', () => {
     await waitFor(() => expect(requestDropProject).toHaveBeenCalledOnce());
     expect(beforeRequest).toHaveBeenCalledOnce();
     const request = requestDropProject.mock.calls[0][0];
-    expect(request.files).toBe(files);
+    // Last first: the project shows its newest photo first, so the page opens in the tile's order.
+    expect(request.files.map((file: File) => file.name)).toEqual(['Jar.jpg', 'Mug.jpg']);
     expect(request.handles).toEqual([null, null]);
     expect(request.folderName).toBe('Sample products');
   });

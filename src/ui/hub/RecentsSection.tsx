@@ -41,6 +41,8 @@ export interface RecentsSectionProps {
   onOpenRecent: (entry: RecentFileEntry) => void;
   /** Open the shared photo picker from the empty state. */
   onOpenFilePicker: () => void;
+  /** When given and there are projects, the empty state also leads to them. */
+  onOpenProjects?: () => void;
 }
 
 const INITIAL_EXPORT_RECEIPT_LIMIT = 6;
@@ -259,6 +261,7 @@ export function RecentsSection({
   recentAssets,
   onOpenRecent,
   onOpenFilePicker,
+  onOpenProjects,
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
   const cardSources = useRecentCardSources(recentPreview, recentAssets, projects);
@@ -291,6 +294,8 @@ export function RecentsSection({
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={RECENTS_SECTION_COPY.emptyDescription}
+            ghost={onOpenProjects && projects.some(project => project.archivedAt === undefined && project.deletedAt === undefined)
+              ? { 'data-recents-projects': 'true', label: RECENTS_SECTION_COPY.projectsAction, onClick: onOpenProjects } : undefined}
             spot="recents"
             primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: RECENTS_SECTION_COPY.startAction, onClick: onOpenFilePicker }}
             title={RECENTS_SECTION_COPY.emptyTitle}

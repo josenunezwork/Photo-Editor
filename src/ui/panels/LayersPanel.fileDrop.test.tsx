@@ -8,9 +8,9 @@ import {
   emptyCanvasDropOverlayMeta,
   FILE_DROP_OVERLAY_LABELS,
   layersPanelExtraDroppedFilesMessage,
-  UNSUPPORTED_FILE_DROP_MESSAGE,
 } from '@/lib/shell/emptyCanvas';
 import { createDocument } from '@/model/Document';
+import { nothingOpenableMessage } from '@/ui/canvas/hooks/openImportCopy';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -245,7 +245,7 @@ describe('LayersPanel file drop wording and extra-file notice', () => {
     fireEvent.drop(dropTarget(), { dataTransfer: fileDropTransfer([textFile('notes.txt')]) });
     expect(openFileByMode).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_FILE_DROP_MESSAGE, 'error');
+    expect(showToast).toHaveBeenCalledWith(nothingOpenableMessage([{ name: 'notes.txt', type: 'text/plain' }]), 'error');
 
     showToast.mockClear();
     fireEvent.drop(dropTarget(), { dataTransfer: fileDropTransfer([]) });

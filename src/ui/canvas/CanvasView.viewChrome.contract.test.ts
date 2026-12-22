@@ -269,7 +269,7 @@ describe('crop commit controls', () => {
 });
 
 function selectionHud(): string {
-  const start = CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty) ? (');
+  const start = CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty) && !transformingSelection ? (');
   expect(start).toBeGreaterThan(-1);
   const end = CANVAS_VIEW.indexOf('<SelectionRefinementMount workflow={selectionRefinement} />', start);
   expect(end).toBeGreaterThan(start);
