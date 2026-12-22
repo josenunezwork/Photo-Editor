@@ -45,10 +45,12 @@ function body(ctx: CanvasRenderingContext2D, color: string, x: number, y: number
 export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SampleProductSpec, width: number, height: number): void {
   ctx.fillStyle = spec.background;
   ctx.fillRect(0, 0, width, height);
-  // Soft backdrop falloff so it reads as a photo, not a flat swatch.
-  const falloff = ctx.createRadialGradient(width / 2, height * 0.35, width * 0.1, width / 2, height / 2, width * 0.8);
-  falloff.addColorStop(0, 'rgba(255,255,255,0.18)');
-  falloff.addColorStop(1, 'rgba(0,0,0,0.16)');
+  // Light from above, as on a studio sweep, so it reads as a photo and not a flat swatch. The frame's edge must show the
+  // whole falloff, and gently: the on-device cutout reads the backdrop there, and a hot spot behind the product stays in it.
+  const falloff = ctx.createLinearGradient(0, 0, 0, height);
+  falloff.addColorStop(0, 'rgba(255,255,255,0.1)');
+  falloff.addColorStop(0.5, 'rgba(128,128,128,0)');
+  falloff.addColorStop(1, 'rgba(0,0,0,0.08)');
   ctx.fillStyle = falloff;
   ctx.fillRect(0, 0, width, height);
 
@@ -59,13 +61,17 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
   const bottom = cy + h / 2;
 
   const w = h * sampleProductAspect(spec.kind);
-  const shadow = ctx.createRadialGradient(cx, bottom, 1, cx, bottom, w * 0.9);
-  shadow.addColorStop(0, 'rgba(0,0,0,0.35)');
+  // Squashed with the ellipse, so the shadow fades out all round instead of ending in a hard rim.
+  const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  shadow.addColorStop(0, 'rgba(0,0,0,0.4)');
+  shadow.addColorStop(0.55, 'rgba(0,0,0,0.2)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save();
+  ctx.translate(cx, bottom);
+  ctx.scale(w * 0.75, h * 0.07);
   ctx.fillStyle = shadow;
-  ctx.beginPath();
-  ctx.ellipse(cx, bottom, w * 0.9, h * 0.06, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
 
   const left = cx - w / 2;
   switch (spec.kind) {
@@ -79,6 +85,9 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
       ctx.fillStyle = spec.accent;
       ctx.beginPath();
       ctx.ellipse(cx, top + h * 0.02, w / 2, h * 0.05, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // The inside sits in its own shade, darker than the backdrop behind it.
+      ctx.fillStyle = 'rgba(40,30,20,0.42)';
       ctx.fill();
       break;
     }
