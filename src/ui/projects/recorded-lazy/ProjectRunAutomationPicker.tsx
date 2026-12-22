@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -10,7 +10,6 @@ import {
   type ProjectRunAutomationBlockerV1, type ProjectRunAutomationRouteV1, type ProjectRunRailStateV1,
 } from './projectRunAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
-import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1;
 type BlockerOf = (automation: RecordedAutomationV1) => ProjectRunAutomationBlockerV1 | null;
@@ -89,7 +88,9 @@ const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded px-
  * review (ProjectRoleMethods). One the runner would hold on every photo (text or layer steps, unrepeatable steps,
  * nothing to do) is refused here with its reason and Open in Editor, before any photo is read.
  */
-export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
+export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
+  /** Draws the nothing-saved line. The opener passes DialogEmptyState: importing it here would give this leaf chunk an edge to another lazy chunk. */
+  emptyView?: (message: string) => ReactNode;
   onClose: () => void;
   /** Offered beside a refusal; absent when there is no photo to open. */
   onOpenInEditor?: () => void;
@@ -129,7 +130,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} icon={Play} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
       {inventory === null ? <p aria-busy="true" className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.loading}</p> : null}
       {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
-      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <DialogEmptyState message={PROJECT_RUN_AUTOMATION_COPY.empty} spot="looks" /> : null}
+      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? emptyView?.(PROJECT_RUN_AUTOMATION_COPY.empty) ?? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
       {skipped > 0 ? (
         <p className="flex items-center gap-2 text-[12px] tabular-nums text-secondary">
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
