@@ -76,7 +76,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -1671,6 +1671,7 @@ export function CanvasView() {
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextBoxControlsRef = useRef<HTMLSpanElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
   const inlineTextToastRef = useRef<(message: string, tone: ToastTone, lifetime?: NotificationLifetime) => void>(() => undefined);
   const inlineTextComposingRef = useRef(false);
@@ -11610,7 +11611,7 @@ export function CanvasView() {
               <InlineTextEditorPlaneLazy
                 onLoadClose={cancelInlineTextEdit}
                 containerRef={containerRef}
-                controlsHost={inlineTextActionsRef}
+                controlsHost={inlineTextBoxControlsRef}
                 fallbackHeight={inlineTextEdit.bounds.h}
                 layer={inlineTextLayer}
                 onLayoutChange={inlineTextBox.changeLayout}
@@ -11620,22 +11621,24 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded-floating bg-panel p-1.5 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div aria-label={inlineTextStripCopy.label} className="flex w-max items-center gap-3 whitespace-nowrap rounded-floating bg-panel p-1.5 pl-3 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" role="group" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[11px] text-muted">{inlineTextEditorKeyHint}</span>
-            <span className="flex gap-1">
+            {/* The box controls sit before Cancel, so Apply is always the last thing in the strip. */}
+            <span className="flex items-center gap-1.5">
+              <span className="contents" ref={inlineTextBoxControlsRef} />
               <button
                 className={QUIET_ACTION_CLASS}
                 onClick={cancelInlineTextEdit}
                 type="button"
               >
-                Cancel
+                {inlineTextStripCopy.cancel}
               </button>
               <button
                 className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
-                Commit
+                {inlineTextStripCopy.apply}
               </button>
             </span>
           </div>

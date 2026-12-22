@@ -127,7 +127,7 @@ describe('toolHintText', () => {
   });
 
   it('keeps the text tool hint to one clause', () => {
-    expect(toolHintText('text', rasterContext)).toBe('Click to place text.');
+    expect(toolHintText('text', rasterContext)).toBe('Click to add text, or drag a box for it. Click existing text to edit it.');
   });
 
   it('summarizes move and transform gestures for editable raster layers', () => {

@@ -12,7 +12,7 @@
     { "step": "click", "role": "button", "name": "Text tool", "exact": false },
     { "step": "click", "photo": [0.3, 0.25] },
     { "step": "type", "text": "Summer sale", "perCharMs": 70 },
-    { "step": "click", "role": "button", "name": "Commit" },
+    { "step": "click", "role": "button", "name": "Apply" },
     { "step": "idle", "timeoutMs": 60000 },
     { "step": "mark", "label": "committed" },
     { "step": "record", "action": "stop" },

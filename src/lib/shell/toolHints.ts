@@ -323,7 +323,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'text') {
-    return 'Click to place text.';
+    return 'Click to add text, or drag a box for it. Click existing text to edit it.';
   }
 
   if (activeTool === 'shape') {

@@ -527,7 +527,8 @@ describe('ToolOptionsBar overflow into More', () => {
       width = 1000;
       act(() => ResizeObserverMock.notify());
       expect(barGroups()).toEqual(['text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height', 'text-style-preset']);
-      expect(screen.getByRole('textbox')).not.toBeNull();
+      // Text size never leaves; the placeholder default is the first thing to go.
+      expect(screen.queryByRole('textbox', { name: textPlacementCopy.newTextDefaults })).toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
       rect.mockRestore();
@@ -1317,8 +1318,8 @@ describe('paint controls', () => {
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
-  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Tracking, then Style and the placeholder field.
-  it('orders the Text bar with Style after Tracking, the placeholder field last, and the unmatched preset named "None"', () => {
+  // Text bar: Font, Size, Color, Bold/Italic, Alignment, Line height, Letter spacing, then Style and the placeholder field.
+  it('orders the Text bar with Style after Letter spacing, the placeholder field last, and the unmatched preset named "None"', () => {
     renderReadyBar('text');
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Text') });
     const all = Array.from(region.querySelectorAll('*'));
@@ -1755,7 +1756,7 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('button', { name: 'Turn bold text on' }).getAttribute('aria-pressed')).toBe('false');
 
     const lineHeight = screen.getByRole('spinbutton', { name: 'Text line height' }) as HTMLInputElement;
-    const tracking = screen.getByRole('spinbutton', { name: 'Text tracking' }) as HTMLInputElement;
+    const tracking = screen.getByRole('spinbutton', { name: 'Letter spacing' }) as HTMLInputElement;
     fireEvent.change(lineHeight, { target: { value: '0.1' } });
     fireEvent.blur(lineHeight);
     fireEvent.change(tracking, { target: { value: '81' } });
@@ -1798,6 +1799,155 @@ describe('preset and specialist controls', () => {
     fireEvent.blur(size);
     expect(layerText()?.fontSize).toBe(64);
     expect(undoLabels().slice(before)).toEqual(['Edit text', 'Edit text', 'Edit text', 'Edit text']);
+  });
+
+  it('shows and edits the selected text layer\'s line height and letter spacing, one Undo step per scrub', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Committed text spacing test'));
+    act(() => useEditorStore.getState().addTextLayer({ content: 'Hello', fontSize: 24, letterSpacing: 2, lineHeight: 1.5 }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.getState().updateToolOptions({ textLetterSpacing: 0, textLineHeight: 1 });
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const undoDepth = () => useEditorStore.getState().history.undoStack.length;
+    const before = undoDepth();
+    const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+    const lineHeight = compactToolNumberMeta('text-line-height').ariaLabel;
+    const spacing = compactToolNumberMeta('text-letter-spacing').ariaLabel;
+
+    expect(field(lineHeight).value).toBe('1.5');
+    expect(field(spacing).value).toBe('2');
+
+    fireEvent.change(field(lineHeight), { target: { value: '2' } });
+    fireEvent.blur(field(lineHeight));
+    expect(layerText()?.lineHeight).toBe(2);
+    expect(undoDepth()).toBe(before + 1);
+
+    const grip = screen.getByRole('slider', { name: spacing + ' value' });
+    grip.setPointerCapture = vi.fn();
+    grip.hasPointerCapture = vi.fn(() => false);
+    const pointer = (type: string, clientX: number) => fireEvent(grip, new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    pointer('pointerdown', 0);
+    pointer('pointermove', 20);
+    pointer('pointermove', 40);
+    // The figure follows the drag; the layer waits for the release.
+    expect(Number(field(spacing).value)).toBeGreaterThan(2);
+    expect(layerText()?.letterSpacing).toBe(2);
+    pointer('pointerup', 40);
+    expect(layerText()?.letterSpacing).toBe(Number(field(spacing).value));
+    expect(layerText()?.letterSpacing).toBeGreaterThan(2);
+    expect(undoDepth()).toBe(before + 2);
+  });
+
+  it('shows the selected text layer\'s colour and style, and applies each as one History entry', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Committed text colour test'));
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Hello' }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, foregroundColor: '#aa0000', hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const undoLabels = () => useEditorStore.getState().history.undoStack.map((entry) => entry.label);
+    const before = undoLabels().length;
+
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const hex = screen.getByRole('textbox', { name: 'Hex' }) as HTMLInputElement;
+    expect(hex.value.toLowerCase()).toContain('336633');
+    fireEvent.change(hex, { target: { value: '#111111' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(layerText()?.color).toBe('#336633');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(layerText()?.color).toBe('#111111'));
+    expect(useEditorStore.getState().foregroundColor).toBe('#111111');
+    expect(undoLabels().slice(before)).toEqual(['Edit text']);
+
+    await user.click(screen.getByRole('combobox', { name: 'Type style preset' }));
+    await user.click(await screen.findByRole('option', { name: 'Caption' }));
+    expect(undoLabels().slice(before)).toEqual(['Edit text', 'Apply Caption text style']);
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('Caption');
+  });
+
+  function renderTwoTextLayers() {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Two text layers test'));
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Second', fontSize: 24, letterSpacing: 2 }));
+    const other = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'First', fontSize: 24, letterSpacing: 2 }));
+    const picked = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    // As on the canvas: the press on other text selects it before the picker or field hears of the press.
+    const canvas = window.document.body.appendChild(window.document.createElement('div'));
+    canvas.addEventListener('pointerdown', () => act(() => useEditorStore.getState().setActiveLayer(other)));
+    const text = (id: string) => useEditorStore.getState().document?.layers.find((layer) => layer.id === id)?.text;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    return { canvas, other, picked, text, added: () => useEditorStore.getState().history.undoStack.length - depth };
+  }
+
+  async function pickColour(user: ReturnType<typeof userEvent.setup>, value: string) {
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const hex = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+  }
+
+  it('settles a colour pick and a typed figure on their own layer when the next press selects other text', async () => {
+    const user = userEvent.setup();
+    const { added, canvas, other, picked, text } = renderTwoTextLayers();
+    const spacing = screen.getByRole('spinbutton', { name: 'Letter spacing' });
+    act(() => spacing.focus());
+    fireEvent.change(spacing, { target: { value: '7' } });
+    fireEvent.pointerDown(canvas);
+    expect([text(picked)?.letterSpacing, text(other)?.letterSpacing, added()]).toEqual([7, 2, 1]);
+
+    act(() => useEditorStore.getState().setActiveLayer(picked));
+    await pickColour(user, '#111111');
+    fireEvent.pointerDown(canvas);
+    expect([text(picked)?.color, text(other)?.color, added()]).toEqual(['#111111', '#336633', 2]);
+    canvas.remove();
+  });
+
+  it('settles an open colour pick once when a shortcut changes the tool, and Undo and Redo carry it', async () => {
+    const user = userEvent.setup();
+    const { added, picked, text } = renderTwoTextLayers();
+    const before = text(picked);
+    await pickColour(user, '#111111');
+    act(() => useEditorStore.getState().setActiveTool('move'));
+    await waitFor(() => expect(text(picked)?.color).toBe('#111111'));
+    expect(added()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(text(picked)).toEqual(before);
+    act(() => useEditorStore.getState().redo());
+    expect(text(picked)?.color).toBe('#111111');
+  });
+
+  it('drops a scrub whose layer stopped being the selected one, and Undo and Redo carry a finished one', () => {
+    const { added, other, picked, text } = renderTwoTextLayers();
+    const grip = () => screen.getByRole('slider', { name: 'Text font size value' });
+    const pointer = (type: string, clientX: number) => {
+      grip().setPointerCapture = vi.fn();
+      grip().hasPointerCapture = vi.fn(() => false);
+      fireEvent(grip(), new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    };
+    const before = useEditorStore.getState().document?.layers;
+    pointer('pointerdown', 0);
+    pointer('pointermove', 40);
+    act(() => useEditorStore.getState().setActiveLayer(other));
+    pointer('pointerup', 40);
+    expect([text(picked)?.fontSize, text(other)?.fontSize, added()]).toEqual([24, 24, 0]);
+
+    act(() => useEditorStore.getState().setActiveLayer(picked));
+    pointer('pointerdown', 0);
+    pointer('pointermove', 20);
+    pointer('pointermove', 40);
+    pointer('pointerup', 40);
+    const size = text(picked)!.fontSize;
+    expect(size).toBeGreaterThan(24);
+    expect(added()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.layers).toEqual(before);
+    act(() => useEditorStore.getState().redo());
+    expect(text(picked)?.fontSize).toBe(size);
   });
 
   it('only sets the tool default when no text layer is selected', async () => {

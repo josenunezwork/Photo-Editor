@@ -183,9 +183,9 @@ export function TextLayerDialog({
 
   const footer = (
     <div className="flex w-full items-center justify-between gap-3">
-      {/* Why Create is off, readable without hovering; nothing while it is on. */}
+      {/* Why Add is off, readable without hovering; nothing while it is on. */}
       {missingReason ? (
-        <p className="min-w-0 text-[11px] leading-4 text-secondary">{missingReason}</p>
+        <p className="min-w-0 text-[11px] leading-4 text-secondary" id={reasonId}>{missingReason}</p>
       ) : (
         <span aria-hidden="true" />
       )}
@@ -209,11 +209,6 @@ export function TextLayerDialog({
         >
           Add Text Layer
         </button>
-        {missingReason ? (
-          <span className="sr-only" id={reasonId}>
-            {missingReason}
-          </span>
-        ) : null}
       </div>
     </div>
   );
@@ -272,7 +267,7 @@ export function TextLayerDialog({
         </div>
 
         <div className="space-y-2.5">
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <label className="text-[12px] text-secondary" htmlFor="text-layer-name">Name</label>
             <input
               className={TEXT_FIELD_CLASS}
@@ -281,7 +276,7 @@ export function TextLayerDialog({
               value={name}
             />
           </div>
-          <label className="grid grid-cols-[72px_1fr] gap-2">
+          <label className="grid grid-cols-[84px_1fr] gap-2">
             <span className="pt-2 text-[12px] text-secondary">Text</span>
             <textarea
               className={TEXT_AREA_CLASS}
@@ -300,7 +295,7 @@ export function TextLayerDialog({
               value={content}
             />
           </label>
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Font</span>
             <FontBrowser
               align="start"
@@ -309,7 +304,7 @@ export function TextLayerDialog({
               value={fontFamily}
             />
           </div>
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Style</span>
             <div className="flex min-w-0 items-center gap-2">
               <div className="control-segmented inline-flex shrink-0 gap-0.5 rounded bg-control-fill p-0.5">
@@ -356,8 +351,8 @@ export function TextLayerDialog({
               clamped into the field's own range on blur or Enter (min/max alone
               only hint, so Size 999 or Spacing -500 reached the new layer), the
               reason is shown below, and clearing a field restores its previous value instead of 0. The unit
-              suffixes sit inside the trailing edge so every input left-aligns on the 72px track. */}
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+              suffixes sit inside the trailing edge so every input left-aligns on the 84px track. */}
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Size</span>
             <div className="relative min-w-0">
               <DraftNumberInput
@@ -376,7 +371,7 @@ export function TextLayerDialog({
               />
             </div>
           </div>
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Line height</span>
             <div className="relative min-w-0">
               <DraftNumberInput
@@ -395,7 +390,7 @@ export function TextLayerDialog({
               />
             </div>
           </div>
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">{TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel}</span>
             <div className="relative min-w-0">
               <DraftNumberInput
@@ -414,7 +409,7 @@ export function TextLayerDialog({
               />
             </div>
           </div>
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Color</span>
             <span className="inline-flex h-8 items-center gap-2.5 text-[12px] text-secondary">
               <ColorSwatch hideLabel label="Color" onChange={onColorChange} value={color} />

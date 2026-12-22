@@ -240,16 +240,16 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     tooltip: 'Text font size sets the inserted text size in pixels',
   },
   'text-letter-spacing': {
-    ariaLabel: 'Text tracking',
+    ariaLabel: 'Letter spacing',
     defaultValue: 0,
-    label: 'Tracking',
-    tooltip: 'Text tracking controls extra space between letters in pixels',
+    label: 'Letter spacing',
+    tooltip: 'Extra space between letters, in pixels',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line height',
-    tooltip: 'Text line height controls vertical spacing between text lines',
+    tooltip: 'Space between lines, as a multiple of the text size',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
@@ -722,11 +722,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn bold text off',
-          tooltip: 'Bold is enabled; click to return text to regular weight',
+          tooltip: 'Remove bold',
         }
       : {
           ariaLabel: 'Turn bold text on',
-          tooltip: 'Apply bold weight to new text',
+          tooltip: 'Make text bold',
         };
   }
 
@@ -734,11 +734,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn underline off',
-          tooltip: 'Underline is enabled; click to remove the rule under the text',
+          tooltip: 'Remove underline',
         }
       : {
           ariaLabel: 'Turn underline on',
-          tooltip: 'Draw a rule under the text',
+          tooltip: 'Underline text',
         };
   }
 
@@ -746,22 +746,22 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn strikethrough off',
-          tooltip: 'Strikethrough is enabled; click to remove the rule through the text',
+          tooltip: 'Remove strikethrough',
         }
       : {
           ariaLabel: 'Turn strikethrough on',
-          tooltip: 'Draw a rule through the text',
+          tooltip: 'Strike through text',
         };
   }
 
   return active
     ? {
         ariaLabel: 'Turn italic text off',
-        tooltip: 'Italic is enabled; click to return text to upright style',
+        tooltip: 'Remove italic',
       }
     : {
         ariaLabel: 'Turn italic text on',
-        tooltip: 'Apply italic style to new text',
+        tooltip: 'Make text italic',
       };
 }
 

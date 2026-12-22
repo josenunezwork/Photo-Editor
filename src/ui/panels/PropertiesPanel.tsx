@@ -2462,7 +2462,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxWidth"
-            label="Box W"
+            label="Box width"
             max={textSourceSize.w}
             min={1}
             step={1}
@@ -2472,7 +2472,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxHeight"
-            label="Box H"
+            label="Box height"
             max={textSourceSize.h}
             min={1}
             step={1}
@@ -2495,7 +2495,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2512,7 +2512,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="lineHeight"
-          label="Line"
+          label="Line height"
           max={3}
           min={0.5}
           step={0.05}
@@ -2524,7 +2524,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="letterSpacing"
-          label="Track"
+          label="Letter spacing"
           max={80}
           min={-20}
           step={0.5}
@@ -2572,7 +2572,7 @@ function TextEditorSection({
         />
       </div>
       {text.align === 'justify' && !text.boxWidth
-        ? <p className="text-[11px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
         : null}
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2618,7 +2618,7 @@ function TextEditorSection({
           value={Math.round(text.baselineShift ?? 0)}
         />
       </div>
-      <p className="text-[11px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <p className="text-[11px] leading-4 text-muted">These apply to every paragraph. A negative indent hangs the first line.</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
@@ -2689,7 +2689,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
         />
       </div>
       <InspectorInlineDisclosure

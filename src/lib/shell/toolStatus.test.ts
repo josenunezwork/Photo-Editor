@@ -140,13 +140,13 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Text line height',
       defaultValue: 1.25,
       label: 'Line height',
-      tooltip: 'Text line height controls vertical spacing between text lines',
+      tooltip: 'Space between lines, as a multiple of the text size',
     });
     expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
-      ariaLabel: 'Text tracking',
+      ariaLabel: 'Letter spacing',
       defaultValue: 0,
-      label: 'Tracking',
-      tooltip: 'Text tracking controls extra space between letters in pixels',
+      label: 'Letter spacing',
+      tooltip: 'Extra space between letters, in pixels',
     });
   });
 
@@ -620,22 +620,22 @@ describe('text option metadata', () => {
   it('explains the next bold toggle action from active state', () => {
     expect(textStyleToggleMeta('bold', false)).toEqual({
       ariaLabel: 'Turn bold text on',
-      tooltip: 'Apply bold weight to new text',
+      tooltip: 'Make text bold',
     });
     expect(textStyleToggleMeta('bold', true)).toEqual({
       ariaLabel: 'Turn bold text off',
-      tooltip: 'Bold is enabled; click to return text to regular weight',
+      tooltip: 'Remove bold',
     });
   });
 
   it('explains the next italic toggle action from active state', () => {
     expect(textStyleToggleMeta('italic', false)).toEqual({
       ariaLabel: 'Turn italic text on',
-      tooltip: 'Apply italic style to new text',
+      tooltip: 'Make text italic',
     });
     expect(textStyleToggleMeta('italic', true)).toEqual({
       ariaLabel: 'Turn italic text off',
-      tooltip: 'Italic is enabled; click to return text to upright style',
+      tooltip: 'Remove italic',
     });
   });
 });

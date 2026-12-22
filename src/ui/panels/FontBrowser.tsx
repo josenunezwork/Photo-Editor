@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -107,7 +107,17 @@ function fontRowDetail(
 
 export function FontBrowser({ align = 'end', disabled = false, onChange, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // The popover mounts its content after `open` commits, so the list itself says when it is there. It opens with the
+  // font in use centred: without this a font below the fold looks as if nothing were selected.
+  const bindList = useCallback((list: HTMLDivElement | null) => {
+    listRef.current = list;
+    const option = list?.querySelector('[aria-selected="true"]');
+    if (!list || !option) return;
+    const listBox = list.getBoundingClientRect();
+    const optionBox = option.getBoundingClientRect();
+    list.scrollTop += optionBox.top - listBox.top - (listBox.height - optionBox.height) / 2;
+  }, []);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const loadButtonRef = useRef<HTMLButtonElement>(null);
   const initiatedLoadRef = useRef(false);
@@ -350,7 +360,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
             aria-label="Font families"
             className="mt-2 max-h-[380px] scroll-pt-7 overflow-y-auto pb-1 pr-1"
             onKeyDown={handleListKeyDown}
-            ref={listRef}
+            ref={bindList}
             role="listbox"
           >
             {groups.length === 0 ? (
