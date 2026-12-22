@@ -11,8 +11,8 @@ import {
   type ConsistencyInputFormats,
 } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--include-webp | --formats png-jpeg|webp|all] [--concurrency N] [--dry-run]
-npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N] [--dry-run]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--keep-tone] [--comparable-views FILE] [--include-webp | --formats png-jpeg|webp|all] [--concurrency N] [--dry-run]
+npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--keep-tone] [--concurrency N] [--dry-run]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]] [--clean-plate-envelope]
 npm run catalogue:fix -- --input DIR --out EXISTING_CASCADE_DIR --collect-batch JOB_NAME|all-pending
@@ -20,6 +20,8 @@ npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --inpu
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG by default, no symlinks.
+Files with such related names are matched in brightness. --keep-tone never changes light or color, whatever the names:
+no exposure, white balance or contrast change to the product. Give it to the report or to --report fix.
 Pass --include-webp to include WebP originals, or --formats all for PNG, JPEG, WebP, HEIC/HEIF, and DNG.
 Pass --dry-run on report or --report fix to list matched and skipped files without decoding or creating output.
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
@@ -75,6 +77,7 @@ async function main() {
   let fresh = false;
   let dryRun = false;
   let includeWebp = false;
+  let keepTone = false;
   let formats: ConsistencyInputFormats | undefined;
   let onError: 'report-and-continue' | 'fail' | undefined;
   let wholeSet = false;
@@ -104,6 +107,7 @@ async function main() {
     if (key === '--resume' && !resume) { resume = true; continue; }
     if (key === '--fresh' && !fresh) { fresh = true; continue; }
     if (key === '--dry-run' && !dryRun) { dryRun = true; continue; }
+    if (key === '--keep-tone' && !keepTone) { keepTone = true; continue; }
     if (key === '--include-webp' && !includeWebp) { includeWebp = true; continue; }
     if (key === '--formats') { setFormats(argv[++i]); continue; }
     if (key.startsWith('--formats=')) { setFormats(key.slice('--formats='.length)); continue; }
@@ -138,6 +142,7 @@ async function main() {
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
   const collectBatch = options.get('--collect-batch');
+  if (keepTone && (collectBatch !== undefined || removeSharedOverlay)) throw new Error('--keep-tone applies only to the consistency report and --report fix');
   if (dryRun && (collectBatch !== undefined || options.has('--cohort-mask-engine') || options.has('--text-census') || options.has('--text-artwork') || removeSharedOverlay)) {
     throw new Error('--dry-run is supported only for consistency report and --report fix');
   }
@@ -219,7 +224,7 @@ async function main() {
       process.stdout.write(JSON.stringify(plan) + '\n');
       return;
     }
-    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options), { fresh });
+    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options), { fresh }, keepTone);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.skipped || result.needsReview || result.needsCleanSource)) process.exitCode = 2;
   } else {
@@ -250,7 +255,7 @@ async function main() {
       return;
     }
     const result = await reportCatalogue(options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
-      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats, { fresh });
+      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats, { fresh }, keepTone);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.errors || result.unverifiedViews)) process.exitCode = 2;
   }

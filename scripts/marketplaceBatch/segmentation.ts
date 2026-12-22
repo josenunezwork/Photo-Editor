@@ -3,7 +3,7 @@
 // cached by source, prompt list and revision because inference bytes can vary across runs.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -12,6 +12,8 @@ import { SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sa
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import { cleanProductComponents, preserveProductInteriors, retainProductSource, separatePlainProduct, type ProductSeparation, type SubjectPolicy, type HolePolicy } from '@/lib/marketplace/productSeparation';
 import { readPng } from './sourceGuard';
+
+import type { MaskChoice } from './suppliedMask';
 
 export { downscaleForSam };
 
@@ -198,10 +200,18 @@ export function encodeMaskPng(mask: Uint8Array, width: number, height: number): 
 export async function readMaskPng(path: string, width: number, height: number): Promise<Uint8Array | null> {
   let bytes: Buffer;
   try { bytes = await readFile(path); } catch { return null; }
-  const png = readPng(bytes);
-  if (png.width !== width || png.height !== height) throw new Error('mask ' + path + ' is ' + png.width + 'x' + png.height + ', source is ' + width + 'x' + height);
+  const name = basename(path);
+  let png: ReturnType<typeof readPng>;
+  try { png = readPng(bytes); }
+  catch (error) { throw new Error('mask ' + name + ' could not be read as a PNG: ' + (error instanceof Error ? error.message : String(error))); }
+  if (png.width !== width || png.height !== height) throw new Error('mask ' + name + ' is ' + png.width + 'x' + png.height + ', source is ' + width + 'x' + height);
   const out = new Uint8Array(width * height);
-  for (let i = 0; i < out.length; i++) out[i] = png.data[i * 4]!;
+  for (let i = 0; i < out.length; i++) {
+    const p = i * 4, v = png.data[p]!;
+    // A cut-out or the photo itself saved under the mask's name would otherwise be read as a mask through its red channel.
+    if (Math.abs(v - png.data[p + 1]!) > 2 || Math.abs(v - png.data[p + 2]!) > 2) throw new Error('mask ' + name + ' is a color picture; a mask must be gray, white where the product is');
+    out[i] = Math.round(v * png.data[p + 3]! / 255);
+  }
   return out;
 }
 
@@ -308,6 +318,8 @@ export interface SegmentInput {
   readonly stem: string;
   readonly sourceDigest: string;
   readonly maskDir: string | null;
+  /** This photo's mask in `maskDir`, chosen over the whole set. Without it the stem names the mask. */
+  readonly maskChoice?: MaskChoice;
   readonly cacheDir: string;
   readonly sam: 'none' | 'sam31';
   readonly textPrompt: string;
@@ -354,10 +366,13 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   const { source } = input;
   const notes: string[] = [];
   if (input.maskDir) {
-    for (const name of [input.sourceDigest + '.png', input.stem + '.png']) {
+    const choice = input.maskChoice ?? { name: input.stem + '.png' };
+    for (const name of [input.sourceDigest + '.png', choice.name]) {
+      if (name === null) continue;
       const mask = await readMaskPng(join(input.maskDir, name), source.width, source.height);
       if (mask) return { route: 'mask-dir', mask, status: 'ok', reason: null, notes: ['mask ' + name] };
     }
+    if (choice.conflict) throw new Error(choice.conflict);
   }
   if (input.alphaMask) return { route: 'alpha-input', mask: input.alphaMask, status: 'ok', reason: null, notes };
   const local = !input.skipWhite ? separatePlainProduct(source, input.subjectPolicy, input.holePolicy) : null;

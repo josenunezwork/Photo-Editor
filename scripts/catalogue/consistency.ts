@@ -11,6 +11,7 @@ import type { Rect } from '@/lib/marketplace/types';
 import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import type { DecodedSource } from '../marketplaceBatch/decode';
+import { mayHaveMovedProduct, productPixels } from './keepTone';
 import type { PresentationSpec } from './spec';
 import { checkConsistencyFrame, MARK_FRAME_REASON, excludeMarkBoxes, paddedMarkBox, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMark } from './consistencyMarks';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
@@ -18,11 +19,19 @@ import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropT
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
 export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
+/** --keep-tone promises that no product pixel moves. Where whitening the backdrop may have reached one, a person looks. */
+export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';
+/** --keep-tone: the person asked for no change to light or color, so no tone target exists and nothing is missing. */
+export const KEEP_TONE_REASON = 'Light and color kept as asked';
+export const keepToneTarget = (target: SetTarget): SetTarget => ({
+  ...target, exposure: null, whiteBalance: null, frameExposure: null, exposureReason: KEEP_TONE_REASON,
+});
 export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
   CLIPPED_BACKDROP,
   WB_KEPT_NO_REFERENCE,
   TONE_KEPT_NO_PEERS,
   TONE_KEPT_FOLDER_UNVERIFIED,
+  KEEP_TONE_REASON,
 ]);
 
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
@@ -651,8 +660,9 @@ function planConsistencyFrame(source: DecodedSource, policy: ConsistencyPolicy, 
   return { full, sweep, plainField, box, transform, cropped, baseline };
 }
 
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = []) {
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = [], keepTone = false) {
   validatePolicy(policy, !!spec);
+  if (keepTone) { target = keepToneTarget(target); backdropTarget = null; }
   const originalMeasurement = measurement;
   const prepared = marks.length ? prepareConsistencyMarks(source, matte.alpha, marks, matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject) : null;
   if (prepared?.admitted) {
@@ -708,6 +718,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     const padT = !touchesBorder && transform.translateY > 0.5;
     const padB = !touchesBorder && height * transform.scale + transform.translateY < policy.height - 0.5;
     const edgeFade = Math.max(4, Math.round(Math.min(width, height) * 0.02));
+    const kept = keepTone ? productPixels(source, sweep) : null;
 
     for (let y = 0; y < height; y++) {
       const y0 = y0T[y]!, y1 = y1T[y]!, fy = fyT[y]!;
@@ -749,6 +760,10 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           const shadowHold = smoothstep(0.35, 0.8, rMax) * (1 - smoothstep(0.07, 0.16, relChroma));
           wSubj *= 1 - shadowHold;
         }
+        // Dividing by the backdrop field lightens whatever is taken for shadow. With --keep-tone nothing inside the
+        // product may be lightened, so only the 3.5 px edge band still blends.
+        const keepPixel = kept?.[i] === 1;
+        if (keepPixel) wSubj = Math.max(wSubj, edgeWeight);
         if (brightAboveSweep > 0) {
           wSubj = Math.max(wSubj, smoothstep(0.005, 0.04, brightAboveSweep));
         }
@@ -766,7 +781,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           const norm = Math.min(1, lPix[c]! / bLin[c]!);
           const subj = lPix[c]! * gains[c]! * effExp;
           let val = norm * (1 - wSubj) + subj * wSubj;
-          if (borderWhite > 0 && sweepShadow[i]) val = val * (1 - borderWhite) + borderWhite;
+          if (borderWhite > 0 && sweepShadow[i] && !keepPixel) val = val * (1 - borderWhite) + borderWhite;
           if (val > 1) clippedChannels++;
           foreground[p + c] = Math.round(linearToSrgbChannel(Math.min(1, Math.max(0, val))) * 255);
         }
@@ -823,19 +838,20 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           ? { confidence: 'high', applied: true, reason: 'Centred subject at target margin on normalized white field' }
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
-    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },
+    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: keepTone ? KEEP_TONE_REASON : balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },
     exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable,
       reason: exposureAvailable
         ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : ''))
-        : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
+        : keepTone ? KEEP_TONE_REASON : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
     size: enlargement > CONSISTENCY_ENLARGEMENT_MAX
       ? { confidence: 'high', applied: false, reason: `Source too small: ${enlargement.toFixed(2)}x enlargement exceeds ${CONSISTENCY_ENLARGEMENT_MAX.toFixed(2)}x ${CONSISTENCY_CLEAN_SOURCE_SUFFIX}` }
       : { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
-  const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
+  const withheld = Object.values(grades).filter(grade => !grade.applied && grade.reason !== KEEP_TONE_REASON).map(grade => grade.reason);
   for (const item of prepared?.evidence ?? []) if (item.reason && !withheld.includes(item.reason)) withheld.push(item.reason);
   if (spec && !full) withheld.push('Hero backdrop and shadow withheld: product cutout requires review');
   if (baseline && baseline.status !== 'aligned') withheld.push('Hero baseline ' + baseline.status);
+  if (keepTone && sweep && mayHaveMovedProduct(source, foreground, sweep)) withheld.push(KEEP_TONE_UNSURE_REASON);
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';

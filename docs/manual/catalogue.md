@@ -493,7 +493,7 @@ stdout when the run completes (usage and runtime errors still print to stderr an
 Run directly, `marketplace:batch` ends every photo as `pass`, `look` or `held` with a `reason`:
 `verdict`, `reason` and `damage` per image in `report.json`, `photoVerdict` and `photoReason` in
 `report.csv`, and the counts as `verdicts` on stdout. `pass` means every checker rule passed; `look`
-means a rule warned or failed and a person should check it; `held` means do not use it. A photo whose
+means a rule warned or failed and a person should check it (with `--mask-dir`, a failed rule means `held`); `held` means do not use it. A photo whose
 product could not be cut out is held and gets no picture, instead of the whole photo in a white
 border; one that already stands on white keeps its picture and gets `look`. A cutout that lost, tore
 or whitened a part, or kept old backdrop, is held and written to `held/<profile>/` instead of
