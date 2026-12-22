@@ -268,7 +268,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to liquify.';
     }
 
-    return 'Drag to warp pixels; choose Push, Grow, Shrink, or Twirl and adjust size and strength.';
+    return 'Drag to warp, Esc cancels; ' + altKeyName(platform) + ' reverses Grow, Shrink and Twirl; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'move') {

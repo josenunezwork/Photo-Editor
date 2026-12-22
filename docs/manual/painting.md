@@ -586,8 +586,8 @@ not compound.
 
 ## Liquify
 
-Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp pixels; choose Push, Grow,
-Shrink, or Twirl and adjust size and strength."*
+Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp, Esc cancels;
+Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 
 - **Push** — pushes pixels along the drag.
 - **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
