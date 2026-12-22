@@ -30,6 +30,7 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { askSetKeepFocusOwed } from '@/ui/projects/askSetKeepFocus';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
@@ -728,6 +729,8 @@ export function ProjectHub(props: ProjectHubProps) {
   useEffect(() => {
     // A page that has just loaded has no focus to hand over, and taking it would ring the rail before any key.
     if (navigator.userActivation?.hasBeenActive === false) return;
+    // Keeping a set opens and closes the hub once per photo; the drafts bar takes the focus back, not the rail.
+    if (askSetKeepFocusOwed()) return;
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.

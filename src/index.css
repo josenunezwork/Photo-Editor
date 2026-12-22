@@ -210,6 +210,12 @@
     overflow: visible;
   }
 
+  /* Empty but for its spoken line: a box that scrolls with no control in it is a nameless Tab stop in Chrome. */
+  .app-chrome:has(#canvas-workspace > [data-ask-draft-bar]) > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only, [data-transient-document-preview-chip]))),
+  .app-chrome > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only))) {
+    overflow: visible;
+  }
+
   /* Immediate Ask and recovery actions lead when the seat needs another row. */
   .editor-notice-seat > :is([data-agent-canvas-reply-peek-host], .editor-notice[role='alert'], [data-project-photo-conflict]) {
     order: -1;

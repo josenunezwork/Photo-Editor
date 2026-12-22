@@ -592,6 +592,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
+  const historyFindToggleRef = useRef<HTMLButtonElement>(null);
   const toggleHistoryFind = () => {
     if (historyFindVisible) {
       // Closing Find must not leave an invisible filter narrowing the timeline.
@@ -1284,6 +1285,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div className="ml-auto flex items-center gap-0.5">
           {historyFindBelowThreshold ? (
             <HistoryFindToggle
+              buttonRef={historyFindToggleRef}
               controls={historyFindRegionId}
               disabled={historySearchDisabled && !historyFindVisible}
               disabledTooltip={historySearchMeta.tooltip}
@@ -1393,6 +1395,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             disabledTooltip={historySearchMeta.tooltip}
             inputRef={historySearchInputRef}
             label={historySearchMeta.ariaLabel}
+            onKeyDown={(event) => {
+              // A box the magnifier opened closes on Escape once empty, back to the magnifier; an always-shown box blurs.
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || historySearch || !historyFindBelowThreshold) return;
+              event.preventDefault();
+              event.stopPropagation();
+              toggleHistoryFind();
+              historyFindToggleRef.current?.focus();
+            }}
             onChange={changeHistorySearch}
             onClear={() => setHistorySearch('')}
             placeholder={HISTORY_SEARCH_PLACEHOLDER}
@@ -2159,12 +2169,14 @@ function HistoryActionButton({
  * filter, so a hidden box never narrows the timeline.
  */
 function HistoryFindToggle({
+  buttonRef,
   controls,
   disabled,
   disabledTooltip,
   expanded,
   onToggle,
 }: {
+  buttonRef: RefObject<HTMLButtonElement>;
   controls: string;
   disabled: boolean;
   disabledTooltip: string;
@@ -2189,6 +2201,7 @@ function HistoryFindToggle({
         onClick={() => {
           if (!disabled) onToggle();
         }}
+        ref={buttonRef}
         type="button"
       >
         <Search aria-hidden="true" className="h-3.5 w-3.5" />

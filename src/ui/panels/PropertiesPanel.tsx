@@ -1551,6 +1551,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   || !owner.discardJustAddedEffect(activeLayer.id, selectedNode.id)) return;
                 event.preventDefault();
                 event.stopPropagation();
+                // The editor that held focus has gone; Add is where the next choice starts.
+                window.requestAnimationFrame(() => effectSectionRef.current
+                  ?.querySelector<HTMLElement>('[data-inspector-effects-header] [aria-haspopup="dialog"]')?.focus());
               }}
               role="region"
               tabIndex={-1}

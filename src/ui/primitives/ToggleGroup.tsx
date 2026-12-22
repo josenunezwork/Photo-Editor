@@ -125,15 +125,17 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         );
         const control = item.disabled ? (
           <button
+            // The same role as its neighbours, so a screen reader counts it: "radio, 2 of 3, unavailable".
+            aria-checked={item.value === value}
             aria-describedby={item.describedBy}
             aria-disabled="true"
             aria-label={itemLabel}
-            aria-pressed={item.value === value}
             className={itemClassName}
             data-disabled=""
             {...{ [GLIDE_TARGET_ATTRIBUTE]: item.value }}
             data-state={item.value === value ? 'on' : 'off'}
             onClick={(event) => event.preventDefault()}
+            role="radio"
             tabIndex={removed ? tabIndex : undefined}
             type="button"
           >
