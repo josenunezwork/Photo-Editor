@@ -268,6 +268,19 @@ describe('Pro dock content reveal', () => {
     expect((reveal.mock.calls[0][0] as HTMLElement).getAttribute('data-pro-dock-group')).toBe('inspector');
   });
 
+  it('gives Go to Panel room and a full reveal when the panel was already open', async () => {
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, navigator: false } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    stubDockGeometry();
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    act(() => useEditorStore.getState().requestPanelDockFocus('navigator'));
+    const header = screen.getByRole('button', { name: /^Collapse Navigator panel/ });
+    await waitFor(() => expect(document.activeElement).toBe(header));
+    const section = header.closest('section')!;
+    expect(section.style.height).toMatch(/^\d+px$/);
+    expect(reveal.mock.calls.some(([, target]) => target === section)).toBe(true);
+  });
+
   it('keeps the second panel opened from Window > Panels open, at 1440 x 900 and 1280 x 720', () => {
     for (const groupHeight of [400, 300]) {
       useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });

@@ -462,7 +462,7 @@ export function StatusBar() {
         </span>
       ) : null}
       {hasSelection ? (
-        <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[180px] shrink items-center ' + FACT_DOT}>
+        <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[240px] shrink items-center ' + FACT_DOT}>
           <StatusValue meta={selectionMeta} />
         </span>
       ) : null}

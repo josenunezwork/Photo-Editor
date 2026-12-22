@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 <a href="./docs/readme/readme-editor-layers.jpg">
-  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a candle photo, a Cosy Season headline and a subhead as text layers, the layers panel, and Color Temperature open in the Inspector" width="1100" />
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with the sunset sample photo, a Golden Hour headline and a smaller line under it as text layers, three layers in the Layers panel, and Color Temperature open in the Adjust panel with its Cool to Warm color pad" width="1100" />
 </a>
 
 </div>
@@ -18,10 +18,12 @@
 
 https://github.com/user-attachments/assets/0d5494b2-9239-41b7-a23e-de38794226a8
 
-**[Open the video file (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
-Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
-real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labeled on screen. Every
-photo was generated for the video with paid image generation, so no real products or brands appear.
+**[Open the video file (1:33, MP4)](./docs/readme/showcase.mp4)**: a new project is started; in the sample project a suggested look is tried on three photos,
+adjusted, run on all six and reviewed; one click and one sentence recolor a mug; Free Transform, looks and Levels
+in the layered editor; and a recorded automation that is saved, run on a project, checked and exported. It is a real recording
+of the app: every result is its own output from that take, on this device. Sped-up parts are labeled on
+screen, and the on-device models were loaded before filming. The photos are the app's built-in samples, so no real products or brands appear. The player above and the
+full-quality file below still show the previous edition, filmed before the current icons and controls.
 
 [Full quality (2880×1800, 60 fps, about 23 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
@@ -51,9 +53,9 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="Two recolors in Ask: one Point click outlines a desk lamp's shade and “make it green” turns it green; then a Brush stroke over a white sneaker and “make this black” turns it black, each shown as a draft with Before, Discard and Keep" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="A recolor in Ask on the sample Ceramic mug: one click on the photo outlines the mug, “make it green” is typed and sent, the green mug appears as a draft with Before, Discard and Keep, a divider is dragged across it to compare before and after, and Keep is pressed" width="800" />
 
-*Point or Brush marks the part, one sentence changes its color, on this device ([Ask](./docs/manual/ask.md)).*
+*One click marks the mug, one sentence changes its color, on this device ([Ask](./docs/manual/ask.md)). Brush marks a smaller part.*
 
 The feature counts below come from the runtime registries:
 
@@ -66,7 +68,7 @@ The feature counts below come from the runtime registries:
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-<img src="./docs/readme/clip-live-slider.gif" alt="A candle jar on pink faux fur in the editor: the Exposure slider in the Inspector is dragged up and down and the photo brightens and darkens as the pointer moves" width="720" />
+<img src="./docs/readme/clip-live-slider.gif" alt="The sunset sample photo in the editor: the Exposure slider in the Adjust panel is dragged up, down and back to zero, and the photo brightens and darkens as the pointer moves" width="720" />
 
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
@@ -81,7 +83,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 ### Projects
 
 <a href="./docs/readme/readme-project-hub.jpg">
-  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight color-labeled projects as photo mosaics" width="800" />
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Projects screen with eight projects as mosaics of sample photos, six of them with color labels" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
@@ -99,7 +101,7 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project page with a suggested look, Before and After cards and the photo grid" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="The Sample products project: a suggested look with Before and After pictures of a honey jar, a mug and a can, its size, background and room choices, and the six photos below" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalog
@@ -107,7 +109,7 @@ See [The Project Hub](./docs/manual/project-hub.md).
 Use this to keep a product-photo catalog consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the Before and After sample pairs fill in on one white background, then the Soft Shadow toggle is turned on and the pairs update" width="800" />
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the After pictures of a honey jar, a mug and a can fill in on a white background, then Adjust opens, Light gray is chosen and the three After pictures update" width="800" />
 
 *A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
 
@@ -118,13 +120,13 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   check, and one status line above the grid names the next step.
 - **Review** results in a Storefront Grid. **Most Different First** puts the results that differ
   from the rest of their section first (or from a result you pin as the reference) and says why,
-  for example "Sits higher than the rest". **Hold the N That Differ** holds all of them in one press
+  for example "Sits higher than the rest". **Set Aside the N That Differ** sets all of them aside in one press
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
-<img src="./docs/readme/clip-review-differ.gif" alt="The Sample products project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
+<img src="./docs/readme/clip-review-differ.gif" alt="The Sample products project of six product photos: Use This Look on All 6 is clicked and the tiles turn from Working to Ready. In Review Results, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Set Aside the 2 That Differ sets both aside" width="800" />
 
-*Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
+*Run a look on the sample photos, then let review find the two results that do not match the rest and set both aside in one press.*
 
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labeled examples. Some photos are held back as an unseen test and are never sent to the
@@ -151,9 +153,9 @@ Originals are never changed. See [Prepare a catalog](./docs/manual/catalogue.md)
 
 ### Recorded automations: record an edit once, repeat it
 
-<img src="./docs/readme/record-automation.gif" alt="Recording an automation: select a product photo's background and brighten it, stop, guide it with “skip photos with people”, Claude Haiku decides the step applies to the background on every photo, try it on three photos (a photo with a person is held), save, run it on the project with three approved samples, then 3 photos are ready and 4 held for review, and the ready copies are exported" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="Recording an automation: a sample photo of a bottle is opened, Record is pressed, and brightness and contrast are raised. Stop shows the edit as one step on the whole photo. It is named Brighter products, saved and run on the project: three samples are previewed and approved, then the other three photos are checked and exported, ending on “Exported 3 photos as a zip.”" width="800" />
 
-*Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
+*Record an edit once, save it, approve it on three photos of a project, then run it on the rest. Everything here ran on this device.*
 
 - Press **Record** in the History panel, edit the photo, then **Stop**. The **Automation** sheet lists
   each step and where it goes on a photo. A change that cannot be repeated yet is marked

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // Organising a project into products: rename in place, moves of a whole selection, merge, split, ungroup and folding.
 import { useRef, type ComponentProps } from 'react';
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { newestTakenBackChange, recordedWrite, settleProjectRedo } from '@/state/projectChangeOrder';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
@@ -113,6 +114,18 @@ async function submenu(user: ReturnType<typeof userEvent.setup>, name: string) {
 }
 
 describe('renaming a product in place', () => {
+  it('stops saying a change was undone once Redo has made it again', async () => {
+    const user = userEvent.setup();
+    open(everything);
+    await user.click(within(group('Door Engraving')).getByRole('button', { name: 'Door Engraving' }));
+    await user.keyboard('Brass Plate{Enter}');
+    await user.click(await screen.findByRole('button', { name: COPY.undo }));
+    await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone);
+    const change = newestTakenBackChange(projectId, 1)!;
+    act(() => settleProjectRedo(change, change));
+    expect(screen.queryByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone)).toBeNull();
+  });
+
   it('saves on Enter for every member, returns focus to the name, and one Undo restores the old name', async () => {
     const user = userEvent.setup();
     open(everything);

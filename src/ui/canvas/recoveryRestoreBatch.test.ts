@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { StoredSession } from '@/lib/platform/sessionRecovery';
-import { restoreRecoveryBatch, type RecoveryRestoreStatus } from './recoveryRestoreBatch';
+import { createEmptyDocumentTab, MAX_DOCUMENT_TABS, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreStatus } from './recoveryRestoreBatch';
+import { recoveryRestoreBatchSummary } from './recoverySessionCopy';
 
 function offer(tabId: string): StoredSession {
   return { tabId, name: tabId, width: 1, height: 1, layerCount: 0, savedAt: 1, archive: new Uint8Array([1]) };
@@ -65,5 +67,39 @@ describe('serial recovery restore scheduling', () => {
       shouldContinue: () => false, canPresent: () => false, onProgress: () => undefined,
     })).resolves.toEqual({ retained: [], unattempted: sessions, statuses: ['unattempted', 'unattempted'] });
     expect(restore).not.toHaveBeenCalled();
+  });
+});
+
+describe('Restore All with more copies than tabs', () => {
+  const openTab = (id: string): DocumentTabSession => ({ ...createEmptyDocumentTab(id), kind: 'document' });
+
+  it('fills the free tabs, keeps every other copy and says so', async () => {
+    const tabs: DocumentTabSession[] = [];
+    const sessions = Array.from({ length: MAX_DOCUMENT_TABS + 5 }, (_, index) => offer('copy-' + index.toString()));
+    // The last copy's document is open already, so it is skipped rather than kept.
+    tabs.push(openTab(sessions.at(-1)!.tabId!));
+    const open = vi.fn((session: StoredSession) => { tabs.push(openTab(session.tabId!)); });
+    const result = await restoreRecoveryBatch(sessions, async (session) => {
+      const refusal = recoveryRestoreRefusal(session, tabs, tabs[0]!.id, true);
+      if (refusal) return refusal;
+      open(session);
+      return 'restored';
+    }, { shouldContinue: () => true, canPresent: () => true, onProgress: () => undefined });
+
+    expect(open).toHaveBeenCalledTimes(MAX_DOCUMENT_TABS - 1);
+    expect(result.retained).toEqual([]);
+    expect(result.unattempted).toEqual(sessions.slice(MAX_DOCUMENT_TABS - 1, -1));
+    expect(result.statuses.at(-1)).toBe('skipped');
+    expect(recoveryRestoreBatchSummary(result.statuses)).toBe(
+      '23 recovery copies restored, 1 skipped, 5 kept. Up to 24 documents can stay open at once. Save and close a tab, then restore the rest from File → Review Recovery Copies…',
+    );
+  });
+
+  it('still uses the empty tab when it is the last one free', () => {
+    const empty = createEmptyDocumentTab('empty');
+    const tabs = [empty, ...Array.from({ length: MAX_DOCUMENT_TABS - 1 }, (_, index) => openTab('open-' + index.toString()))];
+    expect(recoveryRestoreRefusal(offer('copy'), tabs, empty.id, false)).toBeNull();
+    expect(recoveryRestoreRefusal(offer('copy'), tabs, 'open-0', true)).toBe('kept');
+    expect(recoveryRestoreRefusal(offer('open-3'), tabs, 'open-0', true)).toBe('skipped');
   });
 });

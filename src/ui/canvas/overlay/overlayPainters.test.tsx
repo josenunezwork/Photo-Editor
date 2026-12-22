@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
@@ -29,6 +31,7 @@ import {
   guidesWithDraft,
   RulerOverlay,
   strokeDocumentPolylines,
+  useRulerTicks,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
   type VectorEditAnchor,
@@ -57,6 +60,7 @@ function recordingContext(): {
     beginPath: () => record('beginPath'),
     closePath: () => record('closePath'),
     drawImage: (...values: unknown[]) => record('drawImage', ...values),
+    ellipse: (...values: unknown[]) => record('ellipse', ...values),
     fill: () => record('fill'),
     fillRect: (...values: unknown[]) => record('fillRect', ...values),
     lineTo: (...values: unknown[]) => record('lineTo', ...values),
@@ -903,5 +907,40 @@ describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {
     drawPenAnchors(context, quarter, [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }], { x: 24, y: 0 }, INK);
 
     expect(drawnHandles(calls)[0]![1]).toBe(INK.ink);
+  });
+});
+
+describe('ruler repaint', () => {
+  it('repaints for a pan, not for a render that moved nothing', () => {
+    const clearRect = vi.fn();
+    const context = new Proxy({} as Record<string, unknown>, { get: (target, key: string) => key === 'clearRect' ? clearRect : target[key] ?? (() => undefined), set: () => true });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+    function Stage({ pan }: { pan: number }) {
+      const horizontal = useRulerTicks(true, 400, 300, pan, 1);
+      const vertical = useRulerTicks(true, 300, 200, 0, 1);
+      return <RulerOverlay canvasHeight={200} canvasWidth={300} dpr={1} horizontalTicks={horizontal} verticalTicks={vertical} />;
+    }
+    const { rerender } = render(<Stage pan={0} />);
+    const painted = clearRect.mock.calls.length;
+    expect(painted).toBeGreaterThan(0);
+    rerender(<Stage pan={0} />);
+    rerender(<Stage pan={0} />);
+    expect(clearRect).toHaveBeenCalledTimes(painted);
+    rerender(<Stage pan={5} />);
+    expect(clearRect.mock.calls.length).toBeGreaterThan(painted);
+  });
+
+  it('gives hidden rulers one stable empty list', () => {
+    const { result, rerender } = renderHook(({ pan }) => useRulerTicks(false, 400, 300, pan, 1), { initialProps: { pan: 0 } });
+    const first = result.current;
+    expect(first).toEqual([]);
+    rerender({ pan: 9 });
+    expect(result.current).toBe(first);
+  });
+
+  it('feeds the canvas rulers', () => {
+    const source = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
+    expect(source).toContain('const horizontalRulerTicks = useRulerTicks(');
+    expect(source).toContain('const verticalRulerTicks = useRulerTicks(');
   });
 });

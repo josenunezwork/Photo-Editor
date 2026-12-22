@@ -1558,6 +1558,51 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(showToast).toHaveBeenCalledWith(IO_COPY.closedCleanup, 'error');
   });
 
+  it.each([['target', 'source'], ['source', 'target']] as const)(
+    'clears only the recovery copy of the closed tab (%s) when freeing its memory fails', async (closing, kept) => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Target'), { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    vi.spyOn(useEditorStore.getState(), 'disposeDocumentSession').mockImplementation(() => { throw new Error('partial cleanup'); });
+    const cleanup = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    cleanup.mockClear();
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+
+    await result.current.closeDocumentTab(closing);
+
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual([kept]);
+    expect(cleanup.mock.calls.map(([tabId]) => tabId)).toEqual([closing]);
+  });
+
+  it.each([['target', 'source'], ['source', 'target']] as const)(
+    'releases renderer memory held for the closed document (%s) after its session, and only for it', async (closing, kept) => {
+    const documents = { source: createBlankDocument(8, 8, 'Source'), target: createBlankDocument(8, 8, 'Target') };
+    useEditorStore.getState().setDocument(documents.target, { dirty: false });
+    const targetSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(documents.source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('target', targetSession)], 'source');
+    const order: string[] = [];
+    vi.spyOn(useEditorStore.getState(), 'disposeDocumentSession').mockImplementation(() => { order.push('session'); });
+    vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    const releaseDocumentPagingResources = vi.fn(() => { order.push('renderer'); });
+    const ports = lifecyclePorts(documents.source);
+    ports.compositorRef.current = { invalidate: vi.fn(), releaseDocumentPagingResources, resources: {
+      documentResourceIds: (id: string) => id === documents[closing].id ? ['history-backup'] : ['other-tab-backup'],
+    } } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.closeDocumentTab(closing);
+
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual([kept]);
+    expect(order).toEqual(['session', 'renderer']);
+    expect(releaseDocumentPagingResources).toHaveBeenCalledWith(
+      documents[closing].id, ['history-backup', documents[closing].layers[0]!.id], false);
+  });
+
   it('publishes the empty hub target before a last-tab disposal failure', async () => {
     const source = createBlankDocument(8, 8, 'Last');
     useEditorStore.getState().setDocument(source, { dirty: false });

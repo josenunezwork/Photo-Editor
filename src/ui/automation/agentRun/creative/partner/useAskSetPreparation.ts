@@ -913,7 +913,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         ? { samples: [...frozenToneSamplesRef.current.values()], target: carriedJudgement.toneTarget } : null;
       tearDownReplacedSet(preserveKept);
       for (const words of prepOptions?.sampleWords ?? []) appendSetFollowUpWords(followUpLogRef.current, 'all', words);
-      setSample(sampling && project ? { projectId: project.id, scope: chosenScope, refIds: chosenProjectDocs.map(ref => ref.id), intent: compiled, reply } : null);
+      const sample: AskSetSample | null = sampling && project
+        ? { projectId: project.id, scope: chosenScope, refIds: chosenProjectDocs.map(ref => ref.id), intent: compiled, reply } : null;
+      setSample(sample);
       // Finishing a sample is the same request: it leaves the remembered scope as sending it whole would have.
       if ((requestedScopeOverride && !prepOptions?.sampleWords) || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
@@ -1245,7 +1247,11 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       // With the project's grid on screen the drafts are painted there, so the panel says one line and points at it.
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
-      if (sampling && outcomes.drafts > 0) { reply(ASK_SET_SCOPE_COPY.sampleReply(chosenProjectDocs.length), true); return; }
+      if (sample && outcomes.drafts > 0) {
+        reply(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length), true);
+        setSample({ ...sample, saidTotal: sample.refIds.length });
+        return;
+      }
       reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
         : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },

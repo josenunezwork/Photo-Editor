@@ -9,7 +9,7 @@ export const GUIDE_WORKFLOW_COPY = {
   invalid: 'Some guides have positions this panel cannot read, so it cannot edit them.',
   unavailable: 'Something changed while this was open. Choose Review Current Guides.',
   choose: 'Choose a guide to edit its position.',
-  addGuide: 'Add Guide', newOrientation: 'New guide orientation',
+  addGuide: 'Add Guide', addHorizontal: 'Add Horizontal', addVertical: 'Add Vertical', newOrientation: 'New guide orientation',
   rulerHint: 'Or drag from a ruler',
   added: 'Guide added at the center. Enter a position to move it.',
   positionX: 'X position in pixels', positionY: 'Y position in pixels',
