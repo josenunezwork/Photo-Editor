@@ -487,12 +487,25 @@ export function useProjectGridInteraction(ports: GridPorts) {
     : quickLookSelection ? quickLookPhotos.findIndex(photo => photo.id === quickLookId) : allIndexById.get(quickLookId) ?? -1;
   const quickLook = quickLookIndex >= 0 ? quickLookPhotos[quickLookIndex] ?? null : null;
   const lastQuickLookIndex = useRef(0);
+  const quickLookLeft = useRef<string | null>(null);
   if (quickLook) lastQuickLookIndex.current = allIndexById.get(quickLook.id) ?? 0;
   // A mark can take the photo out of a filtered grid; Quick Look goes on to the photo that took its place.
   else if (quickLookId !== null && allShown.length > 0) {
     const next = allShown[Math.min(lastQuickLookIndex.current, allShown.length - 1)]!;
-    if (next.id !== quickLookId) setQuickLookId(next.id);
+    if (next.id !== quickLookId) {
+      quickLookLeft.current = quickLookId;
+      setQuickLookId(next.id);
+    }
   }
+  const followQuickLook = (from: string, to: string) => {
+    if (!ports.selecting && ports.selected.size === 1 && ports.selected.has(from)) ports.select(to);
+  };
+  useEffect(() => {
+    const from = quickLookLeft.current;
+    quickLookLeft.current = null;
+    if (from !== null && quickLookId !== null) followQuickLook(from, quickLookId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs only as Quick Look moves; the ports are this commit's
+  }, [quickLookId]);
   const info = infoId ? allShown[allIndexById.get(infoId) ?? -1] ?? null : null;
   const beginRename = (photo: LibraryDocumentRef, targets: readonly LibraryDocumentRef[]) => {
     const active = document.activeElement instanceof HTMLElement && !document.activeElement.closest('[role="menu"], [data-radix-menu-content]')
@@ -620,7 +633,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (!nextPhoto || nextPhoto.id === quickLookId) return;
     setFocusedPhoto(nextPhoto.id, indexById.get(nextPhoto.id) ?? allIndexById.get(nextPhoto.id) ?? nextIndex);
     setQuickLookId(nextPhoto.id);
-    if (!ports.selecting && quickLookId !== null && ports.selected.size === 1 && ports.selected.has(quickLookId)) ports.select(nextPhoto.id);
+    if (quickLookId !== null) followQuickLook(quickLookId, nextPhoto.id);
     revealPhotoInPane(nextPhoto.id, false, 'nearest');
   };
   const openInfo = (photo: LibraryDocumentRef) => {

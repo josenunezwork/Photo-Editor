@@ -350,6 +350,20 @@ describe('project grid windowing with 2,000 photos', () => {
       .toEqual(['ref-3']);
   });
 
+  it('goes on to the next photo, selection and all, when a mark takes the photo out of the filter', async () => {
+    const documents = photos(6).map(photo => ({ ...photo, flag: 'pick' as const }));
+    const project = renderLargeProject(documents);
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/u }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Picks/u }));
+    fireEvent.click(target('ref-2')!);
+    fireEvent.keyDown(target('ref-2')!, { key: ' ' });
+    act(() => useLibraryStore.setState({ projects: [{ ...project, documents: documents.map(photo => photo.id === 'ref-2' ? { ...photo, flag: 'reject' } : photo) }] }));
+    expect(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.quickLook }).textContent).toContain('Product 3');
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(document.activeElement).toBe(target('ref-3'));
+    expect(target('ref-3')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('keeps the photos in view when the thumbnail size changes, the selected one first', async () => {
     renderLargeProject(photos(600));
     fireEvent.click(screen.getByRole('button', { name: /^View/u }));
