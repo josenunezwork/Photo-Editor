@@ -101,7 +101,7 @@ describe('Ask subject composition', () => {
       const keep = (getFullAlpha: () => Promise<Uint8Array>, sourceCurrent: () => boolean, sourceAlphaCutout = false) => commitFullSizeSubjectFrameOrShadowKeepV1({
         beforeDocument: before, afterModelDocument: before, renderer, bridge,
         guard: createCreativePartnerKeepGuardV1({ document: before, history, bridge, renderer, sourceCurrent }),
-        frameSubject, floorShadow: null, backdropRgb: sourceAlphaCutout ? null : [255, 255, 255], hasModelAdjustments: false,
+        frameSubject, floorShadow: null, backdropRgb: sourceAlphaCutout ? null : [255, 255, 255], transparentBackdrop: false, hasModelAdjustments: false,
         context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout }), getFullAlpha },
         graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
           operations: [{ ...frameSubject, instanceId: 'frame', scope: { kind: 'whole-photo' } }] },
