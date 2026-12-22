@@ -19,6 +19,16 @@ const GRIP_LENGTH = 18;
 /** Below this side length the middle grips would touch the corner ones, so only the corners are drawn. */
 const MIDDLE_GRIP_MIN_SIDE = 72;
 
+/** What the crop drops: dark at rest so the result reads as finished, lighter in a drag so it can be recovered by eye. */
+export function cropShadeFill(dragging: boolean): string {
+  return dragging ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.62)';
+}
+
+/** The rule-of-thirds lines: a placement aid during a drag, barely there once the box is at rest. */
+export function cropThirdsInk(dragging: boolean): string {
+  return dragging ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.22)';
+}
+
 type CropGrip = Exclude<RectDragKind, 'draw' | 'move'>;
 
 /** The polylines that mark the crop handles: an L on each corner, a bar on the middle of each side. */

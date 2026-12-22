@@ -436,7 +436,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { drawCropFrame } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -4402,7 +4402,7 @@ export function CanvasView() {
       context.fillText(label, x + padX, y + height / 2);
     };
 
-    const drawCropShield = (rect: RectShape) => {
+    const drawCropShield = (rect: RectShape, dragging: boolean) => {
       if (!document) {
         return;
       }
@@ -4421,7 +4421,7 @@ export function CanvasView() {
       const cropHeight = crop.h * viewport.zoom;
 
       context.save();
-      context.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      context.fillStyle = cropShadeFill(dragging);
       context.beginPath();
       context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
       context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
@@ -5088,12 +5088,12 @@ export function CanvasView() {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect);
+          drawCropShield(cropRect, interaction.drag !== undefined);
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
           const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = 'rgba(236,236,240,0.45)';
+          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
           context.beginPath();
           context.moveTo(a.x + w / 3, a.y);
           context.lineTo(a.x + w / 3, a.y + h);
