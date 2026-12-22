@@ -883,6 +883,11 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       expect(document.querySelector('[data-doc-batch-remove-rejects="true"]')).not.toBeNull();
     });
 
+    // The canvas sits behind the hub in the app; it is where a dialog's focus goes when nothing better is named.
+    const canvas = document.createElement('section');
+    canvas.id = 'canvas-workspace'; canvas.tabIndex = -1;
+    document.body.append(canvas);
+
     // Open the Reject Removal dialog and confirm batched removal removes Beta cleanly.
     await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-remove-rejects="true"]')!);
     const confirmButton = await screen.findByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.removeRejects });
@@ -896,6 +901,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await user.click(within(result).getAllByRole('button', { name: 'Close' }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(document.activeElement?.closest('[data-project-detail]')).not.toBeNull());
+    canvas.remove();
   });
 
   it('applies P, 5, 0, and U to a 3-photo selection in one Undo step each while keeping unfocused-selection single edits isolated', async () => {
