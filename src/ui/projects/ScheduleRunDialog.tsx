@@ -101,7 +101,7 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
 export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
   const submit = latestSubmit;
   const due = currentProject(entry.projectId);
-  if (!submit || !due) return 'failed';
+  if (!submit || !due || due.deletedAt !== undefined) return 'failed';
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
   const wasOn = await tick() === 'on';
@@ -151,6 +151,9 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
     if (now === 'off') withdraw();
     signal.throwIfAborted();
     if (now !== 'on') throw new Error('The tick could not be read.');
+    // Moved to the trash, or removed, while its photos were read.
+    const still = currentProject(entry.projectId);
+    if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) throw new Error('The project is gone.');
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };

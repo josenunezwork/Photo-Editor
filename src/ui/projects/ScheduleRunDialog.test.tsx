@@ -438,6 +438,18 @@ describe('a scheduled run', () => {
     expect(fake.submit).not.toHaveBeenCalled();
   });
 
+  it('starts nothing for a project in the trash, or one trashed while its photos are read', async () => {
+    await tickSchedule();
+    const [live] = fake.projects as { deletedAt?: number }[];
+    fake.projects = [{ ...live, deletedAt: 1 }];
+    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(fake.policies).toEqual([]);
+    fake.projects = [live];
+    fake.whileReading = async () => { fake.projects = [{ ...live, deletedAt: 1 }]; };
+    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
   it('a run already submitted carries on when the person unticks then', async () => {
     await tickSchedule();
     fake.submit.mockImplementationOnce(async () => { await untickSchedule(); return { status: 'created', job: { id: 'job-s' } }; });
