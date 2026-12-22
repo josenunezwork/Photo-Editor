@@ -87,6 +87,7 @@ export const toolOptionsBarCopy = {
     'selection-feather': 'Feather',
     'magnetic-edge-source': 'Sample',
     'marquee-size': 'Size',
+    'selection-subject': 'Select',
     'bucket-guide': 'Summary',
     'bucket-edge': 'Edge',
     'bucket-sample-source': 'Sample',
