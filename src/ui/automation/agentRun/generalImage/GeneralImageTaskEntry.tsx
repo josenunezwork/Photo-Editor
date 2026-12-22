@@ -135,7 +135,13 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       const target = firstStep(task.current, revealAddress);
       target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
     }
-    else if (restoreFocus.current) { (returnTarget(opener.current) ?? askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; opener.current = null; }
+    else if (restoreFocus.current) {
+      const target = returnTarget(opener.current);
+      target?.focus();
+      // A browser refuses focus on a control that is no longer drawn; the box takes it then.
+      if (!target || document.activeElement !== target) (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus();
+      restoreFocus.current = false; opener.current = null;
+    }
   // A new host moves focus; closing or reconnecting can return it to the composer or launch button.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Host, hostVisible, reconnecting, connection.needsReconnect]);

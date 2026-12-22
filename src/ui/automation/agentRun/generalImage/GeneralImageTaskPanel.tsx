@@ -41,6 +41,7 @@ import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOve
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { askEscapeClosesOverlay } from '@/lib/shell/askKeys';
+import { ignoreHeldKeyUntilRelease, sendCardOwnsPageEscape } from './generalImageSendCardKeys';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -1698,6 +1699,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       return;
     }
     revokeCapture();
+    if (sendCardShown) ignoreHeldKeyUntilRelease();
     onClose();
   }
   function confirmLeave() {
@@ -2062,7 +2064,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!sendCardShown || !panelElement) return undefined;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.target instanceof Element) || event.target === panelElement || !event.target.contains(panelElement)
-        || [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(layer => !layer.contains(panelElement))) return;
+        || !sendCardOwnsPageEscape(panelElement)) return;
       if (escapeLeavesSendCard(event, panelElement)) event.stopPropagation();
     };
     window.addEventListener('keydown', onKeyDown, true);

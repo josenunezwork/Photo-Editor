@@ -191,6 +191,52 @@ describe('Esc on the send card opened from the set review', { timeout: 30_000 },
     expect(box().value).toBe('and warmer light');
   });
 
+  it('a held Esc or Enter does nothing more once the card is closed', async () => {
+    const card = await openCard();
+    fireEvent.change(box(), { target: { value: 'and warmer light' } });
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Escape' });
+    expectClosedUnsent();
+    fireEvent.keyDown(opener(), { key: 'Escape', repeat: true });
+    expectClosedUnsent();
+    fireEvent.keyDown(box(), { key: 'Escape', repeat: true });
+    expect(box().value).toBe('and warmer light');
+    fireEvent.keyUp(opener(), { key: 'Escape' });
+
+    // Enter on Back to Ask presses it on keydown, so the same press can still be repeating in the box.
+    await userEvent.click(opener());
+    await waitFor(() => expect(sendCard()).not.toBeNull(), { timeout: 10_000 });
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.backToAsk }));
+    expect(fireEvent.keyDown(opener(), { key: 'Enter', repeat: true })).toBe(false);
+    fireEvent.keyDown(box(), { key: 'Enter', repeat: true });
+    expect(box().value).toBe('and warmer light');
+    expectClosedUnsent();
+    // The next press is the person's own again.
+    fireEvent.keyUp(opener(), { key: 'Enter' });
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(box().value).toBe('');
+  });
+
+  it('leaves the page\'s Esc alone while the card is not on screen or a menu is open', async () => {
+    const card = await openCard();
+    const seat = card.closest<HTMLElement>('[data-creative-partner-host]')!.parentElement!;
+    (document.activeElement as HTMLElement).blur();
+    const wasClass = seat.className;
+    seat.className = 'hidden';
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(windowEscape).toHaveBeenCalledTimes(1);
+    expect(card.isConnected).toBe(true);
+    seat.className = wasClass;
+    const menu = document.body.appendChild(document.createElement('div'));
+    menu.setAttribute('role', 'menu');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    menu.remove();
+    expect(windowEscape).toHaveBeenCalledTimes(2);
+    expect(card.isConnected).toBe(true);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expectClosedUnsent();
+  });
+
   it('in Ask\'s sheet, where the review leaves while the card is open, lands on its button again', async () => {
     await openCard({ presentation: 'sheet-review' });
     expect(askSetReview()).toBeNull();
@@ -210,6 +256,10 @@ describe('Esc on the send card opened from the box', { timeout: 30_000 }, () => 
     await waitFor(() => expect(sendCard()).not.toBeNull(), { timeout: 10_000 });
     const card = sendCard()!;
     expect(document.activeElement).toBe(card);
+    // The press that opened the card may still be down: neither Enter nor Space on the card itself sends.
+    fireEvent.keyDown(card, { key: 'Enter', repeat: true });
+    await userEvent.keyboard('{Enter} ');
+    expect(effects.capture).not.toHaveBeenCalled();
     fireEvent.keyDown(card, { key: 'Escape', isComposing: true });
     expect(sendCard()).toBe(card);
     act(() => { setAskAreaToolMode('brush'); });
