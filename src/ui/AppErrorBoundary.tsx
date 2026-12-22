@@ -41,7 +41,7 @@ interface AppErrorBoundaryState {
  * work or destroys it rationally freezes.
  */
 export const APP_ERROR_BOUNDARY_COPY = {
-  body: 'Your saved photos and projects are unchanged. Reload to bring back open work from its crash-recovery copy. Tabs marked Not protected may have none, and restored tabs start with no Undo history.',
+  body: 'Your saved photos and projects are unchanged. Reload offers to restore unsaved work from its last crash-recovery copy. Tabs marked Not protected may have none, and restored tabs start with no Undo history.',
   copyCopied: 'Copied diagnostic details.',
   copyDownloaded: 'Downloaded gimpshop-diagnostics.json.',
   copyFailed: 'Could not copy or download diagnostics.',

@@ -456,7 +456,7 @@ The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed wo
 of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
 against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
 
-> A new version of GIMPshop Web is ready. Reload saves your open work first, but clears Undo history.  **[Reload]** **[Later]**
+> A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.  **[Reload]** **[Later]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button.
 **Later** puts the notice away for the rest of this browser session without reloading — the update

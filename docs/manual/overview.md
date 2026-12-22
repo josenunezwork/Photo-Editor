@@ -373,7 +373,7 @@ While restoring, **Stop After Current** lets the active checkpoint finish and le
 choices unattempted. Per-checkpoint results distinguish those choices from unconfirmed restores.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
-is ready. Reload saves your open work first, but clears Undo history." with a **Reload** button. Nothing is applied until you click it.
+is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history." with a **Reload** button. Nothing is applied until you click it.
 
 **Automation is holding the editor.** While an isolated automation variant runs, a status strip
 reads "Automation is running an isolated variant. Editing is temporarily unavailable." and editing
