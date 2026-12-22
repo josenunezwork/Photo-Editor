@@ -1738,6 +1738,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const progressShare = view.keepingAll
     ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
     : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
+  // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
+  const engineStripSays = headerStatus.full === COPY.replyNeedsEngine && !groupCard && Boolean(engineWords) && !view.engineStarted;
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
@@ -1879,9 +1881,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
               data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
-          {headerStatus.line === headerStatus.full
+          {headerStatus.line === headerStatus.full && !engineStripSays
             ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
-            : !headerStatus.line || allKept
+            : !headerStatus.line || allKept || engineStripSays
               // The scope line above already says "12 kept", and an empty set has nothing to count: spoken only.
               ? <p role="status" className="sr-only">{headerStatus.full}</p>
               : (

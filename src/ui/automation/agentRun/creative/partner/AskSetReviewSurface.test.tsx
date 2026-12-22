@@ -296,7 +296,8 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
+    // Seen once, in the strip; the header's status says it to a screen reader only.
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine).className).toBe('sr-only');
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
