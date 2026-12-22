@@ -1231,6 +1231,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     sessionRef.current?.renderQuickVersion?.(text, longEdge, signal) ?? null, []);
   const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
+  // Ask's own turns may run on the person's model provider (More Options), which gets the words and the photo.
+  const observeAskProvider = useCallback((listener: () => void) => session?.provider.subscribe(listener) ?? (() => undefined), [session]);
+  const readAskUsesModel = useCallback(() => session?.provider.getView().route === 'model', [session]);
+  const askUsesModel = useSyncExternalStore(observeAskProvider, readAskUsesModel, readAskUsesModel);
   const currentPhoto = photoNow();
   // The measured "enhance" reading is worked out in idle time after the photo paints, not in this render.
   const [, settleMeasuredEnhance] = useState(0);
@@ -2647,7 +2651,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   // Until the first status reply names the worker, the line reads the last worker's timings so its minutes do not change under the person.
   const estimate = generalImageTasksAvailable ? (connection.worker === null && connection.phase === 'checking' ? lastWorkerEngineEstimate() : engineEstimate(connection.worker)) : emptyEngineEstimate;
-  const hasMarkedAskArea = isAskMarkedArea(useActiveAskArea(currentDocumentRevision));
+  const activeAskArea = useActiveAskArea(currentDocumentRevision);
+  const hasMarkedAskArea = isAskMarkedArea(activeAskArea);
+  const hasAskArea = activeAskArea.hasArea;
   const hasProjectWorkspace = projectWorkspace !== null;
   const hasProjectThread = Boolean(projectWorkspace?.thread);
   /**
@@ -2719,13 +2725,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || (!readMarkRemovalRequest(draft.text, { markedArea: hasMarkedAskArea }) && !onDeviceServes(draft.text))
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `isExplicitEngineRoute` and `onDeviceServes` read current store/session refs for `draft.text`.
-    [askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, generalImageOpen, hasMarkedAskArea, hasProjectWorkspace, holdWhyLinked, measuredStatistics],
+    [askSet.view.open, availableSet.availableCount, currentDocumentId, currentDocumentRevision, draft.text, generalImageOpen, hasAskArea, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, keptUndo.available, measuredStatistics, view?.source],
   );
   // With the engine's panel closed, the engine route is Send's own answer for these words; it never waits for the status check.
   const engineSendPending = useMemo(
     () => draft.text.trim().length > 0 && engineSendFor(draft.text) !== null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `engineSendFor` reads current store/session refs for `draft.text`.
-    [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft],
+    [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, currentDocumentRevision, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasAskArea, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, keptUndo.available, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft, view?.source],
   );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
   // With the panel open Ask's box reaches only the live run's queue: this is the one value it sends through, and the
@@ -2740,7 +2746,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const servedOnDeviceNoEngine = useMemo(
     () => localRouteOnly && onDeviceServes(draft.text),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
-    [localRouteOnly, currentDocumentId, draft.text, measuredStatistics],
+    [localRouteOnly, currentDocumentId, currentDocumentRevision, draft.text, hasAskArea, hasMarkedAskArea, keptUndo.available, measuredStatistics, view?.source],
   );
   // A remembered pairing whose first status reply is still out ('checking') already decides Send, so the route shows at
   // once; a settled phase other than connected names no route, since the press then opens the engine's own door.
@@ -2751,7 +2757,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // A press bound for the engine (the panel open, or one of Send's engine steps) never reaches this device: without an
   // engine route to promise (not paired yet, the check settled on no engine, no live run) the line names none and the
   // button takes the neutral name. Every other press reaches Ask here, so the button says Send even without a line.
-  const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending ? null
+  // With Ask set to a model provider its own turn leaves this device too, so then no line says it stays here.
+  const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending || askUsesModel ? null
     : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
   // The attached image's own line, from the same route. It is silent where the words' route is not the image's: an empty

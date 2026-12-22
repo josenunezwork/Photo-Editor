@@ -71,7 +71,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
 }));
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
-function idleSession(steer = false) {
+function idleSession(steer = false, model = false) {
   const fixture = creativeAssignmentViewFixtureV1(steer ? {} : { brief: null });
   let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: steer } } } as typeof fixture;
   const listeners = new Set<() => void>();
@@ -83,7 +83,7 @@ function idleSession(steer = false) {
     dispatch,
   };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
-  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const provider = { route: model ? 'model' : 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
   const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
   const session: CreativePartnerCanvasSessionV1 = {
     client,
@@ -135,10 +135,10 @@ const press = async () => {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
 };
 
-async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', paired: boolean, { paid = false, steer = false, needsReconnect = false } = {}) {
+async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', paired: boolean, { paid = false, steer = false, needsReconnect = false, model = false } = {}) {
   effects.connection = { phase, worker: phase === 'connected' ? status : null, needsReconnect };
   if (paired) generalImageSessionSetup.set(paid ? { ...setup, allowImageServices: true, maxImageCostMicros: 250_000, imageServiceName: 'fixture / image' } : setup);
-  effects.createSession.mockResolvedValue(idleSession(steer).session);
+  effects.createSession.mockResolvedValue(idleSession(steer, model).session);
   useEditorStore.setState({ document: createBlankDocument(1600, 1200, 'Drawn') });
   renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: steer ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel });
@@ -309,7 +309,7 @@ describe('Ask route for a compound perspective request', () => {
 // the image went.
 describe('Ask route for an attached image', () => {
   const CAN_GO = 'Can go to the image engine after you confirm';
-  const STAYS = 'Stays on this device';
+  const STAYS = 'Stays on this device unless you confirm';
   const pill = () => document.querySelector('[data-ask-reference-route]')?.textContent ?? null;
   const attach = async () => {
     act(() => stageAskReference(useEditorStore.getState().document!.id, { file: new File(['x'], 'badge.png', { type: 'image/png' }), name: 'badge.png', width: 256, height: 128 }));
@@ -409,6 +409,50 @@ describe('Ask route for an attached image', () => {
     expect([line(), pill()]).toEqual([null, null]);
     await press();
     expect(reachedEngine()).toEqual([]);
+  });
+  // Ask's own turn then goes to the person's model provider with the photo, reviewed once and not on every follow-up.
+  it('claims no device route while Ask runs on a model provider', async () => {
+    const composer = await renderAsk('connected', true, { model: true });
+    await attach();
+    type(composer, 'Make it brighter');
+    expect([line(), pill()]).toEqual([null, null]);
+    type(composer, 'Put it on a beach');
+    expect([line(), pill()]).toEqual([ASK_ROUTE_LINE_COPY.engine(null), CAN_GO]);
+  });
+  // An upscale runs on this device; the same words over a photo that is already larger are no upscale. The words stay
+  // in the box while the photo is resized, so the route has to follow the photo and not only the words.
+  it('follows a photo that changed size after the words were typed', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    const words = 'Resize to 3200x2400';
+    const resize = (width: number, height: number) => act(() => useEditorStore.setState(state => ({
+      document: { ...state.document!, revision: state.document!.revision + 1, width, height } })));
+    type(composer, words);
+    const small = [line(), pill()];
+    expect(small).toEqual([ASK_ROUTE_LINE_COPY.onDevice, STAYS]);
+    resize(8000, 6000);
+    const large = [line(), pill()];
+    expect(large).not.toEqual(small);
+    type(composer, '');
+    type(composer, words);
+    expect([line(), pill()]).toEqual(large);
+    resize(1600, 1200);
+    expect([line(), pill()]).toEqual(small);
+  });
+  // The label mirrors `askInput`'s order rather than sharing it, so every row presses Send and compares.
+  it.each([
+    'Make it brighter', 'Straighten the photo', 'Make it warmer and add contrast', 'Put it on a beach', 'Replace the sky with a sunset',
+    'Use the image engine to make it warmer', 'Fix the perspective and brighten the photo.', 'keep it', 'undo', 'Remove the logo in the corner',
+    'Make it look like brushed glass', 'Match this photo to the others', 'What is the weather today?', 'Match the look of this image.',
+    'Use this image as the background.', 'Put this image in the photo.',
+  ])('what the pill says agrees with where the press goes: %s', async words => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    type(composer, words);
+    const said = pill();
+    await press();
+    expect(said === CAN_GO).toBe(reachedEngine().length > 0);
+    expect(effects.images).toEqual(said === CAN_GO ? ['badge.png'] : []);
   });
   it('says nothing about the image while Ask sits on a project, whose requests are not about the open photo', async () => {
     useAgentWorkspaceStore.setState({ projectScopeId: 'project-1' });
