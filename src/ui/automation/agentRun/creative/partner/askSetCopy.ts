@@ -69,6 +69,8 @@ export const ASK_SET_SCOPE_COPY = {
   title: 'Photos to Change',
   show: (label: string) => `${label}. Show or change these photos`,
   choices: 'Which photos',
+  /** The number the set's drafts carry and words can use ("make #2 cooler"): the photo's place in the request. */
+  photoNumber: (number: number) => `#${number}`,
   selected: (count: number) => count === 1 ? 'The selected photo' : `The ${countNoun(count, 'selected photo')}`,
   needYou: (count: number) => count === 1 ? 'The photo that needs you' : `The ${countNoun(count, 'photo')} that need you`,
   group: (label: string, count: number) => `${label} (${count})`,

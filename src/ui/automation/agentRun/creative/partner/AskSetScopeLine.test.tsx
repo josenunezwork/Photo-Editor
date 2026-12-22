@@ -56,6 +56,18 @@ it('shows the photos behind the count', () => {
   expect(names()).toEqual(['Birch Bench 1', 'Lamp']);
 });
 
+it('numbers photos that read alike as their drafts will be numbered, and a photo on its own not at all', () => {
+  const alike = { ...project, documents: project.documents.map(ref => ({ ...ref, title: 'Birch Bench' })) } as LibraryProject;
+  useLibraryStore.setState({ projects: [alike] });
+  rememberProjectPhotoSelection(project.id, ['p5', 'p2']);
+  line();
+  fireEvent.click(trigger());
+  const shown = () => within(document.querySelector<HTMLElement>('[data-ask-set-scope-photos]')!).getAllByRole('listitem').map(item => item.textContent);
+  expect(shown()).toEqual(['#1Birch Bench', '#2Birch Bench']);
+  act(() => { rememberProjectPhotoSelection(project.id, ['p5']); });
+  expect(shown()).toEqual(['Birch Bench']);
+});
+
 it('tells the truth when the typed words name more than the selection, and offers no choice that could not hold', () => {
   rememberProjectPhotoSelection(project.id, ['p1', 'p3']);
   line({ request: read('make every photo in this project warmer') });

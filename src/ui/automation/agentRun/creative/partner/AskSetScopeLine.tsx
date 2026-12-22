@@ -184,9 +184,13 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
               <RadioGroup label={COPY.choices} value={chosen} options={offered} onValueChange={choose} />
             </div> : null}
           <ul aria-label={label} data-ask-set-scope-photos="true" className="grid max-h-52 grid-cols-4 gap-1.5 overflow-y-auto overscroll-contain" tabIndex={0}>
-            {photos.map(photo => <li key={photo.id} title={photo.name} className="min-w-0">
+            {photos.map((photo, index) => <li key={photo.id} title={photo.name} className="min-w-0">
               {scope === 'tabs' ? null : <Thumbnail photo={photo} className="aspect-square w-full" />}
-              <span className="block truncate text-[11px] leading-4 text-secondary">{photo.name}</span>
+              {/* Names cut to the same few letters, or shared by two photos, are told apart by the number Ask calls each by. */}
+              <span className="flex min-w-0 gap-1 text-[11px] leading-4 text-secondary">
+                {photos.length > 1 ? <span className="shrink-0 tabular-nums text-primary">{COPY.photoNumber(index + 1)}</span> : null}
+                <span className="min-w-0 truncate">{photo.name}</span>
+              </span>
             </li>)}
           </ul>
         </Popover.Content>
