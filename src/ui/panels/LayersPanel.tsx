@@ -114,7 +114,7 @@ import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRo
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
-import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
+import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -1332,6 +1332,8 @@ export function LayersPanel() {
     document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer,
   );
+  const dropLineRowId = dropIndicator
+    ? layerDropLineRowId(layers, layerTreeIndex, dropIndicator.layerId, dropIndicator.position) : null;
   useLayoutEffect(() => {
     const claim = renameExitFocusRef.current;
     renameExitFocusRef.current = null;
@@ -2809,7 +2811,8 @@ export function LayersPanel() {
                   clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
                   depth={layerRowDepth(layerTreeIndex, layer.id)}
                   dragging={draggingLayerIds.includes(layer.id)}
-                  dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
+                  dropDepth={dropLineRowId === layer.id && dropIndicator ? layerRowDepth(layerTreeIndex, dropIndicator.layerId) : 0}
+                  dropIndicator={dropLineRowId === layer.id && dropIndicator ? dropIndicator.position : null}
                   focusable={layer.id === focusableLayerId}
                   forceExpanded={layerFilterActive}
                   groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
@@ -3423,6 +3426,8 @@ interface LayerRowProps {
   clippingBaseName: string | null;
   depth: number;
   dragging: boolean;
+  /** Depth the dropped layer will have, for the line's start; 0 while no line is drawn here. */
+  dropDepth: number;
   dropIndicator: LayerDropPosition | null;
   focusable: boolean;
   forceExpanded: boolean;
@@ -3476,6 +3481,7 @@ const LayerRow = memo(function LayerRow({
   clippingBaseName,
   depth,
   dragging,
+  dropDepth,
   dropIndicator,
   focusable,
   forceExpanded,
@@ -3603,7 +3609,7 @@ const LayerRow = memo(function LayerRow({
                 dropIndicator === 'below' && 'bottom-0',
               )}
               // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
-              style={dropIndicator !== 'inside' && depth > 0 ? { left: ROW_NAME_START_PX + Math.min(depth, 3) * 10 } : undefined}
+              style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
             />
           ) : null}
           <span className="grid place-items-center" role="gridcell">
