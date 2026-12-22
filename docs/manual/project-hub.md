@@ -339,8 +339,8 @@ its name:
 | **Find Duplicates…** | Scan the project for duplicate photos. |
 | **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
 | **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
-| **Apply Recorded Steps…** | Queues saved steps on the project's photos. Each processed photo is saved as a new version. |
-| **Run Automation…** | Runs an automation recorded in History on the project's photos. You review the results; nothing is saved until you export. |
+| **Apply Recorded Steps…** | Queues saved steps on the project's photos. Each photo the steps change is saved as a new version. |
+| **Run Automation…** | Runs an automation recorded in History on the project's photos. You review the results; no photo is saved until you export. |
 | **Project Activity…** | Opens Automation Jobs filtered to this project. |
 | **Archive Project** | Moves the project to the Archived view on this device. |
 | **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |

@@ -44,8 +44,8 @@ export const PROJECT_DETAIL_COPY = {
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
   runRecipe: 'Apply Recorded Steps…',
-  /** What sets this row apart from Run Automation… below it: this one writes versions as it runs. */
-  runRecipeDetail: 'Saves a new version of each photo as it runs',
+  /** Unlike Run Automation… below it, this writes versions as it runs, but only for photos its steps change. */
+  runRecipeDetail: 'Saves a new version of each photo it changes, as it runs',
   recipeHistory: 'Project Activity…',
   recipeNeedsPhotos: 'Add photos before applying recorded steps',
   recipeIngestBusy: 'Finish adding files before applying recorded steps',
