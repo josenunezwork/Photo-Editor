@@ -546,6 +546,10 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/vite.config.hosted-flag.test.ts",
+      "reason": "Reads the output of small temporary builds it creates inside each test."
+    },
+    {
       "test": "scripts/catalogue/cataloguePackage.test.ts",
       "reason": "Reads temporary catalogue package output directories created inside each test."
     },
