@@ -11,10 +11,14 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import {
   currentObjectModelDownloadSettlement, subscribeObjectModelDownloadSettlement, type ObjectModelDownload,
 } from '@/lib/segmentation/objectModelDownload';
+import {
+  OBJECT_MODEL_ALLOWED_KEY as ALLOWED_KEY, objectModelAllowed, objectModelChoiceChanged, setObjectModelYesThisVisit,
+  storedObjectModelYes, subscribeObjectModelChoice,
+} from '@/lib/segmentation/objectModelChoice';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 
-const ALLOWED_KEY = 'gimpshop.objectModelAllowed.v1';
+export { objectModelAllowed };
 
 /**
  * A download the person started that has posted no progress by then is checked once more and, if the model is still not
@@ -43,29 +47,8 @@ export async function objectModelOnDevice(): Promise<boolean> {
   }
 }
 
-/** The yes when this browser would not store it: it holds until the page closes, so a finished download is not asked for again. */
-let allowedThisVisit = false;
 /** Stops the download the person's click started; null once it has ended, or when nobody here clicked. */
 let stopPersonDownload = null as (() => void) | null;
-const choiceListeners = new Set<() => void>();
-const choiceChanged = () => { for (const listener of [...choiceListeners]) listener(); };
-function subscribeChoice(listener: () => void): () => void {
-  choiceListeners.add(listener);
-  return () => { choiceListeners.delete(listener); };
-}
-
-function storedYes(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(ALLOWED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the person said yes to the download on this device. Storage that cannot be read counts as no. */
-export function objectModelAllowed(): boolean {
-  return allowedThisVisit || storedYes();
-}
 
 /** What a path the person started asks before it may load the model: on this device already, or the yes is on record. */
 export async function objectModelReady(): Promise<boolean> {
@@ -91,15 +74,16 @@ function rememberYes(): void {
   } catch {
     // Unwritable storage only means the question is asked again on the next visit; this download still starts.
   }
-  allowedThisVisit = !storedYes();
+  setObjectModelYesThisVisit(!storedObjectModelYes());
 }
 
 /**
  * The person's Cancel or Not Now: takes the yes back, so nothing downloads the model until they are asked and click
- * again, and stops the download their click started. A download that a running job has already joined goes on for it.
+ * again, and stops the download their click started, also when a try or a run is waiting for it: those go on without the
+ * model, and a photo that needed it says so.
  */
 export function withdrawObjectModelDownload(): void {
-  allowedThisVisit = false;
+  setObjectModelYesThisVisit(false);
   try {
     globalThis.localStorage?.removeItem(ALLOWED_KEY);
   } catch {
@@ -107,8 +91,9 @@ export function withdrawObjectModelDownload(): void {
   }
   const stop = stopPersonDownload;
   stopPersonDownload = null;
+  // The worker hears the no before the stop: a request waiting on the stopped download must not start another.
+  objectModelChoiceChanged();
   stop?.();
-  choiceChanged();
 }
 
 /**
@@ -132,9 +117,9 @@ export function allowObjectModelDownload(): () => void {
     unsubscribe();
     if (stopPersonDownload !== stopThis) return;
     stopPersonDownload = null;
-    choiceChanged();
+    objectModelChoiceChanged();
   });
-  choiceChanged();
+  objectModelChoiceChanged();
   return stopThis;
 }
 
@@ -176,8 +161,8 @@ export function useObjectModelAsk(): ObjectModelAsk {
   const settlement = useSyncExternalStore(subscribeObjectModelDownloadSettlement, currentObjectModelDownloadSettlement, () => null);
   const [onDevice, setOnDevice] = useState(null as boolean | null);
   // Shared by every line on the page, so a Cancel in a dialog is a no for the page behind it too.
-  const allowed = useSyncExternalStore(subscribeChoice, objectModelAllowed, () => false);
-  const stoppable = useSyncExternalStore(subscribeChoice, () => stopPersonDownload !== null, () => false);
+  const allowed = useSyncExternalStore(subscribeObjectModelChoice, objectModelAllowed, () => false);
+  const stoppable = useSyncExternalStore(subscribeObjectModelChoice, () => stopPersonDownload !== null, () => false);
   const [attempt, setAttempt] = useState<'idle' | 'started' | 'failed'>('idle');
   const [offline, setOffline] = useState(false);
   const [failures, setFailures] = useState(0);
