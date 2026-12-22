@@ -333,6 +333,7 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0324 | [A deleted look goes to Recently deleted](0324-a-deleted-look-goes-to-recently-deleted.md) |
 | 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
 | 0326 | [Draft ADR: pushes run the related tests, releases rest on the full run](0326-draft-adr-pushes-run-the-related-tests-releases-rest-on-the.md) |
+| 0327 | [a catalogue batch finishes by itself](0327-a-catalogue-batch-finishes-by-itself.md) |
 | 0340 | [Showing or hiding a layer is not a History step](0340-showing-or-hiding-a-layer-is-not-a-history-step.md) |
 | 0341 | [Free Transform stores a perspective only when it bends the layer](0341-free-transform-stores-a-perspective-only-when-it-bends.md) |
 | 0342 | [A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy](0342-a-16-bit-photo-stays-16-bit-in-the-project-file.md) |

@@ -18,7 +18,7 @@ import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
-import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
+import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
@@ -177,7 +177,7 @@ async function journalWork(journal: BatchJournal<WorkResult>, worker: Persistent
     ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
   });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const { result, files } = await worker.request(work).catch((error: unknown) => {
+    const { result, files } = await worker.request(work, key).catch((error: unknown) => {
       // The worker sends error text over IPC. Restore the fatal classification before journaling.
       if (work.anchorAdjustment && error instanceof Error && error.message === HARDWARE_CLIPPING_ERROR) {
         throw new CatalogueUsageError(HARDWARE_CLIPPING_ERROR);
@@ -390,7 +390,8 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
   return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
@@ -640,7 +641,8 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
-    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
