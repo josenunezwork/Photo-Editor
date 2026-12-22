@@ -105,7 +105,7 @@ function review() {
   const apply = vi.fn(async () => createBlankDocument(20, 20, 'Kept'));
   const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
   const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions;
-  return renderHookStrict(() => useAskSetController({ actions }));
+  return Object.assign(renderHookStrict(() => useAskSetController({ actions })), { visit });
 }
 
 async function draft(hook: ReturnType<typeof review>, words = 'make all photos warmer') {
@@ -298,4 +298,19 @@ it('a Keep that replaces an earlier Keep of the same photo is undone back to the
   expect(fixes()[0]).not.toEqual(earlier);
   await act(() => hook.result.current.undoTile('photo-1'));
   expect(fixes()).toEqual([earlier]);
+});
+
+it('a Keep from the project page leaves that page showing; from the editor the photo opens as before', async () => {
+  await libraryWrites();
+  const hook = review();
+  await draft(hook);
+  act(() => useEditorStore.setState({ hubOpen: true }));
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(tile(hook, 'photo-1').status).toBe('kept');
+  expect(hook.visit).toHaveBeenLastCalledWith(expect.anything(), expect.any(Function), { preserveHubOnOpen: true });
+
+  act(() => useEditorStore.setState({ hubOpen: false }));
+  await act(() => hook.result.current.keepTile('photo-2'));
+  expect(tile(hook, 'photo-2').status).toBe('kept');
+  expect(hook.visit).toHaveBeenLastCalledWith(expect.anything(), expect.any(Function), {});
 });

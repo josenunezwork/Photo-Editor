@@ -295,6 +295,22 @@ describe('photo manager grid', () => {
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
   });
 
+  it('lets the second half of a double-click on a hub card neither select nor open the photo it lands on', async () => {
+    const open = vi.fn(async () => ({ opened: false, reason: 'Test declined opening' }));
+    renderDetail(project(), { canAddDocumentTab: true, openLibrarySnapshotInTab: open, showToast: vi.fn() } as unknown as CanvasActions);
+    const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
+    fireEvent.click(target, { detail: 2 });
+    fireEvent.doubleClick(target, { detail: 2 });
+    expect(target.getAttribute('aria-pressed')).toBe('false');
+    expect(open).not.toHaveBeenCalled();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // A double-click that starts on the photo still opens it.
+    fireEvent.click(target, { detail: 1 });
+    fireEvent.click(target, { detail: 2 });
+    fireEvent.doubleClick(target, { detail: 2 });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
   it('opens rename with F2 or the name, and toggles a fitted quick look with Space', async () => {
     renderDetail(project());
     const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
@@ -950,6 +966,8 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'locker-1' } });
   const shownButton = document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!;
   expect(shownButton.textContent).toBe('Export Shown…');
+  // In the toolbar, not on a row of its own that would push the photos down.
+  expect(shownButton.closest('[data-project-photo-query]')).not.toBeNull();
   expect(shownButton.className).toContain('min-h-7');
   expect(shownButton.className).not.toContain('min-h-8');
   await user.click(shownButton);

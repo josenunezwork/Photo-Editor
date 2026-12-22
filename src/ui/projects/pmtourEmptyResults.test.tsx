@@ -76,7 +76,7 @@ describe('a search that matches nothing', () => {
     // A calm centred block, the shape the page's other empty states have, not a line in a well.
     expect(empty.parentElement?.className).toContain('items-center');
     expect(empty.parentElement?.className).not.toContain('bg-input');
-    expect(document.querySelector('[data-doc-batch-bar]')).toBeNull();
+    expect(document.querySelector('[data-doc-batch-export]')).toBeNull();
     expect(screen.getAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear })).toHaveLength(1);
     expect(document.querySelector('[data-doc-filter-empty] button')?.textContent).toBe(PROJECT_PHOTO_QUERY_COPY.clear);
   });
@@ -94,17 +94,14 @@ describe('a search that matches nothing', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-project-photo-title]'));
   });
 
-  it('keeps the export bar while the filter still shows photos', async () => {
+  it('keeps the export button in the toolbar while the filter still shows photos', async () => {
     const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2', title: 'Second photo' }]);
     useLibraryStore.setState({ projects: [shown] });
     writeProjectGridView('project-1', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Port' } });
     renderDetail(shown);
     await screen.findAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear });
-    const bar = document.querySelector<HTMLElement>('[data-doc-batch-bar]')!;
-    expect(bar).not.toBeNull();
-    // Export alone is a button on the page, not a filled bar with one button at its end.
-    expect(bar.querySelectorAll('button')).toHaveLength(1);
-    expect(bar.dataset.docBatchBar).toBe('lone');
-    expect(bar.className).not.toContain('bg-input');
+    // No row of its own, so a filter turning on moves no photo.
+    expect(document.querySelector('[data-doc-batch-bar]')).toBeNull();
+    expect(document.querySelector('[data-doc-batch-export]')?.closest('[data-project-photo-query]')).not.toBeNull();
   });
 });

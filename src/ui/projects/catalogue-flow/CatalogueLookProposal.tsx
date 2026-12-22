@@ -30,6 +30,7 @@ import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './Le
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
@@ -652,14 +653,14 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
       {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
-          when they arrive. */}
-      {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
+          when they arrive. Waiting for the download's answer there are none to come, and a held line reads as a hole. */}
+      {nothingToShow ? null : <div className={`flex ${waitsForModel ? '' : 'min-h-[18px]'} min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`} data-catalogue-look-proposal-summary-line>
         {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
         {chips.canUndo ? <button className={TEXT_LINK} data-catalogue-look-undo
           {...busyRefusal(holdAdjust, () => proposal.undoChange(), adjustReason)} type="button">{COPY.undoChange}</button> : null}
       </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
-      <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
+      <div className={`flex ${waitsForModel ? '' : 'min-h-4'} flex-wrap items-baseline gap-x-3 text-[11px] text-secondary`}>
         <p className="empty:-mr-3">{message}</p>
         <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
         {/* After the automatic sizing fix: why the products sit smaller, and the two ways back to a fuller frame. */}
@@ -679,7 +680,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           </button></p> : null}
       </div>
       {asksForModel
-        ? <ObjectModelAsk onNotNow={proposal.dismissModelAsk} onReady={proposal.dismissModelAsk} /> : null}
+        ? <ObjectModelAsk onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
+        : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"

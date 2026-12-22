@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -211,6 +212,8 @@ export interface AskConversationProps {
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
   /** More Options' Review Replacement path, present while the box holds unsent words; Ask Again takes it then. */
   readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
+  /** The turn whose Send card closed unsent: its Ask Again stays visible and shows that card again, sending nothing. */
+  readonly unsentEngineTurn?: Readonly<{ messageId: string; onReopen: () => void }> | null;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
   /** Puts an open part's words in the box, with Put in Box's guards; when present, open rows can be clicked. */
@@ -245,6 +248,14 @@ export interface AskConversationProps {
   readonly onClearEarlier?: ((messageIds: readonly string[]) => void) | undefined;
   /** What was just cleared, said where it stood with Undo beside it. */
   readonly cleared?: Readonly<{ line: string; onUndo: () => void }> | null;
+}
+
+/** A turn's fold, with Ask's own chevron in place of the browser's triangle. */
+function AskDetailsSummary({ children }: Readonly<{ children: ReactNode }>) {
+  return <summary className="focus-ring -mx-1 flex w-fit min-h-6 cursor-pointer list-none items-center gap-1 rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary [&::-webkit-details-marker]:hidden">
+    <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 transition-transform duration-150 group-open/details:rotate-90 motion-reduce:transition-none" />
+    <span className="min-w-0">{children}</span>
+  </summary>;
 }
 
 /** Where cleared steps stood. When Clear was pressed here, focus goes on to Undo, which reads the line out. */
@@ -528,7 +539,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -619,9 +630,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const keepStanding = useAskRestoredKeeps(useAskKeepStanding(), messages);
   /** The photos a turn touched and the versions it saved, for the turn in progress and for an opened step row. */
   const turnDetails = (message: AskMessage): ReactNode => <>
-    {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
-    {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
-      <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
+    {message.photoIds?.length ? <details className="group/details text-[11px] text-secondary"><AskDetailsSummary>{ASK_PROJECT_COPY.affected(message.photoIds.length)}</AskDetailsSummary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
+    {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="group/details text-[11px] text-secondary">
+      <AskDetailsSummary>{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</AskDetailsSummary>
       <p>{ASK_SET_REVIEW_COPY.savedPhotosMeaning}</p>
       <ul className="grid gap-1">{message.savedPhotos.map(photo => {
         const ref = projects.find(project => project.id === photo.projectId)?.documents.find(ref => ref.id === photo.photoId);
@@ -667,7 +678,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {inProgress.length || engineTurnRow ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
       const ordinal = ordinals.get(message.id) ?? null;
       const fate = askTurnFate(message, keepStanding);
-      const showLatestActions = message.id === latestRequestId && latestSettled && (reuse !== undefined || canCopy);
+      const unsent = message.id === latestRequestId && working === null && !seatTaken && unsentEngineTurn?.messageId === message.id ? unsentEngineTurn : null;
+      const showLatestActions = unsent !== null || message.id === latestRequestId && latestSettled && (reuse !== undefined || canCopy);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
@@ -680,9 +692,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
       {ordinal === null ? null : <AskTurnInputsLine inputsKey={message.inputsKey} />}
-      {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read. */}
-      {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-        {reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
+      {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read.
+          They stay in view once a Send card closed unsent: Ask Again is then the way back to it. */}
+      {showLatestActions ? <div data-ask-latest-actions="true" className={`flex min-w-0 flex-wrap items-center justify-end gap-x-2${unsent ? '' : ' opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}`}>
+        {unsent ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={unsent.onReopen} />
+          : reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}
           disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
         {canCopy ? <AskTurnCopy text={message.text} /> : null}
       </div> : null}
@@ -713,6 +727,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {waiting ? null : followUps}
+    {/* Here before its words are, so they are heard: focus goes to the box, past the button they name. */}
+    <p aria-live="polite" data-ask-unsent-status="true" className="sr-only">{unsentEngineTurn && unsentEngineTurn.messageId === latestRequestId && working === null && !seatTaken ? ASK_STEP_COPY.askAgainCard : null}</p>
   </div>;
 }
 

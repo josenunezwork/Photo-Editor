@@ -3,6 +3,7 @@ import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } 
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import type { GeneralImageUnsentRequest } from '@/ui/automation/agentRun/generalImage/generalImageUnsentRequest';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
@@ -65,6 +66,7 @@ import { claimAskTurnInputs, markAskTurnArea } from '@/ui/automation/agentRun/cr
 import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { approvedImageServiceDisplayName } from '@/ui/automation/agentRun/generalImage/generalImageDisplayNames';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { fitAskStarters, readAskProjectWants } from '@/ui/automation/agentRun/creative/partner/askStarterFit';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
@@ -100,6 +102,7 @@ import {
   clearAskMarkedArea,
   setAskAreaToolMode,
   isAskMarkedArea,
+  askAreaMarkRoot,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
   getAskAreaRawState,
@@ -107,6 +110,7 @@ import {
   isEngineAskAreaRequest,
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { sendDropsAskMark } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
@@ -199,7 +203,7 @@ const subscribeNoEngine = () => () => undefined;
  * One request to the engine's panel: its review (`openRequest`), an express send, a continuation of a kept result, or
  * the connection setup with the words waiting. Only an automatic hand-off can be held while the engine keeps failing.
  */
-type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>
+type EngineHandOff = Readonly<{ sink: 'review'; goal: string; restored?: GeneralImageUnsentRequest; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>
   | Readonly<{ sink: 'continue'; goal: string; send?: false }>
   | Readonly<{ sink: 'express' | 'setup'; goal: string }>;
 /**
@@ -670,9 +674,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const heldHandOffRef = useRef<HeldEngineHandOff | null>(null);
   heldHandOffRef.current = heldHandOff;
   const heldHandOffIds = useRef(0);
-  /** Any new turn from the person drops a held hand-off: it belongs to the request that made it. */
-  const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); };
+  // The request the engine's panel was opened with, and the turn whose Send card then closed unsent. Closing drops the
+  // panel with its request, so that turn keeps a visible Ask Again, which opens the card again and never sends.
+  const engineCardGoal = useRef<string | null>(null);
+  const [unsentEngineTurn, setUnsentEngineTurn] = useState<Readonly<{ messageId: string; goal: string; held?: GeneralImageUnsentRequest }> | null>(null);
+  /** Any new turn from the person drops a held hand-off, and an unsent card's: they belong to the request that made them. */
+  const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); setUnsentEngineTurn(null); };
   useEffect(() => {
+    engineCardGoal.current = null;
+    setUnsentEngineTurn(null);
     heldHandOffRef.current = null;
     setHeldHandOff(null);
     setEngineSetupRequest(0);
@@ -686,7 +696,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
-  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
+  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; deviceCannot?: true; restored?: GeneralImageUnsentRequest; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
   const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
   const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
   // The newest Keep's words on its photo, for the repeat offer under a kept project photo (askConversationNote).
@@ -1416,7 +1426,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const releaseAskOwnMark = () => {
     const own = askOwnMark.current;
     askOwnMark.current = null;
-    if (own && getAskAreaRawState().entry?.featheredMask === own) clearAskMarkedArea();
+    if (own && askAreaMarkRoot(getAskAreaRawState().entry?.featheredMask) === askAreaMarkRoot(own)) clearAskMarkedArea();
   };
   const returnToBox = (text: string) => {
     publishDraft({ text: [text, draftRef.current.text].filter(Boolean).join('\n'), context: sessionRef.current?.client.getView().inputContext ?? null });
@@ -2411,9 +2421,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       changeDraft({ text: '', context: null });
       return { code: 'accepted' as const };
     }
+    // Read now: the steps below may finish after the press that dropped the mark.
+    const dropsMark = sendDropsAskMark();
     const dispatchUsualRequest = () => {
       if (input.type === 'submit' && usualRequestGoesToEngine(input.text)) {
-        handOffToEngine(liveEngineKeep ? { sink: 'continue', goal: input.text } : engineHandOffFor(input.text), 'automatic', 'new');
+        const handOff = liveEngineKeep ? { sink: 'continue' as const, goal: input.text } : engineHandOffFor(input.text);
+        handOffToEngine(dropsMark ? reviewedHandOff(handOff) : handOff, 'automatic', 'new');
         changeDraft({ text: '', context: null });
         return;
       }
@@ -2599,7 +2612,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     });
   }, [changePeek, regionReview]);
   /** Makes a hand-off: the one place each request reaches the engine's panel or its setup. */
-  const deliverHandOff = (handOff: EngineHandOff) => {
+  const deliverHandOff = (handOff: EngineHandOff, deviceCannot: boolean) => {
+    const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
+    engineCardGoal.current = handOff.sink === 'setup' || onDevice ? null : handOff.goal;
     if (handOff.sink === 'setup') {
       setConnectionGoal(handOff.goal);
       setEngineSetupRequest(value => value + 1);
@@ -2607,7 +2622,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (handOff.sink === 'continue') setEngineContinueRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: handOff.goal, ...(handOff.send === false ? { send: false as const } : {}) }));
     else {
       const { sink: _sink, ...request } = handOff;
-      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request }));
+      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request, ...(deviceCannot ? { deviceCannot: true as const } : {}) }));
     }
     // An engine open that lands while Activity shows beside the open panel returns to the conversation, where the panel is.
     if (generalImageOpen) navigateBody('conversation');
@@ -2642,9 +2657,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * engine keeps failing. A held hand-off shows the one paused line with Open in engine (`openHeldHandOff`). Handing off
    * never clears the failure streak: only the person's Start in the engine's panel, a provider-served result or the
    * provider's recovery does. An on-device request in the engine's panel (a local upscale or frame) never reaches the
-   * provider, so it is never held.
+   * provider, so it is never held. `deviceCannot`: Ask opens the engine itself because it cannot do the request here, and
+   * the Send card says so; a held one that the person opens later does not.
    */
-  const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, turn: EngineHandOffTurn = 'match') => {
+  const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, turn: EngineHandOffTurn = 'match', deviceCannot = false) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
     if (how === 'person' && projectScopeId && handOff.sink !== 'setup' && !onDevice && openHubAskPhotoForEngine(projectScopeId, handOff.goal)) return;
     const ownsReply = giveEngineTurn(handOff.goal, onDevice ? 'device' : 'engine', how, turn);
@@ -2656,7 +2672,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     dropHeldHandOff();
-    deliverHandOff(handOff);
+    deliverHandOff(handOff, deviceCannot);
   };
   /**
    * Open in engine beside the paused (or available again) line: the held request opens in the engine's review with the
@@ -2675,10 +2691,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /**
    * The one place an engine request is built from words plus Ask's context: whether a marked area makes the words a
    * region removal decides, with retouch, glass, compound perspective and explicit engine words, that the request opens
-   * its sharing review even with remembered settings. Every other request with a remembered setup is an express send.
+   * its sharing review even with remembered settings. So does a press that leaves out an older mark (`sendDropsAskMark`):
+   * without it "Remove this" is another request. Every other request with a remembered setup is an express send.
    */
   const engineHandOffFor = (text: string): Readonly<{ sink: AskEngineOpenRoute; goal: string }> => ({
-    sink: askEngineOpenRoute(generalImageSessionSetup.get() !== null, Boolean(generalImageSessionSetup.getOffer()), () => engineRequestIsRemoval(text)
+    sink: askEngineOpenRoute(generalImageSessionSetup.get() !== null, Boolean(generalImageSessionSetup.getOffer()), () => sendDropsAskMark() || engineRequestIsRemoval(text)
       || isExplicitImageEngineRequest(text) || isGlassRealismEdit(text) || typeof (readPerspectiveStraightenRequest(text) ?? false) === 'object'),
     goal: text,
   });
@@ -2696,7 +2713,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   /** Ask's Open in engine and its automatic open: a removal keeps its own words; otherwise words waiting for setup win. */
   const askEngineGoal = (text: string) => engineRequestIsRemoval(text) ? text : connectionGoal ?? text;
-  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => openEngine(askEngineGoal(text), how);
+  /**
+   * The automatic open follows Ask's own "can't", after a line that may have said the request stays on this device, so
+   * it always stops at the Send card: only a press of the person's own may start with the remembered setup.
+   */
+  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => {
+    const goal = askEngineGoal(text);
+    if (how === 'person') { openEngine(goal, how); return; }
+    void generalImageConnection.discover();
+    // Words still waiting for setup can replace this request; Ask's "can't" was not about those.
+    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), how, 'match', goal === text);
+  };
   /** Where Ask's engine button press lands (a person's press, as `handOffToEngine` orders it): it names the button. */
   const askEngineOpenTargetFor = (text: string): AskEngineOpenTarget => {
     const handOff = engineHandOffFor(askEngineGoal(text));
@@ -2709,12 +2736,25 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const reviewDeclinedRemoval = (text: string) => {
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return;
     void generalImageConnection.discover();
-    handOffToEngine({ sink: 'review', goal: text }, 'automatic');
+    handOffToEngine({ sink: 'review', goal: text }, 'automatic', 'match', true);
   };
-  const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
+  /**
+   * Ask Again on a turn whose Send card closed unsent: the card as it was left, with its edited words and references,
+   * always stopping at the card. Its sharing, cost and consent start over, and showing it sends nothing.
+   */
+  const reopenUnsentCard = (goal: string, held?: GeneralImageUnsentRequest) => {
+    if (generalImageOpen) return;
+    void generalImageConnection.discover();
+    const handOff = reviewedHandOff(engineHandOffFor(held?.goal.trim() ? held.goal : goal));
+    handOffToEngine(handOff.sink === 'review' && held ? { ...handOff, restored: held } : handOff, 'person', 'recorded');
+  };
+  const changeGeneralImageOpen = (open: boolean, localUpscale = false, unsent?: GeneralImageUnsentRequest) => {
     if (!open) {
+      const goal = engineCardGoal.current, latest = latestUserMessageRef.current;
+      engineCardGoal.current = null;
+      setUnsentEngineTurn(goal !== null && engineStartShown && !localUpscaleOpen && latest?.engine?.on === 'engine' ? { messageId: latest.id, goal, held: unsent } : null);
       setConnectionGoal(null);
-      setEngineOpenRequest(previous => previous?.localFrameCapture ? { id: previous.id, goal: previous.goal } : previous);
+      setEngineOpenRequest(previous => previous?.localFrameCapture || previous?.restored ? { id: previous.id, goal: previous.goal } : previous);
     }
     else {
       setEngineSetupRequest(0);
@@ -2796,7 +2836,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const askSendEngineTargetFor = (text: string): AskEngineOpenTarget | undefined => {
     const kind = engineSendFor(text);
     if (kind === null) return undefined;
-    if (kind === 'usual' && liveEngineKeep) return 'express';
+    if (kind === 'usual' && liveEngineKeep) return sendDropsAskMark() ? 'review' : 'express';
     const handOff = engineHandOffFor(text);
     return kind === 'explicit' && isExplicitImageEngineRequest(text)
       ? askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false) : handOff.sink;
@@ -2830,6 +2870,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `engineSendFor` reads current store/session refs for `draft.text`.
     [actions?.generalImage, askSet.view.open, availableSet.availableCount, currentDocumentId, currentDocumentRevision, draft.text, draftSteers, engineOffer, engineSetup, generalImageOpen, hasAskArea, hasMarkedAskArea, hasProjectThread, hasProjectWorkspace, holdWhyLinked, keptUndo.available, liveEngineKeep, measuredStatistics, view?.brief, view?.currentDraft, view?.source],
   );
+  // The set's drafts, a draft to keep and a kept change each bring the view's one filled button with them.
+  const replyHasPrimary = askSet.sample !== null || askSet.view.open || Boolean(view?.currentDraft) && view?.publication !== 'committed' || keptUndo.available && !undone;
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
   // With the panel open Ask's box reaches only the live run's queue: this is the one value it sends through, and the
   // route line and send button read it, never the connection, so they name the engine exactly while a press joins it.
@@ -2868,6 +2910,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     route: sendRoute,
     minutes: estimate.minutes,
     imageCapMicros: engineSetup?.allowImageServices ? engineSetup.maxImageCostMicros : null,
+    imageService: approvedImageServiceDisplayName(engineSetup?.imageServiceName, connection.worker),
   });
   // Where the latest request actually ran, held in memory only (never stored with the thread). It becomes 'device' only
   // once Ask's own session runs that request with its local route, and 'other' for good once that request reaches a
@@ -3121,6 +3164,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // scope stands in, so the header never drops to "No Photo Yet" between the click and the first draft.
         projectScopeLabel={setPanelOpen ? askSet.scopeLabel ?? availableSet.header : projectScopeId ? availableSet.header : null}
         setReviewOpen={setPanelOpen}
+        isSetRequest={text => setRequestFor(text) !== null && readCreativeAssignmentEarlierReferenceV1(text)?.thisPhoto !== true}
         setReviewStatus={askSet.status}
         setReviewPreparing={askSet.preparing}
         subjectBackgroundEligible={subjectBackgroundEligible}
@@ -3143,6 +3187,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
         onFinishEngineDiscard={generalImageOpen ? engineDiscardWaiting?.finish : undefined}
+        unsentEngineTurn={unsentEngineTurn && generalImageTasksAvailable && !generalImageOpen ? { messageId: unsentEngineTurn.messageId, onReopen: () => reopenUnsentCard(unsentEngineTurn.goal, unsentEngineTurn.held) } : null}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
@@ -3188,7 +3233,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onTrySample={actions?.openFileByMode ? () => { void openAskSamplePhoto(() => actionsRef.current); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         onReviewSavedPhoto={photo => {
-          if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
+          // From the project itself nothing is left behind: Ask and any drafts still on the grid stay as they are.
+          const fromProject = useEditorStore.getState().hubOpen;
+          if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { if (!fromProject) { askSet.close(); onClose?.(); } }
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
         messages={shownMessages} composerRef={composerRef} onMarkArea={markArea}
@@ -3221,7 +3268,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             setKeptRepeat(admitted && result.request && currentDocumentId ? { documentId: currentDocumentId, request: { ...result.request, madeBy: 'engine' } } : null);
             setUndone(false);
             if (!result.again) changeDraft({ text: '', context: null });
-          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} undoAnswered={undone} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /></GeneralImageThreadContext.Provider> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded bg-panel-raised p-3">
+          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} undoAnswered={undone} replyHasPrimary={replyHasPrimary} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setUnsentEngineTurn(null); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /></GeneralImageThreadContext.Provider> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded bg-panel-raised p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

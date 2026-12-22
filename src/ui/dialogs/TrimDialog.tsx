@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Scissors } from 'lucide-react';
 
 import type { FrameSide } from '@/lib/document/canvasFrame';
@@ -59,6 +59,7 @@ export function TrimDialog({ onOpenChange, open }: { onOpenChange: (open: boolea
 
 function TrimBody({ document, onOpenChange, open }: { document: Document; onOpenChange: (open: boolean) => void; open: boolean }) {
   const formId = useId();
+  const marginField = useRef<HTMLInputElement>(null);
   const actions = useCanvasActions();
   const scan = useTrimScan(document, open);
   const thumbnail = usePhotoThumbnail(open);
@@ -93,6 +94,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
         />
       )}
       icon={Scissors}
+      initialFocusRef={marginField}
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
@@ -120,7 +122,7 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
             ) : null)}
           </div>
         </div>
-        <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 gap-y-3">
+        <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-2 gap-y-3">
           <span className="text-[12px] text-secondary">Based on</span>
           <ToggleGroup items={BASIS_ITEMS} label="Based on" onValueChange={(value) => change({ basis: value as TrimBasis })} value={basis} />
           <span className="text-[12px] text-secondary">Sides</span>
@@ -134,19 +136,29 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
               />
             ))}
           </div>
+          <span className="text-[12px] text-secondary">Tolerance</span>
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <Slider label="Tolerance" max={100} min={0} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} />
+            </div>
+            <span aria-hidden="true" className="numeric w-7 text-right text-[12px] text-primary">{draft.tolerance}</span>
+          </div>
+          <span className="text-[12px] text-secondary">Leave margin</span>
+          <div className="w-24">
+            <DraftNumberInput
+              aria-label="Leave margin in pixels"
+              inputRef={marginField}
+              label=""
+              math
+              max={Math.max(document.width, document.height)}
+              min={0}
+              onClamp={(typed, kept) => setNotice(clampNoticeText('Leave margin', typed, kept, 'px'))}
+              onCommit={(margin) => { setNotice(null); change({ margin: Math.round(margin) }); }}
+              unit="px"
+              value={draft.margin}
+            />
+          </div>
         </div>
-        <Slider label="Tolerance" max={100} min={0} onChange={(tolerance) => change({ tolerance })} value={draft.tolerance} />
-        <DraftNumberInput
-          aria-label="Leave margin in pixels"
-          label="Leave margin"
-          math
-          max={Math.max(document.width, document.height)}
-          min={0}
-          onClamp={(typed, kept) => setNotice(clampNoticeText('Leave margin', typed, kept, 'px'))}
-          onCommit={(margin) => { setNotice(null); change({ margin: Math.round(margin) }); }}
-          unit="px"
-          value={draft.margin}
-        />
         <ClampNotice text={notice} />
         {/* Lets Enter in the margin field submit while the visible action sits in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />

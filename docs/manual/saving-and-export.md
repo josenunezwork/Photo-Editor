@@ -815,7 +815,8 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   remains in Library, and identical titles can still refer to different documents.
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
-  gone: *"This document's pixels are no longer available."*
+  gone: *"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file
+  to the project again."*
 - **Export Selected** — exports the captured chosen set, including selected documents hidden by a
   filter, in the current sort order. It uses the same individual-file format, permission and naming
   rules as Export Shown. Results describe browser requests; inspect unconfirmed targets and browser
@@ -824,8 +825,8 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
   bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
   and flags). It deliberately excludes per-document version history, on-device analytics, and
-  placeholder documents whose bytes live on another device. Limits: 512 MiB compressed, 4,096
-  entries, 512 manifest documents, 512 MiB per expanded entry, 1 GiB total expanded.
+  placeholder documents whose bytes live on another device. Limits: 5,000 documents,
+  512 MiB per expanded entry, 64 GiB in all.
 - When some documents could not be included, the export stops for review rather than downloading
   silently. **Partial Backup** offers **Download** after reviewing the captured exclusions;
   **Backup Has No Photos** explains how to recover sources before exporting again. Very large

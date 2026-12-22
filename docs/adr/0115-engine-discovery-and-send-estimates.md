@@ -33,3 +33,12 @@ prices. The bounded history stays in this tab's session storage and contains no 
 - All operational routes still require that bearer or the legacy link secret; no credential appears in discovery, URLs, logs or provider requests.
 - Provider keys remain worker-only; pairing responses contain only the protocol revision and nonce or bearer, never backend settings or status.
 - Trusted-origin script compromise and another local process are outside this browser-origin boundary; connecting grants no sharing or spending consent, and worker limits still hold.
+
+## Note — 2026-12-22: an automatic open never starts
+
+When Ask's own reply is that it cannot make the change on this device, Ask still opens the engine with the person's
+words, once per send. That open now always stops at the Send card, also when the tab remembers a setup. Before, a
+remembered setup let it start at once and send the words, and the previews if they had been shared earlier, although
+the line under the box could have said the request stays on this device. "Subsequent requests in the same
+tab can reuse confirmed choices" holds for the person's own press only.
+Decided under the owner's delegation by the lane that built it.

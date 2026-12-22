@@ -401,10 +401,13 @@ describe('the startup recovery notice on the Hub', () => {
     const classes = fallback.className.split(/\s+/u);
     expect(fallback.textContent).toBe('Recovery Copies…');
     // Last in the 168 px rail column, outside the nav whose arrow keys rove the sections.
-    const column = fallback.parentElement!;
+    // It shares the rail's foot with the docked Activity seat, which comes after it.
+    const foot = fallback.parentElement!;
+    const column = foot.parentElement!;
     expect(column.className).toContain('w-[168px]');
-    expect(column.lastElementChild).toBe(fallback);
-    expect(fallback.className).toContain('mt-auto');
+    expect(column.lastElementChild).toBe(foot);
+    expect(foot.className).toContain('mt-auto');
+    expect(foot.firstElementChild).toBe(fallback);
     expect(fallback.closest('nav')).toBeNull();
     expect(column.querySelector('nav')).not.toBeNull();
     expect(classes).toContain('btn-ghost');

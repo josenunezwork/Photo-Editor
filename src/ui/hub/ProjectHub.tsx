@@ -62,6 +62,7 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { hubActivitySeatRef } from './hubActivitySeat';
 import { BUTTON_FILL, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -1246,13 +1247,16 @@ export function ProjectHub(props: ProjectHubProps) {
             {renderRailItems(false, desktopRailRefs)}
           </nav>
           {/* Outside the nav on purpose: the rail's arrow keys rove its sections only; this is one more Tab stop after them. */}
+          <div className="mt-auto flex min-w-0 flex-col">
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 mt-auto flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
+            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
               onClick={props.onReviewRecovery} type="button">
               <History aria-hidden="true" className="h-4 w-4 shrink-0" />
               {RECOVERY_RAIL_LABEL}
             </button>
           ) : null}
+          <div data-hub-activity-seat="true" ref={hubActivitySeatRef} />
+          </div>
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

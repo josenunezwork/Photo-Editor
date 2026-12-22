@@ -144,6 +144,77 @@ describe('document geometry resources on real WebGL2', () => {
     });
   }, 60_000);
 
+  it.each([
+    ['a smaller canvas', { width: 50, height: 40, anchor: 'center' as const }], ['a canvas cut at the left and top', { width: 60, height: 50, anchor: 'bottom-right' as const }],
+    ['a narrower, taller canvas', { width: 50, height: 95, anchor: 'top' as const }], ['a larger canvas', { width: 121, height: 95, anchor: 'center' as const }],
+  ])('leaves a moved mask where it showed after %s, and Undo restores its bytes', async (_, size) => {
+    await withPage(async page => {
+      const found = await page.evaluate(async ({ width: toWidth, height: toHeight, anchor }) => {
+        const [{ Compositor }, docs, layers, geometry, resources] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources')];
+        const width = 90, height = 70, maxBytes = 16 * 1024 * 1024;
+        const [fx, fy] = { center: [0.5, 0.5], 'bottom-right': [1, 1], top: [0.5, 0] }[anchor as 'center' | 'bottom-right' | 'top'] as [number, number];
+        const dx = Math.round((toWidth - width) * fx), dy = Math.round((toHeight - height) * fy);
+        const mask = Float32Array.from({ length: width * height }, (_, i) => (0.3 + 0.7 * (i % width) / width) * (1 - 0.5 * Math.floor(i / width) / height));
+        const look = { ...layers.createAdjustmentLayer({ id: 'moved', name: 'Look', width, height, effects: [] }), hasMask: true };
+        const group = layers.createGroupLayer({ id: 'moved', name: 'Group', width, height, hasMask: true });
+        const apart = { maskProperties: { offset: { x: 12, y: -7 } } };
+        const cases = { look: { ...look, ...apart }, group: { ...group, ...apart }, inverted: { ...look, maskProperties: { inverted: true, offset: { x: -20, y: 11 } } }, 'with its look': { ...look, offset: { x: -12, y: 7 } } };
+        const out: Record<string, { cpu: number; gpu: number; compared: number; undo: number }> = {};
+        for (const [name, layer] of Object.entries(cases)) {
+          const renderer = new Compositor(document.createElement('canvas'));
+          const before = docs.createDocument({ id: 'moved', name: 'Moved', width, height, layers: [layer] });
+          renderer.uploadPixelsToLayer('moved', width, height, new Uint8Array(width * height * 4));
+          renderer.resources.uploadMaskData('moved', width, height, mask);
+          const planned = geometry.planDocumentGeometry(before, { kind: 'resize-canvas', width: toWidth, height: toHeight, anchor });
+          if (planned.kind !== 'planned') throw new Error('The resize was refused');
+          const work = resources.planDocumentGeometryResources(planned);
+          await renderer.prepareAgentDocumentGeometryResources();
+          const shown = renderer.captureEffectiveMaskSample(layer, 4096)!;
+          const original = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          let compared = 0;
+          const differs = () => {
+            const kept = renderer.captureEffectiveMaskSample(planned.after.layers[0]!, 4096)!;
+            let most = 0; compared = 0;
+            for (let y = 0; y < kept.height; y++) for (let x = 0; x < kept.width; x++) {
+              const u = x - dx, v = y - dy;
+              if (u < 0 || v < 0 || u >= width || v >= height) continue;
+              compared += 1;
+              most = Math.max(most, Math.abs(kept.data[(y * kept.width + x) * 4]! - shown.data[(v * width + u) * 4]!));
+            }
+            return most;
+          };
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, resources.transformDocumentGeometryResourceBundle(work, original, maxBytes), maxBytes);
+          const cpu = differs();
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, original, maxBytes);
+          // The editor's own sequence: capture, transform, and on Undo restore the captured checkpoint.
+          const bounded = await renderer.prepareBoundedDocumentGeometry(), step = async () => {};
+          const checkpoint = await bounded.capture(work.beforePlan, step);
+          bounded.transformSync(work);
+          const gpu = differs();
+          await bounded.restoreAsync(checkpoint);
+          const undone = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes).entries[0]!.mask!.data, bytes = original.entries[0]!.mask!.data;
+          let undo = Math.abs(undone.length - bytes.length);
+          for (let i = 0; i < bytes.length; i++) if (undone[i] !== bytes[i]) undo += 1;
+          out[name] = { cpu, gpu, compared, undo };
+          renderer.dispose();
+        }
+        return out;
+      }, size);
+      for (const [name, { cpu, gpu, compared, undo }] of Object.entries(found)) {
+        expect(cpu, name).toBeLessThanOrEqual(1);
+        expect(gpu, name).toBeLessThanOrEqual(1);
+        expect(compared, name).toBeGreaterThan(1500);
+        expect(undo, name).toBe(0);
+      }
+    });
+  }, 60_000);
+
   it.each([false, true])('captures, transforms, checks, recaptures, and restores D4 resources (%s)', async (fallback) => {
     await withPage(async (page) => {
       const result = await page.evaluate(async ({ fallback: forceFallback }) => {

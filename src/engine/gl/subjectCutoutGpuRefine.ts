@@ -66,6 +66,15 @@ uniform ivec2 uGrid;
 // r: refined alpha. With uHold, also g: evidence weight, b: held coverage (see refineSubjectCutout hardCoverage).
 out vec4 outAlpha;
 ${colorManagementGLSL}
+// Foreground fraction (x) and trust (y) of a cell in the colour model: from the seed, or from the held side.
+float heldSide(ivec2 cell) {
+  return texelFetch(uHard, min(uSize - 1, ((cell * 2 + 1) * uSize) / (uGrid * 2)), 0).r;
+}
+vec2 cellLabel(ivec2 cell, float seedAlpha, float side) {
+  float seedLabel = seedAlpha / 255.0;
+  if (side <= 0.0) return vec2(seedLabel, 1.0);
+  return mix(vec2(seedLabel, 1.0), vec2(heldSide(cell), max(0.05, abs(seedAlpha * 2.0 - 255.0) / 255.0)), side);
+}
 void main() {
   ivec2 coord = ivec2(gl_FragCoord.xy);
   float hard = uHold == 1 ? texelFetch(uHard, coord, 0).r : 0.0;
@@ -105,6 +114,29 @@ void main() {
     return;
   }
 
+  // heldSideWeight: held coverage labels the cells once they are wider than 2 px.
+  float sideWeight = uHold == 1 ? clamp((float(uSize.x) / float(uGrid.x) - 2.0), 0.0, 1.0) : 0.0;
+  bool heldStencil = false;
+  bool allInside = sideWeight > 0.0;
+  if (sideWeight > 0.0) {
+    for (int dy = 0; dy < 5; dy++) {
+      int yy = yyMin + dy;
+      if (yy > yyMax) break;
+      for (int dx = 0; dx < 5; dx++) {
+        int xx = xxMin + dx;
+        if (xx > xxMax) break;
+        float cellSide = heldSide(ivec2(xx, yy));
+        if (cellSide > 0.0) heldStencil = true;
+        if (cellSide < 1.0) allInside = false;
+      }
+    }
+    if (allInside && sideWeight == 1.0) {
+      outAlpha = vec4(hard, 0.0, hard, 0.0);
+      return;
+    }
+  }
+  float labelSide = heldStencil ? sideWeight : 0.0;
+
   float c00 = floor(texelFetch(uCoarse, ivec2(x0, y0), 0).a * 255.0 + 0.5);
   float c01 = floor(texelFetch(uCoarse, ivec2(x1, y0), 0).a * 255.0 + 0.5);
   float c10 = floor(texelFetch(uCoarse, ivec2(x0, y1), 0).a * 255.0 + 0.5);
@@ -126,7 +158,8 @@ void main() {
       if (xx > xxMax) break;
       vec4 cell = texelFetch(uCoarse, ivec2(xx, yy), 0);
       float sampleAlpha = floor(cell.a * 255.0 + 0.5);
-      float bgFrac = 1.0 - sampleAlpha / 255.0;
+      vec2 label = cellLabel(ivec2(xx, yy), sampleAlpha, labelSide);
+      float bgFrac = (1.0 - label.x) * label.y;
       if (bgFrac <= 0.0) continue;
       float spatial = (float(xx) - gx) * (float(xx) - gx) + dy2;
       float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
@@ -139,6 +172,7 @@ void main() {
   bool hasBgRef = bSpaceW > 0.00001;
   vec3 refBg = hasBgRef ? (bSpaceLin / bSpaceW) : vec3(0.0);
 
+  float spatialTotal = 0.0;
   float weighted = 0.0;
   float total = 0.0;
   float fw = 0.0;
@@ -167,19 +201,21 @@ void main() {
       float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
       float spWeight = exp(-spBin / 3.0);
       float weight = exp(-float(distBin) * 32.0 / 3200.0) * spWeight;
+      spatialTotal += spWeight;
       total += weight;
       weighted += weight * sampleAlpha;
       vec3 cellLin = srgb_to_linear(cellSrgb255 / 255.0);
-      float fraction = sampleAlpha / 255.0;
-      float fg = weight * fraction;
-      float bg = weight * (1.0 - fraction);
+      vec2 label = cellLabel(ivec2(xx, yy), sampleAlpha, labelSide);
+      float fraction = label.x;
+      float fg = weight * fraction * label.y;
+      float bg = weight * (1.0 - fraction) * label.y;
       fw += fg;
       bw += bg;
       fLin += fg * cellLin;
       bLin += bg * cellLin;
       if (fraction > 0.0 && hasBgRef) {
         float distinct = clamp(length(cellLin - refBg) / 0.08, 0.02, 1.0);
-        float tw = spWeight * fraction * distinct;
+        float tw = spWeight * fraction * distinct * label.y;
         fTrueW += tw;
         fTrueLin += tw * cellLin;
       }
@@ -189,6 +225,7 @@ void main() {
   float val = (smoothAlpha == 0.0 || smoothAlpha == 255.0)
     ? smoothAlpha
     : (total > 0.00001 ? weighted / total : smoothAlpha);
+  float lineWeight = 0.0;
   bool useTrueEndpoints = hasBgRef && fTrueW > 0.00001;
   if ((fw > 0.0 && bw > 0.0) || useTrueEndpoints) {
     vec3 bMean = (bw > bSpaceW * 0.1 && bw > 0.0) ? (bLin / bw) : refBg;
@@ -201,10 +238,13 @@ void main() {
       float trueContrast = dot(trueLine, trueLine);
       if (rawContrast <= (20.0 / 255.0) * (20.0 / 255.0) && trueContrast > (20.0 / 255.0) * (20.0 / 255.0)) {
         fMean = trueMean;
+        if (uHold == 1 && (sideWeight > 0.0 || dot(trueMean - bMean, trueLine) < 0.0)) bMean = refBg;
       }
     }
     vec3 line = fMean - bMean;
     float contrast = dot(line, line);
+    lineWeight = clamp(sqrt(contrast) / (20.0 / 255.0) - 1.0, 0.0, 1.0);
+    if (heldStencil) lineWeight = allInside ? 0.0 : lineWeight * min(1.0, bSpaceW / 0.03);
     if (contrast > (20.0 / 255.0) * (20.0 / 255.0)) {
       float proj = clamp(dot(pixLin - bMean, line) / contrast, 0.0, 1.0);
       float dBg = length(pixLin - bMean);
@@ -232,6 +272,10 @@ void main() {
         }
       }
     }
+  }
+  if (uHold == 1) {
+    float evenColour = clamp((total / spatialTotal - 0.88) / 0.1, 0.0, 1.0);
+    val += (hard * 255.0 - val) * (1.0 - lineWeight) * max(sideWeight, evenColour);
   }
   int weight = clamp(((maxDistance2 - 36) * 255 + 182) / 364, 0, 255);
   outAlpha = vec4(floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0, float(weight) / 255.0, hard, 0.0);

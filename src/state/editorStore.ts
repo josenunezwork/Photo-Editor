@@ -130,7 +130,7 @@ import {
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
-import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
@@ -156,6 +156,7 @@ import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, creat
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
+import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -175,7 +176,8 @@ import {
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -3256,6 +3258,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // consumers such as the opened-file save binding.
     const completedDocumentWitness = completedDocumentCommandWitnesses.get(command);
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
+    const gestureUndoDocument = gestureUndoDocuments.get(command);
+    if (gestureUndoDocument) gestureUndoDocuments.set(contextual.command, gestureUndoDocument);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
     // `bumpRevision` below only replaces the wrapper object, so the selection
@@ -5420,7 +5424,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Later redo must publish the corresponding committed revision rather than
       // the pre-commit draft captured by the Agent transaction.
       const committedAfter = bumpRevision(after);
+      // Only a caller that names its run's start gets one; other keyed commits stay unrecorded.
+      const resolved = options?.undoDocument ? resolveGestureUndoOptions(options) : options;
+      const undoDocument = resolved?.undoDocument ?? before;
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+      const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
         committedAfter.activeLayerId === before.activeLayerId
@@ -5430,17 +5438,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const command: Command = {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
-        undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
+        undo: () => setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds),
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, {
-        before,
+        before: undoDocument,
         after: committedAfter,
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       });
-      return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
+      if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
@@ -5805,6 +5814,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       if (options?.isolationToken === undefined) return;
       const before = get().document;
+      if (before && (before.width !== safeWidth || before.height !== safeHeight) && hasCanvasSizedMaskV1(before)) {
+        throw new Error('An automation can’t change the canvas size while a look or a group has a mask. Use Canvas Size in the Image menu, or remove the mask.');
+      }
 
       // Growth admission before any command or resource work. The resize
       // builder is a pure model map, so previewing the after-state here is
@@ -5890,6 +5902,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (bridge !== get().resourceBridge) {
         flushPendingRasterCommit();
       }
+      setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
       set({ resourceBridge: bridge });
     },
     setActiveEditTarget: (target) => {
@@ -6345,19 +6358,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       };
       const flipMovesMask = Object.keys(flippedMask(layer)).length > 0;
 
+      // Mirrored about the middle of the paint, words or shape, not of the frame, which is often the whole canvas.
+      const seen = layerContentBounds(layer);
+      const cx = seen.x + seen.w / 2;
+      const cy = seen.y + seen.h / 2;
+      const mirrored = (point: Point): Point => ({
+        x: horizontal ? 2 * cx - point.x : point.x,
+        y: vertical ? 2 * cy - point.y : point.y,
+      });
+
       if (layer.text || layer.vector) {
         // Text and vector layers re-rasterize from their sidecars on every edit;
         // reflecting the layer quad preserves the flip non-destructively instead of
         // mutating source pixels that the next edit would overwrite.
-        const corners = layerDocumentCorners(layer);
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const quad = layerQuadFromCorners(corners.map((corner) => ({
-          x: horizontal ? 2 * cx - corner.x : corner.x,
-          y: vertical ? 2 * cy - corner.y : corner.y,
-        })));
+        const quad = layerQuadFromCorners(layerDocumentCorners(layer).map(mirrored));
         if (!quad) {
           return;
         }
@@ -6373,38 +6387,44 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
+      // Upright paint mirrors inside its own box and the frame stays put, so the whole canvas can still be painted on.
+      // A turned, bent or masked layer mirrors whole and its frame moves instead.
+      const paint = layerContentSourceBox(layer);
+      const within = paint && !layer.quad && !layer.hasMask && layer.rotation === 0 ? paint : null;
+      const runFlip = () => {
+        const live = get().resourceBridge;
+        if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
+        else live?.flipLayer(layer.id, horizontal, vertical);
+      };
       // As planDocumentGeometry: a quad carries the reflection, so only an affine layer negates its rotation.
       const nextRotation = layer.quad || layer.rotation === 0 ? layer.rotation : -layer.rotation;
       let nextQuad = layer.quad;
+      let nextOffset = layer.offset;
 
       if (layer.quad) {
         // The physical source flip reverses source corners; reflect the visible quad
-        // about its bounding center and permute corner indices to keep correspondence.
-        const corners = layerDocumentCorners(layer);
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const reflected = corners.map((corner) => ({
-          x: horizontal ? 2 * cx - corner.x : corner.x,
-          y: vertical ? 2 * cy - corner.y : corner.y,
-        }));
+        // and permute corner indices to keep correspondence.
+        const reflected = layerDocumentCorners(layer).map(mirrored);
         const order = horizontal ? [1, 0, 3, 2] : [3, 2, 1, 0];
         const quad = layerQuadFromCorners(order.map((index) => reflected[index]!));
         if (!quad) {
           return;
         }
         nextQuad = quad;
+      } else if (paint && !within) {
+        const center = layerRotationCenter(layer);
+        const moved = mirrored(center);
+        nextOffset = { x: layer.offset.x + moved.x - center.x, y: layer.offset.y + moved.y - center.y };
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || flipMovesMask) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
             current.type === 'raster' && !current.locked
               ? {
                 ...current,
+                offset: nextOffset,
                 rotation: nextRotation,
                 ...(nextQuad ? { quad: nextQuad } : {}),
                 ...flippedMask(current),
@@ -6417,7 +6437,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      bridge.flipLayer(layer.id, horizontal, vertical);
+      runFlip();
       get().commitCompletedResourceCommand(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
@@ -7181,7 +7201,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const selection = rasterizePolygon(
-        layerDocumentCorners(layer),
+        layerContentCorners(layer),
         { width: document.width, height: document.height, antialias: true },
       );
 
@@ -7398,7 +7418,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
 
           const sourceSize = layerSourceSize(current);
-          return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
+          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h);
+          return { ...current, text: 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next };
         }),
       );
     },
@@ -7564,7 +7585,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'resource-unavailable';
               return document;
             }
-            result.after = updateLayer(document, layerId, current => ({ ...current, text: formatted.text }));
+            result.after = updateLayer(document, layerId, current => ({ ...current, text: keepTextLinesInPlace(request.expectedText, formatted.text) }));
             return result.after;
           },
           undefined,
@@ -7627,7 +7648,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               return document;
             }
             const size = layerSourceSize(layer);
-            const finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
+            let finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
               ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
               ...(request.layout ? {
               // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
@@ -7646,7 +7667,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               } : {}),
-            }, size.w, size.h) : replayed.text;
+            }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
+            // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
+            const keptY = request.layout?.y;
+            if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;

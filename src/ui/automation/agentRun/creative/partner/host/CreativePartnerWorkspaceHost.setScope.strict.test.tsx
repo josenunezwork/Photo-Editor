@@ -28,6 +28,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
 import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
+import { sortDocuments } from '@/ui/projects/browserModel';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
 import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
 import { reopenAskForHubGroupRun } from '@/ui/projects/group-engine/groupEngineBoard';
@@ -105,7 +106,7 @@ const REFS = ['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-5'];
 const P: LibraryProject = {
   id: 'project-p', name: 'Jars', createdAt: 1, updatedAt: 1,
   documents: REFS.map(id => ({
-    id, title: `Jar ${id.slice(-1)}`, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+    id, title: `Jar ${id.slice(-1)}`, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: Number(id.slice(-1)),
     source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
   })),
 };
@@ -710,7 +711,11 @@ describe('asking for a change on many photos beside the project page', () => {
     const sentBefore = effects.clients;
     const box = await screen.findByRole('textbox');
     fireEvent.change(box, { target: { value: 'make it brighter' } });
-    await userEvent.click(await screen.findByRole('button', { name: 'Try One First' }, { timeout: 10_000 }));
+    const tryOne = await screen.findByRole('button', { name: 'Try One First' }, { timeout: 10_000 });
+    // The grid shows Jar 5 first; the button names the photo it really drafts.
+    expect(sortDocuments(P.documents, 'added')[0]!.title).toBe('Jar 5');
+    expect(tryOne.title).toBe('Drafts Jar 1 only. Then you can do the other 4.');
+    await userEvent.click(tryOne);
     const rest = await screen.findByRole('button', { name: 'Do the Other 4' }, { timeout: 10_000 });
     await waitFor(() => expect((rest as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
     expect(askSetReview()!.textContent).toContain('Jar 1');

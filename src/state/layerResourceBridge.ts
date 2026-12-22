@@ -73,7 +73,8 @@ export interface LayerResourceBridge {
   ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
-  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  /** `within`, in top-left source pixels, mirrors only that part of the pixels in place; for a layer without a mask. */
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean, within?: { x: number; y: number; w: number; h: number }) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
@@ -109,6 +110,8 @@ export interface LayerResourceBridge {
   readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   isDocumentEditActive?: () => boolean;
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  /** The box of a raster layer's pixels with any opacity, in top-left source pixels; null when empty or not resident. */
+  readLayerPixelBounds?: (layer: Layer) => { x: number; y: number; w: number; h: number } | null;
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
   applyMask: (layerId: string) => void;

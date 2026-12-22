@@ -168,19 +168,18 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 
 | Cap | Value | What it governs |
 | --- | --- | --- |
-| Undo-history memory | **512 MB** | Retained GPU snapshots in one document's history. |
-| Undo-history depth | **120 states** | Maximum entries before the oldest is trimmed. |
+| Undo-history memory | **256 MiB to 4 GiB**, sized from your device; **1 GiB** when the browser does not say | Retained GPU snapshots in one document's history. |
+| Undo-history depth | **2,000 states** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
-
 | Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
-| Byte-admission ceiling | **1 GB** | Growth gate on geometry/creation gestures (see below). |
+| Byte-admission ceiling | **1 GB** in a browser; in the desktop app one eighth of the Mac's memory, from 1 to 3 GB | Growth gate on geometry/creation gestures (see below). |
 
 Inactive tabs are kept in this browser's local storage rather than in memory, so there is no fixed
 memory limit per tab or across tabs.
 
 The history thumbnail cache competes only for history's *remaining* headroom: its effective
-ceiling is the lower of 32 MiB and whatever is left under the 512 MB history limit. It never
+ceiling is the lower of 32 MiB and whatever is left under the history limit. It never
 changes which commands are admitted.
 
 ### The History panel's memory meter
@@ -198,10 +197,10 @@ allocation, not after. The guarded entry points are **Scale Image**, **Content-A
 **Canvas Size**, **New Canvas**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
 placing an image into an open document.
 
-If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
+If the after-state would exceed the ceiling, the gesture does nothing at all — no texture, no
 history entry, no document change — and you get:
 
-> This change would grow the document to about {size}, above the 1.0GB in-session safety limit.
+> This change would grow the document to about {size}, above the {limit} in-session safety limit.
 > Reduce the target size, or remove layers, masks, or history first.
 
 If the growth cannot be estimated safely:
@@ -216,7 +215,7 @@ Two deliberate properties of this gate:
 - **Opening your own files is not refused here.** Image and project open, undo, redo, session
   recovery, and close paths never go through this gate.
 
-For practical scale: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
+For practical scale in a browser: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
 square; a 16,384 × 16,384 single-layer document is refused.
 
 ### When an edit is too large for history
@@ -261,18 +260,16 @@ silently sweeps these stores.
 
 ### Library budgets
 
-- Project metadata: **4 MB** serialized per project.
+- Project metadata: **16 MB** serialized per project.
 - Per-document thumbnail: **48 KB**.
 - Project notes: **10,000 characters**.
 - Recent assets: **24**, oldest evicted.
-- Saved versions per document: **5**, oldest evicted.
+- Saved versions per document: **20**, oldest evicted. Versions you pin are kept and do not count.
 
 ### Crash-recovery budgets
 
-- Per recovery record: **256 MB**.
-- All recovery records combined: **512 MB**.
-- Recovery metadata: **4 MB**.
-- The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
+- Number and total size of recovery copies: no fixed limit; free browser storage is the limit.
+- Recovery metadata: **4 MB** per copy.
 
 ### localStorage keys
 
@@ -292,13 +289,13 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 
 ### The device-storage meter
 
-Open a project and look under its photos: **Details** lists **GIMPshop storage** as `{used} of
-{quota}`. When 80% or more is used, a bar shows it outside **Details** too. It reads `navigator.storage.estimate()`, which reports the whole origin's
+Open a project and look under its photos: **Project Info** lists **GIMPshop storage** (**GIMPshop on this Mac** in the
+desktop app) as `{used} of {quota}`. When 80% or more is used, a bar shows it outside **Project Info** too. It reads `navigator.storage.estimate()`, which reports the whole origin's
 IndexedDB and Cache Storage usage against the browser's quota — not just this project.
 
 If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
 
-**Details** also shows device-local counts such as **Layers** and **Megapixels**, and the line above it
+**Project Info** also shows device-local counts such as **Layers** and **Megapixels**, and the line above it
 gives the photo count and size. These are computed locally and never uploaded.
 
 **Browser storage is not a guarantee.** `docs/CAPABILITY_MATRIX.md` lists under "Unsupported Or Not
@@ -365,7 +362,7 @@ and Pro) and stays until protection returns:
 | Badge | Tooltip |
 | --- | --- |
 | **Not protected** | This browser is blocking storage, often because the window is private, so no crash-recovery copy can be saved — save the project to keep your work |
-| **Storage full** | This browser is out of storage, so the crash-recovery copy could not be saved — check the storage meter, export projects you need to keep, then free space and edit again to retry |
+| **Storage full** | This browser is out of storage, so the crash-recovery copy could not be saved — delete old copies in File → Review Recovery Copies… and it tries again by itself, or check the storage meter, export projects you need to keep and free space, then edit again to retry |
 | **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery copy could not be saved, so unsaved work may not survive a crash — save the project to keep your work |
 
@@ -396,6 +393,9 @@ Crash recovery is a safety net, not a substitute for **Save Project**.
 The default (non-hosted) build ships a web manifest and a service worker, so a supporting browser
 offers an **Install** action from its own interface. Installed, GIMPshop Web launches in its own
 `standalone` window and runs with no network connection.
+In Chrome and Edge on a desktop computer the installed app also appears in Finder's and File
+Explorer's **Open With** (see [Opening files and folders](project-hub.md#opening-files-and-folders)).
+Those files are read on your device like any other opened file.
 
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
 requests. On install it stores everything that protects your work and the small tools used every
@@ -435,15 +435,16 @@ parts are fetched the first time you use them and then kept:
 
 | Fetched once, on first use | What needs it |
 | --- | --- |
-| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** and **Brush** marks (after you press **Download**) |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, looks that cut out the product, and Ask's **Point** and **Brush** marks. The looks' model and the marks' model are fetched only after you press **Download** |
 | The upscaling model | Enlarging a photo on this device |
 | The performance panel | The **Performance HUD** |
 
 Practical consequence: open the app online once and let the background download finish. After that,
-editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
-once while online if you plan to rely on them offline. Point also asks before it downloads its model; until that
-model is stored, it marks with a less exact outline. Offline, **Select Subject** and the other subject cutouts wait on
-*Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
+editing, autosave, recovery, saving and export work offline. Use Select Subject, a look that cuts out
+the product, Point and enlarging once while online if you plan to rely on them offline. Point also asks before it downloads its model; until that
+model is stored, it marks with a less exact outline. Offline, a subject cutout whose model is not stored yet says
+*This feature needs to load once while you’re online. Try again when this device has a connection; after the first use
+it works offline.* Opening a HEIC photo offline before the background
 download has finished says it needs an internet connection the first time.
 
 ### The "new version available" notice
@@ -499,7 +500,11 @@ The model behind Point and Brush is downloaded only after you press **Download**
 *To outline the object you mark, Ask needs a one-time 97 MB download. It runs on this device.* **Not Now** leaves you
 marking without it: outlines are less exact, and brushing over the part still works. Your yes is remembered on this
 device; **Not Now** or **Cancel** takes it back. While an object you clicked waits for that answer, the first press of
-Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The
+Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The same
+holds while the object is still being found: *Your mark is still being found, so it is not included yet. Wait a
+moment, or press Send again to send without it.* Nothing is sent when the mark arrives, and a request sent without it
+uses no earlier mark in its place. If that leaves out an earlier mark and the request goes to the image engine, it
+stops at the Send card first. The
 request for the model is a plain file download from `huggingface.co`, which passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
 network address, your browser's name and the site the app runs on.
 
@@ -554,7 +559,11 @@ you do not accept that risk. Retrying a surface does not require accepting that 
 
 ### Ask provider routes
 
-Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. See [Ask](ask.md).
+Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. Paid images start switched on when a service is available; nothing goes to that service until you send a request. See [Ask](ask.md).
+
+The image engine runs on this computer. If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
 
 ### The diagnostic log
 
@@ -598,7 +607,7 @@ family and major version when available, rather than the raw user-agent string.
 
 ## What can go wrong
 
-**"This change would grow the document to about {size}, above the 1.0GB in-session safety limit."**
+**"This change would grow the document to about {size}, above the {limit} in-session safety limit."**
 The gesture was refused *before* allocating anything — your document is untouched. Reduce the
 target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
 allowed.
@@ -615,9 +624,9 @@ your GPU's actual maximum.
 **A red "Storage full" / "Not protected" / "Recovery limit" / "Autosave failed" badge in the status
 bar.** Recovery copies for affected tabs are not being written. Editing continues normally;
 an older copy may remain, so recent unsaved work may not survive a crash. Save the project
-in each affected tab. If the badge says **Storage full**, check the
-storage meter and export any projects you need to keep, then free space (deleting old copies in
-**Review Recovery Copies** helps) and edit again to retry.
+in each affected tab. If the badge says **Storage full**, delete
+old copies in **File ▸ Review Recovery Copies…** and saving tries again by itself. Or check the storage meter, export
+any projects you need to keep, free space, then edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 
@@ -640,8 +649,8 @@ distinguishes this from an application crash and offers **Reload**; the diagnost
 **A notice says a new version is available.** Your tab is running an older bundle against a newer
 cache. Press **Reload** at a safe moment, or dismiss the notice until your next reload. Nothing reloads without your click.
 
-**An offline install cannot open Local Region Treatment or Ask.** Those segments are fetched
-on first use rather than at install. Open each once while online.
+**An offline install cannot open Ask.** Ask downloads in the background after your first online visit. Go online, wait
+for that to finish, then try again.
 
 **Creative Studio is still loading.** While its code is downloading, the loading screen offers
 **Cancel opening Creative Studio** and answers **Escape**, so a slow or failed download never
@@ -674,7 +683,7 @@ this version." It never does this silently.
 | Copy a benchmark for a report | The copy icon beside the result |
 | See history memory use | **History** panel ▸ **Memory** meter |
 | See document memory use | Pro status bar ▸ `Mem` (wide windows only) |
-| See origin storage use | Project detail ▸ **Details** ▸ **GIMPshop storage** |
+| See origin storage use | Project detail ▸ **Project Info** ▸ **GIMPshop storage** |
 | Check crash-recovery health | Status bar badge beside the save state |
 | Install as an app | Your browser's own Install action (default build only) |
 | Update to a new build | The **Reload** button in the update notice (**✕** dismisses it for this session) |

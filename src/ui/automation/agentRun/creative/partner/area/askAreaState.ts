@@ -63,6 +63,8 @@ interface InternalAskAreaState {
   readonly finding: boolean;
   readonly pendingRequest: AskPendingAreaRequest | null;
   readonly liveHoverOutlines: boolean;
+  /** See `setAskAreaSetAside`. */
+  readonly setAside: string | false;
 }
 
 let state: InternalAskAreaState = {
@@ -72,6 +74,7 @@ let state: InternalAskAreaState = {
   finding: false,
   pendingRequest: null,
   liveHoverOutlines: true,
+  setAside: false,
 };
 
 const listeners = new Set<() => void>();
@@ -144,9 +147,32 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
       featheredMask,
     },
     ignoredSelection: null,
+    setAside: false,
   };
   rememberMarkedAskArea();
   emit();
+}
+
+/** The mark each refined mask came from, so code that remembers a mark still knows it after its outline improved. */
+const refinedFrom = new WeakMap<Float32Array, Float32Array>();
+
+/** The mask a mark first landed with: itself, or for a refined outline the one it replaced. */
+export function askAreaMarkRoot(mask: Float32Array | null | undefined): Float32Array | null {
+  return mask ? refinedFrom.get(mask) ?? mask : null;
+}
+
+/**
+ * Swaps the live mark's mask for the same mark with a better outline. Refused (false) when the mark was cleared,
+ * replaced or kept since: only the very mask it was refined from, on the very revision, may change under a person.
+ */
+export function refineAskMarkedArea(binding: AskMarkedAreaBinding, from: Float32Array, refined: Float32Array): boolean {
+  const entry = state.entry;
+  if (!entry || entry.sizeCleared || entry.featheredMask !== from || entry.documentId !== binding.documentId
+    || entry.revision !== binding.revision || refined.length !== from.length) return false;
+  refinedFrom.set(refined, askAreaMarkRoot(from)!);
+  state = { ...state, entry: { ...entry, featheredMask: refined } };
+  emit();
+  return true;
 }
 
 /** Detaches the active area in Ask without mutating the document or adding a History command. */
@@ -160,6 +186,7 @@ export function clearAskMarkedArea(
     && state.toolMode === 'idle'
     && !state.finding
     && state.pendingRequest === null
+    && !state.setAside
   ) {
     return;
   }
@@ -167,6 +194,7 @@ export function clearAskMarkedArea(
     ...state,
     entry: null,
     ignoredSelection: nextIgnored,
+    setAside: false,
     toolMode: 'idle',
     finding: false,
     pendingRequest: null,
@@ -360,6 +388,22 @@ export function setAskAreaFinding(finding: boolean): void {
   emit();
 }
 
+/**
+ * While a Send is held for a click still being found, the area that click started from resolves as no area on that photo
+ * (given by its document id): the next press sends without any mark, so the route line and the photo must already show
+ * that request. It is only hidden; a pick that finds nothing brings it back. Another photo keeps its own area.
+ */
+export function setAskAreaSetAside(setAside: string | false): void {
+  if (state.setAside === setAside) return;
+  state = { ...state, setAside };
+  emit();
+}
+
+/** Whether an area of this photo is hidden by `setAskAreaSetAside` right now. */
+export function askAreaSetAsideHides(document: Parameters<typeof resolveActiveAskArea>[0]): boolean {
+  return document !== null && state.setAside === document.id && resolveActiveAskArea(document, { ...state, setAside: false }).hasArea;
+}
+
 export function resetAskAreaState(): void {
   engineOverlayHolders = 0;
   setAskAreaSurfaceFocused(false);
@@ -370,6 +414,7 @@ export function resetAskAreaState(): void {
     finding: false,
     pendingRequest: null,
     liveHoverOutlines: true,
+    setAside: false,
   };
   emit();
 }
@@ -506,6 +551,9 @@ export function resolveActiveAskArea(
       featheredMask: null,
       ignoredDocumentSelection: false,
     };
+  }
+  if (rawState.setAside === document.id) {
+    return { hasArea: false, source: null, featheredMask: null, ignoredDocumentSelection: Boolean(document.selection) };
   }
   const entry = rawState.entry;
   if (

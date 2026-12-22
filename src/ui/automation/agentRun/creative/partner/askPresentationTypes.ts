@@ -271,6 +271,8 @@ export interface AskExperienceProps {
   readonly onFinishEngineDiscard?: () => void;
   /** The engine's panel shows the card that starts its request, so the box may point at it. */
   readonly engineStartShown?: boolean;
+  /** The turn whose Send card closed unsent; `onReopen` shows that card again and sends nothing. */
+  readonly unsentEngineTurn?: Readonly<{ messageId: string; onReopen: () => void }> | null;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
@@ -345,4 +347,4 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
-  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; /** What stopped a plain `unsupported` refusal, in words; it changes the sentence only. */ refusalCauseLine?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; /** What stopped a plain `unsupported` refusal, in words; it changes the sentence only. */ refusalCauseLine?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; /** Whether a send of these words starts a set of photos: a set never reads a click mark, so no send waits for one. */ isSetRequest?: (text: string) => boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;

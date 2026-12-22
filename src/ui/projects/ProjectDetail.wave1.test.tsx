@@ -461,8 +461,8 @@ describe('ProjectDetail: the way back for a photo left alone after a run', () =>
     fireEvent.click(show);
     await waitFor(() => expect(shownTiles()).toBe(1));
     await waitFor(() => expect(line()?.textContent).toContain('Showing the 1 left alone.'));
-    // The line has no side padding of its own; its seat puts the text on the strip's text edge.
-    expect(line()!.closest('[data-project-left-alone-seat="under-strip"]')?.classList.contains('px-3')).toBe(true);
+    // Neither the line nor its seat has side padding: it starts and ends with the photo column under it.
+    expect(line()!.closest('[data-project-left-alone-seat="under-strip"]')?.className).toBe('');
     const back = [...line()!.querySelectorAll('button')].find(button => button.textContent === 'Use the Look on This Too')!;
     expect([...line()!.querySelectorAll('button')].some(button => button.textContent === 'Show All')).toBe(true);
     fireEvent.click(back);
@@ -569,10 +569,10 @@ describe('ProjectDetail: photos left out of the look', () => {
     await user.click([...document.querySelectorAll<HTMLButtonElement>('[data-project-detail] button')].find(button => button.textContent === 'Select Photos')!);
     act(() => selectProjectReviewPhotos(project.id, all.slice(0, 2)));
     await waitFor(() => expect(line()?.textContent).toContain('2 selected.'));
-    expect(strip()!.closest('[hidden]')).not.toBeNull();
+    expect(strip()!.closest('[data-project-look-invisible]')).not.toBeNull();
     fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
-    await waitFor(() => expect(strip()!.closest('[hidden]')).toBeNull());
+    await waitFor(() => expect(strip()!.closest('[data-project-look-invisible]')).toBeNull());
     expect(document.querySelector('[data-project-look-hidden]')).toBeNull();
   });
 

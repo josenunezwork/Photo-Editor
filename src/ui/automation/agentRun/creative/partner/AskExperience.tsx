@@ -37,12 +37,13 @@ import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
-import { holdSendForWaitingMark } from './area/askAreaFinderQuestion';
+import { holdSendForWaitingMark, sendDropsAskMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
   clearAskMarkedArea,
   isAskMarkedArea,
+  askAreaMarkRoot,
   resolveActiveAskArea,
   setAskAreaToolMode,
   useActiveAskArea,
@@ -157,9 +158,12 @@ const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
 export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine: sendToEngineNow, onOpenEngine: openEngineNow, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, onFinishEngineDiscard, photo, keptUndo = null } = props;
+  // A person's press that sends to the engine at once waits for a click mark as the box's Send does (`holdPick`).
+  const onSendToEngine = sendToEngineNow && ((words: string) => { if (!holdPick(words)) sendToEngineNow(words); });
+  const onOpenEngine = openEngineNow && ((words: string) => { if (props.engineOpenRoute?.(words) !== 'express' && !sendDropsAskMark() || !holdPick(words)) openEngineNow(words); });
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -274,7 +278,12 @@ export function AskExperience(props: AskExperienceProps) {
           || focused === document.body && handoff.priorFocus === handoff.owner)) input.focus({ preventScroll: true });
     } else if (returning) (decisionId ? decisionHeadingRef.current : input)?.focus({ preventScroll: true });
     else if (priorBody.current !== activeBody) {
-      if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
+      if (activeBody === 'conversation') {
+        const button = conversationButtonRef.current;
+        button?.focus({ preventScroll: true });
+        // Back to Conversation is pressed with More Options closed, where that button takes no focus: the box does.
+        if (!button || button.ownerDocument.activeElement !== button) input?.focus({ preventScroll: true });
+      }
       else bodyHeadingRef.current?.focus({ preventScroll: true });
     }
     priorBody.current = displayBody; priorPresentation.current = presentation;
@@ -615,15 +624,15 @@ export function AskExperience(props: AskExperienceProps) {
   const heldReply = askEngineHeldReply(props.enginePaused);
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
-  // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
-  // through when choices are kept (the host decides which; ADR 0097). Once per send: closing the panel leaves the one
-  // sentence and its button below, and typing never opens anything.
+  // the engine's panel opens with the person's words on its Send card, which sends nothing until they press Send there
+  // (the host makes it so; ADR 0097). Once per send: closing the panel leaves the one sentence and its button below, and
+  // typing never opens anything.
   const openedEngineFor = useRef(0);
   useEffect(() => {
     if (subjectBackgroundFailure || hasTools || retouchRequest || !engineReply || engineNeededPlan || sendCount === 0 || openedEngineFor.current === sendCount) return;
     openedEngineFor.current = sendCount;
-    (props.onAutoOpenEngine ?? onOpenEngine)?.(engineWords);
-  }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineNeededPlan, engineWords, onOpenEngine, props.onAutoOpenEngine, sendCount]);
+    (props.onAutoOpenEngine ?? openEngineNow)?.(engineWords);
+  }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineNeededPlan, engineWords, openEngineNow, props.onAutoOpenEngine, sendCount]);
   const selectedAreaView = selectedArea?.getView();
   const areaStarters = view.scope.kind === 'region' || activeAskArea.hasArea || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
@@ -660,6 +669,7 @@ export function AskExperience(props: AskExperienceProps) {
   const pickAdmits = !view.source && (canAdmitCurrentPhoto || canAdmitProjectSet) && (view.actions.submit.enabled || view.actions.submit.reason === 'needs-source');
   const pickSendable = (Boolean(view.source) || pickAdmits) && (view.actions.submit.enabled || pickAdmits)
     && (pickAdmits || view.sourceStatus === 'current') && view.publication !== 'uncertain';
+  /** Its callers hold for a click mark first (`holdPick`). */
   const submitPick = (text: string, label: string): boolean => {
     if (!pickSendable) return false;
     // A pick replaces whatever the box held (filter words, a half-typed line): the next Enter must not steer with them.
@@ -675,8 +685,10 @@ export function AskExperience(props: AskExperienceProps) {
     activeStarter.current = null;
     photo?.endAudition();
     if (isOpenEndedStarter(starter.text)) { writeStarter(starter.text); return; }
-    if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text, starter.label); return; }
-    if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
+    const opensEngine = !onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter !== undefined;
+    if (!opensEngine && (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0)) { writeStarter(starter.text); return; }
+    if (holdPick(starter.text)) return;
+    if (opensEngine) { props.onOpenEngineStarter?.(starter.text, starter.label); return; }
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext }, picked(starter.label));
@@ -742,7 +754,8 @@ export function AskExperience(props: AskExperienceProps) {
     onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? <>{askStarterGlyph(starter) ? <AskGlyph name={askStarterGlyph(starter)!} size={12} motion="twinkle" className="mr-1 text-secondary" /> : null}{starter.label}</> : <><AskGlyph name={askStarterGlyph(starter) ?? 'spark'} size={12} tone="ask" motion="twinkle" className="mr-1" />{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full bg-panel-raised px-1.5 text-[11px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   // The job list above the box is the one suggestion surface (EXPERIENCE decision 4). `auto` opens it on a fresh photo
   // and leaves it closed once there is a request; typing, Down Arrow in the empty box, Ideas and the mark's More open it.
-  const [jobListState, setJobListState] = useState<'auto' | 'open' | 'closed'>('auto');
+  // `all`: Ideas pressed over words no row fits, so every row shows until the words change; the words stay in the box.
+  const [jobListState, setJobListState] = useState<'auto' | 'open' | 'all' | 'closed'>('auto');
   const jobListRef = useRef<AskJobListHandle | null>(null);
   const jobListFocusPending = useRef(false);
   const openJobList = (focusFirst: boolean) => {
@@ -761,6 +774,8 @@ export function AskExperience(props: AskExperienceProps) {
     cancelStarterHover();
     activeStarter.current = null;
     photo?.endAudition();
+    // A held row keeps the list open: the same row is the next press.
+    if (row.action !== 'open-setup' && row.action !== 'write' && (pickSendable || row.engine && props.onOpenEngineStarter) && holdPick(row.text)) return;
     setJobListState('auto');
     if (row.action === 'open-setup') { (onOpenEngineDoor ?? openEngineOptions)(); return; }
     if (row.action === 'write') { writeStarter(row.text); return; }
@@ -790,7 +805,7 @@ export function AskExperience(props: AskExperienceProps) {
     const timer = window.setTimeout(() => setStopSeatArmed(true), ASK_STOP_SEAT_GUARD_MS);
     return () => window.clearTimeout(timer);
   }, [sendCount]);
-  useEffect(() => { if (draft.text.length === 0) setJobListState(state => state === 'closed' ? 'auto' : state); }, [draft.text]);
+  useEffect(() => { setJobListState(state => state === 'all' || (state === 'closed' && draft.text.length === 0) ? 'auto' : state); }, [draft.text]);
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -834,9 +849,13 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
 
-  // Only the box's request about the open photo reads the mark; a project request, “keep it” and the engine's queue do not.
-  const holdSend = (repeat: boolean) => !taskWorkspaceActive && !setReviewOpen && hasOpenPhoto && !projectRequestReady
+  // Only a request about the open photo reads the mark; a set, an undo, a project request, “keep it” and the engine's queue do not.
+  const waitsForMark = (words: string) => !taskWorkspaceActive && !setReviewOpen && hasOpenPhoto
+    && creativeAssignmentFollowUpV1(words)?.kind !== 'undo' && props.isSetRequest?.(words) !== true;
+  const holdSend = (repeat: boolean) => waitsForMark(draft.text) && !projectRequestReady
     && !isAskKeepConfirmation(draft.text) && holdSendForWaitingMark(repeat);
+  /** The same hold for every other press that sends a new request: a chip, a starter, a job, an offer or an answer. */
+  const holdPick = (words: string) => waitsForMark(words) && holdSendForWaitingMark(false);
   const submitAfterDiscard = useRef(() => {});
   const submitComposer = () => {
     // The engine's turn is open: the box never reaches Ask's own input. While its run is live the words join the
@@ -985,22 +1004,25 @@ export function AskExperience(props: AskExperienceProps) {
   const jobListMode = setJobListSeated ? 'set' as const : 'photo' as const;
   const jobEngine = props.onOpenEngineStarter && props.engineConnected !== false ? 'on' as const : 'off' as const;
   const jobListRecent = recentKinds(suggestionStack);
-  const jobListAutoOpen = jobListMode === 'set'
+  // Context and Requests are read in the room above the box, so the list takes none of it there until it is asked for.
+  const jobListAutoOpen = activeBody === 'conversation' && (jobListMode === 'set'
     ? (setSelectedCount > 0 && !hasRequests) || draft.text.trim().length > 0
-    : !hasRequests || draft.text.trim().length > 0;
+    : !hasRequests || draft.text.trim().length > 0);
+  const jobListFits = (text: string) => askJobList({
+    text,
+    area: jobListMode === 'photo' ? areaStarters : false,
+    engine: jobEngine,
+    jobs: jobListMode,
+    measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
+    recent: jobListRecent,
+    looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
+    setSize: jobListMode === 'set' ? setJobSize : undefined,
+    fit: photo?.starterFit,
+  }) !== null;
+  const jobListText = jobListState === 'all' ? '' : draft.text;
   // Open only when a row fits (using the same `recent` filter as AskJobList), so Esc and Down Arrow never hit an empty list.
-  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && jobListAutoOpen)
-    && askJobList({
-      text: draft.text,
-      area: jobListMode === 'photo' ? areaStarters : false,
-      engine: jobEngine,
-      jobs: jobListMode,
-      measuredEnhance: jobListMode === 'photo' ? photo?.measuredEnhance ?? null : null,
-      recent: jobListRecent,
-      looks: jobListMode === 'photo' ? starterThumbnails?.looks : undefined,
-      setSize: jobListMode === 'set' ? setJobSize : undefined,
-      fit: photo?.starterFit,
-    }) !== null;
+  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'all' || jobListState === 'auto' && jobListAutoOpen)
+    && jobListFits(jobListText);
   const viewSettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   const replySettled = viewSettled && pickedAt.current === null;
   // The request a one-click extension answered: its reply says what happened and its button is gone.
@@ -1047,7 +1069,7 @@ export function AskExperience(props: AskExperienceProps) {
     const mask = removalArea.current.mask;
     if (mask) {
       const liveArea = resolveActiveAskArea(useEditorStore.getState().document);
-      if (!isAskMarkedArea(liveArea) || liveArea.featheredMask !== mask) return;
+      if (!isAskMarkedArea(liveArea) || askAreaMarkRoot(liveArea.featheredMask) !== askAreaMarkRoot(mask)) return;
     }
     if (!onReviewDeclinedRemoval) return;
     reviewedDeclines.current.add(replyRequestKey);
@@ -1182,7 +1204,7 @@ export function AskExperience(props: AskExperienceProps) {
   ) : null;
   const compoundEngineAction = compoundHandoff?.engineWords && props.onReviewCompoundEngine ? <div className="grid gap-1 px-1" data-ask-engine-remainder="true">
     <div id={`${id}-compound-engine-help`} className="grid gap-1 text-secondary">
-      <p>{ASK_COPY.compoundEngineReason}</p>
+      <p>{ASK_COPY.compoundEngineReason(compoundHandoff.engineEdits)}</p>
       {liveDraftActive ? <p>{ASK_COPY.compoundKeepFirst}</p> : null}
     </div>
     <button type="button" className={ASK_CONTROL_CLASS} aria-describedby={`${id}-compound-engine-help`}
@@ -1216,7 +1238,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (setReviewOpen || view.sourceStatus === 'current' && view.publication !== 'uncertain');
   const pickOffer = (alternative: ImageEngineFallbackAlternative) => {
     const context = view.inputContext;
-    if (!offerSendable || !context) return;
+    if (!offerSendable || !context || holdPick(alternative.words)) return;
     cancelAskAreaPendingRequest();
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
@@ -1281,8 +1303,12 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 6. Replies and Status ──────────────────────────────────────────────────────────────────────
 
+  // The input's type says `steer` whenever the view has a context, a draft or not; only words that change the unkept draft
+  // on the photo are a steer here, and those never wait for a click mark.
+  const holdWords = (words: string) => !liveDraftActive && holdPick(words);
   /** Sends a chip's words through the box's own path, as the person's pick; `label: null` resends typed words (Try Again). */
-  const sendWords = (text: string, label: string | null = text) => {
+  const sendWords = (text: string, label: string | null = text) => wordsSendable && !holdWords(text) && sendWordsNow(text, label);
+  const sendWordsNow = (text: string, label: string | null) => {
     if (!wordsSendable || !view.inputContext) return false;
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
@@ -1295,7 +1321,7 @@ export function AskExperience(props: AskExperienceProps) {
   // nothing can be sent now); More moves focus into the job list (already open on a fresh photo), which a mark narrows to area jobs.
   const areaMenu = useRef<AskAreaMenuHandlers>({});
   areaMenu.current = {
-    onJob: job => { if (!(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
+    onJob: job => { if (wordsSendable ? holdWords(job.words) : pickSendable && holdPick(job.words)) return; if (!(wordsSendable ? sendWordsNow(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
     onMore: () => openJobList(true),
   };
   const removePaid = props.imageRouteAvailable === true;
@@ -1311,14 +1337,14 @@ export function AskExperience(props: AskExperienceProps) {
       disabled={composing || answersUnsafe || !unboundAdmission && !wordsSendable || answersWaitForWords}
       aria-describedby={answersWaitShown ? answersWaitId : answersUnsafe ? `${id}-stage` : undefined}
       onClick={() => {
-        if (answersUnsafe) return;
+        if (answersUnsafe || (unboundAdmission ? holdPick(answer.words) : holdWords(answer.words))) return;
         cancelAskAreaPendingRequest();
         if (unboundAdmission) {
           setSentOnce(true); setSendCount(count => count + 1);
           closeOptions();
           emit({ type: 'submit', text: answer.words, context: null }, picked(answer.label));
           focusAnswer();
-        } else sendWords(answer.words, answer.label);
+        } else sendWordsNow(answer.words, answer.label);
       }}>{answer.label}</button>)}
     <button type="button" className={ASK_CHIP_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
     {!options ? <button type="button" className={ASK_CHIP_CLASS}
@@ -1418,9 +1444,9 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? (projectSetWords && setJobSize > 1 ? ASK_COPY.readyToAdmitSet : ASK_COPY.readyToAdmit))) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
-    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit
+    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit || stageLine === ASK_COPY.readyToAdmitSet
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.
     || (draftOnPhoto && view.execution === 'awaiting-choice' && view.decision?.kind === 'partial')
     // ASKTOUR: while a Keep settles the decision slot says so; the band saying it too read as two Keeps.
@@ -1520,9 +1546,12 @@ export function AskExperience(props: AskExperienceProps) {
     : stopRunning || stopWaiting ? () => emit({ type: 'stop' }) : null;
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
-  // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
+  // A request owns one spoken reply; view revisions and strength ticks do not speak it again. A set's reply is stored on
+  // its turn and moves on (started, one tried, all made): each of those is news, and the last one is what is true.
+  const storedReplyMoved = announcedReply.current?.key === replyRequestKey && view.brief === null && latestMessage?.reply !== undefined
+    && replyLine === areaWords(latestMessage.reply) && announcedReply.current.text !== replyLine;
   if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
-    && (announcedReply.current?.key !== replyRequestKey || setReviewOpen)) announcedReply.current = { key: replyRequestKey, text: replyLine };
+    && (announcedReply.current?.key !== replyRequestKey || setReviewOpen || storedReplyMoved)) announcedReply.current = { key: replyRequestKey, text: replyLine };
   // A discarded draft's description is no longer true of the photo, so the live region stops saying it.
   const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && !latestMessage?.discarded
     && announcedReply.current?.key === replyRequestKey ? announcedReply.current.text : null;
@@ -1579,10 +1608,10 @@ export function AskExperience(props: AskExperienceProps) {
   const retryWaiting = !wordsSendable || retriedFor.current === retryKey;
   const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
     data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} aria-describedby={wordsUnsafeReasonId} onClick={() => {
-      if (retryWaiting || retriedFor.current === retryKey) return;
+      if (retryWaiting || retriedFor.current === retryKey || holdWords(latestWords)) return;
       retriedFor.current = retryKey;
       cancelAskAreaPendingRequest();
-      if (!sendWords(latestWords, null)) retriedFor.current = null;
+      if (!sendWordsNow(latestWords, null)) retriedFor.current = null;
     }}>{ASK_COPY.tryAgain}</button></div>
     : failureOutcome === ASK_REFUSAL_COPY['invalid-plan'] && latestWords.trim().length > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
       data-ask-outcome-edit="true" onClick={() => {
@@ -1843,6 +1872,7 @@ export function AskExperience(props: AskExperienceProps) {
           cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
           stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
+          unsentEngineTurn={props.unsentEngineTurn ?? null}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}
@@ -1940,7 +1970,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? `${messages.length ? 'border-t border-border ' : ''}px-3 pb-1.5 pt-2` : 'contents'}>
-        <AskJobList text={draft.text} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
+        <AskJobList text={jobListText} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
           onClose={() => { setJobListState('closed'); inputRef.current?.focus({ preventScroll: true }); }}
           onExitUp={() => inputRef.current?.focus({ preventScroll: true })}
           onLooksOpenChange={jobListMode === 'photo' ? photo?.onMoreMoodsOpenChange : undefined}
@@ -1975,7 +2005,7 @@ export function AskExperience(props: AskExperienceProps) {
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }}
-        onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else openJobList(false); } : undefined}
+        onIdeas={jobListSeated ? () => { if (jobListOpen) setJobListState('closed'); else if (jobListFits(draft.text)) openJobList(false); else setJobListState('all'); } : undefined}
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />

@@ -191,7 +191,7 @@ describe('Saved looks', () => {
     renderPanel();
     save('mine', 'Warm');
     await choose('Warm', 'Delete…');
-    const confirm = await screen.findByRole('button', { name: 'Delete Effect Preset' });
+    const confirm = await screen.findByRole('button', { name: 'Delete Look' });
     const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
     fireEvent.click(confirm);
     expect((await screen.findByRole('alert')).textContent).toContain('The browser would not save it.');
@@ -203,11 +203,11 @@ describe('Saved looks', () => {
   });
 });
 
-describe('Save Effect Preset', () => {
+describe('Save Look', () => {
   const openSave = () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('vibrance'));
     renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Save 1 effect as an effect preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 effect as a look' }));
     return screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
   };
 
@@ -235,5 +235,31 @@ describe('Save Effect Preset', () => {
     fireEvent.submit(name.form!);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(useEditorStore.getState().customPresets).toHaveLength(1);
+  });
+});
+
+describe('Look hover', () => {
+  function hoverVividAt(clientY: number) {
+    vi.useFakeTimers();
+    try {
+      renderPanel();
+      const chip = look('vivid');
+      // Chips sit on half pixels; the browser hit-tests whole ones, so the first position can be just above the box.
+      vi.spyOn(chip, 'getBoundingClientRect').mockReturnValue(new DOMRect(1298.25, 726.5, 130, 28));
+      fireEvent(chip, Object.assign(new MouseEvent('pointerover', { bubbles: true, clientX: 1321.77, clientY }), { pointerType: 'mouse' }));
+      runFrames();
+      act(() => { vi.advanceTimersByTime(200); });
+      return chip.getAttribute('data-look-previewing');
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('shows the preview when the pointer enters on the edge pixel, a fraction outside the box', () => {
+    expect(hoverVividAt(726.45)).toBe('true');
+  });
+
+  it('ends the hover when the chip is no longer under the pointer', () => {
+    expect(hoverVividAt(700)).not.toBe('true');
   });
 });

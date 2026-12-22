@@ -319,6 +319,11 @@ export function proPanelDockHistoryHeight(row: number, footer = PRO_PANEL_DOCK_H
   return PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_MIN_ROWS * Math.ceil(row) + 4 + 8 + Math.ceil(footer) + 8;
 }
 
+/** What History can give a panel just opened below it: every row but the newest. */
+export function proPanelDockHistorySlack(row: number): number {
+  return (PRO_PANEL_DOCK_STACK_MIN_ROWS - 1) * Math.ceil(row);
+}
+
 /**
  * The stack's floor under a placed divider: Layers keeps 216 px, an open Color 84 px, a closed panel
  * its header, and an open History its reserve beside an open Layers (`historyReserve`), else 84 px.
@@ -711,9 +716,9 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
     // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
-    // A bare "8/0" read as a fraction.
+    // A bare "8/0" read as a fraction. An empty palette says nothing, whatever was picked lately.
     label: input.savedColorCount.toString() + ' in palette',
-    tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
+    tone: input.savedColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };
 }
@@ -752,6 +757,8 @@ export interface ProPanelDockRoomInput {
   groupHeight: number;
   /** Pixels the Layers stack holds above its own minimum; 0 under a divider the person placed. */
   stackSlack: number;
+  /** Pixels an open History above can give once the stack has none left (`proPanelDockHistorySlack`). */
+  historySlack?: number;
   /** Every lower panel, in dock order. */
   panels: readonly ProPanelDockRoomPanel[];
   /** The panel just opened or revealed. */
@@ -763,6 +770,8 @@ export interface ProPanelDockRoom {
   heights: Partial<Record<ProPanelDockLowerPanelId, number>>;
   /** Pixels the stack gives up for the lower group. */
   stackGive: number;
+  /** Of those, the pixels taken from History's rows. */
+  historyGive: number;
   /** Open panels collapsed to their headers to make room, lowest first. */
   collapse: ProPanelDockLowerPanelId[];
   /** Whether every open panel fits without scrolling the group. */
@@ -774,13 +783,14 @@ export interface ProPanelDockRoom {
  * height; the room comes from the Inspector (down to its floor) or the Layers stack, whichever
  * holds more, then by collapsing the lowest other open panel to its header. Other open panels are
  * never squeezed below their usable height. The opened panel and the Inspector are never
- * collapsed. Collapsed headers
+ * collapsed. History above gives rows only while the opened panel alone is taller than the group; a
+ * panel still taller than that takes the group's height and scrolls inside it. Collapsed headers
  * below the last open panel may scroll out of view. Spare height goes to the Inspector, as before.
  * Returns null without a focus, so a dock where nothing was just opened keeps its current layout.
  */
 export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom | null {
   const { focus } = input;
-  const groupHeight = Math.max(0, Math.round(input.groupHeight));
+  const ownHeight = Math.max(0, Math.round(input.groupHeight));
   const stackSlack = Math.max(0, Math.round(input.stackSlack));
   if (!focus || !input.panels.some(panel => panel.id === focus && panel.open)) return null;
   const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
@@ -798,6 +808,11 @@ export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom
     // height or is collapsed to its header, never left squeezed below what it can show.
     floors[panel.id] = panel.id === 'properties' && panel.id !== focus ? Math.min(want, PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX) : want;
   }
+  const historyGive = Math.min(Math.max(0, Math.round(input.historySlack ?? 0)), Math.max(0, wants[focus]! - ownHeight - stackSlack));
+  const groupHeight = ownHeight + historyGive;
+  const tallest = Math.max(groupHeight + stackSlack, header + 64);
+  wants[focus] = Math.min(wants[focus]!, tallest);
+  floors[focus] = Math.min(floors[focus]!, tallest);
   const open = new Set(input.panels.filter(panel => panel.open).map(panel => panel.id));
   const collapse: ProPanelDockLowerPanelId[] = [];
   // Squeeze the current open set; when even that leaves a deficit, collapse the lowest other
@@ -838,6 +853,6 @@ export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom
       const filler = open.has('properties') ? 'properties' : focus;
       heights[filler] = (heights[filler] ?? 0) - deficit;
     }
-    return { heights, stackGive, collapse, fits: deficit <= 0 };
+    return { heights, stackGive: stackGive + historyGive, historyGive, collapse, fits: deficit <= 0 };
   }
 }
