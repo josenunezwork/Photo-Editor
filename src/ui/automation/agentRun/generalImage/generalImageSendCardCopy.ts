@@ -40,12 +40,12 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `Your whole photo or a crop, sometimes with the area’s outline${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it.`;
+    return `Your whole photo or crops of it, sometimes with an outline of where to edit${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it.`;
   },
   /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
   imageServiceCropRecipient: (approvedReferenceCount = 0) => {
     const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `A crop around the marked area, sometimes with its outline${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it. The whole photo needs a separate click.`;
+    return `Crops around the marked area, sometimes with an outline of where to edit${references}, and a written instruction based on your words. To remove something, it can name that and up to three things near it. The whole photo needs a separate click.`;
   },
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',

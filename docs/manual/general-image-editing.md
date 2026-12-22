@@ -28,7 +28,7 @@ anything. Choose one of:
   size and what this device found in it (names, places and colours of its parts), but no picture; an
   image service that is on still receives the photo.
 
-The card names the image service that may receive the whole photo or a crop when paid image
+The card names the image service that may receive the whole photo or crops of it when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the
 picture; for a removal it names the object to remove and up to three things beside it, and it no
 longer carries reviewer notes or follow-up text. The Send click captures the current

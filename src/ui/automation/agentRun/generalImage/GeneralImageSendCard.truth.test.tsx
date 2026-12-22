@@ -90,7 +90,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   const wholeDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(wholeDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient());
   // The row pairs the bold label and the plain service name with what it may receive.
-  expect(wholeDisclosure?.parentElement?.textContent).toMatch(/Image service.*OpenAI.*Your whole photo or a crop/u);
+  expect(wholeDisclosure?.parentElement?.textContent).toMatch(/Image service.*OpenAI.*Your whole photo or crops of it/u);
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   counters.wholePhotoTriggered += 1;
 
@@ -104,7 +104,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, sometimes with its outline, and a written instruction .* The whole photo needs a separate click\./u);
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*Crops around the marked area, sometimes with an outline of where to edit, and a written instruction .* The whole photo needs a separate click\./u);
   // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();

@@ -82,7 +82,7 @@ async function sendOpenAI(extra: Partial<GeneralImageServiceRequest> & { readonl
 /** What a sentence must say for each thing the request carried. */
 function expectDisclosed(sentence: string, sent: Outbound): void {
   expect(sent.images).toBeGreaterThan(0);
-  expect(sentence).toMatch(/photo|crop/u);
+  expect(sentence).toMatch(/photo|crop/iu);
   expect(sent.text.trim()).not.toBe('');
   expect(sentence).toMatch(/a written instruction based on your words/u);
   if (sent.outline) expect(sentence).toMatch(/outline/u);
@@ -103,8 +103,8 @@ describe('the image-service sentences say what the request carries', () => {
     expect(neighbours.filter(label => sent.text.includes(label))).toHaveLength(3);
     expect(sent.references).toBe(0);
     for (const cropFirst of [true, false]) expectDisclosed(serviceSentence(cropFirst), sent);
-    expectDisclosed(GENERAL_IMAGE_SETUP_COPY.imageServiceConsentMeaning('Gemini').replace('a crop', 'a crop, with its outline'), sent);
-    expectDisclosed(ASK_SET_REVIEW_COPY.engineImageSharing.replace('the photos', 'the photos, with an outline'), sent);
+    expectDisclosed(GENERAL_IMAGE_SETUP_COPY.imageServiceConsentMeaning('Gemini'), sent);
+    expectDisclosed(ASK_SET_REVIEW_COPY.engineImageSharing, sent);
   });
 
   it('gemini: the outline goes along for some areas and not for others, so the sentence says sometimes', async () => {
@@ -112,7 +112,11 @@ describe('the image-service sentences say what the request carries', () => {
     const two = await sendGemini({ ...removal, mask: twoAreaMask });
     expect(two.outline).toBe(true);
     expectDisclosed(serviceSentence(true), two);
-    for (const cropFirst of [true, false]) expect(serviceSentence(cropFirst)).toMatch(/sometimes with [^.]*outline/u);
+    for (const sentence of [serviceSentence(true), serviceSentence(false), GENERAL_IMAGE_SETUP_COPY.imageServiceConsentMeaning('Gemini'), ASK_SET_REVIEW_COPY.engineImageSharing]) {
+      expect(sentence).toMatch(/sometimes with an outline of where to edit/u);
+      // A second try is its own crop, and may show more around the area than the first.
+      expect(sentence).toMatch(/crops/iu);
+    }
   });
 
   it.each([['gemini', sendGemini], ['openai', sendOpenAI]] as const)('%s: a whole-photo edit sends the photo and the instruction', async (_, send) => {
