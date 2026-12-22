@@ -78,6 +78,11 @@ describe('setFollowUpResolver', () => {
     expect(resolveSetFollowUp(words, makeTiles().slice(0, 3), emptyState)).toEqual({ kind: 'whole-set-adjust', words });
   });
 
+  it.each([['2 is blurry', 'sharper'], ['2 and 3 are dark', 'too dark'], ['#2 looks a bit dark', 'a bit too dark'], ['2 is grainy', 'too grainy']])(
+    'corrects the fault "%s" names', (text, words) => {
+      expect(resolveSetFollowUp(text, makeTiles(), emptyState)).toMatchObject({ action: { type: 'adjust', words } });
+    });
+
   it('undoes the active set when the request refers to the whole change', () => {
     expect(resolveSetFollowUp('undo that', makeTiles().slice(0, 3), emptyState)).toMatchObject({
       kind: 'resolved', ordinals: [1, 2, 3], action: { type: 'undo', last: true },
