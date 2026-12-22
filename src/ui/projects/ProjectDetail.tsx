@@ -600,7 +600,11 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
-  return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
+  const bar = useRef<HTMLElement | null>(null);
+  // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
+  // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
+  useEffect(() => { bar.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  return <section ref={bar} aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
     <AskMark size={14} live={{ working: set.preparing || keeping }} />

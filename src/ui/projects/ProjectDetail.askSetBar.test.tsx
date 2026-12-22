@@ -83,6 +83,18 @@ const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
 const folded = () => document.querySelector('[data-project-look-folded]');
 
 describe('Project page: Ask drafts on the grid', () => {
+  it('comes into view once when it arrives, however far down the page is', () => {
+    const calls: { bar: boolean; block: unknown }[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) { calls.push({ bar: this.matches('[data-ask-set-grid-bar]'), block: (options as ScrollIntoViewOptions).block }); };
+    try {
+      renderDetail(threePhotos());
+      act(() => { publishAskSetGrid(drafts([1]).publication); });
+      act(() => { publishAskSetGrid(drafts([1, 2]).publication); });
+      expect(calls.filter(call => call.bar)).toEqual([{ bar: true, block: 'nearest' }]);
+    } finally { Element.prototype.scrollIntoView = original; }
+  });
+
   it('Keep All with nothing ticked ticks every draft and keeps them, with no greyed button to wait on', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
