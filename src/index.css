@@ -235,7 +235,7 @@
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, centered between rail and dock, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
-   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
+   * notice arrives. Two four-line notices fit whole; past that the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
   .app-chrome[data-hub-open='false'] > .editor-notice-seat {
@@ -245,7 +245,7 @@
     inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 8rem;
+    max-height: 10rem;
     overflow-x: hidden;
     padding: 0.25rem 0;
     pointer-events: none;
