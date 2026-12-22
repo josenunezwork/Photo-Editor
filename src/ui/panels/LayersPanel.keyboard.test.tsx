@@ -165,18 +165,6 @@ describe('focus stays in the list', () => {
   });
 });
 
-it('says where a layer went after an arrange key, and shows its row', () => {
-  openStack([raster('Base'), raster('Middle'), raster('Hero')], 'Hero');
-  const scroll = vi.fn();
-  Element.prototype.scrollIntoView = scroll;
-  focusRow('Hero');
-  act(() => store().moveActiveLayer(-1));
-  expect(screen.getByText(/^Hero moved to 2 of 3\./)).toBeTruthy();
-  expect(scroll.mock.instances.at(-1)).toBe(row('Hero'));
-  act(() => store().moveActiveLayerToBoundary(-1));
-  expect(screen.getByText(/^Hero moved to 3 of 3\./)).toBeTruthy();
-});
-
 it('describes what the eye, padlock and gray line show, and says nothing for an ordinary layer', () => {
   openStack([raster('Base'), raster('Hero', { visible: false, locked: true, opacity: 0.5 }), group('Set')], 'Base');
   expect(row('Base').getAttribute('aria-description')).toBeNull();

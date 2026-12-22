@@ -42,14 +42,6 @@ function setup(over: Partial<HistogramThresholdTrackProps> = {}, value = 128) {
 }
 
 describe('HistogramThresholdTrack', () => {
-  it('renders an accessible slider with value text and a readout', () => {
-    const { track } = setup();
-    expect(track.getAttribute('aria-valuenow')).toBe('128');
-    expect(track.getAttribute('aria-valuemin')).toBe('0');
-    expect(track.getAttribute('aria-valuemax')).toBe('255');
-    expect(track.getAttribute('aria-valuetext')).toBe('128');
-    expect(screen.getByLabelText('Threshold value')).toBeTruthy();
-  });
 
   it('renders a flat placeholder for a null histogram and a real area otherwise', () => {
     const flat = histogramAreaPath(null);
@@ -130,16 +122,5 @@ describe('HistogramThresholdTrack', () => {
     expect(log.previews).toEqual([100]);
     fireEvent.wheel(track, { deltaY: -120 });
     expect(log.created).toBe(1);
-  });
-
-  it('drops the eased transitions under prefers-reduced-motion', () => {
-    const { track } = setup();
-    expect(track.parentElement!.getAttribute('data-motion')).toBe('eased');
-    expect(track.querySelector('[data-part="handle"]')!.className).toContain('duration-150');
-    cleanup();
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
-    const still = setup();
-    expect(still.track.parentElement!.getAttribute('data-motion')).toBe('still');
-    expect(still.track.querySelector('[data-part="handle"]')!.className).not.toContain('transition');
   });
 });

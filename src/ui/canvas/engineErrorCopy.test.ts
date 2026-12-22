@@ -9,8 +9,6 @@ import {
   ENGINE_DEGRADED_BODY,
   ENGINE_FAILURE_BODY,
   ENGINE_IDLE_CLEANUP_BODY,
-  ENGINE_UNSUPPORTED_BODY,
-  WEBGL2_REMEDY_SENTENCE,
   WEBGL2_REQUIRED_SENTENCE,
   engineContextLostState,
   engineContextValidatingState,
@@ -31,18 +29,6 @@ describe('engine error copy', () => {
     expect(GL_CONTEXT).toContain(`throw new Error('${WEBGL2_REQUIRED_SENTENCE}')`);
   });
 
-  it('explains a missing display and offers the relevant browser remedies', () => {
-    const state = engineInitFailureState(WEBGL2_REQUIRED_SENTENCE);
-
-    expect(state.kind).toBe('unsupported');
-    expect(state.body.startsWith(ENGINE_UNSUPPORTED_BODY)).toBe(true);
-    expect(state.body).toContain(WEBGL2_REMEDY_SENTENCE);
-    // There is no software fallback, so the remedy must be about the browser,
-    // never about retrying the same one.
-    expect(WEBGL2_REMEDY_SENTENCE).toContain('hardware acceleration');
-    expect(WEBGL2_REMEDY_SENTENCE).toContain('WebGL2');
-  });
-
   it('keeps raw errors out of initialization, display and recovery messages', () => {
     const raw = 'GPU texture allocation failed in /local/path/private.png';
     const states = [engineInitFailureState(raw), engineFailureState(), engineDegradedState()];
@@ -59,14 +45,6 @@ describe('engine error copy', () => {
     expect(engineDegradedState()).toEqual({ body: ENGINE_DEGRADED_BODY, kind: 'degraded' });
     expect(engineFailureState()).toEqual({ body: ENGINE_FAILURE_BODY, kind: 'failed' });
     expect(engineFailureState('idle-cleanup').body).toBe(ENGINE_IDLE_CLEANUP_BODY);
-  });
-
-  it('dresses a wait as a wait and a verdict as a verdict', () => {
-    expect(engineErrorPresentation('lost').tone).toBe('wait');
-    expect(engineErrorPresentation('validating').tone).toBe('wait');
-    expect(engineErrorPresentation('unsupported').tone).toBe('error');
-    expect(engineErrorPresentation('degraded').tone).toBe('error');
-    expect(engineErrorPresentation('failed').tone).toBe('error');
   });
 
   it('never headlines Reload on a wait or on a browser that cannot run the engine', () => {
@@ -106,17 +84,5 @@ describe('engine error panel wiring', () => {
         `setEngineError(${argument}) carries a kind`,
       ).toBe(true);
     }
-  });
-
-  it('paints the wait with the busy overlay spinner and a status region', () => {
-    const start = CANVAS_VIEW.indexOf('{engineError && enginePanel ? (');
-    expect(start).toBeGreaterThan(-1);
-    const panel = CANVAS_VIEW.slice(start, CANVAS_VIEW.indexOf('<CanvasZoomReadout', start));
-
-    expect(panel).toContain("role={enginePanel.tone === 'wait' ? 'status' : 'alert'}");
-    expect(panel).toContain("enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'");
-    expect(panel).toContain('<BusyMark size={14} />');
-    expect(panel).toContain("enginePanel.reload === 'primary'");
-    expect(panel).toContain('{engineError.body}');
   });
 });

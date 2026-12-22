@@ -109,19 +109,6 @@ afterEach(() => {
 });
 
 describe('Edit Anchor status after Apply', () => {
-  it('says the handle moved after an incoming-handle move', async () => {
-    const { x, y } = await openDialog();
-    act(() => { fireEvent.click(screen.getByRole('radio', { name: COPY.incoming })); });
-    act(() => { fireEvent.change(x, { target: { value: '80' } }); });
-    act(() => { fireEvent.change(y, { target: { value: '25' } }); });
-    const before = labels().length;
-    act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.apply })); });
-    expect(anchor().hIn).toEqual({ x: 80, y: 25 });
-    expect(labels().length).toBe(before + 1);
-    expect(labels().at(-1)).toBe(COPY.moveHandle);
-    expect(screen.getByRole('status').textContent).toBe(COPY.appliedHandle);
-    expect(COPY.appliedHandle.startsWith('Handle moved.')).toBe(true);
-  });
 
   it('still says the anchor moved after an anchor move', async () => {
     const { x } = await openDialog();

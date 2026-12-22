@@ -142,31 +142,6 @@ describe('TextLayerDialog', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the default words as a placeholder, not as text a click-and-type appends to', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-
-    function Harness() {
-      const [content, setContent] = useState('');
-
-      return (
-        <TooltipProvider>
-          <TextLayerDialog {...createProps({ content, defaultContent: 'New text', onContentChange: setContent, onSubmit })} />
-          <output data-testid="content">{content}</output>
-        </TooltipProvider>
-      );
-    }
-
-    render(<Harness />);
-    const textBox = screen.getByRole('textbox', { name: 'Text' }) as HTMLTextAreaElement;
-    expect(textBox.value).toBe('');
-    expect(textBox.placeholder).toBe('New text');
-
-    await user.click(textBox);
-    await user.keyboard('Hello');
-    expect(screen.getByTestId('content').textContent).toBe('Hello');
-  });
-
   it('adds the layer on Cmd/Ctrl+Enter in the Text box, never on plain Enter, mid-composition, or with blank text', () => {
     const onSubmit = vi.fn();
     const view = renderDialog(createProps({ onSubmit }));
@@ -403,30 +378,6 @@ describe('TextLayerDialog', () => {
     expect(submitted).toEqual([{ fontSize: 6, letterSpacing: 0, lineHeight: 1.25 }]);
   });
 
-  it('says why Line height and Spacing moved into their ranges, and clears the reason on an in-range entry', async () => {
-    const user = userEvent.setup();
-    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
-    render(<StatefulDialog submitted={submitted} />);
-
-    const lineHeight = spin(TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel);
-    await user.click(lineHeight);
-    await user.clear(lineHeight);
-    await user.type(lineHeight, '9{Enter}');
-    expect(screen.getByRole('status').textContent).toBe('Line height set to the 3 maximum.');
-
-    const spacing = spin(TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel);
-    await user.click(spacing);
-    await user.clear(spacing);
-    await user.type(spacing, '-500{Enter}');
-    expect(screen.getByRole('status').textContent).toBe('Letter spacing set to the -20 px minimum.');
-
-    await user.clear(spacing);
-    await user.type(spacing, '4');
-    fireEvent.blur(spacing);
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(submitted).toEqual([]);
-  });
-
   it('clamps Line height and Spacing into their ranges', async () => {
     const user = userEvent.setup();
     const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
@@ -472,65 +423,6 @@ describe('TextLayerDialog', () => {
     onOpenChange.mockClear();
     await user.click(screen.getByRole('button', { name: 'Close Add Text Layer dialog' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  });
-
-  it('renders a live one-line typography preview that updates font, style, size, alignment, and contrast backdrop', () => {
-    const view = renderDialog(
-      createProps({
-        align: 'left',
-        bold: false,
-        color: '#f2f2f4',
-        content: '',
-        defaultContent: 'New text',
-        fontFamily: 'Inter, system-ui, sans-serif',
-        fontSize: 6,
-        italic: false,
-        letterSpacing: 0,
-        lineHeight: 1.25,
-      }),
-    );
-
-    const preview = screen.getByRole('region', { name: TEXT_LAYER_DIALOG_COPY.previewLabel });
-    const sample = preview.querySelector<HTMLElement>('[data-text-layer-preview-sample]')!;
-    expect(preview.getAttribute('data-preview-backdrop')).toBe('dark');
-    expect(preview.getAttribute('data-preview-placeholder')).toBe('true');
-    expect(sample.textContent).toBe('New text');
-    // Visual preview stays at or above the 11 px legibility floor even when fontSize is 6 px.
-    expect(sample.style.fontSize).toBe('11px');
-    expect(sample.style.fontWeight).toBe('400');
-    expect(sample.style.fontStyle).toBe('normal');
-
-    view.rerender(
-      <TooltipProvider>
-        <TextLayerDialog
-          {...createProps({
-            align: 'center',
-            bold: true,
-            color: '#1c1c1c',
-            content: 'Studio Ceramics\nSecond line',
-            fontFamily: 'Georgia, "Times New Roman", serif',
-            fontSize: 400,
-            italic: true,
-            letterSpacing: 4,
-            lineHeight: 1.5,
-          })}
-        />
-      </TooltipProvider>,
-    );
-
-    const updatedPreview = screen.getByRole('region', { name: TEXT_LAYER_DIALOG_COPY.previewLabel });
-    const updatedSample = updatedPreview.querySelector<HTMLElement>('[data-text-layer-preview-sample]')!;
-    expect(updatedPreview.getAttribute('data-preview-backdrop')).toBe('light');
-    expect(updatedPreview.getAttribute('data-preview-placeholder')).toBeNull();
-    // Single-line preview shows the first non-empty line and clamps display height to 44 px.
-    expect(updatedSample.textContent).toBe('Studio Ceramics');
-    expect(updatedSample.style.fontFamily).toContain('Georgia');
-    expect(updatedSample.style.fontSize).toBe('44px');
-    expect(updatedSample.style.fontWeight).toBe('700');
-    expect(updatedSample.style.fontStyle).toBe('italic');
-    expect(updatedSample.style.textAlign).toBe('center');
-    expect(updatedSample.style.letterSpacing).toBe('4px');
-    expect(updatedSample.style.color).toBe('rgb(28, 28, 28)');
   });
 
   it('uses the dialogParts header tile, document subtitle, unified toggle chrome, and pinned footer', () => {

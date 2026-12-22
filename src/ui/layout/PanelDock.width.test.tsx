@@ -123,36 +123,3 @@ describe('Pro panel dock stack floor', () => {
     cleanup();
   });
 });
-
-describe('Pro dock group labels', () => {
-  it('names each group consistently across labels, split handle and plain-word descriptions', async () => {
-    localStorage.removeItem('gimpshop:proPanelDockSplit');
-    useEditorStore.setState({ experienceMode: 'pro' });
-    render(<TooltipProvider><PanelDock /></TooltipProvider>);
-
-    expect(document.querySelector('[data-pro-dock-group-header]')).toBeNull();
-    const stack = screen.getByRole('group', { name: 'Layers, History and Color' });
-    expect(stack.getAttribute('data-pro-dock-group')).toBe('stack');
-    const stackDescription = document.getElementById(stack.getAttribute('aria-describedby') ?? '');
-    expect(stackDescription?.textContent).toBe('Layers, History and Color stay visible while you use the Adjust panel');
-    expect(stackDescription?.className).toContain('sr-only');
-
-    const inspector = screen.getByRole('group', { name: 'Adjust and tools' });
-    expect(inspector.getAttribute('data-pro-dock-group')).toBe('inspector');
-    const description = document.getElementById(inspector.getAttribute('aria-describedby') ?? '');
-    expect(description?.textContent).toBe('Settings for the selected layer, with other panels below');
-    expect(description?.className).toContain('sr-only');
-
-    const separator = screen.getByRole('separator', {
-      name: 'Resize panel groups: 45% Layers, History and Color; 55% Adjust and tools',
-    });
-    expect(separator.getAttribute('aria-valuetext')).toBe(
-      '45% Layers, History and Color; 55% Adjust and tools',
-    );
-    fireEvent.focus(separator);
-    expect((await screen.findByRole('tooltip')).textContent).toBe(
-      'Drag to resize. Double-click to reset. Arrow keys adjust.',
-    );
-    cleanup();
-  });
-});

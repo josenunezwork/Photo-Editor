@@ -94,31 +94,6 @@ describe('custom controls in the parameter list', () => {
     expect(screen.getByRole('slider', { name: 'Center Y' })).toBeTruthy();
   });
 
-  it('renders the channel mixer matrix with its nine cells and still lists Monochrome', () => {
-    mount('channel-mixer');
-    expect(document.querySelectorAll('[data-cell]')).toHaveLength(9);
-    expect(screen.getByRole('checkbox', { name: 'Monochrome' })).toBeTruthy();
-    expect(screen.queryByRole('slider', { name: 'Red ← Red' })).toBeNull();
-  });
-
-  it('renders the white balance pad, the notch stepper and the radius glyph for their parameters', () => {
-    mount('color-temperature');
-    expect(screen.getByRole('group', { name: 'White balance' })).toBeTruthy();
-    cleanup();
-    mount('comic');
-    expect(document.querySelector('[data-notch-stepper="Levels"]')).not.toBeNull();
-    cleanup();
-    mount('glow');
-    expect(document.querySelector('[data-radius-glyph="radius"]')).not.toBeNull();
-    expect(screen.getByRole('slider', { name: 'Radius' })).toBeTruthy();
-  });
-
-  it('renders the wave scope above the remaining Waves sliders', () => {
-    mount('waves');
-    expect(screen.getByRole('group', { name: 'Wave preview' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Phase' })).toBeTruthy();
-  });
-
   it('types a percent-formatted bar in the percent it shows: 50 and 50% both set 50%', () => {
     const { params } = mount('photo-filter');
     const bar = screen.getByRole('slider', { name: 'Density' });

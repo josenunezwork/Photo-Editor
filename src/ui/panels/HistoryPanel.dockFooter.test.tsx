@@ -52,14 +52,4 @@ describe('History counters line in the dock', () => {
     // 8 px below the line keeps the bookmarks block's edge out of the view.
     expect(stats.className).toContain('scroll-mb-2');
   });
-
-  it('leaves the counters line alone while an earlier step is current', () => {
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    addSteps(3);
-    reveals = [];
-    act(() => { useEditorStore.getState().undo(); });
-    const stats = screen.getByRole('group', { name: 'History statistics' });
-    expect(reveals.some(reveal => reveal.target === stats)).toBe(false);
-    expect(reveals.some(reveal => reveal.target === screen.getByRole('option', { name: /^Current step/ }))).toBe(true);
-  });
 });

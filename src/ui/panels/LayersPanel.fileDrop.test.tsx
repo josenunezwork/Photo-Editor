@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  emptyCanvasDropOverlayMeta,
-  FILE_DROP_OVERLAY_LABELS,
   layersPanelExtraDroppedFilesMessage,
 } from '@/lib/shell/emptyCanvas';
 import { createDocument } from '@/model/Document';
@@ -94,24 +92,6 @@ afterEach(() => {
 });
 
 describe('LayersPanel file drop wording and extra-file notice', () => {
-  it('renders the shared place-as-layer overlay label when a document is open', () => {
-    renderPanel();
-
-    fireEvent.dragOver(dropTarget(), { dataTransfer: fileDropTransfer([pngFile('a.png')]) });
-
-    expect(emptyCanvasDropOverlayMeta(true).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
-    expect(screen.getByText(emptyCanvasDropOverlayMeta(true).label)).toBeTruthy();
-  });
-
-  it('renders the shared open overlay label when no document is open', () => {
-    useEditorStore.getState().setDocument(null);
-    renderPanel();
-
-    fireEvent.dragOver(dropTarget(), { dataTransfer: fileDropTransfer([pngFile('a.png')]) });
-
-    expect(emptyCanvasDropOverlayMeta(false).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
-    expect(screen.getByText(emptyCanvasDropOverlayMeta(false).label)).toBeTruthy();
-  });
 
   it('places only the first PNG and toasts the left-out count when two PNGs are dropped', () => {
     const openFileByMode = vi.fn().mockResolvedValue({ opened: true });

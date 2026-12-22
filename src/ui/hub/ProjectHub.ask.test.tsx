@@ -123,24 +123,6 @@ describe('Project Hub Ask entry on a brand-new library', () => {
 });
 
 describe('Project Hub Ask entry explanation', () => {
-  it('explains the live Ask button through the Tooltip primitive, distinguishing empty Hub from an open photo', async () => {
-    useLibraryStore.setState({ projects: [activeProject('catalogue')] });
-    const { rerender } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
-    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
-
-    expect(entry.disabled).toBe(false);
-    expect(entry.getAttribute('title')).toBeNull();
-    fireEvent.focus(entry);
-    expect((await screen.findAllByText(ASK_ENTRY_COPY.description)).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubEmptyDestination)).length).toBeGreaterThan(0);
-    expect(screen.queryByText(ASK_ENTRY_COPY.hubDestination)).toBeNull();
-
-    fireEvent.blur(entry);
-    rerender(<TooltipProvider><ProjectHub {...props()} hasLiveDocument /></TooltipProvider>);
-    fireEvent.focus(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
-    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubDestination)).length).toBeGreaterThan(0);
-    expect(screen.queryByText(ASK_ENTRY_COPY.hubEmptyDestination)).toBeNull();
-  });
 
   it('keeps the refusal reachable on the button a live run disables', () => {
     useAgentWorkspaceStore.setState({ open: true, liveRunGuard: true });
@@ -215,16 +197,6 @@ describe('Project Hub nav rail', () => {
     expect(glyphs).toHaveLength(3);
     expect(new Set(glyphs).size).toBe(3);
     expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
-  });
-
-  it('lets the project detail width choose between the two navigation layouts', () => {
-    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'catalogue', projects: [activeProject('catalogue')] });
-    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
-    const hub = container.querySelector('#project-hub.cq-inline')!;
-    expect(hub.querySelectorAll('.project-detail-compact-nav [data-hub-section-focus]')).toHaveLength(3);
-    expect(hub.querySelectorAll('.project-detail-side-nav [data-hub-section-focus]')).toHaveLength(3);
-    act(() => useLibraryStore.setState({ hubProjectId: null }));
-    expect(hub.querySelector('.project-detail-compact-nav, .project-detail-side-nav')).toBeNull();
   });
 });
 

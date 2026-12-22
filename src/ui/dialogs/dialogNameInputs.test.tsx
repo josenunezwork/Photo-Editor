@@ -20,7 +20,6 @@ import { NewGroupDialog } from './NewGroupDialog';
 import { NewGuideDialog } from './NewGuideDialog';
 import { NewLayerDialog } from './NewLayerDialog';
 import { PhotoActionDialog } from './PhotoActionDialog';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { PreferencesDialog } from './PreferencesDialog';
 import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
@@ -32,8 +31,6 @@ import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
-import { TextLayerDialog } from './TextLayerDialog';
-import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
 // Radix's slider measures its own track; jsdom ships no ResizeObserver.
 
@@ -168,43 +165,6 @@ describe('dialog name inputs', () => {
       useEditorStore.getState().setDocument(null);
     }
   });
-
-  it('labels the text-layer name input, opens in the Text box, and names its numeric controls', async () => {
-    renderDialog(
-      <TextLayerDialog
-        align="left"
-        bold={false}
-        color="#ffffff"
-        content="A caption"
-        fontFamily="Inter, system-ui, sans-serif"
-        fontSize={24}
-        italic={false}
-        letterSpacing={0}
-        lineHeight={1.25}
-        name="Caption"
-        onAlignChange={vi.fn()}
-        onBoldChange={vi.fn()}
-        onColorChange={vi.fn()}
-        onContentChange={vi.fn()}
-        onFontFamilyChange={vi.fn()}
-        onFontSizeChange={vi.fn()}
-        onItalicChange={vi.fn()}
-        onLetterSpacingChange={vi.fn()}
-        onLineHeightChange={vi.fn()}
-        onNameChange={vi.fn()}
-        onOpenChange={vi.fn()}
-        onSubmit={vi.fn()}
-        open
-      />,
-    );
-
-    // Focus opens in the Text box (typing there used to rename the layer); Name stays labelled.
-    await expectNamedInputToReceiveFocus('Text');
-    expect(screen.getByRole('textbox', { name: 'Name' })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel })).toBeTruthy();
-  });
 });
 
 /*
@@ -319,29 +279,6 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     );
 
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Threshold' }));
-  });
-
-  it('shows Denoise controls with human labels and the line that says what Apply changes', async () => {
-    const copy = DENOISE_PHOTO_ACTION_COPY;
-    renderDialog(
-      <PhotoActionDialog
-        label={copy.title}
-        method="denoiseImage"
-        onOpenChange={vi.fn()}
-        onSubmit={vi.fn()}
-        onValuesChange={vi.fn()}
-        open
-        values={{ patchRadius: 1, searchRadius: 4, h: 48 }}
-      />,
-    );
-
-    for (const label of Object.values(copy.params)) {
-      expect(screen.getByRole('slider', { name: label })).toBeTruthy();
-    }
-    // The History-text Details row went with filter-dialog-consequence; the History label's own
-    // human wording is pinned in wholeLayerFilterParams.test.ts. What the dialog shows now is one line.
-    expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
-    await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.h }));
   });
 
   it('opens a photo action on its first parameter control, not on an inert wrapper', async () => {

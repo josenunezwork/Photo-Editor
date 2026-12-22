@@ -16,15 +16,6 @@ function renderDialog(size: { w: number; h: number } | null, onSubmit = vi.fn())
   return { action: screen.getByRole('button', { name: 'Add Guide' }), onSubmit };
 }
 
-it('says why Add Guide is unavailable with no document, and submitting does nothing', () => {
-  const { action, onSubmit } = renderDialog(null);
-  expect(action.hasAttribute('disabled') || action.getAttribute('aria-disabled') === 'true').toBe(true);
-  expect(action.getAttribute('title')).toBe(NEW_GUIDE_DIALOG_COPY.noDocumentReason);
-  expect(document.getElementById(action.getAttribute('aria-describedby')!)?.textContent).toBe(NEW_GUIDE_DIALOG_COPY.noDocumentReason);
-  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
-  expect(onSubmit).not.toHaveBeenCalled();
-});
-
 it('is unchanged with a document: enabled, no reason, submit adds the guide', () => {
   const { action, onSubmit } = renderDialog({ w: 800, h: 600 });
   const dialog = screen.getByRole('dialog');

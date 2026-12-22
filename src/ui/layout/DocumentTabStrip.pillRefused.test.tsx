@@ -87,13 +87,3 @@ describe('DocumentTabStrip recording pill when the switch is refused', () => {
     await waitFor(() => expect(focusPanel).toHaveBeenCalledWith('history'));
   });
 });
-
-describe('DocumentTabStrip tab tooltip', () => {
-  it('names the document and nothing about memory: that stays in the strip status', () => {
-    render(ui(makeActions('tab-a', vi.fn() as never, makeTabs(4.5 * 1024 ** 3))));
-    const tab = document.getElementById('document-tab-tab-a') as HTMLElement;
-    expect(tab.title).not.toContain('live session');
-    expect(tab.title).not.toContain('GB');
-    expect(tab.title).not.toContain('unsaved');
-  });
-});

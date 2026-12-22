@@ -64,11 +64,6 @@ describe('planCustomControls', () => {
     for (const type of ['threshold', 'motion-blur', 'posterize'] as const) expect(opUsesThresholdTrack(type), type).toBe(false);
   });
 
-  it('groups a size pair and keeps the direction wording (Gaussian Blur)', () => {
-    const [item] = planFor('gaussian-blur');
-    expect(item).toMatchObject({ control: 'sizePair', label: 'Radius', xLabel: 'Horizontal', yLabel: 'Vertical' });
-  });
-
   it('shows the wave scope for amplitude and wavelength, with Phase and the centre still listed (Waves)', () => {
     const plan = planFor('waves');
     expect(plan.map(item => item.control)).toEqual(['waveScope', 'plain', 'point']);

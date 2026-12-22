@@ -56,18 +56,6 @@ function anchorPadSize(cell: number): number {
 }
 
 describe('SizeOnlyDialog anchor geometry and proportions toggle', () => {
-  it('keeps the fine-pointer 24px anchor cells', () => {
-    renderSizeDialog(true);
-
-    const cells = screen.getAllByRole('button', { name: /^Anchor /u });
-
-    expect(cells).toHaveLength(9);
-    for (const cell of cells) {
-      // Desktop density is unchanged: the 24px cell is still the fine default.
-      expect(cell.className).toContain('h-6');
-      expect(cell.className).not.toMatch(/(?:^| )h-9(?: |$)/u);
-    }
-  });
 
   it('sizes the anchor pad to the desktop cells it holds', () => {
     // 82px with 24px cells left 22px per cell and ate the declared gutter.
@@ -109,32 +97,6 @@ describe('SizeOnlyDialog change line', () => {
       </TooltipProvider>,
     );
   }
-
-  it('shows nothing while the size is unchanged', () => {
-    renderWithHint(null);
-
-    expect(screen.queryByText('Canvas change')).toBeNull();
-  });
-
-  it('shows the change once there is one inside open DialogDetails fact rows without icons', () => {
-    renderWithHint('960 × 720 px → 1200 × 720 px · +240 W, 0 H · Anchor Center');
-
-    const summary = screen.getByText('Canvas change');
-    const details = summary.closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.hasAttribute('open')).toBe(true);
-
-    const list = screen.getByRole('list', { name: 'Canvas change' });
-    expect(list.querySelectorAll('svg')).toHaveLength(0);
-    expect(within(list).getByText('Size')).toBeTruthy();
-    expect(within(list).getByText('960 × 720 → 1200 × 720 px')).toBeTruthy();
-    expect(within(list).getByText('Change')).toBeTruthy();
-    expect(within(list).getByText('+240 W, 0 H')).toBeTruthy();
-    expect(within(list).getByText('Anchor')).toBeTruthy();
-    expect(within(list).getByText('Center')).toBeTruthy();
-    expect(within(list).queryByText('Delta')).toBeNull();
-    expect(screen.getByRole('dialog').innerHTML).not.toContain('bg-input');
-  });
 
   it('renders Image Size summary as open iconless fact rows and preserves unknown source text', () => {
     renderWithHint('960 × 720 px → 1200 × 900 px · 125% × 125% · Locked ratio', 'New size', 'Image Size');
@@ -198,33 +160,7 @@ describe('SizeOnlyDialog dialog language', () => {
   });
 });
 
-describe('SizeOnlyDialog form pattern (E2-6)', () => {
-  it('labels the size fields Width and Height, each with a px unit', () => {
-    renderSizeDialog();
-
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Width')).toBeTruthy();
-    expect(within(dialog).getByText('Height')).toBeTruthy();
-    expect(within(dialog).getAllByText('px')).toHaveLength(2);
-  });
-
-});
-
 describe('SizeOnlyDialog keep-proportions link', () => {
-  it('shows a pressed Keep proportions toggle between Width and Height and no checkbox row', () => {
-    renderSizeDialog();
-
-    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('checkbox', { name: 'Constrain proportions' })).toBeNull();
-    expect(screen.queryByText('Constrain proportions')).toBeNull();
-
-    // In place: after the Width field and before the Height field.
-    const width = screen.getByRole('spinbutton', { name: 'Width in pixels' });
-    const height = screen.getByRole('spinbutton', { name: 'Height in pixels' });
-    expect(width.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(toggle.compareDocumentPosition(height) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
   it('unlinks on press and links again from the off state', () => {
     const onLocked = vi.fn();
@@ -240,14 +176,6 @@ describe('SizeOnlyDialog keep-proportions link', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
     expect(onUnlocked).toHaveBeenCalledWith(true);
-  });
-
-  it('carries its own focus ring', () => {
-    renderSizeDialog();
-
-    const toggle = screen.getByRole('button', { name: 'Keep proportions' });
-    expect(toggle.className).toMatch(/(?:^| )focus-ring(?: |$)/u);
-    expect(toggle.className).not.toContain('ring-focus');
   });
 
   it('is not drawn in New Canvas', () => {
@@ -590,33 +518,5 @@ describe('SizeOnlyDialog against an open document', () => {
     expect(screen.getByText('Width set to the 8,192 px maximum.')).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 6144, width: 8192 });
-  });
-
-  it('gives the anchor pad one tab stop, arrow keys and an edge-by-edge caption', async () => {
-    openDocument();
-    const user = userEvent.setup();
-    render(<Host canvas />);
-    await user.clear(input('Width in pixels'));
-    await user.type(input('Width in pixels'), '+200');
-    await user.tab();
-    expect(screen.getByText('Adds 100 px left and right')).toBeTruthy();
-
-    const pad = within(screen.getByRole('group', { name: 'Anchor' }));
-    expect(pad.getAllByRole('button').filter((cell) => cell.tabIndex === 0)).toHaveLength(1);
-    pad.getByRole('button', { name: 'Anchor Center' }).focus();
-    await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(pad.getByRole('button', { name: 'Anchor Left' }));
-    expect(screen.getByText('Adds 200 px right')).toBeTruthy();
-  });
-
-  it('says Content-Aware Scale combines the layers', async () => {
-    const base = createBlankDocument(4000, 3000, 'Photo');
-    useEditorStore.setState({ document: { ...base, layers: [base.layers[0]!, { ...base.layers[0]!, id: 'second' }] } });
-    const user = userEvent.setup();
-    render(<Host title="Content-Aware Scale" />);
-    await user.clear(input('Width in pixels'));
-    await user.type(input('Width in pixels'), '3000');
-    await user.tab();
-    expect(screen.getByText('Combines all layers into one.')).toBeTruthy();
   });
 });

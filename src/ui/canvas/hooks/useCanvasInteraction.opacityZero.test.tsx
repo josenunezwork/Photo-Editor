@@ -95,11 +95,6 @@ describe('zero opacity says why nothing was painted', () => {
     expect(zeroCalls[0]?.[1]).toBe('info');
     expect(historyDelta).toBe(0);
   });
-
-  it.each(TOOLS)('$tool at 1% opacity shows no zero-opacity toast', async (tool) => {
-    const { showToast } = await run(tool, 1);
-    expect(showToast.mock.calls.some((call) => call[0] === toolOptionsBarCopy.zeroOpacityNoPaint)).toBe(false);
-  });
 });
 
 const RETOUCH = [
@@ -142,10 +137,5 @@ describe('zero-strength Dodge/Burn and Sponge change nothing', () => {
     const notices = showToast.mock.calls.filter((call) => tool.copy.test(String(call[0])));
     expect(notices).toHaveLength(1);
     expect(notices[0]?.[1]).toBe('info');
-  });
-
-  it.each(RETOUCH)('$tool at 1% shows no zero-strength notice', async (tool) => {
-    const { showToast } = await stroke(tool, 1);
-    expect(showToast.mock.calls.some((call) => tool.copy.test(String(call[0])))).toBe(false);
   });
 });

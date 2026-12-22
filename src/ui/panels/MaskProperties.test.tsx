@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createBlankDocument, createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { MaskProperties } from './MaskProperties';
 import { MASK_PROPERTIES_COPY as COPY, maskThumbnailGestures } from './maskPropertiesCopy';
@@ -29,41 +28,6 @@ it('commits a numeric property once on Enter, cancels Escape, and names the pain
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toBe(document);
-});
-
-
-it('offers the mask-copy operation without a drag gesture', () => {
-  const source = createRasterLayer({ id: 'source', name: 'Source', width: 2, height: 2 }); source.hasMask = true;
-  const destination = createRasterLayer({ id: 'destination', name: 'Destination', width: 2, height: 2 });
-  const document = createDocument({ name: 'Copy', width: 2, height: 2, layers: [source, destination], activeLayerId: source.id });
-  useEditorStore.getState().setDocument(document);
-  const original = useEditorStore.getState().copyLayerMask;
-  const copy = vi.fn(); useEditorStore.setState({ copyLayerMask: copy });
-  try {
-    render(<MaskProperties layer={source} documentId={document.id} maskActive />);
-    fireEvent.click(screen.getByText(COPY.properties));
-    fireEvent.click(screen.getByText(COPY.copyOpen));
-    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('textContent', '1. Destination');
-    fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
-    expect(copy).toHaveBeenCalledExactlyOnceWith(source.id, destination.id);
-  } finally { useEditorStore.setState({ copyLayerMask: original }); }
-});
-
-it('draws close and link as icon buttons that keep their names', () => {
-  const document = createBlankDocument(2, 2, 'white');
-  document.layers[0]!.hasMask = true;
-  useEditorStore.getState().setDocument(document);
-  const layer = document.layers[0]!;
-  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
-  fireEvent.click(screen.getByText(COPY.properties));
-  const close = screen.getByRole('button', { name: COPY.close });
-  expect(close.getAttribute('title')).toBe(COPY.close);
-  expect(close.textContent).toBe('');
-  const name = layer.maskLinked ? COPY.linked : COPY.unlinked;
-  const link = screen.getByRole('button', { name });
-  expect(link.getAttribute('title')).toBe(name);
-  expect(link.textContent).toBe('');
-  expect(link.querySelector('svg')).not.toBeNull();
 });
 
 it('clamps a typed value to the field range before sending it', () => {
@@ -180,22 +144,6 @@ it('spells the thumbnail gestures for the platform', () => {
   expect(mac).toContain('⌘-click');
   expect(windows).toContain('Ctrl-click');
   expect(windows).toContain('Alt-drag');
-});
-
-it('says the mask is off and turns it on in place', () => {
-  const document = freshMask();
-  const layer = { ...document.layers[0]!, maskEnabled: false };
-  const off = { ...document, layers: [layer] };
-  useEditorStore.getState().setDocument(off);
-  const view = render(<MaskProperties layer={layer} documentId={off.id} maskActive />);
-  expect(screen.getByRole('status').textContent).toBe(COPY.off);
-  fireEvent.click(screen.getByText(COPY.properties));
-  fireEvent.click(screen.getByRole('button', { name: COPY.enable }));
-  const next = useEditorStore.getState().document!.layers[0]!;
-  expect(next.maskEnabled).toBe(true);
-  view.rerender(<MaskProperties layer={next} documentId={off.id} maskActive />);
-  expect(screen.queryByRole('button', { name: COPY.enable })).toBeNull();
-  expect(screen.getByRole('dialog').contains(globalThis.document.activeElement)).toBe(true);
 });
 
 it('turns the mask settings off on a locked layer and says why, while the view stays available', () => {

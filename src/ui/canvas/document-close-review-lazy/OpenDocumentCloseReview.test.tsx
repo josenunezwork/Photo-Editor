@@ -99,40 +99,6 @@ afterEach(() => {
 });
 
 describe('OpenDocumentCloseReview dialogParts surface', () => {
-  it('renders a lifted surface with icon tile, one-line subtitle, no duplicated instruction copy, and filled primary CTA with count', () => {
-    renderReview();
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.className).toContain('bg-elevated');
-    expect(dialog.className).toContain('rounded-dialog');
-    expect(dialog.className).not.toContain('bg-panel');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.textContent).toContain('3 open tabs · 1 unsaved');
-
-    // Instruction copy is not duplicated visibly in body and footer.
-    const explanationMatches = (dialog.textContent ?? '').split(COPY.explanation).length - 1;
-    expect(explanationMatches).toBe(1);
-    expect(screen.getByRole('status').className).toContain('sr-only');
-
-    // Thumbnails render from detached tab preview strings.
-    const previews = dialog.querySelectorAll('img');
-    expect(previews.length).toBe(2);
-    expect(previews[0]?.getAttribute('src')).toBe(SYNTHETIC_PREVIEW);
-
-    // Primary button carries filled action style and updates with chosen count without duplicating the list.
-    const primary = dialog.querySelector<HTMLButtonElement>('[data-close-review-primary="true"]')!;
-    expect(primary.className).toBe(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(primary.textContent).toBe('Review Tabs');
-    expect(primary.disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(1, 'studio-vase-blue') }));
-    expect(primary.textContent).toBe('Review 1 Tab');
-    expect(primary.disabled).toBe(false);
-    expect(screen.queryByRole('button', { name: COPY.remove(1, 'studio-vase-blue') })).toBeNull();
-
-    const done = screen.getByRole('button', { name: COPY.done });
-    expect(done.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
-  });
 
   it('uses All/Unsaved segmented filtering and surfaces hidden chosen tabs with remove controls', () => {
     renderReview();

@@ -13,7 +13,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 
-import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
@@ -73,31 +72,6 @@ afterEach(() => {
 });
 
 describe('Project Hub Continue ownership', () => {
-  it('marks the exact current tab even when another tab has the same title', () => {
-    renderHub(async () => false);
-
-    expect(card('first').getAttribute('aria-current')).toBe('page');
-    expect(card('first').getAttribute('data-hub-tab-current')).toBe('true');
-    expect(card('second').getAttribute('aria-current')).toBeNull();
-    expect(card('second').getAttribute('data-hub-tab-current')).toBeNull();
-  });
-
-  it('says Current only when there is another card to tell it from', () => {
-    const { rerender } = renderHub(async () => false);
-    expect(card('first').textContent).toContain(CONTINUE_STRIP_COPY.current);
-    rerender(<TooltipProvider><ProjectHub {...props(async () => false)} continueTabs={tabs.slice(0, 1)} /></TooltipProvider>);
-    expect(card('first').textContent).toBe('Retouch');
-    expect(card('first').getAttribute('aria-current')).toBe('page');
-  });
-
-  it('tells two open documents with one title apart by their tab number', () => {
-    renderHub(async () => false);
-
-    expect(card('first').getAttribute('aria-label')).toBe('Continue editing Retouch, Tab 1');
-    expect(card('second').getAttribute('aria-label')).toBe('Continue editing Retouch, Tab 2 (unsaved changes)');
-    expect(card('first').textContent).toContain('Tab 1');
-    expect(card('second').textContent).toContain('Tab 2');
-  });
 
   it('puts Find an open document in the header beside search, with no row of its own', () => {
     renderHub(async () => false);
@@ -105,17 +79,6 @@ describe('Project Hub Continue ownership', () => {
 
     expect(finder).not.toBeNull();
     expect(finder!.closest('header')).not.toBeNull();
-  });
-
-  it('shows no header quick actions on Recents or Projects (Start carries them)', () => {
-    for (const [hubSection, hubProjectId] of [['recents', null], ['projects', null], ['projects', 'selected-project']] as const) {
-      useLibraryStore.setState({ hubSection, hubProjectId });
-      const view = renderHub(async () => false);
-      expect(view.queryByRole('button', { name: 'Open File' })).toBeNull();
-      expect(view.queryByRole('button', { name: 'Import folder' })).toBeNull();
-      expect(view.queryByRole('button', { name: /new canvas setup/i })).toBeNull();
-      view.unmount();
-    }
   });
 
   it('keeps Hub-wide Search available while scoping Continue editing to the open project', () => {

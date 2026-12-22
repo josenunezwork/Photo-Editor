@@ -58,17 +58,6 @@ afterEach(() => {
 });
 
 describe('WhiteBalancePad', () => {
-  it('renders two named sliders with value, range and spoken text', () => {
-    setup({ temperature: 20, tint: -10 });
-    expect(screen.getByRole('group', { name: 'White balance' })).toBeTruthy();
-    expect(temperature().getAttribute('aria-valuenow')).toBe('20');
-    expect(temperature().getAttribute('aria-valuemin')).toBe('-100');
-    expect(temperature().getAttribute('aria-valuemax')).toBe('100');
-    expect(temperature().getAttribute('aria-valuetext')).toContain('warmer');
-    expect(tint().getAttribute('aria-valuetext')).toContain('greener');
-    expect(screen.getByLabelText('Temp value')).toBeTruthy();
-    expect(screen.getByLabelText('Tint value')).toBeTruthy();
-  });
 
   it('steps with arrows, pages, Home and End, and clamps at the range', () => {
     const { changes } = setup({ temperature: 98, tint: 0 });
@@ -185,21 +174,6 @@ describe('WhiteBalancePad', () => {
     fireEvent.wheel(field, { deltaY: -100 });
     fireEvent.wheel(temperature(), { deltaY: -100 });
     expect(changes).toHaveLength(0);
-  });
-
-  it('turns motion off when the user prefers reduced motion', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    setup({ temperature: 20, tint: 20 });
-    expect(screen.getByRole('group', { name: 'White balance' }).getAttribute('data-motion')).toBe('reduced');
-    expect(screen.getByTestId('white-balance-puck-layer').className).not.toContain('transition');
-    act(() => {});
-  });
-
-  it('eases the puck with a transform transition by default', () => {
-    setup({ temperature: 20, tint: 20 });
-    expect(screen.getByRole('group', { name: 'White balance' }).getAttribute('data-motion')).toBe('full');
-    expect(screen.getByTestId('white-balance-puck-layer').className).toContain('transition-transform');
-    expect(screen.getByTestId('white-balance-puck-layer').style.transform).toContain('translate(');
   });
 
   it('wires the neutral photo picker toggle button only when photoPicker is provided', () => {

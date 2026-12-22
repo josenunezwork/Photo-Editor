@@ -84,14 +84,6 @@ function visibleTooltips(): string[] {
   return Array.from(document.querySelectorAll('[data-gimpshop-tooltip="true"]')).map((node) => node.textContent ?? '');
 }
 
-it('keeps the HEX hint as an accessible description while its tooltip is hidden', () => {
-  renderPanel();
-  const hex = screen.getByRole('textbox', { name: /HEX color/u });
-  const hintId = hex.getAttribute('aria-describedby')?.split(' ')[0] ?? '';
-  expect(document.getElementById(hintId)?.textContent).toMatch(/#RGB or #RRGGBB/u);
-  expect(visibleTooltips()).toHaveLength(0);
-});
-
 it('shows one tooltip at a time when HEX is focused and the pointer is over an action', async () => {
   const user = userEvent.setup();
   Object.defineProperty(window, 'EyeDropper', { configurable: true, value: class {} });

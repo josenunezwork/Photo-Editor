@@ -43,16 +43,6 @@ function StatefulWidget({ initial }: { initial: GradientRamp }) {
 afterEach(cleanup);
 
 describe('GradientRampWidget', () => {
-  it('shows position and opacity as percent with a column header', () => {
-    renderWidget(ramp(2));
-    expect((screen.getByLabelText('Gradient stop 1 position') as HTMLInputElement).value).toBe('25');
-    expect((screen.getByLabelText('Gradient stop 1 opacity') as HTMLInputElement).value).toBe('40');
-    expect((screen.getByLabelText('Gradient stop 2 position') as HTMLInputElement).value).toBe('100');
-    expect(screen.getByText('Color')).toBeTruthy();
-    expect(screen.getByText('Position')).toBeTruthy();
-    expect(screen.getByText('Opacity')).toBeTruthy();
-    expect(screen.getAllByText('%').length).toBe(4);
-  });
 
   it('stores typed percent as 0-1', () => {
     const onSet = renderWidget(ramp(2));

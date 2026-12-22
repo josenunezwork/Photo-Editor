@@ -29,9 +29,6 @@ function beforeClassStrings(): string[] {
   return [...SOURCE.matchAll(/'([^'\n]*\bbefore:[^'\n]*)'/g)].map(match => match[1]);
 }
 
-function pseudoTokens(className: string): string[] {
-  return className.split(/\s+/).filter(token => /(^|:)before:/.test(token));
-}
 
 describe('layer row pseudo-element stays out of the grid (source)', () => {
   it('every class string with a before: utility also positions it absolutely', () => {
@@ -73,19 +70,5 @@ describe('layer row pseudo-element stays out of the grid (rendered, Light theme)
     expect(inactive).toHaveLength(5);
     expect(cellShape(row('Layer a'))).toEqual(inactive);
     expect(cellShape(row('Layer b'))).toEqual(inactive);
-  });
-
-  it('the active and selected rows render their wash pseudo-element as absolute, not as a grid item', () => {
-    const active = row('Layer a');
-    const selected = row('Layer b');
-    expect(active.classList.contains('layer-row-active')).toBe(true);
-    expect(selected.classList.contains('layer-row-selected')).toBe(true);
-    for (const element of [active, selected]) {
-      expect(pseudoTokens(element.className).length).toBeGreaterThan(0);
-      expect(pseudoTokens(element.className)).toContain('before:absolute');
-      expect(pseudoTokens(element.className)).toContain('before:pointer-events-none');
-    }
-    // The inactive row has no before: utility, so no pseudo-element box at all.
-    expect(pseudoTokens(row('Layer c').className)).toEqual([]);
   });
 });

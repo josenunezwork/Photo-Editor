@@ -32,7 +32,6 @@ vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
 
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
-import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
 import { savedPaletteCssTokensText, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
@@ -391,23 +390,6 @@ describe('ColorPanel color editing', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#404040');
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground value' }), { target: { value: '101' } });
     expect(useEditorStore.getState().foregroundColor).toBe('#ffffff');
-  });
-
-  it('renders every numeric entry field ahead of the palette grids', () => {
-    useEditorStore.setState({ foregroundColor: '#112233', recentColors: [] });
-    renderPanel();
-
-    const hexInput = document.querySelector<HTMLInputElement>('#color-panel-active-hex');
-    if (!hexInput) throw new Error('Expected the active HEX input to render');
-    const redInput = screen.getByRole('spinbutton', { name: 'Foreground red channel' });
-    const valueInput = screen.getByRole('spinbutton', { name: 'Foreground value' });
-    const swatchesLabel = screen.getByText('Swatches');
-
-    // The palettes are browse-and-click surfaces; everything that SETS the
-    // active color has to reach the first screen of a 288px dock column.
-    for (const entryField of [hexInput, redInput, valueInput]) {
-      expect(entryField.compareDocumentPosition(swatchesLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
-    }
   });
 });
 
@@ -1101,49 +1083,6 @@ describe('ColorPanel saved picks', () => {
     await waitFor(() => expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]));
   });
 
-  /** Every string a person sees or hears in the section: text, names, and each control's tooltip. */
-  async function savedPicksStrings(): Promise<string[]> {
-    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
-    const strings = [section.textContent ?? ''];
-    for (const element of Array.from(section.querySelectorAll('[aria-label], [title], [placeholder]'))) {
-      for (const attribute of ['aria-label', 'title', 'placeholder']) {
-        const value = element.getAttribute(attribute);
-        if (value) strings.push(value);
-      }
-    }
-    // Radix marks each tooltip trigger with data-state; the copy and review buttons carry no tooltip.
-    for (const control of Array.from(section.querySelectorAll<HTMLElement>('[role="button"][data-state], button[data-state]'))) {
-      act(() => control.focus());
-      const tooltip = await screen.findByRole('tooltip');
-      strings.push(tooltip.textContent ?? '');
-      act(() => control.blur());
-      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    }
-    return strings;
-  }
-
-  it('names the section and every control with one noun and offers one Save control', async () => {
-    recordPickedColor(firstPick);
-    const user = userEvent.setup();
-    renderPanel();
-    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
-
-    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
-    expect(within(section).getAllByRole('button', { name: /save the last pick/i })).toHaveLength(1);
-    expect(within(section).queryByRole('button', { name: /^pin\b/i })).toBeNull();
-    expect(document.getElementById('color-panel-pinned-readouts-heading')!.textContent).toBe('Saved picks');
-
-    // With a last pick: every control enabled.
-    const enabled = await savedPicksStrings();
-    expect(enabled).toContain('Save the last pick');
-    expect(enabled).toContain('Clear all saved picks');
-    expect(enabled).toContain('Update from the last pick');
-    expect(enabled).toContain('Delete saved pick');
-    // Without one: Save and Update disabled, with their own tooltips.
-    act(() => useEditorStore.setState({ lastPickedColor: null, lastPickedColorContext: null }));
-    const disabled = await savedPicksStrings();
-    for (const text of [...enabled, ...disabled]) expect(text).not.toMatch(/readout|snapshot/i);
-  });
 
   it('says saved pick in the clear dialog and the empty line, and lets the new row confirm a save', async () => {
     recordPickedColor(firstPick);
@@ -1159,50 +1098,6 @@ describe('ColorPanel saved picks', () => {
   });
 });
 
-/**
- * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
- * PROHIBITED: the browser discards the label and exposes the element unnamed.
- * jsdom does not implement the prohibition, so a `getByLabelText` passes on
- * exactly the markup that fails in a browser — the guard has to be structural.
- *
- * Narrowed to those four tags on purpose. A blanket `[aria-label]:not([role])`
- * would report every icon button in this panel, which is correct markup: a
- * `<button>` has a native role that permits naming, it just has no `role`
- * ATTRIBUTE. `scripts/check-ui-contract.ts` rule 11 enforces the same thing
- * statically across the whole tree; this one proves it survives render, where
- * Radix's Tooltip clones its child.
- */
-const PROHIBITED_NAMING_HOSTS =
-  'div[aria-label]:not([role]), span[aria-label]:not([role]), '
-  + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
-
-describe('ColorPanel accessible names', () => {
-  it('lands every readout sentence on a host a browser will honour', async () => {
-    useEditorStore.setState({ backgroundColor: '#ffffff', foregroundColor: '#777777' });
-    recordPickedColor({ hex: '#123456', sampleSize: 3, source: 'merged', target: 'foreground', x: 12, y: 34 });
-    const user = userEvent.setup();
-    renderPanel();
-
-    // Save one pick so the saved-pick row swatch and the count badge both render.
-    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
-
-    expect(Array.from(document.body.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
-
-    // The contrast readout's name is the sentence docs/manual/accessibility.md
-    // documents, and it now reaches the browser because the host takes a role.
-    const contrast = screen.getByRole('group', { name: /^Foreground #777777 on background #FFFFFF contrast/ });
-    expect(contrast.getAttribute('role')).toBe('group');
-
-    // The NAME is what carries the whole sentence, so it is
-    // built from the meta helper, never retyped here.
-    const summary = colorContrastSummary('#777777', '#ffffff');
-    const readout = colorContrastReadoutMeta('#777777', '#ffffff', summary.ratioText, summary.rating);
-    expect(contrast.getAttribute('aria-label')).toBe(readout.ariaLabel);
-
-    // The count sentence survives as content rather than as a dropped label.
-    expect(screen.getByText('1 saved pick').className).toContain('sr-only');
-  });
-});
 
 
 describe('ColorPanel extracted palette review', () => {

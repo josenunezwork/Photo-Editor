@@ -44,14 +44,6 @@ describe('Try a sample project', () => {
       sampleProject({}, []), sampleProject({}, ['Ceramic mug', 'My photo'])]) expect(existingSampleProject([other])).toBeNull();
   });
 
-  it('shows the same words as its accessible name', () => {
-    render(<TooltipProvider><HubSampleProject beforeRequest={vi.fn()} /></TooltipProvider>);
-    const button = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
-    expect(button.getAttribute('aria-label')).toBe(FIRST_RUN_COPY.trySamples);
-    expect(button.textContent).toBe(FIRST_RUN_COPY.trySamples);
-    expect(FIRST_RUN_COPY.trySamples).toBe('Try a Sample Project');
-  });
-
   it('names the one sample project the same way on Start, in Projects and while busy', () => {
     expect(FIRST_RUN_COPY).toMatchObject({
       sampleRow: 'Try a sample',

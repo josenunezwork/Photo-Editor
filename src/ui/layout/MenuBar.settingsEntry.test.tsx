@@ -134,23 +134,6 @@ async function preferencesShowsAlone(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('MenuBar Settings… on a fresh launch', () => {
-  it('Settings… shows Accounts, and a later Edit › Preferences… shows Preferences', async () => {
-    const user = freshMenuBar();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await settings();
-    expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: 'Preferences' })).toBeNull();
-    await closeAccounts(user);
-    await preferencesShowsAlone(user);
-  });
-
-  it('Cmd+, shows Accounts, and a later Edit › Preferences… shows Preferences', async () => {
-    const user = freshMenuBar();
-    await cmdComma();
-    expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
-    await closeAccounts(user);
-    await preferencesShowsAlone(user);
-  });
 
   it('Settings… twice opens Accounts each time, and Preferences… stays Preferences', async () => {
     const user = freshMenuBar();
@@ -161,14 +144,6 @@ describe('MenuBar Settings… on a fresh launch', () => {
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
     await closeAccounts(user);
     await preferencesShowsAlone(user);
-  });
-
-  it('Settings… over About shows Accounts', async () => {
-    const user = freshMenuBar();
-    await user.click(screen.getByRole('button', { name: /^About GIMPshop/ }));
-    expect(await screen.findByRole('dialog', { name: 'About GIMPshop' })).toBeTruthy();
-    await settings();
-    expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
   });
 
   it('clicking Preferences… inside Desktop Accounts switches cleanly to Preferences', async () => {

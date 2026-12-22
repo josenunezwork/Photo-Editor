@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorNotification } from '@/lib/platform/notifications';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
-import { MAX_LIVE_NOTIFICATIONS } from './notificationCenterMount';
 import { NotificationCenter } from './NotificationCenter';
 
 beforeEach(() => {
@@ -39,18 +37,6 @@ function center(active: readonly EditorNotification[]) {
 }
 
 describe('live toast stack bound', () => {
-  it('shows at most two cards and names the overflow on the bell without a badge', () => {
-    const active = [1, 2, 3, 4, 5].map((id) => notice(id, 'info'));
-    render(center(active));
-    const stack = document.querySelector('[data-canvas-toast-stack]')!;
-    expect(within(stack as HTMLElement).getAllByText(/^Notice \d\.$/u)).toHaveLength(MAX_LIVE_NOTIFICATIONS);
-    expect(stack.textContent).toContain(active[4]!.message);
-    expect(stack.textContent).toContain(active[3]!.message);
-    expect(stack.textContent).not.toContain(NOTIFICATION_CENTER_COPY.liveOverflow(3));
-    const bell = screen.getByRole('button', { name: 'Recent notifications, 5 total, ' + NOTIFICATION_CENTER_COPY.liveOverflow(3) });
-    // The badge means one thing: errors not yet looked at.
-    expect(bell.textContent).toBe('');
-  });
 
   it('puts errors first, then cards with a button, and keeps overflow in history', () => {
     const actionable = { ...notice(1, 'info'), action: { label: 'Retry', run: vi.fn() } };

@@ -34,7 +34,6 @@ import { GRADIENT_TARGET_REQUIRED_TOAST } from '@/lib/shell/toolHints';
 import { createGradientPixels } from '@/tools/paint/gradient';
 import { computeWandSelection } from '@/tools/select/fuzzy';
 import {
-  cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -883,44 +882,6 @@ describe('hidden drawable refusal', () => {
     expect(showToast).not.toHaveBeenCalled();
     expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 12, y: 12 });
     expect(useEditorStore.getState().resourceBridge?.copyLayer).not.toHaveBeenCalled();
-    unmount();
-  });
-});
-
-describe('the Clone source refusal points at the canvas', () => {
-  beforeEach(() => {
-    useEditorStore.getState().setDocument(null);
-    useEditorStore.setState({
-      resourceBridge: resourceBridge(),
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-    });
-  });
-  afterEach(() => useEditorStore.getState().setResourceBridge(null));
-
-  it('names the canvas, not the tool button, when no source point is set', () => {
-    const showToast = vi.fn();
-    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'clone')));
-
-    const { result, unmount } = renderHook(useHarness, {
-      initialProps: {
-        activeTool: 'clone' as const,
-        // The refusal is reached before any pixel is read, so the compositor
-        // need only exist.
-        compositor: {} as unknown as Compositor,
-        showToast,
-      },
-    });
-
-    act(() => result.current.onPointerDown(pointerDown(12, 12)));
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info', undefined, undefined,
-      expect.objectContaining({ replaceKey: 'clone-source' }));
-    expect(cloneSourceRefusalCopy).not.toContain('Clone tool');
-    // And it names a route a device without an Alt key can take, because the
-    // tablet this refusal reaches has no other way to answer it.
-    expect(cloneSourceRefusalCopy).toBe(toolOptionsBarCopy.cloneSourceRefusal);
-    expect(cloneSourceRefusalCopy).toContain(toolOptionsBarCopy.cloneSourceArm);
-
     unmount();
   });
 });

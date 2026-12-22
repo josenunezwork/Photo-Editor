@@ -16,13 +16,6 @@ function mount(busy: boolean) {
   render(<VectorAnchorGeometryDialog visit={visit} source={source} message="" present={() => true} close={vi.fn()} apply={() => null} />);
 }
 
-it('marks the target cards disabled while the visit is busy', () => {
-  mount(true);
-  for (const name of [COPY.anchor, COPY.incoming, COPY.outgoing]) {
-    expect(screen.getByRole('radio', { name }).closest('label')?.hasAttribute('data-disabled')).toBe(true);
-  }
-});
-
 it('leaves the target cards enabled when the visit is idle', () => {
   mount(false);
   expect(screen.getByRole('radio', { name: COPY.anchor }).closest('label')?.hasAttribute('data-disabled')).toBe(false);

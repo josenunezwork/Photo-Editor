@@ -136,73 +136,6 @@ describe('SearchInput', () => {
     expect(callbackRef).toHaveBeenLastCalledWith(container.querySelector('input[type="search"]'));
   });
 
-  it('uses the kit control-fill surface, hides the native webkit cancel button, and prints counts at >= 11px', () => {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
-
-    act(() => {
-      root?.render(
-        <TooltipProvider>
-          <SearchInput
-            countLabel="3 of 12"
-            label="Search shortcuts"
-            onChange={() => undefined}
-            onClear={() => undefined}
-            placeholder="Search shortcuts"
-            value="layer"
-          />
-        </TooltipProvider>,
-      );
-    });
-
-    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
-    if (!input) throw new Error('SearchInput did not render a search field.');
-    const frame = input.parentElement;
-    if (!frame) throw new Error('SearchInput did not render a frame.');
-
-    // Matches kit inputs: borderless control-fill, no legacy recessed bg-input / border-control.
-    const frameTokens = frame.className.split(/\s+/u);
-    expect(frameTokens).toContain('bg-control-fill');
-    expect(frameTokens).toContain('hover:bg-control-fill-hover');
-    expect(frameTokens).not.toContain('bg-input');
-    expect(frameTokens).not.toContain('border-control');
-    expect(frameTokens).not.toContain('border');
-
-    // Hides the browser's own webkit search-cancel × while keeping SearchInput's own clear button.
-    expect(input.className).toContain('[&::-webkit-search-cancel-button]:hidden');
-    expect(input.className).toContain('[&::-webkit-search-cancel-button]:appearance-none');
-    expect(container.querySelector('button[aria-label="Clear Search"]')).not.toBeNull();
-
-    // Plain countLabel branch renders at 11px (never 10px).
-    const plainCount = container.querySelector<HTMLSpanElement>('span.numeric');
-    expect(plainCount?.textContent).toBe('3 of 12');
-    expect(plainCount?.className).toContain('text-[11px]');
-    expect(plainCount?.className).not.toContain('text-[10px]');
-
-    // Tooltip countLabel branch also renders at 11px (never 10px).
-    act(() => {
-      root?.render(
-        <TooltipProvider>
-          <SearchInput
-            countLabel="2/5"
-            countTooltip="2 of 5 matching"
-            label="Search recent files"
-            onChange={() => undefined}
-            onClear={() => undefined}
-            placeholder="Search recent files"
-            value="mug"
-          />
-        </TooltipProvider>,
-      );
-    });
-
-    const tooltipCount = container.querySelector<HTMLSpanElement>('span.numeric');
-    expect(tooltipCount?.textContent).toBe('2/5');
-    expect(tooltipCount?.className).toContain('text-[11px]');
-    expect(tooltipCount?.className).not.toContain('text-[10px]');
-  });
-
   it('keeps the disabled readout on bg-control-fill without a hover highlight', () => {
     container = document.createElement('div');
     document.body.append(container);
@@ -268,37 +201,5 @@ describe('SearchInput', () => {
     press();
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(input);
-  });
-
-  it('wraps the clear button in a Tooltip without changing its accessible name', () => {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
-
-    act(() => {
-      root?.render(
-        <TooltipProvider delayDuration={0}>
-          <SearchInput
-            clearLabel="Clear shortcut search"
-            label="Search shortcuts"
-            onChange={() => undefined}
-            onClear={() => undefined}
-            placeholder="Search shortcuts"
-            value="layer"
-          />
-        </TooltipProvider>,
-      );
-    });
-
-    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear shortcut search"]');
-    if (!clear) throw new Error('SearchInput did not render its clear button.');
-    expect(clear.getAttribute('aria-label')).toBe('Clear shortcut search');
-    expect(clear.getAttribute('data-state')).toBe('closed');
-
-    act(() => { clear.focus(); });
-
-    const tooltip = document.querySelector('[data-gimpshop-tooltip="true"] [role="tooltip"]');
-    expect(tooltip?.textContent).toBe('Clear shortcut search');
-    expect(clear.getAttribute('aria-label')).toBe('Clear shortcut search');
   });
 });

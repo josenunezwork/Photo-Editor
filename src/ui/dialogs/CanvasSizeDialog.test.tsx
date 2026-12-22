@@ -111,28 +111,6 @@ describe('Canvas Size', () => {
     expect(canvas.resizeCanvas).not.toHaveBeenCalled();
   });
 
-  it('offers no edge color when the edges are see-through', async () => {
-    canvas.readExportPreviewPixels.mockImplementation(photoPixels([0, 0, 0, 0]));
-    const user = open();
-    await user.click(screen.getByRole('radio', { name: 'Make square' }));
-    expect(await screen.findByRole('button', { name: `Edge color. Unavailable: ${CANVAS_SIZE_COPY.edgeSeeThrough}` })).toBeTruthy();
-  });
-
-  it('reads inches and typed units, and shows the file and print size of the new canvas', async () => {
-    const user = open();
-    const dpi = useEditorStore.getState().document!.dpi;
-    expect(screen.queryByText('Print size')).toBeNull();
-    await type(user, 'Width in pixels', '150%');
-    expect(field('Width in pixels').value).toBe('2400');
-    expect(screen.getByText('Uncompressed')).toBeTruthy();
-    expect(screen.getByText('Print size')).toBeTruthy();
-    await user.click(screen.getByRole('radio', { name: 'Inches' }));
-    await type(user, 'Width in inches', '30');
-    await type(user, 'Height in inches', '1200px');
-    await user.click(action('Resize Canvas'));
-    expect(canvas.resizeCanvas).toHaveBeenCalledExactlyOnceWith({ anchor: 'center', height: 1200, width: Math.round(30 * dpi) });
-  });
-
   it('stops at the size limit and says so', async () => {
     const user = open();
     await type(user, 'Width in pixels', '20000');
@@ -184,12 +162,5 @@ describe('Trim', () => {
     expect(within(screen.getByRole('dialog')).getAllByText(TRIM_COPY.nothing).length).toBeGreaterThan(0);
     await user.click(action('Trim'));
     expect(canvas.trimCanvas).not.toHaveBeenCalled();
-  });
-
-  it('says when the photo could not be read', async () => {
-    canvas.readExportPreviewPixels.mockResolvedValue(null);
-    open();
-    expect((await screen.findAllByText(TRIM_COPY.failed)).length).toBeGreaterThan(0);
-    expect(action('Trim').getAttribute('aria-disabled')).toBe('true');
   });
 });

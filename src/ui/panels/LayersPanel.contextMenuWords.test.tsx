@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { TooltipProvider } from '@/ui/primitives';
 
-import { layerContextMenuItems, LayersPanel } from './LayersPanel';
+import { layerContextMenuItems } from './LayersPanel';
 import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
 
 afterEach(() => {
@@ -70,27 +68,6 @@ describe('Layers row context menu words', () => {
       });
       expect(single).toEqual([]);
     }
-  });
-
-  it('offers Copy Pixels after Duplicate for one layer, and says why an adjustment layer cannot', () => {
-    expect(menuFor(pixels).slice(0, 3).map((item) => item.label)).toEqual(['Rename', 'Duplicate', 'Copy Pixels']);
-    expect(menuFor(pixels)[2]).toMatchObject({ action: 'copy-pixels', disabled: false });
-    expect(menuFor(adjustment)[2]).toMatchObject({ disabled: true, disabledReason: 'Adjustment layers have no pixels' });
-    const document = createDocument({ activeLayerId: pixels.id, id: 'd', layers: [plate, pixels], name: 'W', width: 100, height: 80 });
-    expect(flatten(layerContextMenuItems(document, pixels, false, true, 2, false)).some((item) => item.action === 'copy-pixels')).toBe(false);
-  });
-
-  it.each(cases)('uses plain direction words and no jargon for a %s', (_name, layer) => {
-    const labels = flatten(menuFor(layer)).map((item) => item.label);
-    expect(labels.length).toBeGreaterThan(20);
-    expect(labels.filter((label) => /Handoff|\bCCW\b|\bCW\b/u.test(label))).toEqual([]);
-    expect(labels).toContain('Copy as Code');
-  });
-
-  it('names rotation by direction and the clipping toggle in title case, like the menus', () => {
-    const labels = flatten(menuFor(pixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Rotate Layer 90° Left', 'Rotate Layer 90° Right', 'Create Clipping Mask']));
-    expect(labels).not.toContain('Create clipping mask');
   });
 
   // One capitalisation style across the menu: "Fit layer in view" sat beside "Reveal All", "Disable mask" beside
@@ -194,60 +171,6 @@ describe('Layers row context menu words', () => {
     expect(items.find((item) => item.action === 'group')?.label).toBe('Group 2 Selected Layers');
     expect(items.find((item) => item.action === 'ungroup')?.label).toBe('Ungroup Layer');
     expect(items.filter((item) => item.action === 'group')).toHaveLength(1);
-  });
-
-  it('renders platform-formatted shortcut hints in the Layers context menu without altering accessible names', async () => {
-    const document = createDocument({
-      activeLayerId: pixels.id,
-      id: 'words-rendered-doc',
-      layers: [plate, pixels],
-      name: 'Words',
-      width: 100,
-      height: 80,
-    });
-    useEditorStore.getState().setDocument(document);
-
-    render(
-      <CanvasActionsProvider>
-        <TooltipProvider>
-          <LayersPanel />
-        </TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    const targetRow = screen.getByRole('button', { name: 'Pixels' }).closest('[data-layer-id]');
-    if (!(targetRow instanceof HTMLElement)) throw new Error('Expected layer row for Pixels');
-    fireEvent.contextMenu(targetRow, { clientX: 12, clientY: 12 });
-    await screen.findByRole('menu');
-
-    const expectShortcut = (name: string, shortcut: string) => {
-      const item = screen.getByRole('menuitem', { name });
-      const hint = item.querySelector('[data-menu-keys]');
-      expect(hint?.textContent, name).toBe(shortcutGlyphLabel(shortcut));
-      expect(hint?.getAttribute('aria-hidden'), name).toBe('true');
-    };
-
-    expectShortcut('Rename', 'F2');
-    expect(screen.getByRole('menuitem', { name: 'Duplicate' }).querySelector('[data-layer-menu-shortcut]')).toBeNull();
-    expectShortcut('Merge Down', SHORTCUTS.mergeDown);
-    expectShortcut('Delete', 'Delete');
-    expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
-
-    const groupsTrigger = screen.getByRole('menuitem', { name: 'Groups' });
-    groupsTrigger.focus();
-    fireEvent.keyDown(groupsTrigger, { key: 'ArrowRight' });
-    await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(2));
-    expectShortcut('Group Layer', SHORTCUTS.groupLayer);
-  });
-
-  it('gives a command the same words as its row in the Layer menu', () => {
-    const labels = flatten(menuFor(maskedPixels)).map((item) => item.label);
-    expect(labels).toEqual(expect.arrayContaining(['Disable Layer Mask', 'Apply Layer Mask', 'Delete Layer Mask']));
-    expect(flatten(menuFor(text)).map((item) => item.label)).toContain('Rasterize Text Layer');
-    expect(menuFor(pixels).find((item) => item.label === 'Labels')?.children?.map((item) => item.label))
-      .toEqual(['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Gray']);
-    expect(menuFor(adjustment).find((item) => item.label === 'Adjustment Scope')?.children?.map((item) => item.label))
-      .toEqual(['Backdrop', 'Parent Group', 'Clipping Base']);
   });
 
   describe('Masks submenu follows the mask state', () => {

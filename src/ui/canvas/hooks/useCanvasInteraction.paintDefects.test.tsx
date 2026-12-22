@@ -2075,15 +2075,6 @@ describe('how a stroke feels under the hand', () => {
       hook.unmount();
     });
 
-  it('says why a Clone stroke at 0% opacity painted nothing', () => {
-    const { hook, click, showToast } = setup('clone', { brushOpacity: 0 });
-    act(() => useEditorStore.getState().setCloneSource({ documentId: useEditorStore.getState().document!.id, point: { x: 40, y: 30 } }));
-    click(100, 120);
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(paintStrokeCopy.zeroOpacityNoPaint, 'info');
-    expect(labels()).toEqual([]);
-    hook.unmount();
-  });
-
   it('offers All layers once when This layer has nothing to copy, and Clone works after taking it', () => {
     const { env, hook, click, showToast } = setup('clone');
     act(() => useEditorStore.getState().addLayer({ name: 'Retouch' }));

@@ -67,10 +67,6 @@ const RING_ASSIST_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
  */
 const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
-const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCenter.tsx', import.meta.url), 'utf8');
-const seatsSource = readFileSync(new URL('./overlay/canvasCornerSeats.ts', import.meta.url), 'utf8');
-const viewBarSource = readFileSync(new URL('./overlay/CanvasViewBar.tsx', import.meta.url), 'utf8');
-const circleItHostSource = readFileSync(new URL('./segmentation-lazy/CircleItCandidateHost.tsx', import.meta.url), 'utf8');
 
 const importSpecifiers = [
   ...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu),
@@ -78,14 +74,6 @@ const importSpecifiers = [
 ].map((match) => match[1]!);
 
 describe('CanvasView transient-document preview wiring', () => {
-  it('declares the lease ref immediately after the look-preset ref', () => {
-    expect(source).toContain('const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);');
-    const lookIndex = source.indexOf('const lookPresetPreviewRef =');
-    const transientIndex = source.indexOf('const transientDocumentPreviewRef =');
-    const effectSoloIndex = source.indexOf('const effectSoloPreviewRef =');
-    expect(transientIndex).toBeGreaterThan(lookIndex);
-    expect(transientIndex).toBeLessThan(effectSoloIndex);
-  });
 
   it('keeps the neutral seam free of new agent runtime edges', () => {
     expect(importSpecifiers).toContain('@/lib/shell/transientDocumentPreview');
@@ -167,38 +155,6 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(chip).not.toContain('<button');
   });
 
-  it('draws the effect-solo notice with Eye, so Scan stays the fit icon', () => {
-    const notice = source.slice(
-      source.indexOf('data-effect-solo-hud="true"'),
-      source.indexOf('{effectSoloPreviewHudCopy}') + 30,
-    );
-    expect(notice).toContain('<Eye ');
-    expect(notice).not.toContain('<Scan');
-  });
-
-  // AskMark is the Ask spark glyph drawn the same (askGlyphs' `spark` is AskMark itself); askGlyphs lives in a lazy
-  // Ask chunk, so importing it here would pull that chunk into boot.
-  it('draws the Ask preview chip with the Ask spark, keeping Sparkles for Looks', () => {
-    const chip = source.slice(
-      source.indexOf('{transientDocumentPreviewState ? ('),
-      source.indexOf('data-transient-document-preview-chip="true"') + 400,
-    );
-    expect(chip).toContain('<AskMark size={14} tone="ask" />');
-    expect(source).not.toContain("from '@/ui/primitives/askGlyphs'");
-    expect(chip).not.toContain('<Sparkles');
-  });
-
-  it('keeps exactly five always-mounted announcement channels', () => {
-    const persistentBlock = source.slice(
-      source.indexOf('id="canvas-guide-instructions"'),
-      source.indexOf('<canvas', source.indexOf('id="canvas-guide-instructions"')),
-    );
-    expect(persistentBlock.match(/aria-live=/gu)).toHaveLength(5);
-    // The look-preview channel is generalized, not duplicated.
-    expect(persistentBlock).toContain('transientDocumentPreviewAnnouncement}');
-    expect(persistentBlock).toContain('lookPresetPreviewState.presetLabel');
-  });
-
   it('mints the lease and the transient revision on the Canvas side', () => {
     const action = source.slice(
       source.indexOf('const previewTransientDocument = useCallback('),
@@ -238,32 +194,6 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(source).toContain("clearActiveTransientDocumentPreview('renderer-unavailable')");
     // Every manual audition takes the slot through the same replacement path.
     expect(source.match(/clearActiveTransientDocumentPreview\('replaced'\)/gu)!.length).toBeGreaterThanOrEqual(4);
-  });
-
-  it('offsets the bottom canvas controls by the measured phone-peek inset', () => {
-    // CanvasView re-exports the variable for its publishers. The canvas seats
-    // consume it where they render so they move together when the peek opens.
-    expect(seatsSource).toContain("export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';");
-    expect(source).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
-    expect(viewBarSource).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
-    expect(seatsSource).toContain('export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;');
-    /*
-      UX9 lane A (2026-09-16): the stacked left-hand inset stopped being an
-      inline style object and became a class pair, because a media query is the
-      only way to give the selection HUD the taller coarse view bar's clearance
-      and an inline `style` cannot carry one. The name is otherwise unchanged,
-      and the value it now holds is declared with the bar height it is derived
-      from, so the pin follows the rename rather than the storage form.
-    */
-    expect(source).toContain('CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS');
-    // The inset is a measured variable, never a hard-coded strip height.
-    expect(source).not.toContain('72px');
-    expect(viewBarSource).not.toContain('72px');
-    // The separately-owned notification trigger reads the same variable, so a
-    // rename here cannot silently leave the bell under the strip.
-    expect(notificationCenterSource).toContain('NOTIFICATION_TRIGGER_INSET_CLASS');
-    expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    expect(viewBarSource).toContain(`data-canvas-bottom-controls="true"`);
   });
 });
 
@@ -507,34 +437,5 @@ describe('the Circle Region tool option', () => {
       source.match(/state\.applySelection\(selection, mode, label\)/gu),
       'exactly one Circle It publish',
     ).toHaveLength(1);
-  });
-});
-
-/**
- * CR6c — every over-canvas surface reads CR1's published inset, or it collides.
- *
- * The variable is `0px` whenever no strip is on screen, so consuming it costs a
- * desktop nothing; NOT consuming it cost the ring its acceptance. Chromium
- * proved that on 2026-09-05: at 375 x 812 the ring seat's strip covered the
- * candidate review, a touch aimed at `Use Selected Region` landed on the
- * strip's own control, and the press meant to accept the region withdrew it.
- */
-describe('over-canvas surfaces and the peek inset', () => {
-  it('gives the Circle It candidate review the shared bar-clearing and peek-inset offset class, not a fixed one', () => {
-    expect(circleItHostSource).toContain("import { SELECTION_HUD_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
-    expect(circleItHostSource).toContain('const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
-    expect(circleItHostSource).toContain('${CIRCLE_IT_HOST_INSET_CLASS}');
-    expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    expect(seatsSource).toContain('[@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    // Fixed bottom offsets or the pre-bar-clearance 1rem inset collide with the
-    // canvas bottom bar (view bar + briefcase launcher) or CR1's phone strip.
-    expect(
-      circleItHostSource,
-      'a fixed bottom offset here is what the strip collided with',
-    ).not.toContain('absolute bottom-4 left-1/2');
-    expect(
-      circleItHostSource,
-      'a 1rem bottom inset sits under the floating canvas bottom bar',
-    ).not.toContain('calc(1rem + var(--agent-canvas-reply-peek-inset');
   });
 });

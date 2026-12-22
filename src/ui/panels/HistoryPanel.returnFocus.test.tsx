@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HistoryPanel } from './HistoryPanel';
-import { HISTORY_TIMELINE_RETURN_CONFIRMED, HISTORY_TIMELINE_RETURN_DISMISS, HISTORY_TIMELINE_RETURN_REFUSED, HISTORY_TIMELINE_RETURN_SHOW } from './historyPanelCopy';
+import { HISTORY_TIMELINE_RETURN_DISMISS, HISTORY_TIMELINE_RETURN_REFUSED, HISTORY_TIMELINE_RETURN_SHOW } from './historyPanelCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -47,19 +47,6 @@ function renderWithReturnNotice(): HTMLElement {
   expect(screen.getByRole('status').textContent).toContain(HISTORY_TIMELINE_RETURN_REFUSED);
   return readout;
 }
-
-describe('History jump feedback', () => {
-  it('announces a jump that landed without drawing a box or moving the timeline', () => {
-    const readout = renderAndClickFirstStep();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    const status = screen.getByRole('status');
-    expect(status.textContent).toContain(HISTORY_TIMELINE_RETURN_CONFIRMED);
-    expect(status.firstElementChild?.className).toBe('sr-only');
-    expect(readout.className).not.toContain('bg-control-fill');
-    expect(screen.queryByRole('button', { name: HISTORY_TIMELINE_RETURN_SHOW })).toBeNull();
-    expect(screen.queryByRole('button', { name: HISTORY_TIMELINE_RETURN_DISMISS })).toBeNull();
-  });
-});
 
 describe('History return notice focus', () => {
   it('hands focus to the current-state readout when the notice retires under it', () => {

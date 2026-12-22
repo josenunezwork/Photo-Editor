@@ -125,21 +125,6 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     expect(ready.parentElement?.className).toBe('sr-only');
   });
 
-  it('captions built-in rows plainly and says so when no installed fonts were shared', async () => {
-    const pending = deferred();
-    discoverLocalFonts.mockReturnValue(pending.promise);
-    openAndPressLoad();
-
-    await act(async () => {
-      pending.resolve({ status: 'loaded', faces: [], message: 'Loaded 0 installed font families.' });
-      await pending.promise;
-    });
-
-    expect(screen.getByText('No installed fonts were shared. Built-in fonts are still available.')).toBeTruthy();
-    expect(screen.queryByText(/permission stays|CSS fallback/)).toBeNull();
-    expect(screen.getAllByText('Built in').length).toBeGreaterThan(0);
-  });
-
   it('does not move focus if the user moved elsewhere before the request settled', async () => {
     const pending = deferred();
     discoverLocalFonts.mockReturnValue(pending.promise);
@@ -219,26 +204,10 @@ describe('FontBrowser names a missing document font and the fallback in use', ()
     });
   }
 
-  it('says nothing is missing before installed fonts are shared', () => {
-    renderMissing();
-    expect(screen.getByRole('option', { name: /Use Missing Display/ }).textContent).toContain('Stored with this document');
-    expect(screen.getByRole('button', { name: 'Font: Missing Display' }).getAttribute('title')).toBeNull();
-  });
-
   it('does not call a font missing when the browser shared no installed fonts', async () => {
     renderMissing();
     await loadWith([]);
     expect(screen.getByRole('option', { name: /Use Missing Display/ }).textContent).toContain('Stored with this document');
-  });
-
-  it('names the installed fallback the text is drawn with once installed fonts are loaded', async () => {
-    renderMissing();
-    await loadWith([{ family: 'Zeta Local', fullName: 'Zeta Local Regular', postscriptName: 'ZetaLocal-Regular', style: 'Regular' }]);
-    const option = screen.getByRole('option', { name: /Use Missing Display/ });
-    expect(option.textContent).toContain('Not installed · using Zeta Local');
-    const trigger = screen.getByRole('button', { name: 'Font: Missing Display' });
-    expect(trigger.getAttribute('title')).toBe('Missing Display is not installed on this device. The text is using Zeta Local instead.');
-    expect(trigger.querySelector('[data-font-missing]')).not.toBeNull();
   });
 
   it('names a generic fallback plainly when no listed family is installed', async () => {

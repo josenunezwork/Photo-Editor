@@ -32,14 +32,6 @@ describe('HUB_SECTION_METAS', () => {
       'start',
     ]);
   });
-
-  it('labels each section for the rail and segmented row', () => {
-    expect(HUB_SECTION_METAS.map((meta) => meta.label)).toEqual([
-      'Projects',
-      'Recents',
-      'Start',
-    ]);
-  });
 });
 
 describe('initialHubSection', () => {

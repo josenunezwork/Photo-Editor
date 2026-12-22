@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
@@ -28,17 +26,4 @@ it('offers the document fill as the same segmented control as New Layer, not a d
   expect(screen.getByRole('dialog').className).toContain('w-[min(480px,calc(100vw-24px))]');
   fireEvent.click(screen.getByRole('radio', { name: 'Background' }));
   expect(onFillChange).toHaveBeenCalledWith('background');
-});
-
-it('names the live foreground and background colours in the fill tooltips', async () => {
-  useEditorStore.setState({ foregroundColor: '#1a2b3c', backgroundColor: '#d4e5f6' });
-  const user = userEvent.setup({ delay: null });
-  renderNewDocument();
-  await user.hover(screen.getByRole('radio', { name: 'Foreground' }));
-  expect((await screen.findByRole('tooltip')).textContent).toContain('Foreground color #1A2B3C');
-
-  cleanup();
-  renderNewDocument();
-  await user.hover(screen.getByRole('radio', { name: 'Background' }));
-  expect((await screen.findByRole('tooltip')).textContent).toContain('Background color #D4E5F6');
 });

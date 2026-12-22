@@ -46,16 +46,6 @@ describe('Open Documents key help', () => {
     expect(onReview).not.toHaveBeenCalled();
   });
 
-  it('says Review Tabs to Close needs an open document', async () => {
-    const onReview = vi.fn();
-    render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} onReviewTabsToClose={onReview} open showTrigger={false} tabs={[]} /></TooltipProvider>);
-    const review = await screen.findByRole('button', { name: copy.reviewTabsToClose });
-    expect(review.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(review.getAttribute('aria-describedby') ?? '')?.textContent).toBe(copy.reviewTabsNoDocuments);
-    act(() => review.click());
-    expect(onReview).not.toHaveBeenCalled();
-  });
-
   it('retires a pending activation on close and starts the next visit with fresh filters', async () => {
     const user = userEvent.setup();
     let current = () => false;

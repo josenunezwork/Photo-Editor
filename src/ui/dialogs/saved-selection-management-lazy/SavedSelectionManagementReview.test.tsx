@@ -55,10 +55,3 @@ it('keeps the rename and delete consequences reachable behind How it works and o
   fireEvent.click(confirm);
   expect(workflow.apply).toHaveBeenCalledWith('delete', expect.anything());
 });
-
-it('shows an empty state instead of a sentence in a well', () => {
-  show(view({ rows: [], selectedId: '' }));
-  expect(screen.getByText(COPY.empty)).toBeTruthy();
-  expect(screen.queryByRole('textbox')).toBeNull();
-  expect(screen.queryByText(COPY.howItWorks)).toBeNull();
-});

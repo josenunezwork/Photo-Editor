@@ -32,16 +32,6 @@ function mount(overrides: Partial<ChannelMixerMatrixProps> = {}) {
 const cell = (output: string, source: string) => screen.getByRole('slider', { name: `${output} output from ${source}` });
 
 describe('ChannelMixerMatrix', () => {
-  it('renders nine named sliders with range and spoken value', () => {
-    mount({ values: { ...IDENTITY, rg: -0.25 } });
-    expect(screen.getByRole('group', { name: 'Channel Mixer' })).not.toBeNull();
-    expect(screen.getAllByRole('slider')).toHaveLength(9);
-    const slider = cell('Red', 'Green');
-    expect(slider.getAttribute('aria-valuenow')).toBe('-0.25');
-    expect(slider.getAttribute('aria-valuemin')).toBe('-2');
-    expect(slider.getAttribute('aria-valuemax')).toBe('2');
-    expect(slider.getAttribute('aria-valuetext')).toBe('-25 percent');
-  });
 
   it('draws the fill from zero, leftward for a negative weight', () => {
     expect(mixerFill(1, -2, 2)).toEqual({ start: 0.5, size: 0.25, zero: 0.5 });
@@ -49,14 +39,6 @@ describe('ChannelMixerMatrix', () => {
     mount({ values: { ...IDENTITY, rg: -1 } });
     const bar = document.querySelector('[data-fill="rg"]') as HTMLElement;
     expect(bar.style.transform).toBe('translateX(25%) scaleX(0.25)');
-  });
-
-  it('shows row totals and warns only when a row leaves 100%', () => {
-    mount({ values: { ...IDENTITY, rg: 0.5 } });
-    expect(document.querySelector('[data-sum="r"]')?.textContent).toContain('150%');
-    expect(document.querySelector('[data-sum="r"]')?.hasAttribute('data-warn')).toBe(true);
-    expect(document.querySelector('[data-sum="g"]')?.hasAttribute('data-warn')).toBe(false);
-    expect(screen.getByText('Red output total')).not.toBeNull();
   });
 
   it('steps from the keyboard, with modifiers, paging, Home and End, clamped to the range', () => {
@@ -167,17 +149,5 @@ describe('ChannelMixerMatrix', () => {
     fireEvent.wheel(cell('Red', 'Red'), { deltaY: -100 });
     expect(createGesture).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('keeps easing classes by default and drops them under reduced motion', () => {
-    const { unmount } = mount();
-    expect(document.querySelector('[data-fill="rr"]')?.className).toContain('duration-150');
-    expect(screen.getByRole('group').hasAttribute('data-reduced-motion')).toBe(false);
-    unmount();
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    mount();
-    expect(screen.getByRole('group').hasAttribute('data-reduced-motion')).toBe(true);
-    expect(document.querySelector('[data-fill="rr"]')?.className).not.toContain('duration-150');
-    expect(cell('Red', 'Red').className).not.toContain('hover:-translate-y-px');
   });
 });

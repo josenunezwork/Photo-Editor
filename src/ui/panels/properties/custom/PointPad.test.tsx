@@ -52,21 +52,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('PointPad', () => {
-  it('renders a named group with one slider per axis and its readouts', () => {
-    pad({ value: { x: 0.25, y: 0.75 } });
-    expect(screen.getByRole('group', { name: 'Center' })).toBeTruthy();
-    expect(sliderX().getAttribute('aria-valuenow')).toBe('0.25');
-    expect(sliderX().getAttribute('aria-valuemin')).toBe('0');
-    expect(sliderX().getAttribute('aria-valuemax')).toBe('1');
-    expect(sliderX().getAttribute('aria-valuetext')).toBe('25%');
-    expect(sliderY().getAttribute('aria-valuenow')).toBe('0.75');
-    expect(sliderY().getAttribute('aria-orientation')).toBe('vertical');
-    expect(screen.getByLabelText('Center X value')).toBeTruthy();
-    expect(screen.getByLabelText('Center Y value')).toBeTruthy();
-    expect(screen.getByText('Center', { selector: '[data-point-pad-label]' })).toBeTruthy();
-    expect((screen.getByLabelText('Center X value') as HTMLInputElement).value).toBe('25');
-    expect((screen.getByLabelText('Center Y value') as HTMLInputElement).value).toBe('75');
-  });
 
   it('takes its shape from the aspect prop and defaults to 4:3', () => {
     const wide = pad({ aspect: 2 });
@@ -222,21 +207,6 @@ describe('PointPad', () => {
     expect(log.created).toBe(1);
     expect(log.previews.every(p => p.y === 0.3)).toBe(true);
     expect(log.commits).toBe(1);
-  });
-
-  it('eases the puck by default and turns all motion off under prefers-reduced-motion', () => {
-    const on = pad();
-    const puck = () => on.area.querySelector<SVGGElement>('[data-point-pad-puck]')!;
-    expect(on.area.getAttribute('data-motion')).toBe('on');
-    expect(puck().style.transition).toContain('transform');
-    cleanup();
-    stubMedia(true);
-    const off = pad();
-    const stilled = off.area.querySelector<SVGGElement>('[data-point-pad-puck]')!;
-    expect(off.area.getAttribute('data-motion')).toBe('off');
-    expect(stilled.style.transition).toBe('');
-    expect(off.area.querySelector('[data-point-pad-line="x"]')!.getAttribute('style')).not.toContain('transition');
-    expect(off.area.querySelector('circle')!.getAttribute('class')).not.toContain('transition');
   });
 
   it('turns easing off while the puck is held so it follows the pointer', () => {

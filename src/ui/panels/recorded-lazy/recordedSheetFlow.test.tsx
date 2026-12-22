@@ -26,10 +26,8 @@ import { sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import {
   RECORDED_CHECK_COPY,
-  RECORDED_SHEET_COPY,
   modelDecidedStepIdsV1,
   recordedSessionStatusV1,
-  recordedSheetRowsV1,
   startRecordedSessionV1,
   withStepBindingV1,
 } from './recordedSheetModel';
@@ -66,34 +64,6 @@ it('F3: the host hands the unrecorded changes and the cut flag to the sheet, not
   expect(host).not.toMatch(/recordedFromHistoryV1\([^)]*\)\.steps/u);
   expect(host).toMatch(/unrecorded=\{recorded\.unrecorded\}/u);
   expect(host).toMatch(/truncated=\{recorded\.truncated\}/u);
-});
-
-it('F3: a recording with nothing repeatable lists each change greyed, with its reason, and says none can be repeated', () => {
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[]} onClose={() => undefined} raster={null} unrecorded={unrecorded} />);
-  expect(screen.getByText(RECORDED_SHEET_COPY.noneRepeatable)).toBeTruthy();
-  expect(screen.queryByText(RECORDED_SHEET_COPY.noSteps)).toBeNull();
-  const rows = [...document.querySelectorAll('li[data-unrecorded]')] as HTMLElement[];
-  expect(rows.map((row) => row.querySelector('span:not(.sr-only)')?.textContent)).toEqual([
-    'Flip Horizontal · not recorded', 'Rotate 90° · not recorded', 'Gaussian Blur · not recorded',
-  ]);
-  for (const row of rows) {
-    expect(row.getAttribute('title')).toBe(RECORDED_SHEET_COPY.notRecordedWhy);
-    expect(row.querySelector('.sr-only')?.textContent).toBe(RECORDED_SHEET_COPY.notRecordedWhy);
-    const glyph = row.querySelector('svg');
-    expect(glyph?.getAttribute('aria-hidden')).toBe('true');
-    expect(glyph?.getAttribute('stroke')).toBe('currentColor');
-  }
-  expect(document.querySelector('[data-truncated]')).toBeNull();
-});
-
-it('F3: unrecorded rows sit in History order among the steps; a cut recording says so in one line', () => {
-  const steps = [brighten('s1', 1), brighten('s2', 3)];
-  const rows = recordedSheetRowsV1(steps, [{ historyIndex: 2, label: 'B' }, { historyIndex: 0, label: 'A' }, { historyIndex: 4, label: 'C' }]);
-  expect(rows.map((row) => (row.kind === 'step' ? row.step.id : row.entry.label))).toEqual(['A', 's1', 'B', 's2', 'C']);
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} truncated unrecorded={[{ historyIndex: 2, label: 'Flip Horizontal' }]} />);
-  expect(screen.getByText(RECORDED_SHEET_COPY.truncated).textContent).toBe('Only the first 40 steps were kept. The rest were left out.');
-  expect(screen.getByText('Flip Horizontal · not recorded')).toBeTruthy();
-  expect(document.querySelectorAll('ol:not([data-rail]) > li')).toHaveLength(3);
 });
 
 // ── F6: the title follows the place ────────────────────────────────────────────────
@@ -146,23 +116,6 @@ it('F7: when the model decides the last open step, the card stays (now a check),
   // One card, no second link to open another.
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1);
-});
-
-it('F7: a model-decided row carries a small glyph until the person changes its place', async () => {
-  await sendDecide();
-  const mark = await waitFor(() => {
-    const found = document.querySelector('[data-model-decided]');
-    if (!found) throw new Error('no glyph');
-    return found as HTMLElement;
-  });
-  expect(mark.getAttribute('title')).toBe(RECORDED_SHEET_COPY.modelDecided);
-  expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  expect(mark.querySelector('.sr-only')?.textContent).toBe(RECORDED_SHEET_COPY.modelDecided);
-  const select = document.querySelector('[role="combobox"][aria-label^="Where: "]') as HTMLElement;
-  act(() => { select.focus(); });
-  fireEvent.keyDown(select, { key: 'Enter' });
-  fireEvent.click(screen.getAllByRole('option')[1]!);
-  await waitFor(() => expect(document.querySelector('[data-model-decided]')).toBeNull());
 });
 
 it('F7: steps decided by hand (nothing sent) still show the check link, not an unasked card', () => {

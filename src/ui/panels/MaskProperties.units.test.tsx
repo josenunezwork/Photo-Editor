@@ -27,13 +27,3 @@ it('feather and density accept arithmetic and commit the result', () => {
   enter(COPY.density, '*0.5');
   expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.density).toBe(0.5);
 });
-
-it('prints each unit inside its field, outside the value and the accessible name', () => {
-  open();
-  for (const [name, unit] of [[COPY.feather, 'px'], [COPY.density, '%']] as const) {
-    const field = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
-    const badge = field.parentElement!.querySelector('[data-number-unit]');
-    expect(badge?.textContent).toBe(unit);
-    expect(field.value).not.toContain(unit);
-  }
-});

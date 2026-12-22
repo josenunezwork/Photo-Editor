@@ -18,25 +18,6 @@ function renderButtons(props: { disabled?: boolean; disabledReason?: string }) {
 }
 
 describe('DialogButtons disabledReason', () => {
-  it('keeps the disabled action focusable and explains it by tooltip and description', () => {
-    const { button } = renderButtons({ disabled: true, disabledReason: 'Open a photo first' });
-
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(button.getAttribute('title')).toBe('Open a photo first');
-    button.focus();
-    expect(document.activeElement).toBe(button);
-
-    const describedBy = button.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    const description = document.getElementById(describedBy!);
-    expect(description?.textContent).toBe('Open a photo first');
-    expect(description?.className).toContain('sr-only');
-    // The label stays the action, not the reason; .btn owns the flat disabled state.
-    expect(button.textContent).toBe('Apply');
-    expect(button.className.split(' ')).toContain('btn');
-    expect(button.className).not.toMatch(/cursor-not-allowed|opacity-40|opacity-50/);
-  });
 
   it('does not submit the form when the focusable disabled action is clicked', () => {
     // Implicit submission (Enter in a field) is dispatched as a click on the

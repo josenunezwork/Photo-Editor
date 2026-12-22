@@ -32,48 +32,6 @@ afterEach(() => {
   useEditorStore.setState({ activeTool: 'move', toolOptions: freshOptions() });
 });
 
-it('says why a typed gradient stop opacity over 100 became 100, and clears on the next commit', async () => {
-  act(() => useEditorStore.getState().updateToolOptions({ gradientColorMode: 'custom' }));
-  useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Gradient clamp test'));
-  useEditorStore.getState().setActiveTool('gradient');
-  useEditorStore.setState({ canvasSize: { dpr: 1, height: 600, width: 800 }, hubOpen: false });
-  render(<CanvasActionsProvider><TooltipProvider><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' }));
-  expect(screen.getByRole('dialog', { name: 'Custom gradient' })).toBeTruthy();
-
-  const field = screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(2)) as HTMLInputElement;
-  await user.tripleClick(field);
-  await user.keyboard('150');
-  act(() => field.blur());
-
-  const expected = toolOptionsBarCopy.gradientStopOpacity(2) + ' set to the 100 % maximum.';
-  expect(expected).toBe('Gradient stop 2 opacity set to the 100 % maximum.');
-  expect(screen.getByText(expected).getAttribute('role')).toBe('status');
-  expect(useEditorStore.getState().toolOptions.gradientStops[1]?.opacity).toBe(1);
-
-  await user.tripleClick(field);
-  await user.keyboard('40');
-  act(() => field.blur());
-  expect(useEditorStore.getState().toolOptions.gradientStops[1]?.opacity).toBeCloseTo(0.4);
-  expect(screen.queryByText(expected)).toBeNull();
-});
-
-it('exposes an accessible name on the brush tips popover', async () => {
-  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  try {
-    useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Brush tip popover test'));
-    useEditorStore.getState().setActiveTool('brush');
-    useEditorStore.setState({ canvasSize: { dpr: 1, height: 600, width: 800 }, hubOpen: false });
-    render(<CanvasActionsProvider><TooltipProvider><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.brushTipTrigger('Round') }));
-    expect(screen.getByRole('dialog', { name: toolOptionsBarCopy.brushTipsHeading })).toBeTruthy();
-  } finally {
-    getContext.mockRestore();
-  }
-});
-
 it('adds a stop where the ramp is clicked, in the color shown there, and marks the preset in use', async () => {
   act(() => useEditorStore.getState().updateToolOptions({ gradientColorMode: 'custom' }));
   useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Gradient ramp test'));

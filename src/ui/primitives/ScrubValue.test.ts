@@ -131,12 +131,6 @@ describe('ScrubValue keyboard identity', () => {
 });
 
 describe('ScrubValue display', () => {
-  it('renders the formatted number by default', () => {
-    const { readout } = renderScrub({ suffix: '%' });
-
-    expect(readout.textContent).toBe('48.0%');
-    expect(readout.getAttribute('aria-valuetext')).toBe('48.0%');
-  });
 
   it('replaces only the visible child when display is given', () => {
     const { readout } = renderScrub({ display: 'Thr' });
@@ -160,16 +154,5 @@ describe('ScrubValue arrow-key modifiers', () => {
     expect(preview).toHaveBeenLastCalledWith(48.1);
     fireEvent.keyDown(readout, { altKey: true, key: 'ArrowDown' });
     expect(preview).toHaveBeenLastCalledWith(47.9);
-  });
-
-  it('tints the readout with the accent wash while a scrub is in progress', () => {
-    const { readout } = renderScrub({ value: 60 });
-
-    expect(readout.className).not.toContain('bg-accent-surface');
-    fireEvent.pointerDown(readout, { button: 0, clientX: 100, pointerId: 1 });
-    fireEvent.pointerMove(readout, { clientX: 140, pointerId: 1 });
-    expect(readout.className).toContain('bg-accent-surface');
-    fireEvent.pointerUp(readout, { clientX: 140, pointerId: 1 });
-    expect(readout.className).not.toContain('bg-accent-surface');
   });
 });

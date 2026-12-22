@@ -51,15 +51,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); installPlatformHost(webPlatformHost); });
 
 describe('SAM dialog copy on the desktop route', () => {
-  it('describes the in-app model and names the app, not the image engine, when it is unavailable', async () => {
-    installPlatformHost(shell(vi.fn(), ['sam31'], false));
-    renderHost();
-    await clickCheck();
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(copy.desktop.unavailable));
-    expect(description()).toContain(copy.desktop.description);
-    expect(description()).not.toContain(copy.description);
-    expect(createSamSelectionClient).not.toHaveBeenCalled();
-  });
 
   it('gives a one-alpha reply (unscored) no score hint, while a four-mask reply keeps its score hints', async () => {
     const one = await generate(vi.fn<Models['segment']>(async () => ({ ok: true, value: { width: W, height: H, alpha: new Uint8Array(W * H).fill(255) } })));

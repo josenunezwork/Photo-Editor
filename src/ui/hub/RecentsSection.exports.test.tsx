@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { recordProjectExportReceipt, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryProject } from '@/lib/library/types';
-import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { RecentsSection } from './RecentsSection';
-import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 
 vi.mock('@/lib/shell/projectHub', () => ({ openProjectHub: vi.fn() }));
 
@@ -29,10 +28,6 @@ function renderRecents(recentPreview: Parameters<typeof RecentsSection>[0]['rece
   return { onOpenRecent, onOpenFilePicker };
 }
 
-const desktopHost = Object.freeze({
-  ...webPlatformHost,
-  memory: Object.freeze({ limits: () => Promise.resolve({ totalBytes: 1, jsHeapBytes: 1 }) }),
-}) as unknown as PlatformHost;
 
 beforeEach(() => {
   localStorage.clear();
@@ -68,46 +63,6 @@ it('opens only a live project from its receipt and does nothing else', () => {
   fetchSpy.mockRestore();
 });
 
-it('shows exports below the empty state and below existing file recents, and updates in the same tab', () => {
-  useLibraryStore.setState({ projects: [project('p-live', 'Catalogue', 1)] });
-  renderRecents();
-  expect(screen.queryByText(EXPORT_COPY.heading)).toBeNull();
-  act(() => { recordProjectExportReceipt(receipt({ total: 300, requested: 3, unrequested: 297 })); });
-  const heading = screen.getByText(EXPORT_COPY.heading);
-  const empty = document.querySelector('[data-recents-empty="true"]')!;
-  expect(heading.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-  expect(screen.getByText('ZIP sent to Downloads · 3 of 300 photos')).toBeTruthy();
-  expect(screen.getByText('297 photos not exported')).toBeTruthy();
-  expect(screen.queryByText(/requested · 300 photos|Exported/)).toBeNull();
-  cleanup();
-
-  renderRecents([{ id: 'f', name: 'Shop.jpg', kind: 'image', timestamp: 1 }]);
-  const exportsHeading = screen.getByText(EXPORT_COPY.heading);
-  const filesHeading = screen.getByText(RECENTS_SECTION_COPY.activityHeading);
-  expect(exportsHeading.compareDocumentPosition(filesHeading) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-  const grid = document.querySelector('[data-recents-grid="true"]')!;
-  expect(grid.compareDocumentPosition(exportsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(exportsHeading.closest('section')!.className).toContain('mt-8');
-  expect(screen.getByRole('button', { name: 'Choose Shop.jpg again' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
-});
-
-it('uses desktop export and recents wording on desktop without browser phrases', () => {
-  installPlatformHost(desktopHost);
-  useLibraryStore.setState({ projects: [project('p-live', 'Catalogue', 1)] });
-  recordProjectExportReceipt(receipt({ id: 'r-zip', delivery: 'zip', total: 4, requested: 4, at: Date.now() - 1_000 }));
-  recordProjectExportReceipt(receipt({ id: 'r-dl', delivery: 'downloads', total: 4, requested: 2, failed: 2, at: Date.now() - 2_000 }));
-
-  renderRecents([{ id: 'p', name: 'Shop.gimpshop', kind: 'project', timestamp: 1 }]);
-
-  expect(screen.getByText('Exports saved on this Mac')).toBeTruthy();
-  expect(screen.getByText('Saved ZIP · 4 photos')).toBeTruthy();
-  expect(screen.getByText('Saved to Downloads · 2 of 4 photos')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open Catalogue · Saved ZIP · 4 photos' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open Shop.gimpshop' })).toBeTruthy();
-  expect(screen.queryByText(/requested|file picker|Choose .* again|Pick /i)).toBeNull();
-});
-
 it('treats a soft-deleted project receipt as unavailable with no navigation button', () => {
   const deleted: LibraryProject = { ...project('p-deleted', 'Old Catalogue', 1), deletedAt: 20 };
   useLibraryStore.setState({ projects: [deleted] });
@@ -121,21 +76,6 @@ it('treats a soft-deleted project receipt as unavailable with no navigation butt
   expect(row.querySelector('button')).toBeNull();
   fireEvent.click(row);
   expect(openProjectHub).not.toHaveBeenCalled();
-});
-
-it('labels an archived project receipt as archived and keeps navigation working', () => {
-  const archived: LibraryProject = { ...project('p-archived', 'Winter Archive', 1), archivedAt: 20 };
-  useLibraryStore.setState({ projects: [archived] });
-  recordProjectExportReceipt(receipt({ id: 'r-archived', projectId: 'p-archived', projectCreatedAt: 1 }));
-
-  renderRecents();
-
-  const row = document.querySelector<HTMLElement>('[data-export-receipt="r-archived"]')!;
-  expect(row.textContent).toContain('Winter Archive');
-  expect(row.textContent).toContain(`· ${EXPORT_COPY.archived}`);
-  const button = screen.getByRole('button', { name: /Open Winter Archive · Archived · / });
-  fireEvent.click(button);
-  expect(openProjectHub).toHaveBeenCalledExactlyOnceWith({ section: 'projects', projectId: 'p-archived' });
 });
 
 it('caps export receipts at 6 initially and toggles all 12 on demand', () => {

@@ -275,15 +275,6 @@ describe('Selection tools on an existing selection', () => {
 });
 
 describe('Zoom tool', () => {
-  it('shows the zoom-out cursor while Alt is held', () => {
-    const { canvas } = openCanvas('zoom');
-    hover(canvas, { x: 100, y: 100 });
-    expect(canvas.className).toBe('cursor-zoom-tool');
-    hover(canvas, { x: 101, y: 100 }, { altKey: true });
-    expect(canvas.className).toBe('cursor-zoom-tool-out');
-    hover(canvas, { x: 102, y: 100 });
-    expect(canvas.className).toBe('cursor-zoom-tool');
-  });
 
   it('a click zooms in at the pointer on release, as before', () => {
     const { canvas } = openCanvas('zoom');

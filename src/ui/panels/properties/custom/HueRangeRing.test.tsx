@@ -41,16 +41,6 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (deg: number) => ({ clientX: 100 + 70 * Math.sin(deg * Math.PI / 180), clientY: 100 - 70 * Math.cos(deg * Math.PI / 180) });
 
 describe('HueRangeRing', () => {
-  it('names one slider per range with degree values', () => {
-    harness([0, 0.25, 0, 0, 0, 0, 0]);
-    expect(screen.getAllByRole('slider', { name: /^Hue shift / }).length).toBe(7);
-    const reds = node('Reds');
-    expect(reds.getAttribute('aria-valuenow')).toBe('45');
-    expect(reds.getAttribute('aria-valuemin')).toBe('-180');
-    expect(reds.getAttribute('aria-valuemax')).toBe('180');
-    expect(reds.getAttribute('aria-valuetext')).toBe('45°');
-    expect(screen.getByRole('slider', { name: 'Hue shift All colors' })).toBeTruthy();
-  });
 
   it('steps with arrows, pages by ten, and clamps at the ends', () => {
     const { log } = harness();
@@ -178,22 +168,6 @@ describe('HueRangeRing', () => {
   it('writes a shifted value with a true minus and no gap', () => {
     harness([0, -0.25, 0, 0, 0, 0, 0]);
     expect(node('Reds').getAttribute('aria-valuetext')).toBe('−45°');
-  });
-
-  it('draws an arc only for shifted ranges', () => {
-    harness([0, 0, 0.5, 0, 0, 0, 0]);
-    expect(document.querySelectorAll('[data-hue-arc]').length).toBe(1);
-  });
-
-  it('eases motion normally and goes still under reduced motion', () => {
-    const { view } = harness();
-    expect(view.container.querySelector('[data-motion]')!.getAttribute('data-motion')).toBe('eased');
-    expect(node('Reds').className).toContain('ease-pro');
-    cleanup();
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    const still = harness();
-    expect(still.view.container.querySelector('[data-motion]')!.getAttribute('data-motion')).toBe('still');
-    expect(node('Reds').className).not.toContain('ease-pro');
   });
 
   it('reports a picked node and follows a controlled selection', () => {

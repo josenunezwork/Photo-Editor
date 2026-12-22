@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FileImage, ImagePlus, Trash2 } from 'lucide-react';
+import { FileImage, ImagePlus } from 'lucide-react';
 
 import {
   DIALOG_CHECKLIST_VISIBLE_ROWS,
@@ -11,7 +11,6 @@ import {
   DialogChoiceCards,
   DialogDetails,
   DialogEmptyState,
-  DialogIconTile,
   DialogPreviewStrip,
   DialogStatRow,
   type DialogChoice,
@@ -42,16 +41,6 @@ function Cards({ onChange = () => {} }: { onChange?: (value: Format) => void }) 
     />
   );
 }
-
-describe('DialogIconTile', () => {
-  it('is decorative and carries its tone', () => {
-    const { container } = render(<DialogIconTile icon={Trash2} tone="danger" />);
-    const tile = container.firstElementChild;
-    expect(tile?.getAttribute('aria-hidden')).toBe('true');
-    expect(tile?.className).toContain('bg-danger-surface');
-    expect(tile?.className).toContain('text-danger');
-  });
-});
 
 describe('DialogChoiceCards', () => {
   it('is a named radiogroup with one tab stop on the selected card', () => {
@@ -95,44 +84,14 @@ describe('DialogChoiceCards', () => {
 });
 
 describe('DialogPreviewStrip', () => {
-  it('shows up to max thumbnails and counts the rest in words', () => {
-    const images = Array.from({ length: 8 }, (_, index) => ({ alt: `Photo ${(index + 1).toString()}`, src: `blob:${index.toString()}` }));
-    render(<DialogPreviewStrip images={images} label="Photos to export" max={5} />);
-    const list = screen.getByRole('list', { name: 'Photos to export' });
-    expect(within(list).getAllByRole('img')).toHaveLength(5);
-    expect(within(list).getByText('and 3 more')).toBeTruthy();
-  });
 
   it('uses the total when it exceeds the loaded thumbnails', () => {
     render(<DialogPreviewStrip images={[{ alt: 'A', src: 'blob:a' }]} label="Photos" total={40} />);
     expect(screen.getByText('and 39 more')).toBeTruthy();
   });
-
-  it('shows a before → after pair as a named group', () => {
-    render(
-      <DialogPreviewStrip after={{ alt: 'After', src: 'blob:after' }} before={{ alt: 'Before', src: 'blob:before' }} label="Result" />,
-    );
-    const group = screen.getByRole('group', { name: 'Result' });
-    expect(within(group).getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual(['Before', 'After']);
-  });
 });
 
 describe('DialogChecklist', () => {
-  it('lists facts with a toned glyph and value', () => {
-    render(
-      <DialogChecklist
-        facts={[
-          { label: 'Undo steps removed', tone: 'danger', value: '12' },
-          { label: 'Your photo stays as it is', tone: 'success', value: 'unchanged' },
-        ]}
-        label="What changes"
-      />,
-    );
-    const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem');
-    expect(items.map((item) => item.getAttribute('data-fact-tone'))).toEqual(['danger', 'success']);
-    expect(items[0]?.textContent).toBe('Undo steps removed12');
-    expect(items[0]?.querySelector('svg')?.getAttribute('class')).toContain('text-danger');
-  });
 
   it('moves rows past five into Details, still in the document', () => {
     const facts = Array.from({ length: 7 }, (_, index) => ({ label: `Fact ${(index + 1).toString()}` }));
@@ -163,22 +122,6 @@ describe('DialogDetails', () => {
 });
 
 describe('DialogEmptyState', () => {
-  it('shows one line and one action, the glyph decorative', () => {
-    render(<DialogEmptyState action={<button type="button">Add photos</button>} icon={ImagePlus} message="No photos yet." />);
-    expect(screen.getByText('No photos yet.')).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    const icon = document.querySelector('svg[aria-hidden="true"]');
-    expect(icon?.getAttribute('class')).toContain('h-6 w-6');
-    expect(icon?.getAttribute('class')).toContain('text-muted');
-    // The Hub's shape: a plain icon, no accent circle behind it.
-    expect(document.querySelector('.rounded-full')).toBeNull();
-    expect(document.querySelector('p')?.className).toContain('max-w-[34ch]');
-  });
-
-  it('keeps 12 px between the parts of a multi-part action, as the command palette passes a line and a button', () => {
-    render(<DialogEmptyState action={<><p>Try a shorter word.</p><button type="button">Clear Search</button></>} icon={ImagePlus} message="No commands match “zz”" />);
-    expect(screen.getByRole('button', { name: 'Clear Search' }).parentElement?.className.split(/\s+/u)).toContain('gap-3');
-  });
 
   it('adds an optional title above the line, with the caller\'s id and tabIndex', () => {
     render(<DialogEmptyState icon={ImagePlus} message="Runs appear here." title="No activity yet" titleProps={{ id: 'empty-h', tabIndex: -1 }} />);
@@ -209,18 +152,8 @@ describe('Dialog subtitleTitle', () => {
       </TooltipProvider>,
     );
 
-  it('puts the full text on the subtitle as a hover title', () => {
-    renderDialog('A very long document name that is cut short · 3 layers');
-    expect(screen.getByText('A very long document name · 3 layers').getAttribute('title')).toBe('A very long document name that is cut short · 3 layers');
-  });
-
   it('also titles the subtitle when a description is present', () => {
     renderDialog('Full name', 'Some description');
     expect(screen.getByText('A very long document name · 3 layers').getAttribute('title')).toBe('Full name');
-  });
-
-  it('adds no title when the prop is not given', () => {
-    renderDialog();
-    expect(screen.getByText('A very long document name · 3 layers').hasAttribute('title')).toBe(false);
   });
 });

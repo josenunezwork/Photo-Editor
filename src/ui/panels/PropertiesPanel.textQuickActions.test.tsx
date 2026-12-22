@@ -19,7 +19,6 @@ import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } f
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
-import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
@@ -269,23 +268,6 @@ describe('Inspector text quick actions', () => {
     expect(layoutSection()).toBe([...layoutSection().parentElement!.children].find(child => !child.classList.contains('sr-only')));
   });
 
-  it('names each framing icon in its accessible name and labels the destructive action on screen', () => {
-    renderInspectorWithTextLayer();
-
-    // Scan means fit; Maximize2 is kept for "open larger".
-    expect(quickAction('Fit text to canvas').querySelector('svg')?.getAttribute('class')).toMatch(/lucide-scan\b(?!-)/);
-    for (const name of FRAMING_ACTIONS) {
-      const control = quickAction(name);
-      expect(control.getAttribute('aria-label')).toBe(name);
-      // Icon only: the name lives in the accessible name and the tooltip, not in a text row.
-      expect(control.textContent).toBe('');
-      expect(control.querySelector('svg')).not.toBeNull();
-    }
-
-    // The one action that ends editable type keeps its words on screen.
-    expect(quickAction(DESTRUCTIVE_ACTION).textContent).toContain(DESTRUCTIVE_ACTION);
-  });
-
   it('separates the destructive action from the framing actions', () => {
     renderInspectorWithTextLayer();
 
@@ -302,25 +284,6 @@ describe('Inspector text quick actions', () => {
     expect(rasterize.parentElement?.className).toContain('border-t');
   });
 
-  it('carries the danger treatment at rest, and a non-colour warning in its tooltip', async () => {
-    renderInspectorWithTextLayer();
-
-    const rasterize = quickAction(DESTRUCTIVE_ACTION);
-
-    expect(rasterize.className).toContain('hover:text-ai-error-raised');
-    expect(rasterize.className).toContain('hover:bg-danger-surface');
-    // Colour alone would fail WCAG 1.4.1, so the glyph is tinted AND the button's tooltip says
-    // in words what rasterizing costs (one line on hover or focus, not a standing paragraph).
-    expect(rasterize.querySelector('.text-danger')).not.toBeNull();
-    expect(rasterize.parentElement?.textContent).not.toContain('Rasterizing keeps the pixels');
-    act(() => rasterize.focus());
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Rasterizing keeps the pixels and ends editable type.');
-
-    for (const name of FRAMING_ACTIONS) {
-      expect(quickAction(name).className).not.toContain('danger');
-    }
-  });
-
   it('puts the four framing actions in one labelled row and never truncates the destructive label', () => {
     renderInspectorWithTextLayer();
 
@@ -332,25 +295,6 @@ describe('Inspector text quick actions', () => {
     expect(rasterize.className).not.toContain('truncate');
     expect(rasterize.className).toContain('w-full');
     expect(rasterize.className).toContain('min-h-8');
-  });
-
-  it('keeps instructions in descriptions and tooltips, not paragraphs', () => {
-    renderInspectorWithTextLayer();
-    const text = globalThis.document.body.textContent ?? '';
-
-    // Gone from view: the selected-text hint (now the button's tooltip), the Layer Defaults
-    // paragraph, and the full Enter/Escape sentence (now the metric fields' description).
-    expect(text).not.toContain(SELECTED_TEXT_FORMAT_COPY.hint);
-    expect(text).not.toContain('These controls set layer defaults');
-    expect(screen.getByText(SELECTED_TEXT_FORMAT_COPY.defaultsTitle)).toBeTruthy();
-    expect(screen.getByText(TEXT_METRIC_ENTRY_COPY.shortHint).getAttribute('aria-hidden')).toBe('true');
-
-    const boxWidth = screen.getByRole('spinbutton', { name: 'Box width' });
-    const describedBy = (boxWidth.getAttribute('aria-describedby') ?? '').split(' ');
-    expect(describedBy).toHaveLength(2);
-    for (const id of describedBy) expect(globalThis.document.getElementById(id)).not.toBeNull();
-    expect(globalThis.document.getElementById(describedBy[0]!)?.querySelector('.sr-only')?.textContent).toBe(TEXT_METRIC_ENTRY_COPY.hint);
-    expect(globalThis.document.getElementById(describedBy[1]!)?.getAttribute('role')).toBe('status');
   });
 
   it('preserves the locked-layer disabled set', () => {

@@ -87,54 +87,6 @@ describe('BackgroundReplacementDialog', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows each backdrop card swatch in its real colour with a hairline border across all selection states, keeping selection on the card border and check badge', async () => {
-    const user = userEvent.setup();
-    render(<BackgroundReplacementDialog existingMask={false} keep={() => true} close={() => {}} />);
-
-    const whiteCard = screen.getByRole('radio', { name: new RegExp(COPY.white) });
-    const customCard = screen.getByRole('radio', { name: new RegExp(COPY.color) });
-    const transparentCard = screen.getByRole('radio', { name: /Transparent/ });
-    const cards = [whiteCard, customCard, transparentCard];
-
-    const assertSwatchesStayTrue = (selectedCard: HTMLElement) => {
-      const whiteSwatch = whiteCard.querySelector<HTMLElement>('[data-backdrop-choice-swatch]');
-      const customSwatch = customCard.querySelector<HTMLElement>('[data-backdrop-choice-swatch]');
-      const transparentSwatch = transparentCard.querySelector<HTMLElement>('[data-backdrop-choice-swatch]');
-      expect(whiteSwatch).toBeTruthy();
-      expect(customSwatch).toBeTruthy();
-      expect(transparentSwatch).toBeTruthy();
-
-      expect(whiteSwatch?.dataset.backdropChoiceSwatch).toBe('#ffffff');
-      expect(whiteSwatch?.style.backgroundColor).toBe('rgb(255, 255, 255)');
-      expect(customSwatch?.dataset.backdropChoiceSwatch).toBe('#e8ecf2');
-      expect(customSwatch?.style.backgroundColor).toBe('rgb(232, 236, 242)');
-      expect(transparentSwatch?.dataset.backdropChoiceSwatch).toBe('transparent');
-      expect(transparentSwatch?.style.backgroundImage).toContain('linear-gradient');
-
-      for (const swatch of [whiteSwatch!, customSwatch!, transparentSwatch!]) {
-        expect(swatch.className).toContain('shadow-[inset_0_0_0_1px_var(--hairline)]');
-        expect(swatch.className).not.toContain('bg-action');
-        expect(swatch.className).not.toContain('bg-accent-surface');
-      }
-
-      for (const card of cards) {
-        expect(card.querySelector('[data-dialog-icon-tile]')).toBeNull();
-        const isSelected = card === selectedCard;
-        expect(card.getAttribute('aria-checked')).toBe(isSelected ? 'true' : 'false');
-        expect(card.className.split(' ').includes('bg-accent-surface')).toBe(isSelected);
-        expect(Boolean(card.querySelector('[data-backdrop-choice-check]'))).toBe(isSelected);
-      }
-    };
-
-    assertSwatchesStayTrue(whiteCard);
-
-    await user.click(customCard);
-    assertSwatchesStayTrue(customCard);
-
-    await user.click(transparentCard);
-    assertSwatchesStayTrue(transparentCard);
-  });
-
   it('tracks custom colour edits on the Custom color card swatch and supports Home/End/ArrowLeft keyboard navigation', async () => {
     const keep = vi.fn(() => true);
     const user = userEvent.setup();

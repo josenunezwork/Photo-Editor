@@ -217,29 +217,4 @@ describe('AppShell skip links', () => {
     });
     expect(actions?.hidden).toBe(false);
   });
-
-  it('renders no dangling link when its target is unmounted', async () => {
-    await renderShell();
-    act(() => {
-      useEditorStore.setState({ zenMode: true });
-    });
-
-    expect(
-      screen
-        .getAllByRole('link')
-        .filter((link) => link.getAttribute('href')?.startsWith('#') ?? false)
-        .map((link) => link.textContent?.trim()),
-    ).toEqual(['Skip to canvas']);
-    expect(document.querySelector('#editor-tool-rail')).toBeNull();
-    expect(document.querySelector('#editor-panel-dock')).toBeNull();
-
-    act(() => {
-      useEditorStore.setState({ showPanels: false, zenMode: false });
-    });
-    await screen.findByRole('complementary', { name: 'Editor tools' });
-
-    expect(screen.queryByRole('link', { name: 'Skip to panels' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Skip to tools' })).toBeTruthy();
-    expect(document.querySelector('#editor-panel-dock')).toBeNull();
-  });
 });

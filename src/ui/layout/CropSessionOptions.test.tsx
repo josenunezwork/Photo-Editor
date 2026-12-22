@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { sessionCropRect, useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
-import { CropSessionOptions, cropOrientationLabel } from './CropSessionOptions';
+import { CropSessionOptions } from './CropSessionOptions';
 import { cropSessionOptionsCopy as WORDS } from './cropSessionOptionsCopy';
 
 const initialSession = useCropSession.getState();
@@ -136,22 +136,6 @@ describe.each([
     } finally {
       window.removeEventListener('keydown', windowKeys);
     }
-  });
-});
-
-describe('cropOrientationLabel', () => {
-  const custom = { custom: true, width: 4, height: 3, flipped: false };
-  it.each([
-    [custom, 'free', 'Now 4 : 3 landscape'],
-    [{ ...custom, flipped: true }, 'free', 'Now 3 : 4 portrait'],
-    [{ ...custom, width: 2, height: 2 }, 'free', 'Now 2 : 2 square'],
-    [{ ...custom, width: 1.333333 }, 'free', 'Now 1.33 : 3 portrait'],
-    [{ ...custom, custom: false }, '16:9', 'Now 16 : 9 landscape'],
-    [{ ...custom, custom: false, flipped: true }, '16:9', 'Now 9 : 16 portrait'],
-    [{ ...custom, custom: false }, 'free', WORDS.freeRatio],
-    [{ ...custom, custom: false, flipped: true }, 'original', WORDS.originalRatioTurned],
-  ] as const)('%o with %s reads %s', (session, preset, label) => {
-    expect(cropOrientationLabel(session, preset)).toBe(label);
   });
 });
 

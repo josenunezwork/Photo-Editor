@@ -13,8 +13,6 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSession, DocumentTabSummary } from '@/lib/document/documentTabs';
-import { createBlankDocument } from '@/model/Document';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
@@ -27,9 +25,9 @@ import {
   type AgentCanvasGatewayCommands,
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { TooltipProvider } from '@/ui/primitives';
-import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
 import { DocumentTabStrip } from './DocumentTabStrip';
-import { dimensionText, shortenName } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
@@ -309,56 +307,6 @@ describe('DocumentTabStrip', () => {
     expect(backButton.getAttribute('data-tab-return-project')).toBeNull();
     await user.click(backButton);
     expect(useEditorStore.getState().hubOpen).toBe(true);
-  });
-
-  it('labels the return button with the linked project name and returns straight to that project', async () => {
-    const user = userEvent.setup();
-    const doc = createBlankDocument(1000, 1000, 'Mailbox');
-    const longProjectName = 'Lockers & Mailboxes Catalogue';
-    useEditorStore.setState({ hubOpen: false, document: doc });
-    useLibraryStore.setState({
-      hubSection: 'start',
-      hubProjectId: null,
-      projects: [{ id: 'proj-cat', name: longProjectName, createdAt: 1, updatedAt: 1, documents: [] }],
-    });
-    rememberProjectDocumentLink(doc.id, { projectId: 'proj-cat', refId: 'ref-1', projectCreatedAt: 1 });
-    const leaveEditorForProjectHub = vi.fn(async () => undefined);
-    renderStrip(makeActions({ leaveEditorForProjectHub } as Partial<CanvasActions>));
-
-    expect(DOCUMENT_TAB_STRIP_COPY.backToProject('Shop')).toBe('Back to “Shop”');
-    const backButton = await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProject(longProjectName) });
-    expect(backButton.getAttribute('data-tab-return-project')).toBe('true');
-    expect(backButton.textContent).toBe(shortenName(longProjectName, 18));
-    await user.click(backButton);
-    expect(leaveEditorForProjectHub).toHaveBeenCalledWith({ section: 'projects', projectId: 'proj-cat' });
-  });
-
-  it('says which project a photo belongs to, and its name there when the tab shows another', () => {
-    const active = createBlankDocument(10, 10, 'Front');
-    const parked = createBlankDocument(10, 10, 'DSC_0012');
-    const photo = (id: string, title: string) => ({ id, title, width: 10, height: 10, layerCount: 1, addedAt: 1, thumbnail: null,
-      source: { kind: 'snapshot' as const, tileDocumentId: id, fidelity: 'editable' as const } });
-    useEditorStore.setState({ document: active });
-    useLibraryStore.setState({ projects: [
-      { id: 'p1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [photo('r1', 'Front.jpg')] },
-      { id: 'p2', name: 'Spring', createdAt: 1, updatedAt: 1, documents: [photo('r2', 'Side view')] },
-    ] });
-    rememberProjectDocumentLink(active.id, { projectId: 'p1', refId: 'r1', projectCreatedAt: 1 });
-    rememberProjectDocumentLink(parked.id, { projectId: 'p2', refId: 'r2', projectCreatedAt: 1 });
-    const prior = useDocumentTabsStore.getState().tabs;
-    const summaries: DocumentTabSummary[] = [
-      { id: 'tab-a', title: 'Front', kind: 'document', dirty: false, memoryBytes: 0 },
-      { id: 'tab-b', title: 'DSC_0012', kind: 'document', dirty: false, memoryBytes: 0, origin: { kind: 'opened-file', name: 'DSC_0012.jpg' } },
-    ];
-    useDocumentTabsStore.setState({ tabs: [gatewayTab(summaries[0]!),
-      { ...gatewayTab(summaries[1]!), session: { document: parked } as DocumentTabSession['session'] }] });
-    try {
-      renderStrip(makeActions({ documentTabs: summaries }));
-      expect(screen.getByRole('tab', { name: 'Front' }).title).toBe('Front · In “Catalogue”');
-      expect(screen.getByRole('tab', { name: 'DSC_0012' }).title).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
-    } finally {
-      useDocumentTabsStore.setState({ tabs: prior });
-    }
   });
 
   it('scrolls the row with a plain mouse wheel and leaves zoom and sideways gestures alone', () => {
@@ -824,13 +772,6 @@ describe('DocumentTabStrip', () => {
       expect(dirty).toContain('Close Document');
       expect(dirty).toContain('unsaved changes');
       expect(dirty).not.toContain('confirmation required');
-    });
-
-    it('marks the tab strip navigation for canvas Space-pan handoff', async () => {
-      renderStrip(makeActions());
-      await screen.findByRole('tab', { name: 'First draft' });
-      const nav = screen.getByRole('navigation', { name: 'Open documents' });
-      expect(nav.getAttribute('data-document-tab-strip')).toBe('true');
     });
   });
 

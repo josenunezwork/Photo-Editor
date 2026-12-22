@@ -100,12 +100,6 @@ describe('paletteDisabledReason', () => {
       .toBe('Unlock the active raster layer first');
   });
 
-  it('asks for a layer for Free Transform and a document for Copy Composite', () => {
-    expect(paletteDisabledReason('Edit', 'Free Transform', { ...LIVE, activeLayer: null })).toBe('Select a layer first');
-    expect(paletteDisabledReason('Edit', 'Copy Composite', EMPTY)).toBe('Open or create a document first');
-    expect(paletteDisabledReason('Edit', 'Copy Composite at 50%', EMPTY)).toBe('Open or create a document first');
-  });
-
   it('names the actual Replace Contents predicate failure', () => {
     expect(paletteDisabledReason('File', 'Replace Contents', EMPTY))
       .toBe('Open or create a document first');

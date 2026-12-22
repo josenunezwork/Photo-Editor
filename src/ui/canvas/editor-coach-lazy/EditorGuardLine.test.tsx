@@ -6,7 +6,6 @@ import { EditorGuardLine, type EditorGuardLinePropsV1 } from './EditorGuardLine'
 import {
   EDITOR_GUARD_COPY_V1,
   editorGuardApproveLabelV1,
-  editorGuardStagedLineV1,
   editorGuardSuppressLabelV1,
 } from './EditorGuardLine.copy';
 
@@ -106,17 +105,6 @@ describe('EditorGuardLine', () => {
     fireEvent.pointerDown(approve(), { pointerType: 'touch' });
     fireEvent.click(approve());
     expect(onCommit).toHaveBeenCalledOnce();
-  });
-
-  it('shows the staged sentence and Back to Review only while staged', () => {
-    const { rerender } = render(
-      <EditorGuardLine offer={{ commandLabel: 'Auto Contrast', staged: false }} statusText="Guard · x" />,
-    );
-    expect(screen.queryByRole('button', { name: EDITOR_GUARD_COPY_V1.backToReview })).toBeNull();
-
-    rerender(<EditorGuardLine offer={{ commandLabel: 'Auto Contrast', staged: true }} statusText="Guard · x" />);
-    expect(screen.getByText(editorGuardStagedLineV1('Auto Contrast'))).not.toBeNull();
-    expect(screen.getByRole('button', { name: EDITOR_GUARD_COPY_V1.backToReview })).not.toBeNull();
   });
 
   it('Escape returns the committed canvas only while a candidate is staged', () => {

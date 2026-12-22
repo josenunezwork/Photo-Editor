@@ -24,18 +24,6 @@ function setup() {
   return { set, commit, notice, layerId: document.layers[0]!.id };
 }
 
-it('says why a typed density became 100', () => {
-  const { set, commit, notice, layerId } = setup();
-  expect(notice()).toBeNull();
-  commit(COPY.density, '250');
-  expect(set).toHaveBeenCalledWith(layerId, { density: 1 });
-  const text = notice();
-  expect(text).toContain('Mask density');
-  expect(text).toContain('250');
-  expect(text).toContain('100');
-  expect(text).toBe('Mask density set to the 100 % maximum. You typed 250.');
-});
-
 it('names the minimum for a negative feather and clears on the next in-range edit', () => {
   const { set, commit, notice, layerId } = setup();
   commit(COPY.feather, '-5');

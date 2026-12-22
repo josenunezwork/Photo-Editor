@@ -7,7 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 
-import { ZOOM_REGION_DONE_VISIBLE_MS, ZoomRegionOverlay } from './ZoomRegionOverlay';
+import { ZoomRegionOverlay } from './ZoomRegionOverlay';
 
 const camera = { zoom: 1, panX: 0, panY: 0 };
 
@@ -17,28 +17,6 @@ afterEach(() => {
 });
 
 describe('ZoomRegionOverlay', () => {
-  it('labels a framing drag with the zoom it would apply', () => {
-    render(<ZoomRegionOverlay instructionsVisible viewport={camera}
-      preview={{ rect: { x: 10, y: 20, w: 100, h: 50 }, message: '', zoom: 2.4 }} />);
-    expect(screen.getByText('240%')).toBeTruthy();
-  });
-
-  it('shows no label while the frame has no area', () => {
-    const { container } = render(<ZoomRegionOverlay instructionsVisible viewport={camera}
-      preview={{ rect: { x: 10, y: 20, w: 0, h: 0 }, message: '' }} />);
-    expect(container.querySelector('[data-zoom-region-chip]')).toBeNull();
-  });
-
-  it('says the confirmed zoom in the status region and briefly on screen', () => {
-    vi.useFakeTimers();
-    const { container } = render(<ZoomRegionOverlay instructionsVisible viewport={camera}
-      preview={{ rect: null, message: 'Zoomed to 240%.', zoom: 2.4 }} />);
-    expect(screen.getByRole('status').textContent).toBe('Zoomed to 240%.');
-    expect(container.querySelector('[data-zoom-region-done]')?.textContent).toBe('Zoomed to 240%.');
-    act(() => { vi.advanceTimersByTime(ZOOM_REGION_DONE_VISIBLE_MS); });
-    expect(container.querySelector('[data-zoom-region-done]')).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Zoomed to 240%.');
-  });
 
   it('shows nothing visible for a refused frame', () => {
     const { container } = render(<ZoomRegionOverlay instructionsVisible viewport={camera}

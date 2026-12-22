@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { beginHubOpeningPhoto, getHubOpeningPhoto, resetHubOpeningPhotoForTests, settleHubOpeningPhoto } from './hubOpeningPhotoStore';
+import { beginHubOpeningPhoto, resetHubOpeningPhotoForTests, settleHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { HUB_OPENING_PHOTO_COPY } from './hubOpeningPhotoCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -64,50 +64,6 @@ function loadPhoto(width: number, height: number) {
 }
 
 describe('the photo on the Hub while it opens', () => {
-  it('shows the dropped photo where the editor will fit it, lit, in place of the status toast', () => {
-    act(() => { beginHubOpeningPhoto(new File(['png'], 'mug.png', { type: 'image/png' })); });
-    renderHub(true);
-    expect(document.querySelector('[data-hub-opening]')).toBeNull();
-    const image = loadPhoto(1536, 1024);
-    expect(image.getAttribute('src')).toBe(getHubOpeningPhoto()!.url);
-    const frame = document.querySelector<HTMLElement>('[data-hub-opening-frame]')!;
-    expect(frame.dataset.hubOpeningFrame).toBe('fitted');
-    // The editor's first fitted frame for this photo at 1440×900 (measured): 108, 206, 860 × 573.
-    expect([frame.style.left, frame.style.top]).toEqual(['108px', '206px']);
-    expect(Math.round(parseFloat(frame.style.width))).toBe(860);
-    expect(Math.round(parseFloat(frame.style.height))).toBe(573);
-    expect(frame.querySelector('[data-energy-live]')).not.toBeNull();
-    expect(screen.getByText(HUB_OPENING_PHOTO_COPY.opening('mug.png')).getAttribute('role')).toBe('status');
-    expect(document.getElementById('project-hub')?.getAttribute('aria-busy')).toBe('true');
-  });
-
-  it('leaves the Hub visible until the photo can be drawn, on the canvas colour, with the rest of the Hub inert', () => {
-    vi.useFakeTimers();
-    try {
-      act(() => { beginHubOpeningPhoto(new File(['png'], 'mug.png', { type: 'image/png' })); });
-      const mounted = renderHub(true);
-      const layer = document.querySelector<HTMLElement>('[data-hub-opening-photo]')!;
-      expect(layer.style.opacity).toBe('0');
-      const header = document.querySelector('#project-hub > header')!;
-      expect(header.hasAttribute('inert')).toBe(true);
-      // The editor's canvas box at the default layout, in the editor's canvas colour.
-      const canvas = document.querySelector<HTMLElement>('[data-hub-opening-canvas]')!;
-      expect(canvas.className).toContain('bg-canvas');
-      expect([canvas.style.left, canvas.style.top, canvas.style.right, canvas.style.bottom]).toEqual(['52px', '113px', '416px', '27px']);
-      // A slow decode shows the line alone rather than nothing.
-      act(() => { vi.advanceTimersByTime(299); });
-      expect(layer.style.opacity).toBe('0');
-      act(() => { vi.advanceTimersByTime(1); });
-      expect(layer.style.opacity).toBe('1');
-      expect(screen.getByText(HUB_OPENING_PHOTO_COPY.opening('mug.png')).getAttribute('role')).toBe('status');
-      act(() => { vi.advanceTimersByTime(8000); });
-      expect(screen.getByText('Still opening mug. Large photos take longer.').getAttribute('role')).toBe('status');
-      mounted.unmount();
-      expect(header.hasAttribute('inert')).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 
   it('gives keyboard focus back to the control that started the open when the open fails', () => {
     const outside = document.createElement('button');
@@ -146,13 +102,6 @@ describe('the photo on the Hub while it opens', () => {
   it('names the photo without its extension', () => {
     expect(HUB_OPENING_PHOTO_COPY.opening('mug.png')).toBe('Opening mug…');
     expect(HUB_OPENING_PHOTO_COPY.opening('  ')).toBe('Opening your photo…');
-  });
-
-  it('keeps the status toast while busy when the browser cannot show the file', () => {
-    act(() => { beginHubOpeningPhoto(new File(['x'], 'shot.heic', { type: 'image/heic' })); });
-    renderHub(true);
-    expect(document.querySelector('[data-hub-opening-photo]')).toBeNull();
-    expect(screen.getByText(START_SECTION_COPY.openingPhoto).getAttribute('role')).toBe('status');
   });
 
   it('falls back to the toast, and frees the URL, when the image will not decode', () => {

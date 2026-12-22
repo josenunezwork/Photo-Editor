@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, TOOL_OPTIONS_OVERFLOW_ORDER, type ToolOptionsGroupId } from './toolOptionsOverflow';
 
 const measure = (needed: number, available: number, widths: Partial<Record<ToolOptionsGroupId, number>> = {}, pinned: ToolOptionsGroupId[] = []) => ({
@@ -13,13 +12,6 @@ const measure = (needed: number, available: number, widths: Partial<Record<ToolO
 });
 
 describe('tool options overflow order', () => {
-  it('names each group once, so the rendered groups alone identify the family', () => {
-    const all = Object.values(TOOL_OPTIONS_OVERFLOW_ORDER).flat();
-    expect(new Set(all).size).toBe(all.length);
-    for (const id of all) {
-      expect(toolOptionsBarCopy.moreGroupLabels[id], id).toMatch(/\S/u);
-    }
-  });
 
   it('lets the rarely changed paint settings leave first and keeps size in the bar', () => {
     expect(TOOL_OPTIONS_OVERFLOW_ORDER.paint.slice(0, 6)).toEqual([

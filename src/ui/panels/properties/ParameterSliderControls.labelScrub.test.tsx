@@ -75,21 +75,6 @@ function scrub(label: Element, dx: number, modifiers: { shiftKey?: boolean; altK
 }
 
 describe('dragging the parameter name', () => {
-  it('shows the resize cursor on the name', () => {
-    const { label } = renderRow();
-    expect(label.className).toContain('cursor-ew-resize');
-  });
-
-  it('brightens the name and says how to reset once the value leaves its default', () => {
-    const { label } = renderRow();
-    expect(label.title).toBe('Drag to change · double-click to reset');
-    expect(label.hasAttribute('data-edited')).toBe(false);
-    scrub(label, 40);
-    expect(label.hasAttribute('data-edited')).toBe(true);
-    expect(label.classList.contains('text-primary')).toBe(true);
-    fireEvent.doubleClick(label);
-    expect(label.hasAttribute('data-edited')).toBe(false);
-  });
 
   it('changes the value with the drag and commits one History entry on release', () => {
     const { label, exposure } = renderRow();

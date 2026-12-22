@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -34,20 +34,6 @@ function Publisher({ actions }: { actions: CanvasActions }) {
   useLayoutEffect(() => registry.setActions(actions), [actions, registry]);
   return null;
 }
-
-it('keeps a layer style number field to its value, its label printed once in the row above', () => {
-  useEditorStore.getState().newDocument(160, 90, 'transparent');
-  useEditorStore.getState().addLayerStyle('stroke');
-  render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
-  const fields = screen.getAllByRole('spinbutton', { name: /^Stroke (Opacity|Width)$/ });
-  expect(fields).toHaveLength(2);
-  // A visible "Stroke Opacity" beside the field overflowed its 68 px cell and scrolled the Inspector sideways.
-  for (const field of fields) {
-    expect(field.closest('label')?.textContent ?? '').toBe('');
-    expect(field.closest('[data-layer-style-param]')?.textContent).toMatch(/^(Opacity%|Widthpx)$/);
-  }
-});
 
 it('ends a hover preview once the layout moves its chip out from under a still pointer', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

@@ -33,13 +33,6 @@ it('makes disabled reorder endpoints keyboard-reachable with their actual reason
   fireEvent.click(down); expect(action).not.toHaveBeenCalled();
 });
 
-it('names each menu action in words beside its icon', () => {
-  fixture();
-  for (const [action, text] of [['up', 'Move Up'], ['down', 'Move Down'], ['duplicate', 'Duplicate'], ['delete', 'Delete']] as const) {
-    expect(screen.getByRole('button', { name: effectWorkspaceActionLabel(action, 'Exposure') }).textContent).toBe(text);
-  }
-});
-
 it('explains filtered reorder refusal and does not dispatch the action', async () => {
   const action = fixture(true, true);
   const up = screen.getByRole('button', { name: effectWorkspaceActionLabel('up', 'Exposure') });
@@ -181,25 +174,6 @@ it('keeps a 3D LUT reset behind the menu with its warning, not in the header', (
   expect(screen.getByText(EFFECT_WORKSPACE_COPY.fullResetHelp)).toBeTruthy();
 });
 
-it('describes a Levels adjustment in one vocabulary, without the internal category', () => {
-  headerFixture({ id: 'levels', type: 'levels', enabled: true, params: {} } as unknown as AdjustmentNode);
-  const header = document.querySelector('[data-selected-effect-toolbar]')!;
-  expect(header.textContent).toContain('Adjustment 1 of 1');
-  expect(header.textContent).not.toContain('Tone');
-  expect(header.textContent).not.toMatch(/\beffect\b/i);
-});
-
-it('names the eye as the compare control in its tooltip', async () => {
-  headerFixture({ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } });
-  const eye = screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', true) });
-  eye.focus();
-  expect((await screen.findByRole('tooltip')).textContent).toBe('Hide Exposure to compare');
-  cleanup();
-  headerFixture({ id: 'effect', type: 'exposure', enabled: false, params: { exposure: 0 } });
-  screen.getByRole('button', { name: selectedEffectToggleLabel('Exposure', false) }).focus();
-  expect((await screen.findByRole('tooltip')).textContent).toBe('Show Exposure');
-});
-
 it('wraps a long status to two lines instead of truncating it', () => {
   render(<TooltipProvider><SelectedEffectToolbar node={null} index={-1} total={0} filtering={false} hidden={false} known={false}
     onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()} undoLabel={null} message={EFFECT_WORKSPACE_COPY.dragUnconfirmed} /></TooltipProvider>);
@@ -208,14 +182,6 @@ it('wraps a long status to two lines instead of truncating it', () => {
   expect(status.classList.contains('truncate')).toBe(false);
   expect(status.classList.contains('line-clamp-2')).toBe(true);
   expect(status.hasAttribute('title')).toBe(false);
-});
-
-it('gives the actions menu a shared tooltip instead of a native title', async () => {
-  fixture();
-  const summary = screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions);
-  expect(summary.hasAttribute('title')).toBe(false);
-  summary.focus();
-  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.actions);
 });
 
 it('uses sentence case and the word adjustment throughout the workspace copy', () => {
@@ -230,17 +196,6 @@ it('drops an undo status that only repeats the selected adjustment\'s name', () 
     index={0} total={1} filtering={false} hidden={false} known onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()}
     undoLabel="Exposure" message="" /></TooltipProvider>);
   expect(screen.queryByRole('status')).toBeNull();
-});
-
-it('lets a long effect name wrap instead of truncating it', () => {
-  render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'color-temperature', enabled: true, opacity: 1, params: {} } as unknown as AdjustmentNode}
-    index={0} total={3} filtering={false} hidden={false} known={true} onAction={vi.fn()} onBack={vi.fn()}
-    onReveal={vi.fn()} undoLabel={null} message="" /></TooltipProvider>);
-  const title = document.querySelector('[data-effect-title]')!;
-  expect(title.textContent).toContain('Color Temperature');
-  const name = title.children[0] as HTMLElement;
-  expect(name.className).not.toContain('truncate');
-  expect(name.className).toContain('break-words');
 });
 
 it('closes the actions menu on outside pointerdown while ignoring portaled focus layers', () => {

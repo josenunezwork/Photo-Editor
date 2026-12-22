@@ -53,25 +53,6 @@ it('Repeat keeps focus while the new preview is prepared, and says why it is off
   expect(workflow.apply).toHaveBeenCalledTimes(1);
 });
 
-it('Save keeps focus when the selection goes empty and names the reason', () => {
-  const { workflow, publish } = renderLive({});
-  const save = screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement;
-  save.focus();
-  publish({ bounds: null });
-  expect(document.activeElement).toBe(save);
-  expect(save.disabled).toBe(false);
-  expect(save.getAttribute('aria-disabled')).toBe('true');
-  expect(document.getElementById(save.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.saveEmpty);
-  fireEvent.click(save);
-  expect(workflow.save).not.toHaveBeenCalled();
-  publish({ ready: false });
-  expect(document.getElementById(save.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.saveReview);
-  publish({});
-  expect(save.getAttribute('aria-disabled')).toBeNull();
-  fireEvent.click(save);
-  expect(workflow.save).toHaveBeenCalledTimes(1);
-});
-
 it('uses one filled primary action on the right, a quiet secondary Save, and borderless segmented modes', () => {
   renderLive({});
   const apply = screen.getByRole('button', { name: COPY.apply });

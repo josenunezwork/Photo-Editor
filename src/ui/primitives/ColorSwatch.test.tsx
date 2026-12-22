@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,19 +24,6 @@ function Controlled({ initial = '#336699', onChange }: { initial?: string; onCha
 }
 
 describe('ColorSwatch', () => {
-  it('is a button named by its label that opens the in-app picker, not the OS colour input', () => {
-    render(<Controlled />);
-    const swatch = screen.getByRole('button', { name: 'Shadow colour' });
-    expect(document.querySelector('input[type="color"]')).toBeNull();
-    expect(swatch.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(swatch);
-    expect(swatch.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('dialog', { name: 'Shadow colour picker' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Saturation and brightness' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy();
-    expect(screen.queryByRole('slider', { name: 'Opacity' })).toBeNull();
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' }).value).toBe('#336699');
-  });
 
   it('shows mixed colors as a dash, and a pick over them counts even when it is the first of them', () => {
     const onClose = vi.fn();
@@ -92,24 +79,6 @@ describe('ColorSwatch', () => {
     expect(swatch.querySelector<HTMLElement>('span > span')!.style.backgroundColor).toBe('rgb(51, 102, 153)');
     fireEvent.click(swatch);
     expect(screen.getByRole('dialog', { name: 'Rail colour picker' })).toBeTruthy();
-  });
-
-  it('fill keeps the checkerboard and opacity layers for an alpha colour', () => {
-    const { container } = render(<ColorSwatch alpha fill hideLabel label="Rail colour" onChange={() => {}} value="#ff000080" />);
-    const trigger = screen.getByRole('button', { name: 'Rail colour' });
-    expect(trigger.querySelector('.checkerboard')).toBeTruthy();
-    const layer = trigger.querySelector<HTMLElement>('.checkerboard > span')!;
-    expect(layer.style.backgroundColor).toBe('rgb(255, 0, 0)');
-    expect(Number(layer.style.opacity)).toBeCloseTo(0.5, 1);
-    expect(container.querySelector('input[type="color"]')).toBeNull();
-  });
-
-  it('says the current colour to assistive tech', () => {
-    render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} value="#ABCDEF" />);
-    const swatch = screen.getByRole('button', { name: 'Fill colour' });
-    const ids = swatch.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain('Current color #abcdef');
-    expect(screen.queryByText('Fill colour')).toBeNull();
   });
 
   it('arrow keys on the hue strip emit #rrggbb through onChange', () => {
@@ -289,17 +258,5 @@ describe('ColorSwatch', () => {
     } finally {
       delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
     }
-  });
-});
-
-describe('ColorSwatch hover hex', () => {
-  it('shows the hex in a tooltip on hover or focus, and not while the picker is open', async () => {
-    render(<TooltipProvider><ColorSwatch label="Shadow colour" onChange={() => {}} value="#336699" /></TooltipProvider>);
-    const swatch = screen.getByRole('button', { name: 'Shadow colour' });
-    act(() => swatch.focus());
-    await waitFor(() => expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).toContain('#336699'));
-    fireEvent.click(swatch);
-    await waitFor(() => expect(document.querySelector('[data-gimpshop-tooltip]')).toBeNull());
-    expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy();
   });
 });

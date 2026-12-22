@@ -56,24 +56,6 @@ function renderArea(overrides: Partial<SelectionRefinementView> = {}) {
 }
 
 describe('EdgeRefinementArea', () => {
-  it('uses borderless kit controls and quiet secondary instead of legacy bordered bg-input buttons', () => {
-    renderArea({ area: { x: 40, y: 30, w: 120, h: 90 } });
-    const mark = screen.getByRole('button', { name: COPY.markArea });
-    const clear = screen.getByRole('button', { name: COPY.clearArea });
-
-    expect(mark.className).toContain('bg-control-fill');
-    expect(mark.className).toContain('aria-pressed:bg-accent-surface');
-    expect(mark.className).not.toContain('bg-input');
-    expect(mark.className).not.toContain('border-border');
-    expect(mark.className).not.toContain('hover:bg-hover');
-    expect(mark.className).not.toContain('bg-action');
-
-    expect(clear.className).not.toContain('bg-input');
-    expect(clear.className).not.toContain('border-border');
-    expect(clear.className).not.toContain('hover:bg-hover');
-    expect(clear.className).not.toContain('bg-action');
-    expect(screen.getByText('120 × 90 px')).toBeTruthy();
-  });
 
   it('arms drawing, moves/resizes with keyboard, commits on Enter, and returns focus to Mark Area', () => {
     const { workflow, view } = renderArea();

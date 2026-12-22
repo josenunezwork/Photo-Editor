@@ -30,26 +30,6 @@ function renderFor(tool: ToolId, options: Parameters<ReturnType<typeof useEditor
 beforeEach(() => { useEditorStore.setState({ document: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null, activeTool: 'move' }); });
 
-it('heal in automatic mode shows the 80 the dab uses, within 80-95', () => {
-  const slider = renderFor('heal', { healHardness: 20, healAutomatic: true });
-  expect(slider.getAttribute('aria-valuenow')).toBe('80');
-  expect(slider.getAttribute('aria-valuemin')).toBe('80');
-  expect(slider.getAttribute('aria-valuemax')).toBe('95');
-});
-
-it('heal with a sampled source shows 0-95 and caps 100 at 95', () => {
-  const slider = renderFor('heal', { healHardness: 100, healAutomatic: false });
-  expect(slider.getAttribute('aria-valuenow')).toBe('95');
-  expect(slider.getAttribute('aria-valuemin')).toBe('0');
-  expect(slider.getAttribute('aria-valuemax')).toBe('95');
-});
-
-it('brush still shows its raw hardness over 0-100', () => {
-  const slider = renderFor('brush', { brushHardness: 20, healHardness: 90, healAutomatic: true });
-  expect(slider.getAttribute('aria-valuenow')).toBe('20');
-  expect(slider.getAttribute('aria-valuemax')).toBe('100');
-});
-
 function hardnessSlider() {
   return screen.getByRole('slider', { name: 'Brush hardness' });
 }

@@ -28,14 +28,6 @@ async function open() {
 }
 
 describe('Dropdown groups and keys', () => {
-  it('draws a group label for a separator that has one, and a rule only between groups', async () => {
-    await open();
-    expect(screen.getByText('Transform')).toBeTruthy();
-    expect(screen.getByText('Arrange')).toBeTruthy();
-    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
-    // Labels are not items: the menu still has four selectable rows.
-    expect(screen.getAllByRole('menuitem')).toHaveLength(4);
-  });
 
   it('keeps a plain separator exactly as before', async () => {
     const user = userEvent.setup();

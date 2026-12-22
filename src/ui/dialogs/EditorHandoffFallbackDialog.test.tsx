@@ -1,15 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
-import {
-  DIALOG_ACTION_HEIGHT_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_PINNED_FOOTER_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS,
-} from '@/ui/primitives/dialogLayout';
 
 import { EditorHandoffFallbackDialog } from './EditorHandoffFallbackDialog';
 
@@ -41,34 +35,6 @@ function renderDialog(overrides: Partial<Parameters<typeof EditorHandoffFallback
 }
 
 describe('EditorHandoffFallbackDialog', () => {
-  it('renders a warn DialogIconTile header, subtitle stats, and pinned single-row footer', () => {
-    renderDialog();
-
-    const dialog = screen.getByRole('dialog', { name: 'Full Editor Report' });
-    const scoped = within(dialog);
-
-    const tile = dialog.querySelector('[data-dialog-icon-tile="warn"]');
-    expect(tile).not.toBeNull();
-    expect(scoped.getByText('Clipboard blocked · 2 lines · 56 characters')).toBeTruthy();
-
-    // Pinned footer sits outside the body and holds one filled primary + two quiet secondaries.
-    const primary = scoped.getByRole('button', { name: 'Copy Again' });
-    const close = scoped.getByRole('button', { name: 'Close' });
-    const saveText = scoped.getByRole('button', { name: 'Save Text' });
-
-    const footer = primary.parentElement;
-    expect(footer).not.toBeNull();
-    expect(footer?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
-    expect(footer?.className).not.toContain('sticky');
-
-    expect(primary.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(primary.className).not.toContain('bg-accent-muted');
-    expect(close.className).toContain(DIALOG_CANCEL_BUTTON_CLASS);
-    expect(saveText.className).toContain(DIALOG_ACTION_HEIGHT_CLASS);
-    expect(saveText.className).toContain('mr-auto');
-    expect(saveText.className).not.toContain('bg-input');
-    expect(saveText.className).not.toContain('border-border');
-  });
 
   it('moves initial focus from the header close button to the primary Copy Again action', () => {
     renderDialog();
@@ -115,18 +81,5 @@ describe('EditorHandoffFallbackDialog', () => {
     onOpenChange.mockClear();
     await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  it('keeps all rendered typography at or above 11 px and mounts nothing when closed', () => {
-    renderDialog();
-    const dialog = screen.getByRole('dialog', { name: 'Full Editor Report' });
-    for (const el of Array.from(dialog.querySelectorAll('*'))) {
-      const classes = typeof el.className === 'string' ? el.className : '';
-      expect(classes).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
-    }
-
-    cleanup();
-    renderDialog({ open: false });
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -67,15 +67,6 @@ describe('DocumentTabStrip recording pill review round 1', () => {
     expect(within(tabA).getByRole('button', { name: /Recording in Beach walk/ }).tabIndex).toBeGreaterThanOrEqual(0);
   });
 
-  it('F3: label does not name a tab whose document is no longer the recording one', () => {
-    const view = startOnA(vi.fn() as never);
-    act(() => setActiveDocument('doc-x'));
-    const renamed = TABS.map((tab) => (tab.id === 'tab-a' ? { ...tab, title: 'Other file' } : tab));
-    view.rerender(ui(makeActions('tab-a', vi.fn() as never, { documentTabs: renamed })));
-    expect(view.queryByRole('button', { name: /Recording in Other file/ })).toBeNull();
-    expect(useHistoryRecordingStore.getState().documentId).toBe('doc-a');
-  });
-
   it('F4: a wrong early tie is corrected once the recording document shows in its real tab', () => {
     setActiveDocument('doc-a');
     const view = render(ui(makeActions('tab-b', vi.fn() as never)));

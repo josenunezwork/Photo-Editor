@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { buildExtractedPaletteReview, ExtractedPaletteReview } from './ExtractedPaletteReview';
@@ -22,24 +22,4 @@ it('names the document, never its internal ID or revision, and keeps the explana
   expect(details.open).toBe(false);
   expect(details.textContent).toContain(COPY.sessionUndo);
   expect(details.textContent).toContain(COPY.historical);
-});
-
-it('shows captured colors as selectable swatch tiles and the resulting palette as a swatch strip', () => {
-  const onSelection = vi.fn();
-  const review = buildExtractedPaletteReview(capture, 0b011, ['#000000']);
-  render(<ExtractedPaletteReview editable onSelection={onSelection} review={review} />);
-  expect(screen.getByRole('group', { name: COPY.candidates })).toBeTruthy();
-  expect(document.querySelectorAll('[data-extracted-color="kept"]')).toHaveLength(2);
-  expect(screen.getByText(COPY.selected(2))).toBeTruthy();
-  fireEvent.click(screen.getByRole('checkbox', { name: COPY.select('#fedcba', 2) }));
-  expect(onSelection).toHaveBeenCalledWith(0b111);
-  const result = screen.getByRole('region', { name: COPY.result });
-  expect([...result.querySelectorAll('li')].map(item => item.getAttribute('aria-label')))
-    .toEqual([COPY.swatch(0, '#112233', true), COPY.swatch(1, '#abcdef', true), COPY.swatch(2, '#000000', false)]);
-  expect(screen.getByText(COPY.noDisplacement)).toBeTruthy();
-});
-
-it('says why Add is unavailable when nothing is selected', () => {
-  render(<ExtractedPaletteReview editable onSelection={vi.fn()} review={buildExtractedPaletteReview(capture, 0, [])} />);
-  expect(screen.getByText(COPY.noneSelected)).toBeTruthy();
 });

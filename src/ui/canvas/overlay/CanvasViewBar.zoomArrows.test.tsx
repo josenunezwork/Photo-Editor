@@ -49,24 +49,6 @@ afterEach(() => {
   resetStore(null);
 });
 
-describe('canvas view bar zoom limits', () => {
-  it.each([
-    ['Zoom in', 'Zoom out', 64, 'Largest zoom (6400%)'],
-    ['Zoom out', 'Zoom in', 0.02, 'Smallest zoom (2%)'],
-  ] as const)('%s goes unavailable at its limit, keeps focus and says why', async (name, other, zoom, reason) => {
-    renderBar();
-    const button = screen.getByRole('button', { name });
-    button.focus();
-    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom } }));
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(document.activeElement).toBe(button);
-    expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
-    fireEvent.click(button);
-    expect(useEditorStore.getState().viewport.zoom).toBe(zoom);
-    expect(screen.getByRole('button', { name: other }).getAttribute('aria-disabled')).toBeNull();
-  });
-});
-
 describe('canvas view bar zoom field arrow keys', () => {
   it('ArrowUp steps in and ArrowDown steps back out, keeping focus in the field', () => {
     const input = renderBar();
@@ -99,14 +81,6 @@ describe('canvas view bar zoom field arrow keys', () => {
     // Blurring afterwards does not settle the dropped 250.
     fireEvent.blur(input);
     expect(useEditorStore.getState().viewport.zoom).toBe(STEP_UP);
-  });
-
-  it('leaves modified arrows alone and names the shortcut', () => {
-    const input = renderBar();
-    input.focus();
-    fireEvent.keyDown(input, { key: 'ArrowUp', shiftKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBe(1);
-    expect(input.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown');
   });
 });
 

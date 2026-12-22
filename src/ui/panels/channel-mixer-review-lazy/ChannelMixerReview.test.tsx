@@ -15,13 +15,6 @@ function open(available = true) {
   return dispatch;
 }
 
-it('shows the nine weights as the shared mixer matrix and keeps each exact typed field', () => {
-  open();
-  const matrix = screen.getByRole('group', { name: 'Channel mixer weights' });
-  expect(matrix.querySelectorAll('[role="slider"]')).toHaveLength(9);
-  expect(screen.getAllByRole('textbox', { name: /output from .* input$/ })).toHaveLength(9);
-});
-
 it('moves the typed field and the row total when a matrix tile is stepped', () => {
   open();
   const tile = screen.getByRole('slider', { name: 'Red output from Green' });

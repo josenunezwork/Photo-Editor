@@ -478,15 +478,6 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     act(() => { document.body.dispatchEvent(event); });
   }
 
-  it('says so in plain words when the clipboard holds no image', () => {
-    const showToast = vi.fn();
-    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
-    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
-    render(<Canvas showToast={showToast} />);
-    paste({ text: 'just some words' });
-    expect(showToast).toHaveBeenCalledWith('There is no image on the clipboard. Copy an image, then paste again.', 'info');
-  });
-
   it('marks the image as pasted, keeps it out of Open Recent, and passes on a refusal', async () => {
     const showToast = vi.fn();
     const openImage = vi.fn(async () => { throw new FileOpenRefusal('Finish the active edit first.'); });

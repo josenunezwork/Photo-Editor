@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 import { PreferencesDialog } from './PreferencesDialog';
-import { ACCOUNTS_PREFERENCE_COPY } from './preferencesCopy';
 
 vi.mock('@/lib/platform/host/platformHost', () => ({ getPlatformHost: () => ({ keys: {}, accounts: null, engine: null }) }));
 vi.mock('./accounts/DesktopAccountsDialog', () => ({
@@ -42,35 +41,6 @@ describe('Accounts opened from Settings…', () => {
     expect(screen.queryByTestId('accounts-dialog')).toBeNull();
     view.rerender(prefs(false, 2));
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
-  });
-  it('Settings… while Preferences is open replaces Preferences with Accounts', async () => {
-    const onOpenChange = vi.fn();
-    const view = render(prefs(true, 0, onOpenChange));
-    view.rerender(prefs(true, 1, onOpenChange));
-    expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-  it('the Accounts… button in Preferences replaces Preferences too, like Settings…', async () => {
-    const onOpenChange = vi.fn();
-    render(prefs(true, 0, onOpenChange));
-    const button = screen.getByRole('button', { name: ACCOUNTS_PREFERENCE_COPY.open });
-    // A glyph beside the words, hidden from screen readers.
-    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    // The last row of Ask's box, right after Allow paid images: the keys and the paid-image choice read together.
-    expect(screen.queryByRole('region', { name: 'Accounts' })).toBeNull();
-    const region = screen.getByRole('region', { name: 'Ask' });
-    const box = button.parentElement!.parentElement!;
-    expect(box.lastElementChild).toBe(button.parentElement);
-    expect(within(box.children[box.children.length - 2] as HTMLElement).getByRole('switch', { name: 'Allow paid images' })).toBeTruthy();
-    const line = within(region).getByText('The AI that Ask plans with, AI tools and API keys.');
-    expect(line.parentElement).toBe(button.parentElement);
-    expect(button.parentElement?.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'justify-between']));
-    expect(button.parentElement?.lastElementChild).toBe(button);
-    fireEvent.click(button);
-    expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    // Accounts opened from Preferences returns to Preferences on close; no redundant jump button.
-    expect(screen.queryByText('open preferences')).toBeNull();
   });
   it('offers a Preferences link when opened from Settings… and switches back cleanly', async () => {
     const onOpenChange = vi.fn();

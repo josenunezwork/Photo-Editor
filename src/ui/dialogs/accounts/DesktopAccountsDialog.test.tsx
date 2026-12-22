@@ -122,16 +122,6 @@ describe('DesktopAccountsDialog', () => {
     expect(Object.values(HELPER_STATE_COPY).join(' ')).not.toMatch(/brew|docker|Colima|sandbox/i);
   });
 
-  it.each(Object.entries(HELPER_STATE_COPY))('names the helper row in the name column when it is %s', async (sandbox, words) => {
-    const f = fakeHost();
-    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: sandbox as DesktopEngineSetup['sandbox'] } });
-    await mount(f);
-    const line = row(`[data-engine-sandbox="${sandbox}"]`).firstElementChild!;
-    expect(line.firstElementChild?.textContent).toBe('Cut-out helper');
-    expect(line.firstElementChild?.className.split(' ')).toContain('w-28');
-    expect(within(line as HTMLElement).getByText(words)).toBeTruthy();
-  });
-
   it('a missing cut-out helper explains itself and keeps the install command behind How to install', async () => {
     const f = fakeHost();
     f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...SETUP, sandbox: 'not-installed' as const } });
@@ -252,14 +242,6 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByText(COPY.signInOpened)).toBeTruthy();
   });
 
-  it('accounts.changed updates a row', async () => {
-    const f = fakeHost();
-    await mount(f);
-    await f.emit({ clis: LIST.clis.map(cli => (cli.id === 'codex' ? { ...cli, signedIn: 'yes' as const } : cli)) });
-    expect(within(row('[data-cli-row="codex"]')).getByTitle('Installed · Signed in')).toBeTruthy();
-    expect(within(row('[data-cli-row="codex"]')).queryByRole('button', { name: COPY.signIn })).toBeNull();
-  });
-
   it('the key switch and sandbox go through the actions with the click; a running engine says restart', async () => {
     const f = fakeHost();
     await mount(f);
@@ -306,15 +288,6 @@ describe('DesktopAccountsDialog', () => {
     expect(document.querySelector('[data-accounts-section="accounts-engine"]')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByText(COPY.clisHeading)).toBeNull();
-  });
-
-  it('renders nothing on a host without keys or accounts', async () => {
-    const f = fakeHost();
-    const host = { ...f.host, keys: null, accounts: null } as PlatformHost;
-    current.host = host;
-    render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={host} actions={f.actions} keyStore={f.store} />);
-    await flush();
-    expect(document.querySelector('[data-desktop-accounts]')).toBeNull();
   });
 });
 

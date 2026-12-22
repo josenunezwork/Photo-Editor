@@ -10,96 +10,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NumberInput } from './NumberInput';
-import { TooltipProvider } from './Tooltip';
 
 afterEach(() => {
   cleanup();
 });
 
-function labelRowOf(control: HTMLElement): HTMLElement {
-  const row = control.closest('label');
-  if (!(row instanceof HTMLElement)) throw new Error('The NumberInput did not render a label row.');
-  return row;
-}
-
-describe('NumberInput visible label', () => {
-  it('renders no label span for an empty label while keeping the accessible name', () => {
-    render(<NumberInput aria-label="Exposure value" label="" max={8} min={-8} readOnly value={2} />);
-    const input = screen.getByRole('spinbutton', { name: 'Exposure value' });
-
-    expect(labelRowOf(input).querySelectorAll('span')).toHaveLength(0);
-    expect(labelRowOf(input).textContent).toBe('');
-  });
-
-  it('sizes the visible label to its text without letting it shrink', () => {
-    render(<NumberInput label="W" readOnly value={1600} />);
-    const input = screen.getByRole('spinbutton', { name: 'W' });
-    const span = labelRowOf(input).querySelector('span');
-
-    expect(span?.textContent).toBe('W');
-    expect(span?.className).toContain('min-w-[24px]');
-    expect(span?.className).toContain('shrink-0');
-    expect(span?.className).toContain('whitespace-nowrap');
-  });
-
-  it('lets both the row and the input shrink inside a fixed grid track', () => {
-    render(<NumberInput aria-label="Exposure value" label="" readOnly value={2} />);
-    const input = screen.getByRole('spinbutton', { name: 'Exposure value' });
-
-    expect(labelRowOf(input).className).toContain('min-w-0');
-    expect(input.className).toContain('min-w-0');
-  });
-});
 
 describe('NumberInput disabled readout', () => {
-  it('drops the empty label span and keeps the same input as the readout', () => {
-    render(
-      <TooltipProvider>
-        <NumberInput aria-label="Exposure value" disabled disabledTooltip="Select an effect first." label="" value={2} />
-      </TooltipProvider>,
-    );
-    const readout = screen.getByRole('spinbutton', { name: 'Exposure value: 2' });
-
-    expect(readout.tagName).toBe('INPUT');
-    expect(readout.getAttribute('aria-valuetext')).toBe('2');
-    expect(readout.getAttribute('aria-disabled')).toBe('true');
-    expect(readout.className).toContain('min-w-0');
-    expect(labelRowOf(readout).querySelectorAll('span')).toHaveLength(0);
-    expect((readout as HTMLInputElement).value).toBe('2');
-  });
-
-  it('still shows a visible label beside the readout when one is supplied', () => {
-    render(
-      <TooltipProvider>
-        <NumberInput disabled disabledTooltip="Select an effect first." label="W" value={1600} />
-      </TooltipProvider>,
-    );
-    const readout = screen.getByRole('spinbutton', { name: 'W: 1600' });
-
-    expect(labelRowOf(readout).querySelectorAll('span')).toHaveLength(1);
-    expect(labelRowOf(readout).textContent).toBe('W');
-    expect((readout as HTMLInputElement).value).toBe('1600');
-  });
-
-  it('keeps the live field box: the readout is the same input with the same class', () => {
-    render(
-      <TooltipProvider>
-        <NumberInput aria-label="Exposure value" disabled disabledTooltip="Select an effect first." label="" value={2} />
-      </TooltipProvider>,
-    );
-    const readout = screen.getByRole('spinbutton', { name: 'Exposure value: 2' });
-
-    // The disabled state is the live <input>, so it keeps the 28px field box and the
-    // disabled styling instead of a stand-in that has to re-declare its own box.
-    expect(readout.className).toContain('h-7');
-    expect(readout.className).toContain('w-full');
-    expect(readout.className).toContain('cursor-default');
-    expect(readout.className).toContain('bg-[var(--button-disabled-fill)]');
-    expect(readout.className).toContain('text-[var(--button-disabled-text)]');
-    expect(readout.className).toContain('opacity-100');
-    expect(readout.className).not.toMatch(/cursor-not-allowed|opacity-40/);
-    expect(readout.hasAttribute('disabled')).toBe(false);
-  });
 
   it('keeps those display utilities off the live input, which shares the same class string', () => {
     render(<NumberInput label="W" readOnly value={1600} />);

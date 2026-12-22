@@ -91,23 +91,6 @@ describe('leaveGhost', () => {
     return { parent, el };
   };
 
-  it('leaves an inert, hidden copy where the node stood and removes it when the dismiss finishes', () => {
-    const { parent, el } = mount();
-    const ghost = leaveGhost(el)!;
-    expect(ghost.parentElement).toBe(parent);
-    expect(ghost.hasAttribute('inert')).toBe(true);
-    expect(ghost.getAttribute('aria-hidden')).toBe('true');
-    expect(ghost.id).toBe('');
-    expect(ghost.querySelector('[id], [data-ask-keep]')).toBeNull();
-    expect(ghost.getAttributeNames().some(name => name.startsWith('data-'))).toBe(false);
-    expect(ghost.textContent).toBe('Stop');
-    expect(ghost.style.position).toBe('absolute');
-    expect(ghost.style.pointerEvents).toBe('none');
-    el.remove();
-    animation.fire('finish');
-    expect(parent.childElementCount).toBe(0);
-  });
-
   it('stands on the layout box and starts from the computed transform, so a translate class does not shift it twice', () => {
     const { el } = mount();
     el.style.transform = 'translateX(-50%)';

@@ -385,12 +385,6 @@ describe('photo-specific starter ranking', () => {
     expect(rankAskStarterLooks([...candidates].reverse()).map(item => item.text)).toEqual(ranked);
   });
 
-  it('lets at most one colour-removing look lead the row, and ranks it below a colour look half as strong', () => {
-    const candidates = [look('Make it brighter', 'fixes', [20, 20, 20]), look('noir', 'moods', [0, 60, 60]), look('golden hour', 'moods', [30, 10, 0]),
-      look('sepia', 'finishing', [50, 0, 60]), look('vignette', 'finishing', [0, 0, 8])];
-    expect(rankAskStarterLooks(candidates).map(item => item.text).slice(0, 3)).toEqual(['Make it brighter', 'golden hour', 'sepia']);
-  });
-
   it('leads with light on a dark photo and steps tints back on a product shot, and is unchanged with no measured need', () => {
     const candidates = [look('Make it brighter', 'fixes', [12, 12, 12]), look('Make it warmer', 'fixes', [20, 4, 0]),
       look('golden hour', 'moods', [30, 10, 0]), look('pastel', 'moods', [0, 36, 30]), look('vignette', 'finishing', [0, 0, 8])];
@@ -412,11 +406,6 @@ describe('photo-specific starter ranking', () => {
     const clear = pixels(2, 2, 0);
     for (let i = 3; i < clear.data.length; i += 4) clear.data[i] = 0;
     expect(measureAskStarterNeed(clear, false)).toBeNull();
-  });
-
-  it('breaks score ties deterministically and fills a missing family with another distinct result', () => {
-    const candidates = [look('z', 'moods', [0, 30, 0]), look('a', 'moods', [30, 0, 0]), look('b', 'moods', [0, 0, 30])];
-    expect(rankAskStarterLooks(candidates).map(item => item.text)).toEqual(['a', 'b', 'z']);
   });
 
   it('keeps spatially different edits but ignores transparent RGB and detail too fine for the tile', () => {

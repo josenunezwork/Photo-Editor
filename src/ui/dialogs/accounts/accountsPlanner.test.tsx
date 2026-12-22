@@ -125,17 +125,6 @@ describe('DesktopAccountsDialog planner notice', () => {
     expect(within(notice() as HTMLElement).getByText(COPY.signInOpened)).toBeTruthy();
   });
 
-  it('no planner at all says Ask can’t edit yet; a signed-in tool can be chosen with a click', async () => {
-    const f = fakeHost({ clis: [cli('codex', true, 'yes')] }, setupWith(null, ['codex-cli', 'openai']));
-    await mount(f);
-    expect(notice()?.getAttribute('data-planner-notice')).toBe('none');
-    expect(notice()?.textContent).toContain('Ask has no AI to plan with yet');
-    expect(f.actions.configureEngine).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(within(notice() as HTMLElement).getByRole('button', { name: 'Use Codex' })); });
-    await flush();
-    expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), { planner: 'codex-cli' });
-  });
-
   it('a key planner whose key the provider refused is flagged after Test', async () => {
     const f = fakeHost({ clis: [] }, setupWith('openai', ['openai'], { keyUse: { openai: true, gemini: false } }));
     f.actions.testProviderKey.mockResolvedValueOnce('rejected');

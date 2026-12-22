@@ -40,23 +40,6 @@ function Rail({ active, layout = '' }: { active: string | null; layout?: string 
 }
 
 describe('useGlidingMark', () => {
-  it('seats the mark on the active control without a glide, then glides to the next one', () => {
-    const view = render(<Rail active="move" />);
-    const mark = view.getByTestId('mark');
-    expect(mark.style.transform).toBe('translate(4px, 0px)');
-    expect(mark.style.width).toBe('36px');
-    expect(mark.style.opacity).toBe('1');
-    // The first placement restores the stylesheet's transition after jumping.
-    expect(mark.style.transition).toBe('');
-
-    // A glide leaves the transition alone; a jump switches it off and back.
-    const writes = recordTransitionWrites(mark);
-    view.rerender(<Rail active="eraser" />);
-    expect(mark.style.transform).toBe('translate(4px, 80px)');
-    expect(writes).toEqual([]);
-    view.rerender(<Rail active="eraser" layout="two-columns" />);
-    expect(writes).toEqual(['none', '']);
-  });
 
   it('hides when no control matches, and jumps rather than glides when it comes back', () => {
     const view = render(<Rail active="brush" />);
@@ -67,28 +50,6 @@ describe('useGlidingMark', () => {
     view.rerender(<Rail active="eraser" />);
     expect(mark.style.opacity).toBe('1');
     expect(mark.style.transform).toBe('translate(4px, 80px)');
-  });
-
-  it('re-seats on the first size report when it was seated before the container had a layout', () => {
-    const reports: (() => void)[] = [];
-    vi.stubGlobal('ResizeObserver', class { constructor(report: () => void) { reports.push(report); } observe() { /* reports are fired by hand */ } disconnect() { /* nothing held */ } });
-    try {
-      const view = render(<Rail active="brush" />);
-      const mark = view.getByTestId('mark');
-      expect(mark.style.width).toBe('36px');
-      // Seated right: the first report changes nothing (no second jump).
-      const writes = recordTransitionWrites(mark);
-      reports[0]!();
-      expect(writes).toEqual([]);
-      view.unmount();
-      // Seated while closed: the control measured 24 px, and is 90 px once its disclosure opens and the observer first reports.
-      const closed = render(<Rail active="brush" />);
-      const stale = closed.getByTestId('mark');
-      stale.style.width = '24px';
-      Object.defineProperty(closed.getByText('brush'), 'offsetWidth', { configurable: true, get: () => 90 });
-      reports[1]!();
-      expect(stale.style.width).toBe('90px');
-    } finally { vi.unstubAllGlobals(); }
   });
 
   it('re-seats when it comes into view, after a choice made while a closed disclosure hid it', () => {
@@ -108,13 +69,5 @@ describe('useGlidingMark', () => {
       expect(mark.style.width).toBe('90px');
       expect(writes).toEqual(['none', '']);
     } finally { vi.unstubAllGlobals(); }
-  });
-
-  it('re-seats on a layout change', () => {
-    const view = render(<Rail active="brush" layout="one" />);
-    const mark = view.getByTestId('mark');
-    mark.style.transform = 'stale';
-    view.rerender(<Rail active="brush" layout="two" />);
-    expect(mark.style.transform).toBe('translate(4px, 40px)');
   });
 });

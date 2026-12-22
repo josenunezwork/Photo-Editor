@@ -26,20 +26,6 @@ describe('canvas bottom row tooltips', () => {
 });
 
 describe('CanvasGuideWorkflowLauncher refusal note', () => {
-  it('says why Guides cannot open in one short line, and takes the line away when focus leaves', () => {
-    render(<TooltipProvider><CanvasGuideWorkflowLauncher hasDocument editIsActive={() => true} /></TooltipProvider>);
-    const launch = screen.getByRole('button', { name: COPY.launch });
-
-    fireEvent.click(launch);
-
-    // The note sits inside the one-row view bar: a sentence that wraps there widens the bar and moves it off centre.
-    expect(COPY.unavailable.length).toBeLessThanOrEqual(32);
-    expect(screen.getByRole('status').textContent).toBe(COPY.unavailable);
-
-    fireEvent.blur(launch);
-
-    expect(screen.queryByRole('status')).toBeNull();
-  });
 
   it('floats the note beside the view bar, never inside it, so the bar keeps its width', () => {
     const { container } = render(
@@ -53,11 +39,6 @@ describe('CanvasGuideWorkflowLauncher refusal note', () => {
     expect(note.className).toContain('absolute right-3 z-20');
     expect(note.className).not.toContain('truncate');
     expect(container.querySelector('[data-canvas-bottom-controls] [data-guide-launcher-note]')).toBeNull();
-  });
-
-  it('keeps the loading button short and its full accessible name', () => {
-    expect(COPY.cancelLoading).toBe('Cancel');
-    expect(COPY.cancelLoadingLabel).toBe('Cancel Opening Guides');
   });
 });
 

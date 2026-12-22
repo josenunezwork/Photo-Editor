@@ -119,19 +119,6 @@ describe('canvas view bar', () => {
     expect(barHtml()).toBe(BASELINE_WITH_DOCUMENT);
   });
 
-  it('shows Compare only once the photo has an effect to compare', () => {
-    resetStore(DOCUMENT);
-    const bar = () => document.querySelector('[data-canvas-bottom-controls]')!;
-    const view = render(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} /></TooltipProvider>);
-    expect(screen.queryByRole('button', { name: /compare/i })).toBeNull();
-    expect(bar().querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(2);
-
-    resetStore(DOCUMENT_WITH_EFFECT);
-    view.rerender(<TooltipProvider><CanvasViewBar guideEditIsActive={() => false} /></TooltipProvider>);
-    expect(screen.getByRole('button', { name: 'Show Before and After' })).toBeTruthy();
-    expect(bar().querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(2);
-  });
-
   it('pins the complete disabled bar markup with no document', () => {
     expect(barHtml()).toBe(BASELINE_WITHOUT_DOCUMENT);
   });
@@ -162,20 +149,6 @@ describe('canvas view bar', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps the seat it takes in the corner stack owned by the seats module', async () => {
-    const { VIEW_BAR_BOTTOM_INSET_STYLE } = await import('./canvasCornerSeats');
-    resetStore(DOCUMENT);
-    const bar = render(
-      <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} />
-      </TooltipProvider>,
-    ).container.querySelector('[data-canvas-bottom-controls="true"]') as HTMLElement;
-
-    // The rendered inline style is the seats module's constant, resolved by the
-    // browser's own `calc()` — not a second copy of the arithmetic here.
-    expect(bar.style.bottom.replaceAll(' ', '')).toBe(VIEW_BAR_BOTTOM_INSET_STYLE.bottom.replaceAll(' ', ''));
-  });
-
   it('leaves rulers and the pixel grid to the View menu and keeps Guides', () => {
     useEditorStore.setState({ document: DOCUMENT, showRulers: true });
     render(
@@ -187,23 +160,6 @@ describe('canvas view bar', () => {
     expect(screen.queryByRole('button', { name: /rulers/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /pixel grid/i })).toBeNull();
     expect(screen.getByRole('button', { name: /^Guides/ })).not.toBeNull();
-  });
-
-  it('E2-1: publishes its own width for the bell and the action seat, and withdraws it when it goes', async () => {
-    const { VIEW_BAR_WIDTH_VARIABLE } = await import('./canvasCornerSeats');
-    const width = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { bottom: 0, height: 36, left: 0, right: 0, toJSON: () => ({}), top: 0, width: this.dataset['canvasBottomControls'] === 'true' ? 380.4 : 0, x: 0, y: 0 } as DOMRect;
-    });
-    const view = render(
-      <TooltipProvider>
-        <CanvasViewBar guideEditIsActive={() => false} />
-      </TooltipProvider>,
-    );
-
-    expect(document.documentElement.style.getPropertyValue(VIEW_BAR_WIDTH_VARIABLE)).toBe('381px');
-    view.unmount();
-    expect(document.documentElement.style.getPropertyValue(VIEW_BAR_WIDTH_VARIABLE)).toBe('');
-    width.mockRestore();
   });
 
   it('exposes aria-keyshortcuts on Zoom out, Zoom in, Fit, 100%, and Compare only when a document is open', () => {

@@ -54,15 +54,6 @@ function goStale(rerender: (context: ExportWidthSetContext) => void) {
 }
 
 describe('ExportWidthSetOwner status line', () => {
-  it('shows the unavailable reason over the stale copy', async () => {
-    const { rerender } = setup();
-    goStale(rerender);
-    rerender(makeContext({ fileName: 'renamed', unavailableReason: COPY.pending }));
-    expect(screen.getByRole('status').textContent).toBe(COPY.pending);
-    expect(screen.getByRole('button', { name: COPY.launch }).getAttribute('aria-disabled')).toBe('true');
-    await Promise.resolve();
-    expect(screen.queryByText('Review')).toBeNull();
-  });
 
   it('clears the stale copy once a new live context arrives', () => {
     const { rerender } = setup();

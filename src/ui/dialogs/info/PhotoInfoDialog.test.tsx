@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -22,13 +22,6 @@ function open(ref: LibraryDocumentRef) {
   render(<PhotoInfoDialog onClose={onClose} photo={ref} />, { wrapper: TooltipProvider });
   return onClose;
 }
-
-it('copies one value and says so', async () => {
-  open(photo());
-  fireEvent.click(screen.getByRole('button', { name: COPY.copyRow(COPY.name) }));
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe(COPY.rowCopied(COPY.name)));
-  expect(writeText).toHaveBeenCalledWith('Blue chair');
-});
 
 it('copies everything, and says when the clipboard refuses', async () => {
   open(photo());

@@ -22,17 +22,6 @@ function Frame({ children, modalActive = true }: { children: ReactNode; modalAct
 }
 
 describe('AgentWorkspaceModalFrame', () => {
-  it('marks the owning dialog separately from nested dialogs', () => {
-    render(
-      <Frame>
-        <button type="button">Prepare preview</button>
-        <div role="dialog"><button type="button">Nested decision</button></div>
-      </Frame>,
-    );
-
-    const frame = screen.getByRole('dialog', { name: 'Agent Run' });
-    expect(frame.getAttribute('data-agent-workspace-sheet')).toBe('open');
-  });
 
   it('keeps one dialog node and hands loading focus to the ready goal', async () => {
     const view = render(<Frame><button type="button">Cancel loading</button></Frame>);

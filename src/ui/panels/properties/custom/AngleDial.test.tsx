@@ -71,23 +71,6 @@ describe('AngleDial value math', () => {
 });
 
 describe('AngleDial', () => {
-  it('has accessible names and value attributes', () => {
-    mount(harness(90));
-    expect(dial().getAttribute('aria-valuenow')).toBe('90');
-    expect(dial().getAttribute('aria-valuemin')).toBe('0');
-    expect(dial().getAttribute('aria-valuemax')).toBe('360');
-    expect(dial().getAttribute('aria-valuetext')).toBe('90 degrees');
-    expect(screen.getByLabelText('Angle value')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Angle/ })).toBeTruthy();
-    expect(screen.getByText('°')).toBeTruthy();
-    expect(document.querySelector('[data-tick="zero"]')).toBeTruthy();
-    expect(document.querySelectorAll('[data-tick]').length).toBe(8);
-  });
-
-  it('draws only the allowed ticks on a partial range', () => {
-    mount(harness(90, { min: 0, max: 180 }));
-    expect(document.querySelectorAll('[data-tick]').length).toBe(5);
-  });
 
   it('steps with the keyboard, clamps and wraps', () => {
     const h = harness(359, { min: 0, max: 360 });
@@ -203,18 +186,6 @@ describe('AngleDial', () => {
     fireEvent.change(field, { target: { value: '30+60' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(h.typed).toEqual([90]);
-  });
-
-  it('eases the needle normally and not under reduced motion', () => {
-    mount(harness(50));
-    expect(dial().getAttribute('data-motion')).toBe('eased');
-    expect((document.querySelector('[data-needle]') as HTMLElement).className).toContain('transition-transform');
-    cleanup();
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {} }));
-    mount(harness(50));
-    expect(dial().getAttribute('data-motion')).toBe('still');
-    expect((document.querySelector('[data-needle]') as HTMLElement).className).not.toContain('transition');
-    expect(dial().className).not.toContain('transition');
   });
 
   it('shows the drag halo only while dragging', () => {

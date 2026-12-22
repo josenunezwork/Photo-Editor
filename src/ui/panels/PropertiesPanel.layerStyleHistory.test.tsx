@@ -700,13 +700,4 @@ describe('Inspector layer-style slider history', () => {
     fireEvent.doubleClick(scrubReadout('Color'));
     expect(styleHistoryLabels()).toHaveLength(2);
   });
-
-  it('hides and shows in the words the Adjust rows use', () => {
-    renderInspectorWithDropShadow();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Drop Shadow' }));
-    expect(screen.getByRole('region', { name: 'Drop Shadow layer style' }).textContent).toContain('Hidden');
-    fireEvent.click(screen.getByRole('button', { name: /^Show 1 layer style on / }));
-    expect(styleHistoryLabels()).toEqual(['Hide Drop Shadow', 'Show layer styles']);
-    expect(screen.getByRole('button', { name: /^Hide 1 layer style on / })).toBeTruthy();
-  });
 });

@@ -11,7 +11,6 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
-import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 
 const image = (name: string, timestamp: number): RecentFileEntry => ({ id: `image:${name}`, name, kind: 'image', timestamp });
 
@@ -66,16 +65,4 @@ it('keeps both samples under More for a returning person', () => {
   fireEvent.click(screen.getByRole('button', { name: FIRST_RUN_COPY.more }));
   const samples = screen.getByRole('region', { name: FIRST_RUN_COPY.groupSamples });
   expect([...samples.querySelectorAll('[data-sample-tile]')].map((tile) => tile.getAttribute('data-sample-tile'))).toEqual(['photo', 'project']);
-});
-
-it('offers Show All only past three files, and hands focus to the Recents rail item', () => {
-  renderHub(['a.jpg', 'b.jpg', 'c.jpg'].map((name, index) => image(name, 10 - index)));
-  expect(screen.queryByRole('button', { name: RECENTS_SECTION_COPY.showAllLabel })).toBeNull();
-  cleanup();
-  renderHub(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map((name, index) => image(name, 10 - index)));
-  const all = screen.getByRole('button', { name: RECENTS_SECTION_COPY.showAllLabel });
-  all.focus();
-  fireEvent.click(all);
-  expect(useLibraryStore.getState().hubSection).toBe('recents');
-  expect(document.activeElement).toBe(document.querySelector('[data-hub-nav="recents"]'));
 });

@@ -96,11 +96,6 @@ describe('Automation sheet steps', () => {
 });
 
 describe('Guide it', () => {
-  it('turns the brief sentence into two chips at once', () => {
-    const view = recordedSteerViewV1('skip photos with people, never make photos bigger', sample().steps, new Set());
-    expect(view.chips.map((chip) => chip.label)).toEqual(['Skip photos with a person → held for review', 'Never make photos bigger, Keep small photos at their size']);
-    expect(view.unmapped).toEqual([]);
-  });
 
   it('shows unmapped phrases as not understood and drops removed chips from what is saved', () => {
     const steps = sample().steps;

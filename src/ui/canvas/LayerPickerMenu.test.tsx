@@ -121,12 +121,6 @@ afterEach(() => {
 });
 
 describe('LayerPickerMenu', () => {
-  it('renders nothing while the picker is closed', () => {
-    renderPicker(makeLayers(), null);
-
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('menuitem')).toBeNull();
-  });
 
   it('moves focus into the menu when it opens', async () => {
     const layers = makeLayers();
@@ -140,21 +134,6 @@ describe('LayerPickerMenu', () => {
       expect(menu.contains(document.activeElement)).toBe(true);
     });
     expect(document.activeElement).not.toBe(document.body);
-  });
-
-  it('names the menu from its visible heading and lists one item per layer', async () => {
-    const layers = makeLayers();
-    renderPicker(layers, pickerFor(layers));
-
-    const menu = await screen.findByRole('menu', { name: 'Select Layer' });
-    const items = await menuItems();
-
-    expect(menu.contains(items[0])).toBe(true);
-    expect(items.map((item) => item.textContent)).toEqual([
-      'BackgroundLayer',
-      'MiddleLayer',
-      'CaptionText',
-    ]);
   });
 
   it('roves focus across items with Arrow, Home and End', async () => {

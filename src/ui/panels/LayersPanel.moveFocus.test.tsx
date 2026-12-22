@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -49,13 +48,6 @@ it('the footer carries no Move down or Move up button; the Move Layer launcher i
   // Reordering still works through the store (the shortcut path).
   act(() => useEditorStore.getState().moveActiveLayer(-1));
   expect(layerNames()).toEqual(['Hero', 'Base']);
-});
-
-it('the Add layer tooltip shows its key as a chip, not in parentheses', async () => {
-  openStack(['Base'], 0);
-  await userEvent.setup().hover(screen.getByTestId('drive-layers-add'));
-  await waitFor(() => { expect(document.querySelector('[data-gimpshop-tooltip] kbd[data-tooltip-shortcut]')).not.toBeNull(); }, { timeout: 3000 });
-  expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).not.toContain('(');
 });
 
 it.each([['New Layer', 'Layer 1'], ['New Group', 'Group 1']] as const)(

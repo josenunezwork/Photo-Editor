@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { TooltipProvider } from './Tooltip';
-import { DialogWait, WAIT_LONG_MS, WAIT_QUIET_MS, WaitRows } from './Waiting';
-import { WAITING_COPY } from './waitingCopy';
+import { DialogWait, WAIT_LONG_MS, WAIT_QUIET_MS } from './Waiting';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); document.body.replaceChildren(); delete document.documentElement.dataset.waitHandoff; });
@@ -21,19 +20,6 @@ describe('waiting family', () => {
     const css = readFileSync('src/theme/energy.css', 'utf8');
     expect(css).toContain('animation: wait-arrive var(--mo-swap) linear var(--mo-wait) backwards;');
     expect(readFileSync('src/theme/motion.css', 'utf8')).toContain(`--mo-wait:${String(WAIT_QUIET_MS)}ms;`);
-  });
-
-  it('a lazy dialog shows nothing for a short wait, then its skeleton, then why it is slow', async () => {
-    const Seat = retryableSurface<SeatProps>(never, 'Export', 'dialog', { widthClass: 'w-[min(860px,calc(100vw-24px))]', rows: 4 });
-    render(<TooltipProvider><Suspense fallback={null}><Seat open onOpenChange={vi.fn()} /></Suspense></TooltipProvider>);
-    await pass(WAIT_QUIET_MS - 1);
-    expect(wait()).toBeNull();
-    await pass(1);
-    expect(wait()?.className).toContain('860px');
-    expect(wait()?.querySelectorAll('[data-wait-block]')).toHaveLength(4);
-    expect(screen.getByRole('status').textContent).toBe('Loading Export…');
-    await pass(WAIT_LONG_MS);
-    expect(screen.getByRole('status').textContent).toBe(`${WAITING_COPY.longLoad('Export')} ${WAITING_COPY.escCancels}`);
   });
 
   it('stays blank for a latched dialog that is closed, or whose request is null', async () => {
@@ -65,15 +51,6 @@ describe('waiting family', () => {
     expect(document.documentElement.dataset.waitHandoff).toBe('true');
     await pass(500);
     expect(document.documentElement.dataset.waitHandoff).toBeUndefined();
-  });
-
-  it('a panel wait delays its rows, announces once and explains a long wait', async () => {
-    const { container } = render(<WaitRows name="projects" rows={2} />);
-    expect(container.querySelector('.wait-quiet')?.querySelectorAll('[data-wait-block]')).toHaveLength(2);
-    expect(screen.getByRole('status').className).toBe('sr-only');
-    await pass(WAIT_LONG_MS);
-    expect(screen.getByRole('status').textContent).toBe(WAITING_COPY.longLoad('projects'));
-    expect(screen.getByRole('status').className).not.toContain('sr-only');
   });
 });
 

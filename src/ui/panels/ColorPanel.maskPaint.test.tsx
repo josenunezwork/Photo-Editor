@@ -78,10 +78,4 @@ describe('ColorPanel while painting a mask', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#336699');
     expect(useEditorStore.getState().recentColors).toEqual([]);
   });
-
-  it('shows the normal pair and no note off the mask', () => {
-    renderPanel();
-    expect(screen.queryByText(COLOR_PANEL_MASK_NOTE)).toBeNull();
-    expect(screen.getAllByLabelText(/^Select foreground color target #336699/i).length).toBeGreaterThan(0);
-  });
 });

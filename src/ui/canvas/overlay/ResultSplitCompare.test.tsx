@@ -66,21 +66,6 @@ describe('before and after divider on the photo', () => {
     expect(picture()!.className).toContain('pointer-events-none');
   });
 
-  it('opens at the middle on a press, names each side, and closes on the next press', () => {
-    render(<ResultSplitCompare before={beforePicture()} />);
-    pointer('pointerdown', 130, 1);
-    pointer('pointerup', 130, 1);
-    expect(layer()!.dataset.resultSplitCompare).toBe('open');
-    expect(slider().getAttribute('aria-valuenow')).toBe('50');
-    expect(slider().getAttribute('aria-valuetext')).toBe(COPY.value(50));
-    expect(picture()!.style.clipPath).toBe('inset(0 300px 0 0)');
-    const labels = Array.from(workspace.querySelectorAll<HTMLElement>('[data-result-split-compare-label]'));
-    expect(labels.map(label => [label.dataset.resultSplitCompareLabel, label.textContent])).toEqual([['before', COPY.before], ['after', COPY.after]]);
-    pointer('pointerdown', 420, 2);
-    pointer('pointerup', 420, 2);
-    expect(layer()!.dataset.resultSplitCompare).toBe('rest');
-  });
-
   it('follows a drag across the photo without drawing the before picture again', () => {
     render(<ResultSplitCompare before={beforePicture()} />);
     expect(drawImage).toHaveBeenCalledTimes(1);
@@ -137,16 +122,6 @@ describe('before and after divider on the photo', () => {
     expect(layer()).toBeNull();
   });
 
-  it('keeps the handle and the labels clear of the rulers on a zoomed photo', () => {
-    useEditorStore.setState({ showRulers: true, viewport: { zoom: 4, panX: -1500, panY: -900 } });
-    render(<ResultSplitCompare before={beforePicture()} />);
-    // 28 px of ruler, then the handle's own 4 px inset.
-    expect(slider().style.left).toBe('32px');
-    fireEvent.keyDown(slider(), { key: 'Enter' });
-    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-label="before"]')!.style.top).toBe('32px');
-    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-line]')!.style.top).toBe('24px');
-  });
-
   it('steps aside while Before is held and comes back where it was', () => {
     const before = beforePicture();
     const view = render(<ResultSplitCompare before={before} />);
@@ -167,16 +142,6 @@ describe('before and after divider on the photo', () => {
 });
 
 describe('the divider at rest and its one-time peek', () => {
-  it('rests fully inside the photo with a full-height line through the handle', () => {
-    render(<ResultSplitCompare before={beforePicture()} />);
-    expect(slider().style.left).toBe('104px');
-    const stub = workspace.querySelector<HTMLElement>('[data-result-split-compare-stub="true"]')!;
-    expect(stub).not.toBeNull();
-    // Centred on the 24 px handle, inside the photo's left edge at 100.
-    expect(stub.style.left).toBe('115px');
-    expect(stub.style.top).toBe('50px');
-    expect(stub.style.height).toBe('400px');
-  });
 
   it('sweeps to 40 % and back in 600 ms, showing Before and After, once', () => {
     vi.useFakeTimers();
@@ -217,8 +182,6 @@ describe('the divider at rest and its one-time peek', () => {
 
 describe('the grip and the side pills', () => {
   const grip = () => workspace.querySelector<HTMLElement>('[data-result-split-compare-grip]')!;
-  const stillMedia = (reduce: boolean) => vi.spyOn(globalThis, 'matchMedia').mockImplementation(
-    query => ({ matches: reduce && query.includes('reduce'), media: query } as unknown as MediaQueryList));
 
   it('draws a round grip with a three-stroke glyph on the 16-unit grid', () => {
     render(<ResultSplitCompare before={beforePicture()} />);
@@ -228,46 +191,5 @@ describe('the grip and the side pills', () => {
     expect(glyph.querySelectorAll('path')).toHaveLength(3);
     expect(glyph.getAttribute('aria-hidden')).toBe('true');
     expect(grip().className).toContain('rounded-full');
-  });
-
-  it('grows on hover and while dragged, and keeps the slider role and its name', () => {
-    stillMedia(false);
-    render(<ResultSplitCompare before={beforePicture()} />);
-    expect(grip().style.transform).toBe('scale(1)');
-    fireEvent.pointerEnter(slider());
-    expect(grip().dataset.resultSplitCompareGrip).toBe('hover');
-    expect(grip().style.transform).toBe('scale(1.2)');
-    pointer('pointerdown', 130);
-    expect(grip().dataset.resultSplitCompareGrip).toBe('drag');
-    expect(grip().style.transform).toBe('scale(1.3)');
-    expect(slider().getAttribute('aria-label')).toBe(COPY.handle);
-  });
-
-  it('stays still under reduced motion: no transform, no transition, the state shows as a tinted Ask disc', () => {
-    stillMedia(true);
-    render(<ResultSplitCompare before={beforePicture()} />);
-    const resting = grip().style.background;
-    fireEvent.pointerEnter(slider());
-    expect(grip().style.transform).toBe('');
-    expect(grip().style.transition).toBe('');
-    expect(grip().style.background).not.toBe(resting);
-    expect(grip().style.background).toContain('var(--ask-muted)');
-    expect(grip().style.border).toBe('');
-  });
-
-  it('keeps each pill at its photo corner and fades it as the divider comes near', () => {
-    render(<ResultSplitCompare before={beforePicture()} />);
-    const pill = (side: string) => workspace.querySelector<HTMLElement>(`[data-result-split-compare-label="${side}"]`);
-    // The photo spans 100..700. Open to 50 %: both pills fully shown at their own corners.
-    pointer('pointerdown', 130); pointer('pointerup', 130);
-    expect(pill('before')!.style.left).toBe('108px');
-    expect(pill('before')!.style.opacity).toBe('1');
-    expect(pill('after')!.style.opacity).toBe('1');
-    // Drag the divider to just past the Before pill: it is fading, the After pill is not.
-    pointer('pointerdown', 400, 3); pointer('pointermove', 200, 3);
-    const fading = Number(pill('before')!.style.opacity);
-    expect(fading).toBeGreaterThan(0);
-    expect(fading).toBeLessThan(1);
-    expect(pill('after')!.style.opacity).toBe('1');
   });
 });

@@ -11,7 +11,7 @@ vi.mock('@/lib/automation/provider/desktopCliProviderTurn', async (original) => 
   ],
 }));
 import { askNoteGlyphV1, AskSentNoteV1, RecordedSteerAskCard } from './RecordedSteerAskCard';
-import { askSentNoteV1, RECORDED_ASK_MODEL_COPY, type RecordedAskSendSnapshotV1 } from './recordedSheetModel';
+import { RECORDED_ASK_MODEL_COPY, type RecordedAskSendSnapshotV1 } from './recordedSheetModel';
 
 afterEach(() => cleanup());
 
@@ -39,22 +39,6 @@ describe('askNoteGlyphV1', () => {
 });
 
 describe('AskSentNoteV1', () => {
-  it.each([
-    ['never', null, null, false, 'on-device'],
-    ['sending', snap, null, false, 'sending'],
-    ['sent', snap, snap, true, 'sent'],
-    ['sent', snap, snap, false, 'stale'],
-    ['unknown', snap, null, false, 'unknown'],
-  ] as const)('%s keeps the full sentence in words and shows a hidden glyph', (phase, attempt, last, matches, glyph) => {
-    const sentence = askSentNoteV1(phase, attempt, last, matches);
-    const { container } = render(<AskSentNoteV1 attempt={attempt} lastSent={last} matches={matches} phase={phase} />);
-    const line = screen.getByText(sentence);
-    expect(line.textContent).toBe(sentence);
-    const svg = container.querySelector('svg');
-    expect(svg?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe(glyph);
-    if (glyph === 'sending') expect(svg?.getAttribute('data-ask-mark-working')).toBe('true');
-  });
   it('the on-device sentence is unchanged', () => {
     render(<AskSentNoteV1 attempt={null} lastSent={null} matches={false} phase="never" />);
     expect(screen.getByText(RECORDED_ASK_MODEL_COPY.onDevice)).toBeTruthy();

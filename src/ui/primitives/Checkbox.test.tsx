@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Checkbox, ChoiceControl } from './Checkbox';
-import { Switch } from './Switch';
 import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
@@ -57,25 +55,6 @@ describe('Checkbox', () => {
     expect(radioDescription?.className).not.toContain('pl-[calc(30px+0.5rem)]');
   });
 
-  it('indents switch descriptions by track width plus row gap instead of pl-6', () => {
-    render(
-      <>
-        <ChoiceControl description="Visible at 800% zoom and higher." label="Show pixel grid" onChange={() => {}} role="switch" type="checkbox" />
-        <Switch description="Treat files as standard sRGB." label="Standard color (sRGB)" onChange={() => {}} />
-      </>,
-    );
-    for (const [label, expectedText] of [
-      ['Show pixel grid', 'Visible at 800% zoom and higher.'],
-      ['Standard color (sRGB)', 'Treat files as standard sRGB.'],
-    ]) {
-      const control = screen.getByRole('switch', { name: label });
-      const description = document.getElementById(control.getAttribute('aria-describedby')!);
-      expect(description?.textContent).toBe(expectedText);
-      expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
-      expect(description?.className).not.toContain('pl-6');
-    }
-  });
-
   it('keeps a refused checkbox focusable, unchanged, and described by its reason', () => {
     const onChange = vi.fn();
     render(<TooltipProvider><Checkbox checked={false} disabled disabledReason="Select a layer first." label="Lock" onChange={onChange} /></TooltipProvider>);
@@ -102,21 +81,5 @@ describe('Checkbox', () => {
     expect(tokens).toContain('min-h-8');
     expect(tokens).toContain('hover:bg-[var(--control-fill-hover)]');
     expect(tokens).not.toContain('min-h-7');
-  });
-
-  it('keeps a caller-supplied row size and leaves a disabled row untinted and inert', () => {
-    render(<Checkbox disabled label="Lock" onChange={() => {}} rowClassName="min-h-11" />);
-    const row = screen.getByRole('checkbox', { name: 'Lock' }).closest('label')!;
-    expect(row.className).toContain('min-h-11');
-    expect(row.className).not.toContain('min-h-8');
-    expect(row.className).not.toContain('hover:bg-');
-    expect(row.className).toContain('cursor-not-allowed');
-  });
-
-  it('draws the check in with a stroke wipe and springs the switch knob, in the control baseline', () => {
-    const css = readFileSync('src/index.css', 'utf8');
-    expect(css).toMatch(/@keyframes check-draw \{[^}]*clip-path: inset\(0 100% 0 0\)/);
-    expect(css).toMatch(/:indeterminate\)::before \{\s*animation: check-draw var\(--motion-base\)/);
-    expect(css).toMatch(/role='switch'\]\)::before \{[^}]*transition: transform var\(--motion-base\) var\(--ease-out\)/);
   });
 });

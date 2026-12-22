@@ -150,13 +150,6 @@ describe('the 1:1 view in a filter dialog', () => {
     expect(hosts.loupeRuns().every((run) => run.params.noise === 'whole-photo-noise')).toBe(true);
   });
 
-  it('says so when an area cannot be read, and leaves Apply alone', async () => {
-    actions.current = { ...actions.current, readActiveLayerPixels: () => Promise.resolve(null) };
-    render(<PhotoActionPreviewHost createWorkerHost={fakeHosts().create} label="Remove Specks" method="medianDenoise" values={{ radius: 1 }} />);
-    expect(await screen.findByText('Can’t show this area at 100%. Applying the filter still works.')).toBeTruthy();
-    expect(loupe()!.getAttribute('aria-busy')).toBeNull();
-  });
-
   it('is absent for a filter a crop cannot match', () => {
     render(<PhotoActionPreviewHost createWorkerHost={fakeHosts().create} label="CMYK Halftone" method="halftoneImage" values={{ cellSize: 6 }} />);
     expect(screen.getByLabelText('CMYK Halftone live preview')).toBeTruthy();

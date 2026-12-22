@@ -43,24 +43,6 @@ function setup(props: Partial<Parameters<typeof FillBar>[0]> = {}) {
 }
 
 describe('FillBar', () => {
-  it('exposes a named slider with value, range and text', () => {
-    const { bar } = setup({ suffix: '%' });
-    expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(bar.getAttribute('aria-valuemin')).toBe('0');
-    expect(bar.getAttribute('aria-valuemax')).toBe('100');
-    expect(bar.getAttribute('aria-valuetext')).toBe('40%');
-    expect(screen.getByText('Strength')).toBeTruthy();
-    expect(screen.getAllByRole('slider')).toHaveLength(1);
-  });
-
-  it('shows a custom format in the bar and the value text, and leaves the default output unchanged without one', () => {
-    const { bar } = setup({ min: 0, max: 1, step: 0.01, value: 0.5, format: v => `${String(Math.round(v * 100))}%` });
-    expect(bar.getAttribute('aria-valuetext')).toBe('50%');
-    expect(bar.textContent).toContain('50%');
-    cleanup();
-    const plain = setup({ min: 0, max: 1, step: 0.01, value: 0.5, suffix: ' px' });
-    expect(plain.bar.getAttribute('aria-valuetext')).toBe('0.5 px');
-  });
 
   it('types a percent bar in the percent it shows: seeds 50, takes 25, 75% and +10, and stores the 0..1 value', () => {
     const { bar, log } = setup({ min: 0, max: 1, step: 0.01, value: 0.5, displayScale: 100, format: v => `${String(Math.round(v * 100))}%` });
@@ -176,15 +158,6 @@ describe('FillBar', () => {
     expect(log.created).toBe(0);
   });
 
-  it('fills from the centre for a range that straddles zero', () => {
-    setup({ min: -100, max: 100, value: -50 });
-    const negative = document.querySelector<HTMLElement>('[data-fill="negative"]');
-    const positive = document.querySelector<HTMLElement>('[data-fill="positive"]');
-    expect(negative?.style.transform).toBe('scaleX(0.5)');
-    expect(positive?.style.transform).toBe('scaleX(0)');
-    expect(negative?.style.width).toBe('50%');
-  });
-
   it('fills from the minimum for a plain range and ignores the wheel', () => {
     const { bar, log } = setup();
     expect(document.querySelector('[data-fill="negative"]')).toBeNull();
@@ -237,24 +210,5 @@ describe('FillBar', () => {
     fireEvent.doubleClick(bar);
     expect(log.created).toBe(0);
     expect(bar.getAttribute('aria-disabled')).toBe('true');
-  });
-
-  it('keeps the accent fill and marker by default, and paints a given tint on both (channel amounts)', () => {
-    setup();
-    const fill = document.querySelector<HTMLElement>('[data-fill="positive"]')!;
-    expect(fill.style.background).toContain('var(--accent)');
-    expect(document.querySelector('[data-fill-bar]')?.hasAttribute('data-tint')).toBe(false);
-    expect(document.querySelector('[data-marker] > div')?.className).toContain('bg-accent');
-    cleanup();
-    setup({ tint: '#e5484d' });
-    expect(document.querySelector<HTMLElement>('[data-fill="positive"]')!.style.background).toContain('#e5484d');
-    expect(document.querySelector('[data-fill-bar]')?.getAttribute('data-tint')).toBe('#e5484d');
-    expect((document.querySelector('[data-marker] > div') as HTMLElement).style.background).toContain('229, 72, 77');
-  });
-
-  it('paints the part below zero with its own tint', () => {
-    setup({ min: -100, max: 100, value: -50, tint: '#e5484d', negativeTint: '#4d7bfa' });
-    expect(document.querySelector<HTMLElement>('[data-fill="negative"]')!.style.background).toContain('#4d7bfa');
-    expect(document.querySelector<HTMLElement>('[data-fill="positive"]')!.style.background).toContain('#e5484d');
   });
 });

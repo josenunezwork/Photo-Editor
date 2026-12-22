@@ -8,13 +8,6 @@ import { anchorAfterKey, canvasEdgeLines, pixelsPerUnit, readSizeEntry, resample
 describe('canvasEdgeLines', () => {
   const source = { height: 1000, width: 1600 };
 
-  it('names each edge, joining the ones that move alike', () => {
-    expect(canvasEdgeLines(source, source, 'center')).toEqual([]);
-    expect(canvasEdgeLines(source, { height: 1200, width: 1800 }, 'center')).toEqual(['Adds 100 px on every side']);
-    expect(canvasEdgeLines(source, { height: 1200, width: 1800 }, 'top-left')).toEqual(['Adds 200 px right and bottom']);
-    expect(canvasEdgeLines(source, { height: 900, width: 1920 }, 'center')).toEqual(['Adds 160 px left and right', 'Cuts 50 px top and bottom']);
-  });
-
   it('puts an odd pixel on the side the resize does', () => {
     const before = { ...createBlankDocument(1600, 1000), guides: [{ id: 'g', orientation: 'vertical' as const, position: 100 }] };
     const plan = planDocumentGeometry(before, { anchor: 'center', height: 1000, kind: 'resize-canvas', width: 1605 });

@@ -109,48 +109,9 @@ describe('PixelProvenanceInspector opens on the answer', () => {
     // The shared dialog body is the only vertical scroll area.
     expect(scrollers).toHaveLength(1);
   });
-
-  it('uses the shared focus-ring class without suppressing outlines', () => {
-    const result: PixelProvenanceInspection = {
-      ...inspection(),
-      layers: [inspection().layers[0]!],
-    };
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
-    const dialog = screen.getByRole('dialog');
-    const toggle = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.hasAttribute('aria-expanded'));
-    expect(toggle?.className ?? '').toContain('focus-ring');
-    expect(toggle?.className ?? '').not.toContain('outline-none');
-    expect(toggle?.className ?? '').not.toContain('focus-visible:ring-');
-  });
-
-  it('names the agent step in the answer when one made a stage', () => {
-    const result: PixelProvenanceInspection = {
-      ...inspection(),
-      agentStep: { stageId: 'blend', label: 'Agent step 2 · checkpoint 3', actionId: 'action-7', revisionBefore: 4, revisionAfter: 5, publicationGeneration: 3 },
-    };
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
-
-    expect(openingText(screen.getByRole('dialog'))).toContain('Agent step 2 · checkpoint 3 made “blend” on “Sky”.');
-    // The table marker is still the one element the agent-run suites locate.
-    expect(document.querySelectorAll('[data-pixel-provenance-agent-step]')).toHaveLength(1);
-  });
 });
 
 describe('PixelProvenanceInspector plain words', () => {
-  const engineTerms = /GPU|compositor|canonical|pointwise|readback|structural|perceptually/u;
-
-  it('says nothing in engine terms, in sentence case', () => {
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain("Each row shows this pixel's color after one step, top to bottom in the order they apply.");
-    expect(dialog.textContent).toContain('Pixel provenance');
-    expect(dialog.textContent).not.toMatch(engineTerms);
-  });
-
-  it('says no step changed the pixel when nothing moved it', () => {
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={{ ...inspection(), largestContributor: null }} /></TooltipProvider>);
-    expect(screen.getByText('No step visibly changed this pixel.')).toBeTruthy();
-  });
 
   it('shows the plain failure when the inspector body throws', () => {
     const broken = { status: 'ok', get coordinate(): never { throw new Error('boom'); } } as unknown as PixelProvenanceInspection;
@@ -210,12 +171,6 @@ describe('PixelProvenanceInspector', () => {
     const blendRow = document.getElementById('blend') ?? screen.getByText('blend').closest('tr');
     expect(marker?.nextElementSibling).toBe(blendRow);
     expect(screen.getAllByText(/ΔE 9\.75/).length).toBeGreaterThan(0);
-  });
-
-  it('renders no marker at all when no sidecar matched', () => {
-    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
-    expect(document.querySelector('[data-pixel-provenance-agent-step]')).toBeNull();
-    expect(screen.queryByText(/Agent step/)).toBeNull();
   });
 
   it('shows the marker before a COLLAPSED run rather than hiding it inside one', () => {

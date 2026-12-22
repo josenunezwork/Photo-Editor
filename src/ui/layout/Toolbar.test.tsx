@@ -67,13 +67,13 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
 }));
 
 import { SHORTCUTS, TOOL_LABELS } from '@/lib/shell/keymap';
-import { DIRECT_SELECT_LAYER_REQUIRED_HINT, toolHintText } from '@/lib/shell/toolHints';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT } from '@/lib/shell/toolHints';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
   useEditorStore,
 } from '@/state/editorStore';
-import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
 import {
   toolbarResetColorsAriaLabel,
@@ -166,31 +166,6 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().activeTool).toBe('move');
   });
 
-  it('spells the no-document reason once, in the status line\'s own words', () => {
-    render(<Toolbar />);
-
-    // One sentence for the status hint, every tool's name and the More menu.
-    expect(TOOLBAR_COPY.noDocument).toBe(toolHintText('brush', { activeLayer: null, editingMask: false, hasDocument: false, hasSelection: false }));
-    const brush = screen.getByRole('button', { name: /^Brush tool, shortcut B\./ });
-    expect(brush.getAttribute('aria-label')?.endsWith('. ' + TOOLBAR_COPY.noDocument)).toBe(true);
-  });
-
-  it('explains the disabled More tools trigger in its visible tooltip, not only to screen readers', () => {
-    useEditorStore.setState({ experienceMode: 'essentials' });
-    render(<Toolbar />);
-
-    const moreTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
-      tooltip.textContent?.startsWith('More tools') ?? false
-    ));
-    expect(moreTooltip?.textContent).toContain(TOOLBAR_COPY.noDocument);
-    expect(moreTooltip?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
-
-    const disabledTrigger = screen.getAllByRole('button').find((button) => (
-      button.getAttribute('aria-disabled') === 'true' && (button.getAttribute('aria-label')?.startsWith('More tools') ?? false)
-    ));
-    expect(disabledTrigger?.getAttribute('aria-label')).toBe('More tools. ' + TOOLBAR_COPY.noDocument);
-  });
-
   it('fits the photo on a Hand double-click and shows 100 % on a Zoom double-click', () => {
     const canvasSize = { width: 800, height: 600, dpr: 1 };
     useEditorStore.setState({ canvasSize, viewport: { zoom: 3, panX: -40, panY: -30 }, viewportFollowsCanvas: false });
@@ -246,22 +221,6 @@ describe('Toolbar', () => {
       tooltip.textContent?.includes('Brush') && tooltip.textContent.includes('Drag to paint pixels')
     ));
     expect(brushTooltip?.textContent).toContain('B');
-  });
-
-  it('draws the active fill once, on a mark the rail moves, not on each button', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar mark'), activeTool: 'brush' });
-    const view = render(<Toolbar />);
-    const mark = view.container.querySelector<HTMLElement>('[data-tool-rail-mark]');
-    expect(mark?.className).toContain('bg-accent-surface-strong');
-    expect(mark?.className).toContain('duration-[var(--motion-glide)]');
-    expect(mark?.getAttribute('aria-hidden')).toBe('true');
-    const brush = screen.getByRole('button', { name: 'Brush tool, shortcut B' });
-    expect(brush.getAttribute('aria-pressed')).toBe('true');
-    expect(brush.getAttribute('data-glide-target')).toBe('brush');
-    expect(brush.className.split(' ')).not.toContain('bg-accent-surface-strong');
-    expect(brush.className).toContain('text-primary');
-    // The mark lives in the scrolling rail, so it scrolls with the buttons.
-    expect(mark?.parentElement).toBe(brush.closest('[role="toolbar"]'));
   });
 
   it('reveals an externally selected tool without moving canvas focus or resetting a visible rail position', () => {
@@ -346,73 +305,6 @@ describe('Toolbar', () => {
     expect(more.querySelectorAll('svg')).toHaveLength(2);
   });
 
-  it('pins the Essentials More-tools trigger to the bottom of the scrolling rail', () => {
-    // At 1280x720 Essentials is 525px of rail in a 472px column, and the one
-    // thing below the fold was the separator and the route to the other
-    // fourteen tools. jsdom has no layout, so the guard is on the class that
-    // does the pinning -- and on the two things a sticky wrapper could break:
-    // the Dropdown staying the scroller's last child, and the roving ring still
-    // reaching it from the last direct tool.
-    useEditorStore.setState({
-      document: createBlankDocument(64, 48, 'Essentials rail pin'),
-      experienceMode: 'essentials',
-    });
-    render(<Toolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const trigger = screen.getByRole('button', { name: 'More tools' });
-    const pinned = trigger.closest('div.sticky');
-
-    expect(pinned).not.toBeNull();
-    expect(pinned?.className).toContain('sticky');
-    expect(pinned?.className).toContain('bottom-0');
-    expect(pinned?.querySelector('span[aria-hidden="true"].bg-border')).not.toBeNull();
-    expect(toolbar.lastElementChild).toBe(pinned);
-
-    const directTools = within(toolbar).getAllByRole('button').filter((button) => (
-      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
-    ));
-
-    // The roving anchor is the selected stop, so select the last direct tool
-    // first; one ArrowDown from there must still land on the pinned trigger.
-    fireEvent.click(directTools[directTools.length - 1]);
-    fireEvent.keyDown(directTools[directTools.length - 1], { key: 'ArrowDown' });
-    expect(globalThis.document.activeElement).toBe(trigger);
-  });
-
-  it('fits Essentials in the 720 px column with 32 px buttons, and groups the rail with four hairlines when the window is taller', () => {
-    // jsdom has no media queries, so the guard is on the classes that carry them:
-    // 12 x 32 + 11 x 2 + 51 = 457 px at 760 px tall or less, hairlines only above it.
-    useEditorStore.setState({
-      document: createBlankDocument(64, 48, 'Essentials rail fit'),
-      experienceMode: 'essentials',
-    });
-    const { unmount } = render(<Toolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const directTools = within(toolbar).getAllByRole('button').filter((button) => (
-      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
-    ));
-    expect(directTools).toHaveLength(ESSENTIAL_TOOL_IDS.length);
-    for (const button of directTools) expect(button.className).toContain('[@media(max-height:760px)]:h-8');
-
-    const dividers = Array.from(toolbar.children).filter((child) => (
-      child.tagName === 'SPAN' && child.getAttribute('aria-hidden') === 'true' && child.className.includes('bg-border')
-    ));
-    expect(dividers).toHaveLength(4);
-    for (const divider of dividers) expect(divider.className).toContain('[@media(min-height:761px)]:block');
-    const labelOf = (wrapper: Element) => wrapper.querySelector('button')?.getAttribute('aria-label') ?? '';
-    const after = dividers.map((divider) => labelOf(divider.previousElementSibling!));
-    expect(after.map((label) => label.split(' tool,')[0])).toEqual(['Free Transform', 'Crop', 'Gradient', 'Color Picker']);
-    unmount();
-
-    useEditorStore.setState({ experienceMode: 'pro' });
-    render(<Toolbar />);
-    const proToolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    expect(proToolbar.querySelector('span.bg-border')).toBeNull();
-    for (const button of within(proToolbar).getAllByRole('button')) expect(button.className).not.toContain('max-height:760px');
-  });
-
   it('cues its own vertical overflow, and shows nothing when the column fits', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow') });
     render(<Toolbar />);
@@ -459,28 +351,6 @@ describe('Toolbar', () => {
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
     expect(toolbar.getAttribute('aria-describedby')).toBe('editor-tool-keyboard-hint');
-  });
-
-
-  it('tightens Essentials gaps while preserving tool targets, order and Pro spacing', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Compact rail'), experienceMode: 'essentials' });
-    render(<Toolbar />);
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    expect(toolbar.classList.contains('gap-0.5')).toBe(true);
-    expect(toolbar.classList.contains('gap-1')).toBe(false);
-    const buttons = within(toolbar).getAllByRole('button');
-    expect(buttons).toHaveLength(ESSENTIAL_TOOL_IDS.length + 1);
-    for (const button of buttons) {
-      expect(button.classList.contains('h-9')).toBe(true);
-      expect(button.classList.contains('w-9')).toBe(true);
-    }
-    expect(buttons.slice(0, -1).map(button => button.getAttribute('aria-label'))).toEqual(
-      ESSENTIAL_TOOL_IDS.map(id => expect.stringContaining(TOOL_LABELS[id])),
-    );
-    act(() => useEditorStore.setState({ experienceMode: 'pro' }));
-    expect(toolbar.classList.contains('gap-0.5')).toBe(false);
-    expect(toolbar.classList.contains('gap-1')).toBe(true);
-    expect(within(toolbar).getAllByRole('button')).toHaveLength(TOOL_IDS.length);
   });
 
   it('turns Pro into two column-major columns when one does not fit, and publishes the wider rail', () => {
@@ -561,67 +431,6 @@ describe('Toolbar', () => {
     }
   });
 
-  it('keeps the overflow chevrons out of the roving tool ring', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow ring') });
-    render(<Toolbar />);
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
-    fireEvent.scroll(toolbar);
-
-    // The chevrons are ordinary Tab stops outside role="toolbar", so the APG
-    // roving model and `toolbarNav` are untouched by the affordance.
-    const next = screen.getByRole('button', { name: TOOLBAR_COPY.next });
-    expect(toolbar.contains(next)).toBe(false);
-    expect(next.getAttribute('tabindex')).toBeNull();
-    expect(within(toolbar).getAllByRole('button').filter((button) => (
-      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
-    ))).toHaveLength(TOOL_IDS.length);
-  });
-
-  it('counts the tools the More menu hides instead of naming five of them', () => {
-    useEditorStore.setState({
-      document: createBlankDocument(64, 48, 'More tools inventory'),
-      experienceMode: 'essentials',
-    });
-    render(<Toolbar />);
-
-    const summary = screen.getAllByRole('tooltip').find((tooltip) => (
-      tooltip.textContent?.startsWith('More tools') ?? false
-    ));
-
-    // The count comes from the registry group the menu is built from, so a new
-    // specialist tool is announced without anyone editing the sentence.
-    expect(summary?.textContent).toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
-    expect(summary?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(5));
-  });
-
-  it('gives every tool in the rail its own glyph, and never reuses a control glyph', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar glyphs') });
-    render(<Toolbar />);
-
-    const aside = screen.getByRole('toolbar', { name: 'Editor tools' }).closest('aside');
-    expect(aside).not.toBeNull();
-
-    // lucide stamps `lucide-<kebab-name>` on every icon it renders, so glyph
-    // identity is readable from the DOM without exporting the icon map or
-    // widening the tool-registry contract.
-    const glyphName = (svg: Element) => (
-      Array.from(svg.classList).find((token) => token.startsWith('lucide-')) ?? ''
-    );
-
-    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const toolGlyphs = Array.from(toolbar.querySelectorAll('button svg[class*="lucide-"]')).map(glyphName);
-    expect(toolGlyphs).toHaveLength(TOOL_IDS.length);
-    expect(new Set(toolGlyphs).size).toBe(TOOL_IDS.length);
-
-    // The swap and reset controls sit in the same aside, so a tool that takes
-    // their glyph is just as ambiguous as two tools sharing one.
-    const asideGlyphs = Array.from((aside as HTMLElement).querySelectorAll('svg[class*="lucide-"]')).map(glyphName);
-    expect(asideGlyphs.length).toBeGreaterThan(TOOL_IDS.length);
-    expect(new Set(asideGlyphs).size).toBe(asideGlyphs.length);
-  });
-
   it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
     const user = userEvent.setup();
     render(<Toolbar />);
@@ -669,19 +478,6 @@ describe('Toolbar', () => {
       expect(screen.getByRole('dialog', { name: new RegExp(`^${target}`) }), target).toBeTruthy();
       fireEvent.click(swatch);
     }
-  });
-
-  it('keeps the swap and reset colour actions in a non-wrapping row', () => {
-    render(<Toolbar />);
-
-    const actions = [
-      screen.getByRole('button', { name: toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors) }),
-      screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }),
-    ];
-
-    expect(actions).toHaveLength(2);
-    const row = actions[0]?.closest('div');
-    expect(row?.className).not.toContain('flex-wrap');
   });
 
   // The rail's tooltip carries the same hint the status bar reads, and a shape

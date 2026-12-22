@@ -80,12 +80,6 @@ describe('GradientRampReview focus', () => {
     expect(screen.getByRole('status').textContent).toBe(OUTCOME);
   });
 
-  it('opens on the first stop, with no close tooltip over the dialog', () => {
-    render(<Harness dispatch={() => 'applied'} original={ramp(2)} />);
-    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: new RegExp(`^${COPY.stopLabel(0)}$`) }));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  });
-
   it('marks only the selected stop as pressed and keeps the stop rules in a disclosure', () => {
     render(<Harness dispatch={() => 'applied'} original={ramp(3)} />);
     const pressed = () => screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);

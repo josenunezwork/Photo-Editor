@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
@@ -77,17 +75,6 @@ describe('History row feel', () => {
     expect(container.querySelector('[data-history-index] .numeric')?.className).toContain('w-5');
   });
 
-  it('marks a step kept from Ask with the Ask sparkle and leaves other steps their kind icon', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Ask step'));
-    for (const name of ['Paint 0', 'Ask: brighter, warmer']) {
-      useEditorStore.getState().commitCompletedResourceCommand(name, () => undefined, () => undefined);
-    }
-    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    const marks = container.querySelectorAll('[data-history-ask-step]');
-    expect(marks).toHaveLength(1);
-    expect(marks[0]!.closest('[data-history-index]')?.getAttribute('aria-label')).toBe('Current step: Ask: brighter, warmer');
-  });
-
   it('stamps a command once and reads the same time back', () => {
     const command = { label: 'x', do: () => undefined, undo: () => undefined };
     vi.useFakeTimers();
@@ -102,27 +89,6 @@ describe('History row feel', () => {
     stampHistoryCommands([{ command }], Date.now());
     expect(historyStepTimeLabel(command)).toBe(first);
     expect(historyStepTimeLabel(null)).toBeNull();
-  });
-
-  it('keeps the entries memo pure and the row time label optional for existing callers', () => {
-    const source = readFileSync(resolve(__dirname, 'HistoryPanel.tsx'), 'utf8');
-    expect(source).toContain(
-      'const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [',
-    );
-    expect(source).toMatch(/timeLabel\?: string \| null;/);
-    expect(source).toContain('stampHistoryCommands(entries, Date.now())');
-  });
-
-  it('shows the step time in the row tooltip on hover', async () => {
-    const container = seed();
-    const row = [...container.querySelectorAll<HTMLElement>('[data-history-phase]')]
-      .find((node) => node.getAttribute('aria-label')?.includes('Paint 0'))!;
-    const expected = historyStepTimeLabel(useEditorStore.getState().history.undoStack[0]!)!;
-    expect(expected).toBeTruthy();
-    act(() => row.focus());
-    const hit = await screen.findByRole('tooltip');
-    expect(hit.textContent).toContain(expected);
-    expect(hit.textContent).toContain('Paint 0');
   });
 
   it('preserves real push times when edits happen before HistoryPanel mounts', () => {

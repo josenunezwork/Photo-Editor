@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
 
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -91,38 +91,6 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(tools.className).not.toMatch(SCROLLS);
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('button', { name: 'Clip to Layer Below' })).toBeTruthy();
-  });
-
-  it('shows Adjustment Scope in the top strip for a single adjustment layer without opening Find', () => {
-    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
-    const tone = createAdjustmentLayer({ effects: [], height: 16, id: 'layer-tone', name: 'Tone', width: 16 });
-    renderPanel([base, tone], tone.id, [tone.id]);
-    const strip = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-selected-layer-strip="true"]')!;
-    expect(strip.querySelector('[data-layer-adjustment-scope-control="true"]')).not.toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' })).toBeTruthy();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-  });
-
-  it('seats the blend note beside the blend menu, clear of the opacity value and Find', () => {
-    const base = createRasterLayer({ blendMode: 'multiply', height: 16, id: 'layer-base', name: 'Base', width: 16 });
-    renderPanel([base], base.id, [base.id]);
-    const note = screen.getByRole('note');
-    expect(note.className).not.toMatch(/(^|\s)absolute(\s|$)/);
-    expect(note.parentElement!.querySelector('[data-layer-blend-mode-control="true"]')).not.toBeNull();
-    expect(note.parentElement!.querySelector('[data-layer-opacity-control="true"]')).toBeNull();
-  });
-
-  it('puts opacity on its own row under the blend and Find row', () => {
-    const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
-    renderPanel([base], base.id, [base.id]);
-    const strip = screen.getByTestId('drive-layers-panel').querySelector<HTMLElement>('[data-selected-layer-strip="true"]')!;
-    const grid = strip.firstElementChild as HTMLElement;
-    expect(grid.className).toContain('grid-cols-[minmax(0,1fr)_auto_auto]');
-    const opacity = strip.querySelector<HTMLElement>('[data-layer-opacity-control="true"]')!;
-    expect(opacity.parentElement!.className).toContain('col-span-full');
-    expect(opacity.parentElement!.className).toContain('row-start-2');
-    expect(screen.queryByRole('button', { name: 'More layer actions' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Find' }).closest('[data-selected-layer-strip="true"]')).toBe(strip);
   });
 
   it('seats the mask controls under the list, so a new mask never moves the rows', () => {

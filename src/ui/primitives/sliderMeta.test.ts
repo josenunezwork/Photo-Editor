@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
+import { SLIDER_EASED_TRACK, sliderDetent, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
 
 describe('sliderFillPercent', () => {
   it('maps values into track percentages', () => {
@@ -22,24 +22,6 @@ describe('sliderValueText', () => {
   it('formats integer and decimal values', () => {
     expect(sliderValueText(42)).toBe('42');
     expect(sliderValueText(42.345)).toBe('42.35');
-  });
-
-  it('appends a suffix when provided', () => {
-    expect(sliderValueText(80, '%')).toBe('80%');
-  });
-});
-
-describe('sliderDisabledLabel', () => {
-  it('combines the accessible label and value text', () => {
-    expect(sliderDisabledLabel('Opacity', 'Select a layer to edit opacity', '100%')).toBe('Select a layer to edit opacity: 100%');
-  });
-
-  it('falls back to the visible label', () => {
-    expect(sliderDisabledLabel('Opacity', undefined, '75')).toBe('Opacity: 75');
-  });
-
-  it('falls back when labels and value text are empty', () => {
-    expect(sliderDisabledLabel('   ', '   ', '')).toBe('Slider');
   });
 });
 

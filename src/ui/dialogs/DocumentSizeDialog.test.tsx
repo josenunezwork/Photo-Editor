@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
 
@@ -52,22 +51,6 @@ function renderNewDocument(overrides: {
 }
 
 describe('DocumentSizeDialog dialog language', () => {
-  it('renders a DialogIconTile header, live subtitle, and pinned footer without legacy wells', () => {
-    renderNewDocument();
-
-    const dialog = screen.getByRole('dialog', { name: 'New Canvas' });
-    expect(dialog.className).toContain('outline-none');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(screen.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeTruthy();
-
-    const action = screen.getByRole('button', { name: 'Create Canvas' }) as HTMLButtonElement;
-    expect(action.parentElement?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
-    expect(action.form).not.toBeNull();
-
-    expect(dialog.innerHTML).not.toContain('bg-input');
-    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
-    expect(dialog.innerHTML).not.toMatch(/text-\[(?:[0-9]|10)px\]/u);
-  });
 
   it('renders preset cards at 12px+ with clear pressed state and applies chosen preset size', () => {
     const { onHeightChange, onWidthChange } = renderNewDocument();

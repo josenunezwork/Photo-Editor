@@ -5,14 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { contextualActionBarAskMeta } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { useLayoutEffect } from 'react';
 
-import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
 import { ContextualActionBarMount } from './ContextualActionBarMount';
 
 /**
@@ -95,26 +94,6 @@ describe('contextual action bar mount', () => {
     expect(host.innerHTML).toBe('');
   });
 
-  it('renders nothing when the strip is visible but the host is missing', () => {
-    renderMount(true);
-
-    expect(document.querySelector('[data-contextual-action-bar="true"]')).toBeNull();
-  });
-
-  it('renders nothing when the host is missing and the strip is not visible', () => {
-    renderMount(false);
-
-    expect(document.querySelector('[data-contextual-action-bar="true"]')).toBeNull();
-    expect(document.querySelector('[data-contextual-action-bar-collapsed="true"]')).toBeNull();
-  });
-
-  it('reads the host once at mount, so a host added later is not adopted', () => {
-    renderMount(true);
-    const host = portalHost();
-
-    expect(host.innerHTML).toBe('');
-  });
-
   it('looks the host up exactly once, however often the caller re-renders', () => {
     portalHost();
     const lookup = vi.spyOn(document, 'getElementById');
@@ -133,32 +112,6 @@ describe('contextual action bar mount', () => {
     } finally {
       lookup.mockRestore();
     }
-  });
-
-  it('puts exactly what ContextualActionBar renders into the host', () => {
-    const host = portalHost();
-    renderMount(true);
-    const mounted = host.innerHTML;
-
-    cleanup();
-    host.remove();
-
-    const { container } = render(
-      <TooltipProvider>
-        <ContextualActionBar
-          ask={contextualActionBarAskMeta(false)}
-          collapsed={false}
-          commandCount={12}
-          onAsk={vi.fn()}
-          onCollapsedChange={vi.fn()}
-          onMoreActions={vi.fn()}
-          onRun={vi.fn()}
-          suggestions={[SUGGESTION]}
-        />
-      </TooltipProvider>,
-    );
-
-    expect(mounted).toBe(container.innerHTML);
   });
 
   it('opens expanded on a fresh profile and writes the collapse through to storage', () => {

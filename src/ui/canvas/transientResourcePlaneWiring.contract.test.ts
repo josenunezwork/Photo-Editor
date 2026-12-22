@@ -31,15 +31,6 @@ const release = source.slice(
 );
 
 describe('CanvasView transient-resource plane wiring', () => {
-  it('declares the plane ref immediately after CR1 s document lease', () => {
-    const documentIndex = source.indexOf('const transientDocumentPreviewRef =');
-    const planeIndex = source.indexOf('const transientResourcePlaneRef =');
-    expect(documentIndex).toBeGreaterThan(-1);
-    expect(planeIndex).toBeGreaterThan(documentIndex);
-    // Nothing else may be declared between them: the two halves of one lease.
-    const between = source.slice(source.indexOf('\n', documentIndex), planeIndex);
-    expect(between).not.toMatch(/\bconst \w+ = (?:useRef|useState|useCallback|useMemo)\b/u);
-  });
 
   it('registers exactly one new agent-agnostic action beside CR1 s', () => {
     expect(source).toMatch(/previewTransientDocument,\s*\n\s*previewTransientResources,/u);

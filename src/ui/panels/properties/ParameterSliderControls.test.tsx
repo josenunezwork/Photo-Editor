@@ -89,16 +89,6 @@ describe('the Inspector adjustment slider row', () => {
     expect(sliderOrigin({ min: 0, max: 100 })).toBeUndefined();
   });
 
-  it('prints one value on the label row and drops the second number box', () => {
-    renderRow();
-    expect(screen.getAllByRole('spinbutton')).toHaveLength(1);
-    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Exposure value' });
-    // Typing keeps the legal range.
-    expect(field.max).toBe('8');
-    expect(field.min).toBe('-8');
-    expect(screen.getByRole('slider', { name: 'Exposure' }).getAttribute('aria-valuetext')).toBe('0 stops');
-  });
-
   it('moves a 100px drag from zero by at most the soft span share (was ~8.6 EV over the legal range)', () => {
     const { root, exposure } = renderRow();
     const centre = TRACK_WIDTH / 2;

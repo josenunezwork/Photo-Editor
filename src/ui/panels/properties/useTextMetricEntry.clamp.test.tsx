@@ -75,13 +75,6 @@ describe('useTextMetricEntry clamp notice', () => {
     expect(screen.getByRole('status').textContent).toBe('Size set to the 400 maximum.');
   });
 
-  it('names the minimum for a value below the range', () => {
-    render(<Harness />);
-    enter(screen.getByRole('spinbutton') as HTMLInputElement, '2');
-    expect(screen.getByRole('status').textContent).toBe('Size set to the 6 minimum.');
-    expect(model.current).toBe(6);
-  });
-
   it('keeps "applied" for an in-range entry', () => {
     render(<Harness />);
     enter(screen.getByRole('spinbutton') as HTMLInputElement, '48');

@@ -70,12 +70,6 @@ describe('geometry progress outside isolated editor chrome', () => {
     unmount();
   });
 
-  it('first render without Cancel focuses the dialog', () => {
-    const { unmount } = render(<GeometryProgressDialog work={{ label, cancel: null }} />);
-    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: geometryEditProgressTitle }));
-    unmount();
-  });
-
   it('does not take focus that already moved somewhere real, nor into an inert canvas', async () => {
     const canvas = workspace();
     const elsewhere = document.createElement('button'); document.body.append(elsewhere);

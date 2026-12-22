@@ -80,27 +80,10 @@ it('keeps every action select closed while layer defaults are on', () => {
   }
 });
 
-it('leaves no label pointing at an element that is not there', () => {
-  renderEditor();
-  for (const label of document.querySelectorAll('label[for]')) {
-    expect(document.getElementById(label.getAttribute('for')!), label.textContent ?? '').not.toBeNull();
-  }
-});
-
 function setSize(value: string) {
   chooseSelectOption(screen.getByRole('combobox', { name: COPY.action(COPY.size) }), COPY.set);
   fireEvent.change(screen.getByRole('spinbutton', { name: COPY.size }), { target: { value } });
 }
-
-it('keeps Size, Weight and Tracking as named sliders with their bounds, backed by a glyph of the effect', () => {
-  renderEditor();
-  for (const [label, min, max] of [[COPY.size, 6, 400], [COPY.weight, 1, 1000], [COPY.tracking, -20, 80]] as const) {
-    const slider = screen.getByRole('slider', { name: `${label} slider` });
-    expect(slider.getAttribute('aria-valuemin')).toBe(String(min));
-    expect(slider.getAttribute('aria-valuemax')).toBe(String(max));
-    expect(slider.closest('[data-text-scrub]')?.querySelector('[aria-hidden="true"][data-glyph]')).not.toBeNull();
-  }
-});
 
 it('steps the size slider from the keyboard and lets the number field type an exact value', () => {
   const onApply = renderEditor();

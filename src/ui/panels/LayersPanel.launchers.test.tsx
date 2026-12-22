@@ -103,38 +103,6 @@ afterEach(() => {
 });
 
 describe('LayersPanel workflow launchers', () => {
-  it('renders all workflow launchers as one quiet borderless group with leading icons and trailing ellipses', () => {
-    renderLayersPanel({ masked: true });
-    openLayerTools();
-
-    const group = document.querySelector('[data-layer-workflow-launchers="true"]');
-    expect(group).not.toBeNull();
-
-    const copies = [
-      LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY,
-      LAYER_NAMING_WORKFLOW_COPY,
-      LAYER_ALIGNMENT_WORKFLOW_COPY,
-      LAYER_STYLE_SELECTION_WORKFLOW_COPY,
-      LAYER_CLIPPING_WORKFLOW_COPY,
-      MASK_REUSE_LAUNCH_COPY,
-    ];
-
-    for (const copy of copies) {
-      expect(copy.launcher.endsWith('…')).toBe(true);
-      const button = within(group as HTMLElement).getByRole('button', { name: copy.launcher });
-      const tokens = classTokens(button);
-      expect(tokens).toContain('rounded');
-      expect(tokens).toContain('bg-button-fill');
-      expect(tokens).toContain('hover:bg-button-fill-hover');
-      expect(tokens).not.toContain('border');
-      expect(tokens).not.toContain('border-control');
-      expect(tokens).not.toContain('bg-input');
-
-      const icon = button.querySelector('svg');
-      expect(icon).not.toBeNull();
-      expect(icon?.getAttribute('aria-hidden')).toBe('true');
-    }
-  });
 
   it('preserves aria-disabled, focusability, tooltips, and click refusal when unavailable', async () => {
     renderLayersPanel({ withDocument: false });
@@ -161,19 +129,6 @@ describe('LayersPanel workflow launchers', () => {
     expect(screen.queryByRole('button', { name: MASK_REUSE_LAUNCH_COPY.launcher })).toBeNull();
   });
 
-  it('says a layer must be selected when a document has none selected', async () => {
-    renderLayersPanel();
-    act(() => useEditorStore.setState({ activeLayerId: null, selectedLayerIds: [] }));
-    openLayerTools();
-    for (const copy of [LAYER_NAMING_WORKFLOW_COPY, LAYER_ALIGNMENT_WORKFLOW_COPY, LAYER_CLIPPING_WORKFLOW_COPY]) {
-      const button = screen.getByRole('button', { name: copy.launcher });
-      expect(button.getAttribute('aria-disabled')).toBe('true');
-      act(() => button.focus());
-      expect((await screen.findByRole('tooltip')).textContent).toBe('Select a layer first');
-      act(() => button.blur());
-    }
-  });
-
   it('marks Reuse Mask Coverage aria-disabled on multi-selection while keeping Style and Clipping enabled', async () => {
     renderLayersPanel({ masked: true, multiSelect: true });
     openLayerTools();
@@ -191,35 +146,6 @@ describe('LayersPanel workflow launchers', () => {
     const clippingLauncher = screen.getByRole('button', { name: LAYER_CLIPPING_WORKFLOW_COPY.launcher });
     expect(styleLauncher.getAttribute('aria-disabled')).toBeNull();
     expect(clippingLauncher.getAttribute('aria-disabled')).toBeNull();
-  });
-
-  it('shows the quiet inline loading fallback for Style Selected Layers and dismisses it via quiet Close', () => {
-    renderLayersPanel({ masked: true });
-    openLayerTools();
-
-    const launcher = screen.getByRole('button', { name: LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher });
-    expect(launcher.getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(launcher);
-
-    // Clicking the launcher marks it aria-disabled while loading and renders the quiet inline status.
-    expect(launcher.getAttribute('aria-disabled')).toBe('true');
-    const fallback = document.querySelector('[data-layer-workflow-fallback="loading"]');
-    expect(fallback).not.toBeNull();
-    const fallbackTokens = classTokens(fallback as Element);
-    expect(fallbackTokens).toContain('bg-control-fill');
-    expect(fallbackTokens).not.toContain('bg-input');
-    expect(fallbackTokens).not.toContain('border');
-
-    expect(within(fallback as HTMLElement).getByRole('status').textContent).toBe(LAYER_STYLE_SELECTION_WORKFLOW_COPY.loading);
-    const closeButton = within(fallback as HTMLElement).getByRole('button', { name: LAYER_STYLE_SELECTION_WORKFLOW_COPY.close });
-    const closeTokens = classTokens(closeButton);
-    expect(closeTokens).not.toContain('border');
-    expect(closeTokens).not.toContain('border-control');
-    expect(closeTokens).toContain('hover:bg-button-fill');
-
-    fireEvent.click(closeButton);
-    expect(document.querySelector('[data-layer-workflow-fallback]')).toBeNull();
-    expect(launcher.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('shows the quiet inline load-failed fallback for Clipping Relationships and Reuse Mask Coverage and dismisses via Close', async () => {

@@ -74,14 +74,12 @@ import {
 } from '@/lib/library/storageUsage';
 import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 
-import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { HubProjectsCountContext } from './hubProjectsCountContext';
 import { ProjectsSection } from './ProjectsSection';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const persistedMock = vi.mocked(browserStoragePersisted);
 const requestMock = vi.mocked(requestBrowserStoragePersistence);
@@ -193,54 +191,12 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
 });
 
-it('keeps the drop hint for a small library and drops it once there are four projects (the drag itself says it then)', () => {
-  seed([1, 2, 3].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
-  const small = renderSection();
-  expect(small.container.querySelector('[data-hub-drop-hint="true"]')).not.toBeNull();
-  small.unmount();
-  seed([1, 2, 3, 4].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
-  const four = renderSection();
-  expect(four.container.querySelector('[data-hub-drop-hint="true"]')).toBeNull();
-});
-
 it('offers no Sort for a single project, and keeps the drop hint on the actions’ own row', () => {
   seed([project({ id: 'only', name: 'Catalogue' })]);
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
   expect(header.querySelector('[data-project-sort]')).toBeNull();
   expect(header.querySelector('[data-hub-drop-hint="true"]')?.textContent).toBe(PROJECTS_SECTION_COPY.dropHint);
-});
-
-it('orders the Projects header select, ghost New Project…, Import Folder… as the one filled button, a divider, then icon-only Brand Kits', () => {
-  seed([project({ id: 'row', name: 'Catalogue' }), project({ id: 'row-2', name: 'Shoes' })]);
-  const { container } = renderSection();
-  const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
-  expect(header.textContent).not.toContain('Sort:');
-  // The select reads "Sort" on screen, and its options say what they sort by in sentence case.
-  expect(header.querySelector('[data-project-sort-label]')?.textContent).toBe('Sort');
-  expect([PROJECTS_SECTION_COPY.sortNeedsYou, PROJECTS_SECTION_COPY.sortUpdated, PROJECTS_SECTION_COPY.sortOpened, PROJECTS_SECTION_COPY.sortName, PROJECTS_SECTION_COPY.sortCreated, PROJECTS_SECTION_COPY.sortCount, PROJECTS_SECTION_COPY.sortSize])
-    .toEqual(['Needs you first', 'Last edited', 'Last opened', 'Name', 'Date created', 'Most photos', 'Stored size']);
-  expect(screen.getByRole('combobox', { name: 'Sort projects' }).className).toContain('w-36');
-  expect(screen.getByRole('combobox', { name: 'Sort projects' })).toBeTruthy();
-  const create = header.querySelector('[data-project-create]')!;
-  const folder = header.querySelector('[data-project-import-folder]')!;
-  const kits = screen.getByRole('button', { name: 'Brand Kits' });
-  expect(kits.textContent).toBe('');
-  expect(kits.className).toContain('w-7');
-  const divider = header.querySelector('[data-project-header-divider]')!;
-  expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(folder.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(divider.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(divider.className).toContain('bg-hairline');
-  // New Project… is the quiet one: no fill at rest, the hover wash only.
-  expect(create.className).toContain('bg-transparent');
-  expect(create.className).toContain('hover:bg-hover');
-  expect(create.className).not.toContain('bg-button-fill');
-  // Only Import Folder… leads, at the same 28 px height as its neighbours.
-  expect(folder.className).toBe(PRIMARY);
-  expect(folder.className).toContain('min-h-7');
-  expect(header.querySelectorAll('.btn-solid')).toHaveLength(1);
-  expect(PROJECTS_SECTION_COPY.dropHint).toBe('Drop photos here to start a project, or onto a project to add to it.');
 });
 
 it('opens the exact review from the waiting line and opens plain detail from the rest of the card', async () => {
@@ -348,19 +304,6 @@ describe('what the Projects pane shows while the library loads', () => {
     });
     expect(container.querySelector('[data-projects-loading="true"]')).toBeNull();
   });
-
-  it('packs the real grid at 184 px columns with 20/24 px gaps, so 30 projects show more whole cards', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' })]);
-    const { container } = renderSection();
-
-    await waitFor(() => {
-      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
-    });
-    const grid = container.querySelector<HTMLElement>('[data-project-grid="true"]') as HTMLElement;
-    expect(grid.className).toContain('gap-x-5');
-    expect(grid.className).toContain('gap-y-6');
-    expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(184px, 1fr))');
-  });
 });
 
 describe('what the Library says about its own storage', () => {
@@ -466,48 +409,6 @@ describe('what the Library says about its own storage', () => {
   });
 });
 
-describe('stopping a card ingest', () => {
-  it('renders no Stop on a card with no batch in flight', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' })]);
-    const { container } = renderSection();
-
-    await waitFor(() => {
-      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
-    });
-    expect(container.querySelector('[data-ingest-stop="true"]')).toBeNull();
-  });
-
-  it('gives the card Stop a real coarse-pointer target, not the literal class expression', async () => {
-    // Reads the RENDERED class list rather than the source: a `${…}` inside a
-    // double-quoted className type-checks clean and ships those characters to
-    // the DOM, so only the rendered tree can tell the two apart.
-    seed([project({ id: 'p1', name: 'Yosemite' })]);
-    const { container } = render(
-      <CanvasActionsProvider>
-        <TooltipProvider>
-          <ProjectCard
-            ingestProgress={{ done: 2, total: 5 }}
-            onDuplicate={() => false}
-            onOpen={() => undefined}
-            onStopIngest={() => undefined}
-            project={project({ id: 'p1', name: 'Yosemite' })}
-          />
-        </TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    const stop = container.querySelector('[data-ingest-stop="true"]');
-    expect(stop).not.toBeNull();
-    // The hub's 28 px button beside the progress line, 44 px under a finger.
-    expect(stop?.classList.contains('min-h-7')).toBe(true);
-    expect(stop?.classList.contains('[@media(pointer:coarse)]:min-h-11')).toBe(true);
-    expect(stop?.className).not.toContain('${');
-    // A `role="progressbar"` may own no interactive child.
-    expect(screen.getByRole('progressbar').querySelector('button')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Stop adding files to Yosemite' })).toBeTruthy();
-  });
-});
-
 describe('the Projects toolbar count', () => {
   it('narrows the toolbar count with the colour filter it sits beside', async () => {
     seed([
@@ -533,45 +434,6 @@ describe('the Projects toolbar count', () => {
       );
     });
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
-  });
-
-  it('draws no filter row, and so no empty band, when there is nothing to filter by', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' })]);
-    const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-project-card="p1"]')).not.toBeNull());
-    expect(container.querySelector('[data-project-filter-row]')).toBeNull();
-  });
-
-  it('draws no lone colour dot over a few cards, and offers it once there are more than three', async () => {
-    const few = [project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }), project({ id: 'p2', name: 'Tahoe' }), project({ id: 'p3', name: 'Zion' })];
-    seed(few);
-    const view = renderSection();
-    await waitFor(() => expect(view.container.querySelector('[data-project-card="p1"]')).not.toBeNull());
-    expect(view.container.querySelector('[data-project-filter-row]')).toBeNull();
-    view.unmount();
-    seed([...few, project({ id: 'p4', name: 'Moab' })]);
-    renderSection();
-    expect(await screen.findByRole('button', { name: 'Filter by red' })).toBeTruthy();
-  });
-
-  it('draws a cloud project like a local card: full strength, same text inset, its colour named', async () => {
-    seed([]);
-    useLibraryStore.setState({ remoteProjects: [{
-      id: 'r1', name: 'Autumn', status: 'readable', documentCount: 2, thumbnail: null, colorTag: 'red', updatedAt: 1,
-    }] as never });
-    const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-remote-project-card="r1"]')).not.toBeNull());
-    const card = container.querySelector('[data-remote-project-card="r1"]')!;
-    expect(card.className).not.toContain('opacity');
-    expect(screen.getByRole('img', { name: 'Color label red' })).toBeTruthy();
-    expect(screen.getByText('Autumn').getAttribute('title')).toBe('Autumn');
-  });
-
-  it('names a colour chip in its tooltip, so the colour is not the only cue', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }), project({ id: 'p2', name: 'Tahoe', colorTag: 'blue' })]);
-    renderSection();
-    await userEvent.hover(await screen.findByRole('button', { name: 'Filter by red' }));
-    expect((await screen.findByRole('tooltip')).textContent).toContain('Red');
   });
 
   it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {

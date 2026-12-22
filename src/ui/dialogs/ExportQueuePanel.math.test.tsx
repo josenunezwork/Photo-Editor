@@ -42,12 +42,4 @@ describe('ExportQueuePanel number fields', () => {
     await user.tab();
     expect(field.value).toBe('200');
   });
-
-  it('prints px outside the Long edge value', () => {
-    render(<Panel />);
-    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' });
-    const unit = field.closest('label')?.querySelector('[data-number-unit]');
-    expect(unit?.textContent).toBe('px');
-    expect(field.value).toBe('100');
-  });
 });

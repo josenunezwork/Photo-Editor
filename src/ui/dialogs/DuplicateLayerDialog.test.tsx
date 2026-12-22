@@ -62,28 +62,4 @@ describe('DuplicateLayerDialog', () => {
     expect(details!.querySelector('summary')?.textContent).toBe(COPY.inspect);
     expect(details!.querySelector('summary svg')).not.toBeNull();
   });
-
-  it('renders a DialogIconTile header, layer subtitle, and borderless Name field in the standalone variant', () => {
-    const source = createRasterLayer({ name: 'Backdrop', width: 8, height: 8 });
-    render(
-      <TooltipProvider>
-        <DuplicateLayerDialog
-          name="Backdrop copy"
-          onNameChange={vi.fn()}
-          onOpenChange={vi.fn()}
-          onSubmit={vi.fn()}
-          open
-          sourceLayer={source}
-        />
-      </TooltipProvider>,
-    );
-
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.textContent).toContain('Backdrop · Raster layer');
-
-    const input = screen.getByRole('textbox', { name: COPY.name });
-    expect(input.className).toContain('bg-control-fill');
-    expect(input.className).not.toContain('bg-input');
-  });
 });

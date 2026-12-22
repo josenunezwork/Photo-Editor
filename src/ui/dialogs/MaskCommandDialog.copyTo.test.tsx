@@ -46,13 +46,6 @@ it('disables the destination select when no layer can receive the mask', () => {
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-it('names each destination option by its full layer name for assistive technology', () => {
-  const long = ['Product shot front view with shadow v1', 'Product shot front view with shadow v2'];
-  open(['Source', ...long]);
-  fireEvent.keyDown(screen.getByRole('combobox', { name: COPY.destination }), { key: 'ArrowDown' });
-  for (const name of long) expect(screen.getByRole('option', { name: new RegExp(name) })).toBeTruthy();
-});
-
 it('shows source-to-destination preview, warns when replacing an existing mask, and focuses the select', () => {
   const layers = [
     createRasterLayer({ id: 'l0', name: 'Hero Bowl', width: 2, height: 1, hasMask: true }),

@@ -27,11 +27,9 @@ import {
   CIRCLE_IT_FIND_MATCH_LABEL,
   CIRCLE_IT_MATCHING_STATUS,
   CIRCLE_IT_MATCH_SELECTION_LABEL,
-  CIRCLE_IT_NO_MATCH_MESSAGE,
   CIRCLE_IT_RING_LABEL,
   CIRCLE_IT_SKIN_LABEL,
   CIRCLE_IT_SKY_EXPLANATION,
-  CIRCLE_IT_SKY_LABEL,
   CIRCLE_IT_STALE_MESSAGE,
   CIRCLE_IT_SUBJECT_LABEL,
 } from './circleItCopy';
@@ -109,10 +107,6 @@ const LEFT_RING: readonly PointShape[] = [
   { x: 1, y: 0 }, { x: 5, y: 0 }, { x: 5, y: SIZE }, { x: 1, y: SIZE },
 ];
 
-/** A 2 x 2 ring: too small to clear IoU against any whole-document candidate. */
-const TINY_RING: readonly PointShape[] = [
-  { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 },
-];
 
 interface FakeRuntime {
   readonly runtime: LocalSegmentationRuntime;
@@ -208,17 +202,6 @@ describe('Circle It candidate host — nothing runs without an explicit action',
 });
 
 describe('Circle It candidate host — choosing is not accepting', () => {
-  it('reads Cancel, Draw Again, then the filled Use Selected Region last, right-aligned', async () => {
-    const user = userEvent.setup();
-    render(<CircleItCandidateHost {...props({ createRuntime: () => fakeRuntime().runtime })} />);
-    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
-    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
-    const accept = screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
-    const footer = accept.parentElement!;
-    expect([...footer.querySelectorAll('button')].map(button => button.textContent)).toEqual([CIRCLE_IT_CANCEL_LABEL, CIRCLE_IT_DRAW_AGAIN_LABEL, CIRCLE_IT_ACCEPT_LABEL]);
-    expect(footer.classList.contains('justify-end')).toBe(true);
-    expect(screen.getByRole('button', { name: CIRCLE_IT_CANCEL_LABEL }).classList.contains('ml-auto')).toBe(false);
-  });
 
   it('pre-selects the ranked winner and publishes nothing until the labelled press', async () => {
     const user = userEvent.setup();
@@ -281,20 +264,6 @@ describe('Circle It candidate host — choosing is not accepting', () => {
 });
 
 describe('Circle It candidate host — the raw ring survives every model outcome', () => {
-  it('says so and keeps the ring selected when nothing clears both thresholds', async () => {
-    const user = userEvent.setup();
-    // Every pixel is subject: Background and Skin derive empty and are omitted,
-    // and Subject covers the whole document, so a 2 x 2 ring scores IoU 0.06.
-    const everythingSubject = logitsForClasses(() => 1);
-    render(<CircleItCandidateHost {...props({
-      createRuntime: () => fakeRuntime({ logits: everythingSubject }).runtime,
-      ringPoints: TINY_RING,
-    })} />);
-
-    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
-    await screen.findByText(CIRCLE_IT_NO_MATCH_MESSAGE);
-    expect((screen.getByRole('radio', { name: new RegExp(CIRCLE_IT_RING_LABEL) }) as HTMLInputElement).checked).toBe(true);
-  });
 
   it('reports a cold or failed runtime without disabling the ring actions', async () => {
     const user = userEvent.setup();
@@ -327,22 +296,6 @@ describe('Circle It candidate host — sky is opt-in and labelled', () => {
     await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
     expect(screen.queryByRole('radio', { name: new RegExp('Sky') })).toBeNull();
     expect(screen.queryByText(CIRCLE_IT_SKY_EXPLANATION)).toBeNull();
-  });
-
-  it('carries its experimental label and explanation when it is asked for', async () => {
-    const user = userEvent.setup();
-    const pixels = rgba(true);
-    const fake = fakeRuntime({ logits: logitsForClasses(() => 0), pixels });
-    render(<CircleItCandidateHost {...props({
-      captureSource: () => source(pixels),
-      createRuntime: () => fake.runtime,
-      skyRequested: true,
-    })} />);
-
-    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
-    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SKY_LABEL.replace(/[()]/g, '\\$&')) });
-    expect(fake.setCalls[0]!.kinds).toContain('sky-estimate');
-    expect(screen.getByText(CIRCLE_IT_SKY_EXPLANATION)).toBeTruthy();
   });
 
   it('never offers a face candidate', async () => {

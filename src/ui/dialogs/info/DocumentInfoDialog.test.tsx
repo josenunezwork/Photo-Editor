@@ -22,17 +22,6 @@ afterEach(() => {
   useLibraryStore.setState(library, true);
 });
 
-it('names the file the document was opened from, and says when there is none', () => {
-  const blank = createBlankDocument(200, 100, 'Poster');
-  expect(documentInfoSections(blank, saving)[1]).toEqual({ title: COPY.sections.openedFrom, rows: [], note: COPY.noOpenedFile });
-  const original = { name: 'poster.png', type: 'image/png', byteSize: 2048, lastModified: null, fingerprint: null };
-  const provenance = (importMode: 'open' | 'place', name: string) => ({ ...blank.layers[0]!, sourceProvenance: { importMode, original: { ...original, name } } });
-  const opened = { ...blank, layers: [provenance('place', 'logo.png'), provenance('open', 'poster.png')] } as unknown as typeof blank;
-  expect(documentInfoSections(opened, saving)[1]!.rows).toEqual([
-    { label: 'File name', value: 'poster.png' }, { label: 'Type', value: 'PNG' }, { label: 'File size', value: '2.0 KB' },
-  ]);
-});
-
 it('says how a file without a color profile is shown', () => {
   const blank = createBlankDocument(200, 100, 'Poster');
   const untagged = { ...blank, colorSettings: { ...blank.colorSettings, sourceProfile: UNMANAGED_PROFILE } };

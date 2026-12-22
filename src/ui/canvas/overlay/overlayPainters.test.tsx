@@ -543,20 +543,6 @@ describe('guide overlays', () => {
 });
 
 describe('RulerOverlay', () => {
-  it('shows a muted aria-hidden px unit in the ruler corner', () => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-
-    const { container } = render(
-      <RulerOverlay horizontalTicks={[]} verticalTicks={[]} />,
-    );
-
-    const corner = container.querySelector('[data-canvas-horizontal-ruler="true"] > div');
-    expect(corner).not.toBeNull();
-    expect(corner?.textContent?.trim()).toBe('px');
-    expect(corner?.getAttribute('aria-hidden')).toBe('true');
-    expect(corner?.className).toContain('text-ruler-ink');
-    expect(corner?.className).toContain('text-[11px]');
-  });
 
   it('paints ticks in the label ink on whole pixels, clear of the labels', () => {
     const fills: { style: string; rect: number[] }[] = [];

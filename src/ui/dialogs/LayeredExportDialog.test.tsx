@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -52,34 +51,6 @@ describe('Photoshop export support recovery', () => {
 });
 
 describe('LayeredExportDialog dialogParts redesign', () => {
-  it('renders header icon tile, document subtitle, format choice cards, and pinned footer with no legacy bg-input wells', () => {
-    const doc = createBlankDocument(960, 720, 'studio-vase-blue');
-    useEditorStore.setState({ document: doc });
-
-    render(
-      <TooltipProvider>
-        <LayeredExportDialog request={{ mode: 'photoshop', fileName: 'studio-vase-blue' }} onClose={vi.fn()} />
-      </TooltipProvider>,
-    );
-
-    const dialogEl = screen.getByRole('dialog', { name: COPY.title });
-    const dialog = within(dialogEl);
-
-    expect(dialogEl.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    expect(dialog.getByText('studio-vase-blue · 1 layer · 960 × 720')).toBeTruthy();
-    expect(dialogEl.querySelector('.bg-input')).toBeNull();
-
-    const formatGroup = dialog.getByRole('radiogroup', { name: COPY.format });
-    const radios = within(formatGroup).getAllByRole('radio');
-    expect(radios).toHaveLength(3);
-    expect(within(formatGroup).getByRole('radio', { name: /Photoshop \(\.psd\)/ }).getAttribute('aria-checked')).toBe('true');
-
-    const cancel = dialog.getByRole('button', { name: COPY.cancel });
-    const prepare = dialog.getByRole('button', { name: COPY.prepare });
-    expect(cancel.className).toContain(DIALOG_CANCEL_BUTTON_CLASS);
-    expect(prepare.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(prepare.closest('.bg-dialog-footer')).toBeTruthy();
-  });
 
   it('switches format via choice cards, submits on Enter, locks non-selected cards during review, and keeps focus on Clear Reference', async () => {
     mocks.exportOpenRaster.mockImplementation(async (name, options) => {

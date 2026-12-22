@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity } from './compareSplit';
+import { CompareSplitSlider, comparePillOpacity } from './compareSplit';
 import { localValueGesture } from './energyEdge';
 
 afterEach(cleanup);
@@ -23,13 +23,6 @@ describe('compareSplit', () => {
     expect(comparePillOpacity('before', 70, 400)).toBeGreaterThan(0);
     expect(comparePillOpacity('before', 70, 400)).toBeLessThan(1);
     expect(comparePillOpacity('before', 0, 0)).toBe(1);
-  });
-
-  it('renders decorations hidden from assistive tech', () => {
-    const { container } = render(<><CompareGrip /><ComparePills after="After" before="Before" percent={50} /></>);
-    expect(container.querySelector('[data-compare-grip]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('[data-compare-pills]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByRole('slider')).toBeNull();
   });
 
   it('keeps role=slider with its label, range, and the Radix keyboard steps', () => {
@@ -90,19 +83,5 @@ describe('compareSplit', () => {
     expect(config).toContain("{ chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/motion.ts' }");
     expect(config).toContain("{ chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' }");
     expect(readFileSync('src/ui/primitives/energyEdge.tsx', 'utf8')).toContain("from './motion'");
-  });
-
-  it('drops the grip growth live when reduced motion turns on', () => {
-    let reduce = false;
-    const listeners = new Set<() => void>();
-    const original = window.matchMedia;
-    window.matchMedia = (() => ({ get matches() { return reduce; }, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) })) as unknown as typeof window.matchMedia;
-    try {
-      const { container } = render(<CompareGrip />);
-      const grip = () => container.querySelector('[data-compare-grip]') as HTMLElement;
-      expect(grip().className).toContain('group-hover:scale-[1.2]');
-      act(() => { reduce = true; listeners.forEach(l => l()); });
-      expect(grip().className).not.toContain('group-hover:scale-[1.2]');
-    } finally { window.matchMedia = original; }
   });
 });

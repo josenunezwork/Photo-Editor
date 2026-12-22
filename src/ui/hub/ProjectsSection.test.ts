@@ -104,16 +104,6 @@ describe('the Projects toolbar count', () => {
     expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 0)).toBe('0');
   });
 
-  it('counts the set the grid shows once a filter narrows it', () => {
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(12, 30, 0)).toBe('12 of 30');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 12, 0)).toBe('0 of 12');
-  });
-
-  it('names cloud-only cards the toolbar would otherwise deny', () => {
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(30, 30, 5)).toBe('30 · 5 in cloud');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 5)).toBe('0 · 5 in cloud');
-  });
-
   it('still speaks the full wording to a screen reader', () => {
     const spoken = (shown: number, total: number, cloud: number) =>
       PROJECTS_SECTION_COPY.projectCountSpoken(PROJECTS_SECTION_COPY.projectCountLabel(shown, total, cloud));

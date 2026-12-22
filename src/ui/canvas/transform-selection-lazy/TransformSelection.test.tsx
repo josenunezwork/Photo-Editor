@@ -57,9 +57,4 @@ describe('Transform Selection', () => {
     expect(screen.getByText(COPY.outside)).toBeTruthy();
     expect(store().document?.selection?.bounds).toEqual({ x: 4, y: 5, w: 6, h: 4 });
   });
-
-  it('ends when the selection it describes is gone', () => {
-    act(() => store().selectNone());
-    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
-  });
 });

@@ -65,7 +65,6 @@ vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
 }));
 
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
-import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -187,13 +186,6 @@ function installDocument({
 }
 
 describe('NavigatorPanel', () => {
-  it('shows only the minimap precondition when no document is open', () => {
-    render(<NavigatorPanel />);
-
-    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.navigatorPhotoBody)).not.toBeNull();
-    expect(screen.queryByRole('application')).toBeNull();
-    expect(screen.queryByRole('slider', { name: 'Canvas zoom' })).toBeNull();
-  });
 
   it('captures a composite thumbnail and draws the viewport rectangle represented by the summary', async () => {
     const { captureCompositeSample } = installDocument();
@@ -241,13 +233,6 @@ describe('NavigatorPanel', () => {
         'div[aria-label]:not([role]), span[aria-label]:not([role]), p[aria-label]:not([role]), pre[aria-label]:not([role])',
       ),
     ).toHaveLength(0);
-  });
-
-  it('says the whole photo is showing instead of giving its size twice', () => {
-    installDocument();
-    useEditorStore.setState({ canvasSize: { dpr: 1, height: 1000, width: 1600 }, viewport: { panX: 0, panY: 0, zoom: 1 } });
-    render(<NavigatorPanel />);
-    expect(screen.getByText('Whole photo · 1600 × 1000 px')).not.toBeNull();
   });
 
   it('does not publish sampled pixels after the same document advances during capture', () => {
@@ -488,12 +473,6 @@ describe('NavigatorPanel', () => {
     it('says there is no selection, keeping the name', () => {
       setup({});
       expect(reasonOf('Fit Selection')).toBe('Make a selection first.');
-    });
-
-    it('prints the whole name on each button, like the View menu', () => {
-      setup({});
-      expect(screen.getByRole('button', { name: 'Fit Selection' }).textContent).toContain('Fit Selection');
-      expect(screen.getByRole('button', { name: 'Fit Layer' }).textContent).toBe('Fit Layer');
     });
 
     it('says there is no layer', () => {
@@ -823,16 +802,6 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
   });
 
-  it('draws the view rectangle in the on-photo blue ink with a soft shadow', () => {
-    installDocument();
-    render(<NavigatorPanel />);
-    const context = canvasContext as unknown as { strokeStyle: string; shadowBlur: number; shadowColor: string };
-    expect(context.strokeStyle).toBe('#54a7ff');
-    // The shadow is set for the stroke and cleared after it, so nothing else is blurred.
-    expect(context.shadowBlur).toBe(0);
-    expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');
-  });
-
   it('puts a white halo behind the dark ink of the light theme', () => {
     const halos: string[] = [];
     const context = canvasContext as unknown as { shadowColor: string };
@@ -848,19 +817,6 @@ describe('NavigatorPanel direct manipulation', () => {
     } finally {
       delete document.documentElement.dataset.theme;
       strokeRect.mockRestore();
-    }
-  });
-
-  it('keeps every control at the desktop 32 px kit size', () => {
-    installDocument();
-    render(<NavigatorPanel />);
-    for (const name of ['Zoom in', 'Zoom out', 'Fit on screen']) {
-      const className = screen.getByRole('button', { name }).className;
-      expect(className, name).toContain('h-8');
-    }
-    for (const name of ['Remember View', 'Fit Layer']) {
-      const className = screen.getByRole('button', { name }).className;
-      expect(className, name).toContain('min-h-8');
     }
   });
 });

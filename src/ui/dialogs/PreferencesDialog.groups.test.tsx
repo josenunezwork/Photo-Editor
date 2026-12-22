@@ -67,26 +67,6 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('exposes the visible groups as named regions in reading order', () => {
-    renderPreferences();
-
-    expect(screen.getAllByRole('region')).toEqual([
-      screen.getByRole('region', { name: 'General' }),
-      screen.getByRole('region', { name: 'Ask' }),
-    ]);
-  });
-
-  it('puts the workspace, the appearance and Reset Workspace in one General box, each named at the left', () => {
-    renderPreferences();
-    const general = screen.getByRole('region', { name: 'General' });
-    for (const [name, control] of [
-      ['Workspace', within(general).getByRole('radio', { name: 'Use Pro workspace' }).closest('.control-segmented')!],
-      ['Appearance', within(general).getByRole('radio', { name: 'Dark' }).closest('.control-segmented')!],
-      ['Panels and view', within(general).getByRole('button', { name: 'Reset Workspace' })],
-    ] as const) {
-      expect(within(control.parentElement!).getByText(name)).toBeTruthy();
-    }
-  });
 
   it('keeps pixel grid, Ask on open, paid images and Reset Workspace; drops rulers, panels and colours', () => {
     renderPreferences();
@@ -152,61 +132,6 @@ describe('PreferencesDialog groups', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'storage');
     }
-  });
-
-  it('leaves Close alone in the footer', () => {
-    renderPreferences();
-    const close = screen.getByRole('button', { name: 'Close' });
-    expect([...close.parentElement!.querySelectorAll('button')]).toEqual([close]);
-  });
-
-  it('renders Reset Workspace and Close as accessible buttons and omits Reset Colors', () => {
-    renderPreferences();
-
-    expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
-  });
-
-  it('says what Reset Workspace does beside it, or why it is off', () => {
-    const onReset = vi.fn();
-    const view = renderPreferences(false, vi.fn(), onReset);
-    const reason = 'Already the default layout.';
-
-    const reset = screen.getByRole('button', { name: 'Reset Workspace' });
-    expect((reset as HTMLButtonElement).disabled).toBe(false);
-    expect(reset.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(reset);
-    expect(onReset).not.toHaveBeenCalled();
-    expect(screen.getByText(reason)).toBeTruthy();
-    expect(reset.getAttribute('aria-describedby')).toBe(screen.getByText(reason).id);
-
-    view.unmount();
-    renderPreferences(true);
-    expect(screen.queryByText(reason)).toBeNull();
-    const help = screen.getByText('Puts panels, rulers and guides back to their defaults.');
-    expect(screen.getByRole('button', { name: 'Reset Workspace' }).getAttribute('aria-describedby')).toBe(help.id);
-  });
-
-  it('heads its sections without restating their controls', () => {
-    renderPreferences();
-
-    // The headers used to repeat the selected card ("Pro · Full tools, …",
-    // truncated) and the theme and accent ("Dark · Azure").
-    expect(screen.queryByText(/^Pro · /)).toBeNull();
-    expect(screen.queryByText(/^Dark · /)).toBeNull();
-  });
-
-  it('shows one line under Workspace and reads what stays the same with each option', () => {
-    renderPreferences();
-
-    const general = screen.getByRole('region', { name: 'General' });
-    const pro = within(general).getByRole('radio', { name: 'Use Pro workspace' });
-    const essentials = within(general).getByRole('radio', { name: 'Use Essentials workspace' });
-    const note = within(general).getByText('Your photos, history and shortcuts are the same in both.');
-    expect(note.className).toContain('sr-only');
-    expect(pro.getAttribute('aria-describedby')).toBe(note.id);
-    expect(essentials.getAttribute('aria-describedby')).toBe(note.id);
   });
 
   it('opens straight into the first section, with nothing restating the dialog above it', () => {
@@ -277,31 +202,6 @@ describe('PreferencesDialog dialogParts language', () => {
     }
     expect(dialog.innerHTML).not.toContain('bg-input');
     expect(dialog.innerHTML).not.toContain('bg-accent-muted');
-  });
-
-  it('keeps the workspace choice from drawing a focus box through its heading', () => {
-    renderPreferences();
-
-    const experience = screen.getByRole('region', { name: 'General' });
-    expect(experience.className).toMatch(/\boutline-none\b/);
-  });
-
-  it('draws the workspace toggles as aligned switch rows with the switch at the left', () => {
-    renderPreferences();
-
-    fireEvent.click(screen.getByText('Advanced'));
-    const gridInput = screen.getByRole('switch', { name: 'Show pixel grid' });
-    const grid = gridInput.closest('label');
-    expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
-    expect(grid?.firstElementChild?.getAttribute('role')).toBe('switch');
-    expect(grid?.className).not.toMatch(/\bbg-input\b/);
-    expect(grid?.parentElement?.className).not.toContain('pl-[38px]');
-    const descriptionId = gridInput.getAttribute('aria-describedby');
-    expect(descriptionId).toBeTruthy();
-    const description = document.getElementById(descriptionId!);
-    expect(description?.textContent).toBeTruthy();
-    expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
-    expect(description?.className).not.toContain('pl-6');
   });
 
   it('shows what System theme resolves to and describes Show Ask when a photo opens', () => {

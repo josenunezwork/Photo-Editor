@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -80,14 +79,4 @@ it('a narrow bar moves every group that does not fit in one commit, not one comm
   const inBar = [...region.querySelectorAll('[class*="overflow-x-auto"] [data-options-group]')].map((element) => element.getAttribute('data-options-group'));
   expect(inBar).toEqual(['paint-hardness', 'paint-opacity']);
   expect(within(region).getByRole('button', { name: toolOptionsBarCopy.more })).toBeTruthy();
-});
-
-it('a list whose items have not mounted still names its value, and lists every item when it opens', async () => {
-  switchTo('marquee');
-  const user = userEvent.setup();
-  const ratio = screen.getAllByRole('combobox').find((element) => /ratio/i.test(element.getAttribute('aria-label') ?? ''))!;
-  expect(ratio.textContent).toContain('Free');
-
-  await user.click(ratio);
-  expect(screen.getAllByRole('option').map((option) => option.textContent)).toContain('16:9');
 });

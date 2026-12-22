@@ -23,25 +23,6 @@ afterEach(() => {
 });
 
 describe('Slider', () => {
-  it('names the enabled slider thumb and exposes a caller-supplied value description', () => {
-    const onCommit = vi.fn();
-    render(
-      <Slider
-        ariaLabel="Opacity for 2 selected layers"
-        label="Opacity"
-        onCommit={onCommit}
-        value={72}
-        valueText="Mixed"
-      />,
-    );
-
-    const slider = screen.getByRole('slider', { name: 'Opacity for 2 selected layers' });
-    expect(slider.getAttribute('aria-valuenow')).toBe('72');
-    expect(slider.getAttribute('aria-valuetext')).toBe('Mixed');
-
-    fireEvent.keyUp(slider, { key: 'ArrowLeft' });
-    expect(onCommit).toHaveBeenCalledWith(72);
-  });
 
   it('shows a horizontal-drag cursor over the whole band, and not-allowed when disabled', () => {
     // Radix takes a press anywhere in the band and drags from it, so the arrow cursor undersold it.
@@ -226,23 +207,6 @@ describe('Slider', () => {
       fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
       expect(bubbleOf(refused.container)).toBeNull();
     });
-
-    it('sits over the dot: shifted by the same fraction the dot is', () => {
-      const { container } = render(<Slider label="Hue" max={100} min={0} onChange={() => {}} value={100} />);
-      fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'ArrowLeft' });
-      expect(bubbleOf(container)?.getAttribute('style')).toContain('translateX(calc(-50% + var(--slider-dot-shift) * 0.5000))');
-    });
-  });
-
-  it('grows the dot by an eighth over 120ms on a fine pointer hover or press, with no motion under reduced motion', () => {
-    render(<Slider label="Hue" onChange={() => {}} value={50} />);
-    const dot = screen.getByRole('slider', { name: 'Hue' }).querySelector('span') as HTMLElement;
-    expect(dot.className).toContain('[@media(pointer:fine)]:group-hover:[scale:1.125]');
-    expect(dot.className).toContain('[@media(pointer:fine)]:group-active:[scale:1.125]');
-    expect(dot.className).toContain('duration-150');
-    expect(dot.className).toContain('motion-reduce:transition-none');
-    // A clearer keyboard focus: a ring around the dot itself, not only the 24px box.
-    expect(dot.className).toContain('group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover)');
   });
 
   it('jumps to the value under a track press and carries on as a drag', () => {

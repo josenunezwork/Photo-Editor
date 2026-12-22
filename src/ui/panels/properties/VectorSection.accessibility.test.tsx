@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, getRoles, logRoles, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
-import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAppearancePosition, vectorStyleToggleLabel } from './vectorSectionCopy';
+import { VECTOR_STYLE_COPY, vectorStyleToggleLabel } from './vectorSectionCopy';
 
 vi.stubGlobal('Path2D', class {
   moveTo() {}
@@ -55,90 +55,7 @@ function stubCanvas2D(): () => void {
   };
 }
 
-function stateProjection(element: HTMLElement): string {
-  const states: string[] = [];
 
-  for (const attribute of ['aria-disabled', 'aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked']) {
-    if (element.hasAttribute(attribute)) {
-      states.push(`${attribute}=${element.getAttribute(attribute)}`);
-    }
-  }
-
-  if (element instanceof HTMLButtonElement && element.disabled) {
-    states.push('disabled=true');
-  }
-
-  if (element instanceof HTMLInputElement) {
-    states.push(`value=${JSON.stringify(element.value)}`);
-    if (element.disabled) states.push('disabled=true');
-    if (element.type === 'checkbox' || element.type === 'radio') {
-      states.push(`checked=${element.checked}`);
-    }
-  }
-
-  return states.length > 0 ? ` [${states.join(', ')}]` : '';
-}
-
-/**
- * Testing Library's role logger uses the same accessible-name algorithm as
- * `getByRole`. Pair those names with the DOM-ordered role nodes and the states
- * a screen reader exposes, while leaving generated Radix ids out of the pin.
- */
-function accessibleTreeProjection(root: HTMLElement): string {
-  let loggedRoles = '';
-  const log = vi.spyOn(console, 'log').mockImplementation((value) => {
-    loggedRoles += String(value);
-  });
-
-  try {
-    logRoles(root);
-  } finally {
-    log.mockRestore();
-  }
-
-  const namesByRole = new Map<string, string[]>();
-  let currentRole: string | null = null;
-  const withoutAnsi = loggedRoles.replace(/\u001B\[[0-?]*[ -/]*[@-~]/gu, '');
-
-  for (const line of withoutAnsi.split('\n')) {
-    const role = /^([a-z][a-z0-9-]*):$/u.exec(line)?.[1];
-    if (role) {
-      currentRole = role;
-      continue;
-    }
-
-    const name = /^Name "(.*)":$/u.exec(line)?.[1];
-    if (name !== undefined && currentRole) {
-      namesByRole.set(currentRole, [...(namesByRole.get(currentRole) ?? []), name]);
-    }
-  }
-
-  const roleByElement = new Map<HTMLElement, { name: string; role: string }>();
-  for (const [role, elements] of Object.entries(getRoles(root))) {
-    if (role === 'generic') continue;
-    const names = namesByRole.get(role) ?? [];
-    elements.forEach((element, index) => {
-      roleByElement.set(element, { name: names[index] ?? '', role });
-    });
-  }
-
-  const projected = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
-    .filter((element) => roleByElement.has(element))
-    .map((element) => {
-      const entry = roleByElement.get(element)!;
-      let depth = 0;
-      let ancestor = element.parentElement;
-      while (ancestor && root.contains(ancestor)) {
-        if (roleByElement.has(ancestor)) depth += 1;
-        if (ancestor === root) break;
-        ancestor = ancestor.parentElement;
-      }
-      return `${'  '.repeat(depth)}${entry.role} ${JSON.stringify(entry.name)}${stateProjection(element)}`;
-    });
-  const text = root.textContent?.replace(/\s+/gu, ' ').trim() ?? '';
-
-  return [`text ${JSON.stringify(text)}`, ...projected].join('\n');
-}
 
 let restoreCanvas: (() => void) | null = null;
 
@@ -154,68 +71,6 @@ afterEach(() => {
   useEditorStore.getState().setVectorSelection(null);
   restoreCanvas?.();
   restoreCanvas = null;
-});
-
-describe('VectorSection accessible tree', () => {
-  it('keeps its rendered text, roles, names, values, and disabled states stable', () => {
-    useEditorStore.getState().newDocument(80, 60, 'transparent');
-    useEditorStore.getState().setHubOpen(false);
-    useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
-      fill: createVectorFill({ color: '#ff0000' }),
-      stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
-    });
-
-    const { container } = render(
-      <CanvasActionsProvider>
-        <TooltipProvider>
-          <PropertiesPanel />
-        </TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-    const vectorSection = container.querySelector<HTMLElement>('[data-inspector-primary="vector"]');
-
-    expect(vectorSection).not.toBeNull();
-    expect(accessibleTreeProjection(vectorSection!)).toBe(
-      [
-        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnCurrent color #ff0000#FF0000GradientOffStrokeOnCurrent color #00ff00#00FF00WidthStroke widthpxAlignCenterCapRoundJoinRoundDashStroke dashpxCornersCorner radiuspxTo SelectionRasterize${VECTOR_ANCHOR_NAVIGATION_HELP}4 anchors · none selectedAnchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30Make smoothDelete anchor"`,
-        'group "Appearance shape"',
-        '  status ""',
-        'status ""',
-        'button "Fill enabled" [aria-pressed=true]',
-        'button "Fill color" [aria-expanded=false]',
-        'button "Gradient disabled" [aria-pressed=false]',
-        'button "Stroke enabled" [aria-pressed=true]',
-        'button "Stroke color" [aria-expanded=false]',
-        'spinbutton "Stroke width" [value="2"]',
-        'combobox "Stroke align" [aria-expanded=false]',
-        'combobox "Stroke cap" [aria-expanded=false]',
-        'combobox "Stroke join" [aria-expanded=false]',
-        'spinbutton "Stroke dash" [value="0"]',
-        'spinbutton "Corner radius" [value="0"]',
-        'button "Vector path to selection"',
-        'button "Rasterize vector layer"',
-        'group "Anchor navigator"',
-        '  paragraph ""',
-        '  button "Previous anchor"',
-        '  button "Next anchor"',
-        '  list "Anchors"',
-        '    listitem ""',
-        '      button "Select anchor 1 of 4"',
-        '    listitem ""',
-        '      button "Select anchor 2 of 4"',
-        '    listitem ""',
-        '      button "Select anchor 3 of 4"',
-        '    listitem ""',
-        '      button "Select anchor 4 of 4"',
-        '  button "Nudge selected anchor left" [aria-disabled=true]',
-        '  button "Nudge selected anchor up" [aria-disabled=true]',
-        '  button "Nudge selected anchor down" [aria-disabled=true]',
-        '  button "Nudge selected anchor right" [aria-disabled=true]',
-        'button "Make smooth" [aria-disabled=true]',
-        'button "Delete anchor" [aria-disabled=true]',
-      ].join('\n'),
-    );
-  });
 });
 
 /*

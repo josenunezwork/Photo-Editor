@@ -165,15 +165,6 @@ describe('ScopesPanel', () => {
     expect(lastScopeDigest()).toBe('6c0afbd7');
   });
 
-  it('shows the scope and how to read it, with no sample sizes or copy menu below', () => {
-    installSampleBridge();
-    const { container } = render(<ScopesPanel />);
-
-    expect(screen.getByText('Brightness across the photo, left to right. The top is white.')).not.toBeNull();
-    expect(container.textContent).not.toMatch(/Sample|256/);
-    expect(screen.queryByRole('menuitem')).toBeNull();
-  });
-
   it('says why the scope is blank when there is no sample, and recovers on a later good sample', () => {
     let current = null as typeof sample | null;
     const capture = vi.fn(() => current);

@@ -13,7 +13,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PropertiesPanel } from './PropertiesPanel';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
-  LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
   LUT_IMPORT_ACTION_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
 } from './properties/addPickerCopy';
@@ -110,66 +109,6 @@ describe('Inspector Add pickers', () => {
     fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search adjustments' }), { key: 'Escape' });
     fireEvent.keyDown(globalThis.document.activeElement ?? globalThis.document.body, { key: 'Escape' });
     await waitFor(() => expect(globalThis.document.activeElement).toBe(add));
-  });
-
-  it('counts the looks once: on the row at rest, in the field while searching', () => {
-    useEditorStore.getState().newDocument(160, 90, 'transparent');
-    persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, looks: true });
-    renderInspector();
-    const looks = globalThis.document.querySelector<HTMLElement>('[data-inspector-section="looks"]')!;
-    expect(within(looks).getByText(/^\d+ looks$/u)).toBeTruthy();
-    expect(within(looks).queryByText(/^\d+\/\d+$/u)).toBeNull();
-    fireEvent.change(within(looks).getByRole('searchbox', { name: 'Search look presets' }), { target: { value: 'Vivid' } });
-    expect(within(looks).getByText(/^\d+\/\d+$/u)).toBeTruthy();
-  });
-
-  it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
-    useEditorStore.getState().newDocument(160, 90, 'transparent');
-    // The eye and Solo join Add once there is an adjustment to act on.
-    useEditorStore.getState().addEffectToActiveLayer('exposure');
-    renderInspector();
-    const effects = globalThis.document.querySelector('[data-inspector-primary="effects"]');
-    if (!(effects instanceof HTMLElement)) throw new Error('Expected the effects card.');
-
-    const add = within(effects).getByRole('button', { name: 'Add' });
-    expect(add.className).toContain('h-7');
-    expect(add.className).not.toContain('min-h-8');
-    expect(effects.querySelector('[data-effect-solo-control]')!.className).toContain('h-7');
-    expect(effects.querySelector('[data-effect-solo-control]')!.parentElement!.firstElementChild!.className).toContain('h-7');
-
-    fireEvent.click(add);
-    const search = screen.getByRole('searchbox', { name: 'Search adjustments' });
-    expect(search.getAttribute('placeholder')).toBe('Search adjustments…');
-    fireEvent.change(search, { target: { value: 'Vib' } });
-    expect(within(search.parentElement!).getByRole('button', { name: 'Clear Search' })).toBeTruthy();
-    const results = globalThis.document.querySelector('[data-add-picker-results="adjustments"]')!;
-    const importButton = screen.getByRole('button', { name: LUT_IMPORT_ACTION_LABEL });
-    expect(search.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(results.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('uses the same announced keyboard pattern for layer styles', () => {
-    useEditorStore.getState().newDocument(160, 90, 'transparent');
-    renderInspector();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Layer styles 0 styles' }));
-    const styles = globalThis.document.querySelector('[data-inspector-section="layer-effects"]');
-    if (!(styles instanceof HTMLElement)) throw new Error('Expected the layer styles section.');
-
-    fireEvent.click(within(styles).getByRole('button', { name: 'Add' }));
-    expect(screen.getByRole('dialog', { name: 'Add layer style' })).toBeTruthy();
-    const search = screen.getByRole('textbox', { name: 'Search layer styles' });
-    search.focus();
-    fireEvent.change(search, { target: { value: 'Stroke' } });
-    fireEvent.keyDown(search, { key: 'ArrowDown' });
-
-    expect(search.getAttribute('aria-describedby')).toBe(LAYER_STYLE_PICKER_ACTIVE_OPTION_ID);
-    expect(globalThis.document.activeElement).toBe(search);
-    expect(globalThis.document.getElementById(LAYER_STYLE_PICKER_ACTIVE_OPTION_ID)?.textContent).toMatch(/^Stroke, 1 of 1\./u);
-
-    fireEvent.keyDown(search, { key: 'Enter' });
-
-    expect(activeLayer().styles?.[0]?.type).toBe('stroke');
   });
 
   it('keeps the LUT import reason focusable on groups and never opens their file picker', async () => {

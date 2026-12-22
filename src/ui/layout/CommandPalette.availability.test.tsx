@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
-import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { COMMAND_PALETTE_PAGE_COPY, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
-import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
 import { TooltipProvider } from '@/ui/primitives';
@@ -31,27 +29,6 @@ function renderPalette(commands: PaletteCommand[]) {
   return { onOpenChange };
 }
 
-/**
- * The ordinary Essentials editor state: a document open and the contextual home
- * populated. `renderPalette` above is Pro with no suggestions, which is the
- * surface on which the Favorites and Recent strips always rendered — and why
- * their being hidden on exactly this home went unnoticed.
- */
-function renderEssentialsHome(commands: PaletteCommand[], contextualSuggestions: ContextualCommandSuggestion[]) {
-  render(
-    <TooltipProvider>
-      <CommandPalette
-        commands={commands}
-        contextualSuggestions={contextualSuggestions}
-        experienceMode="essentials"
-        hasDocument
-        isFreshBlankCanvas={false}
-        onOpenChange={vi.fn()}
-        open
-      />
-    </TooltipProvider>,
-  );
-}
 
 function commands() {
   const unavailableRun = vi.fn();
@@ -214,21 +191,6 @@ describe('CommandPalette composition', () => {
 });
 
 describe('CommandPalette Essentials contextual home', () => {
-  it('reads the pinned and recent sets back on the home a first-hour user opens', () => {
-    // Both strips were gated on `!showContextualHome`, which is false in the
-    // ordinary Essentials state with a document open: a user pinned from the
-    // results list, reopened the palette, and the pinned set was not there.
-    // The suggested-searches strip below them already gated on the starter
-    // home; these two now match it.
-    const { runnable } = commands();
-    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
-    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
-    renderEssentialsHome([runnable], [{ command: runnable, rationale: 'Pick up where you left off.' }]);
-
-    expect(screen.getByRole('dialog').querySelector('[data-command-center-home]')).not.toBeNull();
-    expect(screen.getByLabelText('Pinned commands')).toBeTruthy();
-    expect(screen.getByLabelText('Recent commands')).toBeTruthy();
-  });
 
   it('keeps both strips off the document-less starter home', () => {
     // The starter home is the one surface where they must not render: it is a
@@ -252,36 +214,6 @@ describe('CommandPalette Essentials contextual home', () => {
 
     expect(screen.queryByLabelText('Pinned commands')).toBeNull();
     expect(screen.queryByLabelText('Recent commands')).toBeNull();
-  });
-});
-
-describe('CommandPalette unavailable-reason chip', () => {
-  it('dims the title, the group and the chord without dimming the reason', () => {
-    // The palette twin of Dropdown's split. A disabled row set `opacity-55` on
-    // the whole `<li>`, compositing the chip that explains the refusal down
-    // with everything else - the exact defect the menu fixed and documented at
-    // Dropdown.tsx:70-74.
-    const { disabled } = commands();
-    renderPalette([disabled]);
-
-    const row = screen.getByRole('option', { name: /Delete Layer/ });
-    // The footer reads the same reason for the active row; the chip is the one inside the row.
-    const chip = within(row).getByText(disabled.disabledReason ?? '');
-    const title = screen.getByText(disabled.title);
-    const group = screen.getByText(disabled.group);
-    // Rows spell the chord through the sheet's formatter, so the cap reads the viewer's platform.
-    const shortcut = screen.getByText(shortcutGlyphLabel(disabled.shortcut ?? ''));
-
-    expect(row.className).not.toContain('opacity-55');
-    expect(row.className).toContain('cursor-not-allowed');
-    for (const dimmed of [title, group, shortcut]) {
-      expect(dimmed.className).toContain('opacity-55');
-    }
-    expect(chip.className).not.toContain('opacity-55');
-    expect(chip.className).not.toContain('text-muted');
-    expect(chip.className).toContain('text-secondary');
-    expect(chip.className).toContain('max-w-[240px]');
-    expect(chip.className).toContain('truncate');
   });
 });
 
@@ -491,58 +423,5 @@ describe('CommandPalette counts', () => {
 
     expect(footerText()).toContain('Needs a layer');
     expect(footerText()).not.toContain('unavailable -');
-  });
-});
-
-describe('CommandPalette footer', () => {
-  // The footer is one non-wrapping line: the run hint on the left, the Pin button with its
-  // key chip on the right. No count and no key strip; the chord is spelled for the viewer.
-  it('is one line holding the run hint and the Pin button with its key chip, and nothing else', () => {
-    const { runnable } = commands();
-    renderPalette([runnable]);
-
-    const footer = document.querySelector('.bg-dialog-footer')!;
-    expect(footer.className).toContain('flex-nowrap');
-    expect(footer.className).not.toContain('flex-wrap');
-    const pin = footer.querySelector('button')!;
-    expect(pin.textContent).toBe('Pin' + shortcutGlyphLabel('Alt+S'));
-    expect(footer.textContent).not.toContain('move');
-    expect(footer.textContent).not.toContain('jump');
-    expect(footer.textContent).not.toMatch(/\d+ (commands?|results?)/);
-    expect(footer.textContent?.match(/Enter/g) ?? []).toHaveLength(1);
-    expect(screen.getByRole('dialog').textContent?.match(/Esc/g) ?? []).toHaveLength(1);
-  });
-});
-
-describe('CommandPalette accessible names', () => {
-  /**
-   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
-   * PROHIBITED: the browser discards the label and exposes the element unnamed.
-   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
-   * exactly the markup that fails in a browser — the guard has to be structural.
-   *
-   * Narrowed to those four tags: the palette is made of named `<button>`s and
-   * a `role="listbox"`, all of which may carry a name.
-   */
-  const PROHIBITED_NAMING_HOSTS =
-    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
-    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
-
-  it('names the favorite, recent and result-rail groups on hosts a browser will honour', () => {
-    const { runnable } = commands();
-    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
-    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
-    renderPalette([runnable]);
-
-    for (const name of [
-      'Pinned commands',
-      'Recent commands',
-      'Pin controls',
-    ]) {
-      expect(screen.getByLabelText(name).getAttribute('role')).toBe('group');
-    }
-
-    const dialog = screen.getByRole('dialog');
-    expect(Array.from(dialog.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
 });

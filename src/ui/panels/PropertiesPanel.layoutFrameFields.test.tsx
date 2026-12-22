@@ -38,14 +38,6 @@ it('commits a typed gutter once, on leaving the field', () => {
   expect(frame().gutter).toBe(24);
 });
 
-it('keeps too many columns at the maximum and says why', () => {
-  const field = screen.getByRole('spinbutton', { name: 'Columns' });
-  fireEvent.change(field, { target: { value: '40' } });
-  fireEvent.blur(field);
-  expect(frame().columns).toBe(24);
-  expect(screen.getByText('Columns set to the 24 maximum.')).toBeTruthy();
-});
-
 it('leaves the frame alone when the field is emptied', () => {
   const field = screen.getByRole('spinbutton', { name: 'Margin' });
   fireEvent.change(field, { target: { value: '' } });

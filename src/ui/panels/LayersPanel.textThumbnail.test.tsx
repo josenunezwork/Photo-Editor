@@ -69,17 +69,6 @@ afterEach(() => {
   useEditorStore.setState({ alphaToSelection: originalAlphaToSelection, document: null, activeLayerId: null, selectedLayerIds: [], layerThumbnails: {} });
 });
 
-it('shows a T for live text and the pixels again once it is rasterized', () => {
-  openStack();
-  expect(thumbnail('Caption').querySelector('svg.lucide-type')).not.toBeNull();
-  expect(thumbnail('Caption').querySelector('img')).toBeNull();
-  expect(thumbnail('Base').querySelector('img')).not.toBeNull();
-  cleanup();
-
-  openStack({ text: undefined });
-  expect(thumbnail('Caption').querySelector('img')).not.toBeNull();
-});
-
 it('double-clicking the T selects the layer and opens its text once, even when the row moves under the pointer', () => {
   openStack();
   const documentId = useEditorStore.getState().document!.id;

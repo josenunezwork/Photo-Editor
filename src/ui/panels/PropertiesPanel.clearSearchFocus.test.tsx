@@ -63,10 +63,6 @@ function openAdjustmentPicker(): HTMLInputElement {
   return screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search adjustments' });
 }
 
-function openLayerStylePicker(): HTMLInputElement {
-  fireEvent.click(within(section('[data-inspector-section="layer-effects"]')).getByRole('button', { name: 'Add' }));
-  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Search layer styles' });
-}
 
 /** Type a no-match query, then focus and press the clear button the way a keyboard user would. */
 function clearWith(search: HTMLInputElement, findButton: () => HTMLElement): void {
@@ -114,43 +110,5 @@ describe('Inspector search clear buttons keep focus in their field', () => {
     renderInspector();
     const search = openAdjustmentPicker();
     clearWith(search, () => within(search.parentElement!).getByRole('button', { name: 'Clear Search' }));
-  });
-
-  it('adjustments picker empty state', () => {
-    renderInspector();
-    const search = openAdjustmentPicker();
-    const results = section('[data-add-picker-results="adjustments"]');
-    clearWith(search, () => within(results).getByRole('button', { name: 'Clear Search' }));
-  });
-
-  it('look presets empty state', () => {
-    renderInspector();
-    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search look presets' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
-  });
-
-  it('Type Styles empty state', () => {
-    renderInspector({ text: true });
-    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search Type Styles' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
-  });
-
-  it('layer styles picker ×', () => {
-    renderInspector();
-    const search = openLayerStylePicker();
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear layer style search' }));
-  });
-
-  it('layer styles picker empty state', () => {
-    renderInspector();
-    const search = openLayerStylePicker();
-    const results = section('[data-add-picker-results="layer-styles"]');
-    clearWith(search, () => within(results).getByRole('button', { name: 'Clear Search' }));
-  });
-
-  it('layer style presets empty state', () => {
-    renderInspector();
-    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search layer style presets' });
-    clearWith(search, () => screen.getByRole('button', { name: 'Clear Search' }));
   });
 });

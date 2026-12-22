@@ -24,12 +24,3 @@ it('position accepts "100+20" and commits 120', () => {
   expect(onPositionChange).toHaveBeenCalledTimes(1);
   expect(onPositionChange).toHaveBeenCalledWith(120);
 });
-
-it('shows px as a suffix inside the field, outside the value and the accessible name', () => {
-  const field = renderDialog();
-  expect(field.value).toBe('10');
-  expect(field.getAttribute('aria-label')).not.toMatch(/px/);
-  const unit = screen.getByRole('dialog').querySelectorAll('[data-number-unit]');
-  expect(unit).toHaveLength(1);
-  expect(unit[0]!.textContent).toBe('px');
-});

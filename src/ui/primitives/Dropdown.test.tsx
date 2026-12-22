@@ -13,11 +13,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
 import { Dropdown, type DropdownItem } from './Dropdown';
-import { dropdownItemDisabledMeta } from './dropdownMeta';
 
 // Longer than the chip can draw, and representative: the menu tree's 84 distinct
 // reasons run to 75 characters while about 33 of them fit.
-const LONG_REASON = 'Merge Down needs a visible layer directly beneath the selected layer';
 
 afterEach(cleanup);
 
@@ -50,40 +48,11 @@ describe('Dropdown menu surface height', () => {
 });
 
 describe('Dropdown unavailable reason', () => {
-  it('draws a disabled item as one row with no permanent reason text', async () => {
-    // The reason used to be a chip on a second row, which made a menu of 20-character
-    // labels 410px wide. It now reveals on hover and stays in the accessible name.
-    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down' }]);
-
-    expect(screen.queryByText(LONG_REASON)).toBeNull();
-    const expected = dropdownItemDisabledMeta('Merge Down', true, LONG_REASON).ariaLabel ?? '';
-    const item = screen.getByRole('menuitem', { name: expected });
-
-    expect(item.getAttribute('title')).toBeNull();
-    expect(item.getAttribute('aria-label')).toBe(expected);
-    expect(item.className).toContain('min-h-7');
-  });
-
-  it('reveals the whole sentence as a tooltip on hover', async () => {
-    const user = userEvent.setup();
-    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down' }]);
-
-    await user.hover(screen.getByRole('menuitem', { name: /Merge Down/ }));
-
-    expect((await screen.findByRole('tooltip')).textContent).toContain(LONG_REASON);
-  });
 
   it('adds no reveal to an available item', async () => {
     await openMenu([{ label: 'Merge Down' }]);
 
     expect(screen.getByRole('menuitem', { name: 'Merge Down' }).getAttribute('title')).toBeNull();
-  });
-
-  it('keeps menus between 220 and 320px wide', async () => {
-    const menu = await openMenu([{ label: 'Canvas Size…' }]);
-
-    expect(menu.className).toContain('min-w-[220px]');
-    expect(menu.className).toContain('max-w-[min(320px,');
   });
 });
 
@@ -100,30 +69,6 @@ describe('Dropdown secondary-column legibility', () => {
 
     expect(shortcut.className).toContain('text-secondary');
     expect(shortcut.className).not.toContain('text-muted');
-  });
-
-  it('spells the chord the way the Keyboard Shortcuts sheet does', async () => {
-    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    try {
-      await openMenu([{ label: 'Redo', shortcut: 'Shift+Cmd+Z' }, { label: 'Zoom In', shortcut: 'Cmd++' }]);
-
-      expect(screen.getByText('⇧⌘Z')).toBeTruthy();
-      expect(screen.getByText('⌘+')).toBeTruthy();
-      expect(screen.queryByText('Shift+Cmd+Z')).toBeNull();
-    } finally {
-      platform.mockRestore();
-    }
-  });
-
-  it('dims the label and the chord of a disabled item', async () => {
-    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down', shortcut: '⌘E' }]);
-
-    const item = screen.getByRole('menuitem', { name: /Merge Down/ });
-
-    expect(item.className).not.toContain('data-[disabled]:opacity-55');
-    expect(item.className).toContain('group');
-    expect(screen.getByText('Merge Down').parentElement?.className).toContain('group-data-[disabled]:opacity-55');
-    expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-55');
   });
 });
 

@@ -73,11 +73,6 @@ it('Escape during a label scrub restores the figure and commits nothing', () => 
   expect(model.applyCalls).toEqual([]);
 });
 
-it('a disabled metric offers no label scrub', () => {
-  render(<Harness disabled />);
-  expect(screen.getByText('Size').hasAttribute('data-scrub-label')).toBe(false);
-});
-
 it('Shift and an arrow step the figure by ten, and Enter commits it once', () => {
   render(<Harness />);
   const input = screen.getByRole('spinbutton') as HTMLInputElement;

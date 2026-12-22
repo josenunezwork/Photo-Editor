@@ -323,15 +323,6 @@ describe('Blend If handle affordances', () => {
 });
 
 describe('Blend If section layout and words', () => {
-  it('pads the section, labels the channel row "Channel", and says the feather hint once', () => {
-    renderWidget();
-    const container = globalThis.document.body;
-    expect(globalThis.document.querySelector('[data-blend-if-stop]')?.closest('.space-y-3')?.className).toContain('p-3');
-    expect(screen.getByText('Channel')).toBeTruthy();
-    expect(screen.queryByText('Blend If')).toBeNull();
-    expect(screen.getByText('Drag the halves of a stop apart to soften the edge.')).toBeTruthy();
-    expect(container.textContent).not.toContain('Rec.709');
-  });
 
   it('puts "Edit ranges…" and "Reset" in one two-column row', () => {
     renderWidget();

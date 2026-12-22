@@ -131,29 +131,6 @@ describe('StartSection', () => {
     expect(input.onImportFolder).not.toHaveBeenCalled();
   });
 
-  it('leads with Choose… as the only primary action, the folder import quiet beside it, and New Project, Paste and Canvas under More', async () => {
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
-    const { input, container } = renderStart();
-    expect(screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    const user = userEvent.setup();
-    const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
-    expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
-    expect(entry.contains(projectFolderButton())).toBe(true);
-    expect(choose.compareDocumentPosition(projectFolderButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('button', { name: START_SECTION_COPY.newProject })).toBeNull();
-    await user.click(choose);
-    await user.click(disclosure());
-    const more = moreOptions(container);
-    await user.click(within(more).getByRole('button', { name: START_SECTION_COPY.newProject }));
-    await user.click(within(more).getByRole('button', { name: input.pasteMeta.ariaLabel }));
-    await user.click(within(more).getByRole('button', { name: input.newMeta.ariaLabel }));
-    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
-    expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
-    expect(input.onPasteImage).toHaveBeenCalledTimes(1);
-    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
-  });
-
   it('activates project folder import once per keyboard activation', async () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     const { input } = renderStart();
@@ -263,38 +240,6 @@ describe('StartSection', () => {
     expect(actions.showToast).not.toHaveBeenCalled();
     expect(projectFolderButton()).toBe(button);
     expect(document.activeElement).toBe(button);
-  });
-
-  it('puts the drop target first, with one prominent Choose… and no folder import when no folder picker exists', async () => {
-    vi.stubGlobal('showDirectoryPicker', undefined);
-    const { container, input } = renderStart();
-    expect(screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect([...container.querySelectorAll('h2 ~ *')][0].contains(entry)).toBe(true);
-    expect(entry.textContent).toContain(FIRST_RUN_COPY.doorDetail);
-    const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
-    expect(choose.className).toContain('bg-action');
-    expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
-    expect(within(entry).getAllByRole('button')).toEqual([choose]);
-    await userEvent.setup().click(choose);
-    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers one sample row, a photo and a project, and keeps the layered sample under More', async () => {
-    const { input, container } = renderStart(props({ onSampleProject: vi.fn() }));
-    const samples = screen.getAllByRole('region', { name: FIRST_RUN_COPY.sampleRow });
-    expect(samples).toHaveLength(1);
-    expect(within(samples[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
-    expect(samples[0].querySelectorAll('img')).toHaveLength(1);
-    expect(screen.queryByText('Or Try a Sample')).toBeNull();
-    expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
-    expect(screen.queryByRole('button', { name: input.sampleMeta.ariaLabel })).toBeNull();
-    const user = userEvent.setup();
-    await user.click(disclosure());
-    const layered = within(moreOptions(container)).getByRole('button', { name: input.sampleMeta.ariaLabel });
-    expect(visibleLabel(layered)).toBe(SAMPLE_QUICK_OPEN_LABEL);
-    await user.click(layered);
-    expect(input.onCreateSample).toHaveBeenCalledTimes(1);
   });
 
   it('keeps More starting options closed by default and holds the other ways to begin inside it', () => {

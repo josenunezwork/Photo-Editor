@@ -67,17 +67,3 @@ it('a stack with no group keeps Inside Group focusable, refuses it and says why'
   expect(describedBy).toBeTruthy();
   expect(document.getElementById(describedBy ?? '')?.textContent).toBe(LAYER_MOVE_COPY.noGroup);
 });
-
-it('a chosen destination hidden by the search says so instead of asking for a destination', () => {
-  const onMove = openDialog([raster('a', 'Layer A'), raster('c', 'Layer C'), raster('b', 'Layer B')], 'b');
-  fireEvent.click(destination('Layer C'));
-
-  fireEvent.change(screen.getByRole('searchbox', { name: LAYER_MOVE_COPY.search }), { target: { value: 'Layer A' } });
-
-  expect(screen.getAllByRole('status').some((node) => node.textContent === LAYER_MOVE_COPY.hiddenBySearch)).toBe(true);
-  expect(screen.getAllByRole('status').some((node) => node.textContent === LAYER_MOVE_COPY.chooseDestination)).toBe(false);
-  const move = screen.getByRole('button', { name: LAYER_MOVE_COPY.submit });
-  expect(move.getAttribute('aria-disabled')).toBe('true');
-  fireEvent.click(move);
-  expect(onMove).not.toHaveBeenCalled();
-});

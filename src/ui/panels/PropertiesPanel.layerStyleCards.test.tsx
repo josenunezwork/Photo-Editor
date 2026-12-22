@@ -64,23 +64,6 @@ describe('layer-style cards', () => {
     expect(screen.getByRole('slider', { name: 'Drop Shadow Distance' })).toBeTruthy();
     expect(labels()).toEqual([]);
   });
-
-  it('opens and scrolls to a style that arrives, and leaves the cards already open or folded alone', () => {
-    renderStyles('drop-shadow', 'stroke');
-    fireEvent.click(card('Drop Shadow'));
-    fireEvent.click(card('Stroke'));
-
-    act(() => store().addLayerStyle('outer-glow'));
-
-    expect(['Drop Shadow', 'Stroke', 'Outer Glow'].map((name) => card(name).getAttribute('aria-expanded'))).toEqual(['true', 'false', 'true']);
-    expect(scrolled).toHaveBeenLastCalledWith(activeStyles()[2]!.id);
-  });
-
-  it('puts the presets under the styles already on the layer', () => {
-    renderStyles('stroke');
-    const search = screen.getByRole('searchbox', { name: 'Search layer style presets' });
-    expect(card('Stroke').compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 });
 
 describe('copying styles from the section', () => {

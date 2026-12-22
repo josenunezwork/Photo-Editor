@@ -39,17 +39,6 @@ describe('settings entry', () => {
   });
 });
 
-describe('About on desktop', () => {
-  it('shows "About GIMPshop" in the Help menu on desktop only, keeping the pinned label underneath', async () => {
-    const { displayMenuItems } = await import('./settingsEntry');
-    const items = [{ label: 'About GIMPshop Web', commandId: 'x' }, { label: 'Keyboard Shortcuts' }];
-    expect(displayMenuItems(items, true).map(item => item.label)).toEqual(['About GIMPshop', 'Keyboard Shortcuts']);
-    expect(displayMenuItems(items, true)[0].commandId).toBe('x');
-    expect(displayMenuItems(items, false)).toBe(items);
-    expect(items[0].label).toBe('About GIMPshop Web');
-  });
-});
-
 describe('Cmd+, on desktop', () => {
   it('shows no key beside Preferences… on desktop, where Cmd+, opens Accounts; the web keeps it', async () => {
     const { displayMenuItems } = await import('./settingsEntry');

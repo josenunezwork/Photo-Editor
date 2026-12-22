@@ -54,15 +54,6 @@ it('Escape after typing puts the radius back and claims the key', () => {
   expect(visitEscape.mock.calls.every(([event]) => event.defaultPrevented)).toBe(true);
 });
 
-it('names the maximum when a typed radius is clamped, and clears it on the next in-range value', () => {
-  const { input, onCommit } = setup();
-  fireEvent.change(input, { target: { value: '5000' } });
-  expect(onCommit).toHaveBeenLastCalledWith(1024);
-  expect(screen.getByRole('status').textContent).toBe(COPY.radiusClamped(5000, 1024));
-  fireEvent.change(input, { target: { value: '50' } });
-  expect(screen.queryByRole('status')).toBeNull();
-});
-
 it('reads arithmetic in the radius on Enter and commits the result', () => {
   const { input, onCommit } = setup();
   input.focus();

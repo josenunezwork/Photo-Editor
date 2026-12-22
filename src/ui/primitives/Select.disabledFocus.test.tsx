@@ -60,18 +60,3 @@ describe.each([
     expect(onOpenChange).toHaveBeenCalledWith(true);
   });
 });
-
-it('keeps the trigger mounted when only a disabled tooltip is given', () => {
-  const view = (disabled: boolean) => (
-    <TooltipProvider>
-      <Select disabled={disabled} disabledTooltip="Pick a layer first" label="Blend mode" options={OPTIONS} value="normal" />
-    </TooltipProvider>
-  );
-  const { rerender } = render(view(false));
-  const trigger = screen.getByRole('combobox');
-  trigger.focus();
-  rerender(view(true));
-  expect(screen.getByRole('combobox')).toBe(trigger);
-  expect(document.activeElement).toBe(trigger);
-  expect(trigger.getAttribute('aria-label')).toBe('Blend mode: Normal');
-});

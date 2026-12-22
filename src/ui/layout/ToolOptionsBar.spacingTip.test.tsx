@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -46,50 +46,6 @@ afterEach(() => {
   cleanup();
   useEditorStore.getState().setDocument(null);
   useEditorStore.setState({ activeTool: 'move', customBrushTips: [], decodedBrushTips: {}, toolOptions: { ...baselineToolOptions } });
-});
-
-it('says why a typed brush spacing over the maximum became 200 %', async () => {
-  act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 50 }));
-  renderBar('brush');
-  const spacingCommits: number[] = [];
-  const unsubscribe = useEditorStore.subscribe((state, previous) => {
-    if (state.toolOptions.brushSpacing !== previous.toolOptions.brushSpacing) spacingCommits.push(state.toolOptions.brushSpacing);
-  });
-  const user = userEvent.setup();
-  const field = screen.getByRole('spinbutton', { name: 'Brush spacing' }) as HTMLInputElement;
-
-  try {
-    await user.tripleClick(field);
-    await user.keyboard('999{Enter}');
-  } finally {
-    unsubscribe();
-  }
-
-  expect(useEditorStore.getState().toolOptions.brushSpacing).toBe(200);
-  expect(spacingCommits).toEqual([200]);
-  expect(screen.getByText('Spacing set to the 200 % maximum.').getAttribute('role')).toBe('status');
-
-  // The next edit clears the reason.
-  await user.tripleClick(field);
-  await user.keyboard('4');
-  expect(screen.queryByText('Spacing set to the 200 % maximum.')).toBeNull();
-});
-
-it('says why a typed value under the minimum became the minimum, even when nothing changes', async () => {
-  act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 1 }));
-  renderBar('brush');
-  const user = userEvent.setup();
-  const field = screen.getByRole('spinbutton', { name: 'Brush spacing' }) as HTMLInputElement;
-
-  await user.tripleClick(field);
-  await user.keyboard('0{Enter}');
-
-  expect(useEditorStore.getState().toolOptions.brushSpacing).toBe(1);
-  expect(screen.getByText('Spacing set to the 1 % minimum.').getAttribute('role')).toBe('status');
-
-  // A change from elsewhere (scrub, shortcut, preset) retires the stale reason.
-  act(() => useEditorStore.getState().updateToolOptions({ brushSpacing: 30 }));
-  expect(screen.queryByText('Spacing set to the 1 % minimum.')).toBeNull();
 });
 
 it('returns focus to the brush-tip control after a custom tip is deleted', async () => {

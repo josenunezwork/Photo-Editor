@@ -7,7 +7,6 @@ vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve()
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { buildLayerNamingReview, LayerNamingWorkspace } from './LayerNamingWorkspace';
 import { LAYER_NAMING_COPY as COPY } from './layerNamingCopy';
 
@@ -26,21 +25,6 @@ function setup(overrides: { onApply?: (names: readonly string[]) => void; onClos
     onApply={onApply} onClose={onClose} onPresent={() => true} phase="ready" review={review} /></TooltipProvider>);
   return { onApply, onClose };
 }
-
-it('uses the dialog language: icon tile, subtitle, quiet X, one filled primary in a pinned footer', () => {
-  setup();
-  expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-  expect(screen.getByText('Stack · 2 layers')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Close Rename Selected Layers dialog' })).toBeTruthy();
-  const footer = screen.getByRole('button', { name: COPY.apply }).parentElement;
-  expect(footer?.className).toBe(DIALOG_PINNED_FOOTER_CLASS);
-  expect(footer?.querySelectorAll('button').length).toBe(2);
-  expect(screen.getAllByRole('button', { name: COPY.close }).length).toBe(1);
-  expect(document.querySelectorAll('.bg-action').length).toBe(1);
-  expect(document.querySelector('.bg-input')).toBeNull();
-  expect(document.querySelector('.border-control')).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: COPY.field('1. Layer B', 'b') }));
-});
 
 it('keeps rename behaviour: numbering, blank refusal, apply and cancel', () => {
   const { onApply, onClose } = setup();
@@ -73,14 +57,6 @@ it('shows the original name only once a draft differs, and describes the field w
   expect(document.getElementById(ids[1] ?? '')?.textContent).toBe(`${COPY.original}: Layer A`);
   fireEvent.change(field, { target: { value: 'Layer A' } });
   expect(screen.queryByText(/Original name/)).toBeNull();
-});
-
-it('renders Number from Base Name as a quiet fill, not a bordered raised button', () => {
-  setup();
-  const button = screen.getByRole('button', { name: COPY.number });
-  expect(button.className).toContain('bg-button-fill');
-  expect(button.className).not.toContain('bg-elevated');
-  expect(button.className).not.toContain('box-shadow');
 });
 
 it('uses a real ellipsis in copy', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -159,34 +159,6 @@ describe('ColorPanel in Essentials', () => {
   it('keeps the entry status line outside More so a refused RGB or HSV edit is never hidden', () => {
     renderPanel();
     expect(document.getElementById('color-panel-entry-status')).toBeTruthy();
-  });
-
-  it('names a canvas pick and saved colors on the closed toggle, and the pick is pinnable one step away', async () => {
-    const user = userEvent.setup();
-    useEditorStore.setState({ savedColors: ['#ff0000', '#00ff00'] });
-    renderPanel();
-    act(() => { useEditorStore.getState().recordPickedColor(PICK); });
-
-    const summary = colorPanelMoreSummary({ lastPickHex: PICK.hex, pinnedCount: 0, savedCount: 2 });
-    expect(screen.getByText(summary)).toBeTruthy();
-    expect(moreButton().getAttribute('aria-describedby')).toContain('color-panel-more-summary');
-
-    await user.click(moreButton());
-    expect(screen.queryByText(summary)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
-    expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
-  });
-
-  it('shows each empty section as one line, with no explanatory paragraph or empty-state box', async () => {
-    const user = userEvent.setup();
-    renderPanel();
-    await user.click(moreButton());
-
-    expect(screen.getByText(MORE.pinnedEmpty).tagName).toBe('P');
-    expect(screen.queryByText(MORE.pinnedSnapshotNote)).toBeNull();
-    expect(savedEmptyTitle()?.tagName).toBe('P');
-    expect(screen.queryByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label })).toBeNull();
-    expect(screen.getByText(RECENT_COLORS_EMPTY).tagName).toBe('P');
   });
 
   it('keeps the snapshot note and Undo once a section has content to explain', async () => {

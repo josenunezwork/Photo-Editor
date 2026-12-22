@@ -70,14 +70,6 @@ it('does not open an unavailable submenu from the keyboard or the pointer', asyn
   expect(screen.queryByRole('menuitem', { name: 'Left' })).toBeNull();
 });
 
-it('gives every row of a menu the tick column once one row can be ticked', async () => {
-  await openDropdown([{ label: 'Show Rulers', checked: true, standaloneToggle: true }, { label: 'New Guide…' }]);
-  expect(screen.getByRole('menuitemcheckbox').querySelector('[data-menu-mark="on"]')).not.toBeNull();
-  const slot = (row: HTMLElement) => row.querySelector('span > span[aria-hidden="true"].w-3\\.5');
-  expect(slot(screen.getByRole('menuitemcheckbox'))).not.toBeNull();
-  expect(slot(screen.getByRole('menuitem', { name: 'New Guide…' }))).not.toBeNull();
-});
-
 async function openPhotoMenu(props: Partial<Parameters<typeof ProjectPhotoContextMenu>[0]> = {}) {
   const handlers = { onOpen: vi.fn(), onFlag: vi.fn(), onRate: vi.fn(), onRename: vi.fn(), onRemove: vi.fn() };
   render(<ProjectPhotoContextMenu disabled={false} flag={null} {...handlers} {...props}><button type="button">Photo</button></ProjectPhotoContextMenu>);

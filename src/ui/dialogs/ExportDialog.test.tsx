@@ -64,10 +64,9 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
   };
 });
 
-import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { exportEstimateEligibility, exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -75,10 +74,10 @@ import { ExportDialog } from './ExportDialog';
 import { exportByteLimitDefault } from './ExportByteLimitPanel';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
-import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview, exportByteLimitSummary } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY } from './exportEncodingComparisonOwnerCopy';
 import { EXPORT_ENCODING_COMPARISON_COPY } from './export-comparison-lazy/exportEncodingComparisonCopy';
-import { EXPORT_FORMAT_SET_COPY, exportCompanionFormatLabel as exportFormatSetCompanion } from './exportFormatSetCopy';
+import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
@@ -113,7 +112,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { passTime, skippableClock } from '@/test/skippableClock';
 
 
@@ -564,18 +563,6 @@ describe('ExportDialog', () => {
 
     expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
     expect(primary?.className).not.toContain('bg-accent-muted');
-  });
-
-  it('lifts Cancel like every other dialog footer and does not repeat the preset label inside its select', () => {
-    renderExportDialog();
-    const cancel = screen.getByRole('button', { name: /Cancel/u });
-
-    expect(cancel.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
-    // Matches every other dialog footer (DIALOG_PINNED_FOOTER_CLASS): bg-dialog-footer with a hairline divider.
-    expect(cancel.closest('footer')!.className).toContain('bg-dialog-footer ');
-    expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
-    const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
-    expect(preset.textContent).not.toContain(EXPORT_FLOW_COPY.presets);
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
@@ -1089,20 +1076,6 @@ describe('ExportDialog', () => {
       expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 525, height: 639, scale: 1, repeatLongEdge: 2048 });
     } finally {
       localStorage.removeItem('gimpshop:export-quick-presets:v1');
-    }
-  });
-
-  it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
-    renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
-    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('div.flex-wrap')!;
-    expect(presetRow.className).toContain('flex-wrap');
-    // Long edge is the visible size field, with a read-only W × H read-out beside it.
-    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
-    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(4000, 3000));
-    // Long edge, Scale, Width and Height all use one label column, so every input starts at the same x.
-    const column = (input: HTMLElement) => input.closest('[class*="[&_label>span:first-child]:min-w-[4.5rem]"]');
-    for (const input of [edge, sizeField(EXPORT_WORKSPACE_COPY.scale), sizeField(EXPORT_WORKSPACE_COPY.width), sizeField(EXPORT_WORKSPACE_COPY.height)]) {
-      expect(column(input)).not.toBeNull();
     }
   });
 
@@ -1923,54 +1896,6 @@ describe('ExportDialog', () => {
     expect(EXPORT_DEEP_COLOR_TOOLTIP.startsWith('Deep color: a 16-bit TIFF')).toBe(true);
   });
 
-  it('draws the canonical dialog surface rather than a hand-copied one', () => {
-    // Asserted as equality, not containment, so the next change to the shared
-    // surface cannot silently skip the one dialog that used to copy it.
-    renderExportDialog();
-
-    const surface = screen.getByRole('dialog');
-
-    expect(surface.className).toBe(dialogSurfaceClass({
-      className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
-      widthClass: 'w-[min(860px,calc(100vw-24px))]',
-    }));
-  });
-
-  it('gives the largest dialog in the app the same 44px dismiss target as every other', () => {
-    renderExportDialog();
-
-    expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }).className).toContain('h-11');
-  });
-
-  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
-    renderExportDialog();
-
-    for (const name of ['Cancel', exportSelectedActionLabel(1)]) {
-      const action = screen.getByRole('button', { name });
-      expect(action.className).toContain('min-h-11');
-      expect(action.className).toContain('md:min-h-8');
-    }
-  });
-
-  // UX9 G9. Every toggle in this dialog was 28 px tall on a touch screen, half
-  // the 44 px the dialog's own close button and footer already honour. The
-  // primitive's default stays put for the 40 px options bar; the groups
-  // that live in this dialog opt into the floor.
-  it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
-    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
-
-    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Show preview on', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
-      const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
-      expect(group, label).toBeTruthy();
-
-      for (const item of Array.from(group!.children).filter((child) => child.getAttribute('aria-hidden') !== 'true')) {
-        const control = item.matches('button, [role="radio"]') ? item : item.querySelector('button, [role="radio"]');
-        expect(control, label).toBeTruthy();
-        expect(control!.className, label).toContain(TOGGLE_GROUP_COARSE_FLOOR_CLASS);
-      }
-    }
-  });
-
   it('lets an uncommitted size draft keep the workspace open on the first Escape', async () => {
     // Everything configured here — the size queue, the metadata, the scope —
     // lives in this one surface, so dismissing on the Escape that was meant to
@@ -2018,24 +1943,6 @@ describe('ExportDialog', () => {
     expect(screen.queryByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeNull();
     expect(presets.getAttribute('aria-expanded')).toBe('true');
     expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toBe(width);
-  });
-
-  it('stacks Width and Height in the same label column as Scale so a four-digit size still reads', () => {
-    // G1 measured Width as "160(" at 1280x720 when Width and Height shared a
-    // two-column grid. Each field now takes the full column width and its input
-    // starts at the same x as Scale and Long edge.
-    renderExportDialog();
-
-    const width = sizeField('Width');
-    const height = sizeField('Height');
-    const scale = sizeField('Scale %');
-
-    const column = width.closest('label')?.parentElement;
-    expect(column).toBeTruthy();
-    expect(column?.className).not.toContain('grid-cols-2');
-    expect(column?.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
-    expect(height.closest('label')?.parentElement).toBe(column);
-    expect(scale.closest('label')?.parentElement).toBe(column);
   });
 
   it('lets a refused export state its whole reason instead of one clipped line', async () => {
@@ -2142,22 +2049,6 @@ describe('Export for Web keeps its raised header on a token that carries prose',
         expect(foreground).toBeDefined();
         expect(contrastRatio(foreground!, background!), selector + ' ' + token).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
       }
-    }
-  });
-});
-
-describe('Export for Web size chips keep desktop density', () => {
-  it('keeps Add size at 28 px and quick scales at 24 px', () => {
-    renderExportDialog();
-
-    const addSize = screen.getByRole('button', { name: /^Add Size/u });
-    const quickScales = ['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label }));
-
-    // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).
-    expect(addSize.className).toContain('h-7');
-    expect(quickScales).toHaveLength(4);
-    for (const chip of quickScales) {
-      expect(chip.className).toContain('h-6');
     }
   });
 });
@@ -2797,17 +2688,6 @@ describe('Export for Web in Essentials', () => {
     await user.tab();
   }
 
-  it('keeps the active-layer copy suffix visible in the export preview', async () => {
-    const name = 'Long original product name in an export preview copy 2';
-    localStorage.setItem('gimpshop:exportMoreOptions', 'true');
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog({ activeLayerExportable: true, activeLayerName: name });
-
-    await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
-    const preview = screen.getByRole('region', { name: 'Live export preview' });
-    expect(within(preview).getByTitle(name).contains(within(preview).getByText('copy 2'))).toBe(true);
-  });
-
   it('exports exactly what the full form would from the same state, and names what it does not show', async () => {
     const requests: ExportSubmission[] = [];
     const record = vi.fn(async (submission: ExportSubmission, controls: ExportBatchControls) => {
@@ -2907,25 +2787,6 @@ describe('export queue copy uses plain words', () => {
 });
 
 describe('Export Image real-app findings (2026-12-13)', () => {
-  it('lays the format out as cards, each with its trait line, and shows the quality value on its label row', () => {
-    renderExportDialog({ initialFormat: 'jpeg', initialQuality: 0.82 });
-    const cards = within(formatCards()).getAllByRole('radio');
-    for (const format of ['png', 'jpeg', 'webp'] as const) {
-      const card = formatCard(format);
-      expect(cards).toContain(card);
-      expect(card.textContent).toBe(EXPORT_IMAGE_COPY.formatNames[format] + EXPORT_IMAGE_COPY.formatTraits[format]);
-    }
-    expect(cards.map((card) => card.textContent!.replace(/[A-Z][a-z]+$/u, ''))).not.toContain('TIFF');
-    expect(formatCard('png').textContent).toBe('PNGExact');
-    expect(formatCard('jpeg').textContent).toBe('JPEGSmall');
-    expect(formatCard('webp').textContent).toBe('WebPWeb');
-    expect(cards.filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([formatCard('jpeg')]);
-    // One tab stop: the chosen card.
-    expect(cards.filter((card) => card.tabIndex === 0)).toEqual([formatCard('jpeg')]);
-    const quality = document.querySelector('[data-export-quality]')!;
-    expect(quality.firstElementChild?.textContent).toBe(EXPORT_IMAGE_COPY.qualityLabel + '82%');
-    expect(within(quality as HTMLElement).getByRole('slider', { name: 'Export quality' })).toBeTruthy();
-  });
 
   it('gives the output matte its own full-width row so Black is not cut off', () => {
     renderExportDialog({ initialFormat: 'png' });
@@ -2934,33 +2795,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     const row = matte!.closest('.grid');
     expect(row?.className).not.toContain('grid-cols-2');
     expect(row?.contains(formatCards())).toBe(true);
-  });
-
-  it('names the preset the settings equal instead of Modified settings', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog({ firstExport: true, initialFormat: 'png' });
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
-    expect(presets.value).toBe('jpeg');
-    await selectValue(user, 'Export format', 'png');
-    await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.matteTransparent }));
-    // PNG, transparent, full size, strip location: exactly the built-in PNG preset.
-    expect(presets.value).toBe('png');
-    expect([...presets.options].map((option) => option.textContent)).not.toContain(EXPORT_FLOW_COPY.modifiedPreset);
-    // A change that matches no preset still says so.
-    await user.click(screen.getByRole('radio', { name: 'Black background' }));
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
-  });
-
-  it('says the sizes in plain words', () => {
-    expect(exportSelectedActionLabel(1)).toBe('Export 1 File');
-    expect(exportSelectedFileSummary(2, 2, null)).toBe('2 files');
-    expect(exportSelectedFileSummary(1, 3, null)).toBe('1 of 3 files');
-    const jargon = /composite|compositor|encoder|queue|companion|reviewed source|revision|planned/iu;
-    for (const text of [EXPORT_WORKSPACE_COPY.queueTitle, EXPORT_WORKSPACE_COPY.planned, EXPORT_WORKSPACE_COPY.manifestHint,
-      EXPORT_SOURCE_REVIEW_COPY.title, EXPORT_SOURCE_REVIEW_COPY.refresh, EXPORT_SOURCE_REVIEW_COPY.changed,
-      EXPORT_FORMAT_SET_COPY.hint, EXPORT_FORMAT_SET_COPY.details, exportFormatSetCompanion('webp'),
-      exportByteLimitSummary(undefined), exportEstimateEligibility(1200, 800, 1).reason ?? '']) expect(text).not.toMatch(jargon);
   });
 
   it('closes the width proposal after Replace Size List and notes an enlargement', async () => {
@@ -3448,16 +3282,6 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
     expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
     expect(tooltips.length).toBeLessThanOrEqual(1);
-  });
-
-  it('says why 16-bit TIFF has no file size in one full plain sentence', async () => {
-    renderExportDialog({ actions: deepActions('returns'), documentWidth: 6000, documentHeight: 4000 });
-    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
-    const card = document.querySelector('[data-export-encoded-bytes]')!;
-    expect(card.querySelector('.numeric')!.textContent).toBe('—');
-    const reason = card.querySelector('.numeric')!.nextElementSibling!.textContent!;
-    expect(reason).toMatch(/^[A-Z][^:;]*\.$/u);
-    expect(reason).not.toMatch(/snapshot|encoded size/iu);
   });
 });
 

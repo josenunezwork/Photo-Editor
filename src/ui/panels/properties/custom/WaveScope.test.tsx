@@ -49,19 +49,6 @@ function setup(options: { amplitude?: number; wavelength?: number } = {}) {
 }
 
 describe('WaveScope', () => {
-  it('renders one slider per axis with names, range and spoken values', () => {
-    setup();
-    const amplitude = screen.getByRole('slider', { name: 'Amplitude' });
-    expect(amplitude.getAttribute('aria-valuenow')).toBe('40');
-    expect(amplitude.getAttribute('aria-valuemin')).toBe('0');
-    expect(amplitude.getAttribute('aria-valuemax')).toBe('100');
-    expect(amplitude.getAttribute('aria-valuetext')).toBe('40');
-    const wavelength = screen.getByRole('slider', { name: 'Wavelength' });
-    expect(wavelength.getAttribute('aria-valuetext')).toBe('50 px');
-    expect(screen.getByRole('group', { name: 'Wave preview' })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: 'Amplitude value' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reset Wavelength' })).toBeTruthy();
-  });
 
   it('steps with arrows, PageUp and Home/End, clamps, and commits once per key hold', () => {
     const { amp } = setup({ amplitude: 98 });

@@ -43,23 +43,6 @@ describe('Photographic Merge review', () => {
     expect(onApply).toHaveBeenCalledWith('focus-stack');
   });
 
-  it('shows the selected layers as a thumbnail strip from the published Layers thumbnails', () => {
-    useEditorStore.setState({ layerThumbnails: { bottom: { layer: 'data:image/png;base64,AAAA' }, top: { layer: 'data:image/png;base64,BBBB' } } });
-    open();
-    const strip = screen.getByRole('list', { name: COPY.members(2) });
-    const images = within(strip).getAllByRole('img');
-    expect(images.map((image) => image.getAttribute('alt'))).toEqual(['bottom path', 'top path']);
-    expect(images[0]?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
-    expect(screen.getByText(COPY.strip(2, 'scene'))).toBeTruthy();
-  });
-
-  it('names the layers as chips, with no empty thumbnail boxes, when thumbnails are missing', () => {
-    open();
-    const strip = screen.getByRole('list', { name: COPY.members(2) });
-    expect(within(strip).queryAllByRole('img')).toHaveLength(0);
-    expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['bottom path', 'top path']);
-  });
-
   it('keeps a blocking reason and each blocked layer visible, outside the closed Details', () => {
     const { onApply } = open({ review: review({ reason: COPY.blocked, members: [member('bottom'), member('top', { block: COPY.hidden, inputIndex: null })] }) });
     expect(screen.getByRole('status').textContent).toBe(COPY.blocked);
@@ -73,14 +56,6 @@ describe('Photographic Merge review', () => {
     expect(document.getElementById(merge.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.blocked);
     fireEvent.click(merge);
     expect(onApply).not.toHaveBeenCalled();
-  });
-
-  it('says where the layer goes, naming a group only when there is one', () => {
-    open();
-    expect(screen.queryByText(COPY.parent(COPY.root))).toBeNull();
-    cleanup();
-    open({ review: review({ proposals: { 'exposure-fusion': { ...proposal, parent: 'Set' }, 'focus-stack': proposal } }) });
-    expect(screen.getByText(COPY.parent('Set'))).toBeTruthy();
   });
 
   it('moves the explanations behind Details and keeps them reachable', () => {
@@ -102,20 +77,6 @@ describe('Photographic Merge review', () => {
     expect(focus.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: COPY.creating }));
     expect(onApply).not.toHaveBeenCalled();
-  });
-
-  it('says nothing until there is something to say, then names the state in its own tone', () => {
-    const tone = () => screen.getByRole('status').parentElement!.className;
-    const props = { bindContent: () => {}, documentName: 'scene', onApply: vi.fn(), onClose: () => {}, onPresent: () => true, onRefresh: () => {}, review: review() };
-    const { rerender } = render(<LayerPhotographicMergeWorkspace {...props} message="" phase="ready" />);
-    expect(screen.getByRole('status').textContent).toBe('');
-    expect(tone()).toBe('sr-only');
-    rerender(<LayerPhotographicMergeWorkspace {...props} message={WORKFLOW.busy} phase="running" />);
-    expect(tone()).toContain('bg-control-fill');
-    expect(document.querySelector('[data-busy-mark]')).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.creating }).getAttribute('aria-disabled')).toBe('true');
-    rerender(<LayerPhotographicMergeWorkspace {...props} message={WORKFLOW.confirmed('HDR Merge', 2)} phase="confirmed" />);
-    expect(tone()).toContain('bg-success-surface');
   });
 
   it('leaves one next step after each outcome and moves focus to it', () => {

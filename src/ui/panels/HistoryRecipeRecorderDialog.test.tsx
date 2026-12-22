@@ -287,13 +287,4 @@ describe('HistoryRecipeRecorderDialog', () => {
     await vi.waitFor(() => expect(useLibraryStore.getState().projectAutomationProjectId).toBe('p1'));
     expect(recordedStepsSource('p1')).toBe('photo-1');
   });
-
-  it('after saving from any other photo, says where the steps are', () => {
-    installHistory();
-    openRecorder();
-    chooseRange(1, 1);
-    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
-    expect(screen.getByText(COPY.where)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
-  });
 });

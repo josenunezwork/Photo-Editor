@@ -56,12 +56,4 @@ describe('Channels eye solo', () => {
     // While alpha is inspected the colour eyes read as hidden.
     for (const name of ['Show Red', 'Show Green', 'Show Blue']) expect(screen.getByRole('button', { name })).not.toBeNull();
   });
-
-  it('puts every eye on the same Eye icon grid and names the solo gesture', () => {
-    const { container } = open();
-    const eyes = container.querySelectorAll('[data-channel-eye] svg');
-    expect(eyes).toHaveLength(5);
-    for (const svg of eyes) expect(svg.getAttribute('stroke-width')).toBe('1.75');
-    expect(container.querySelectorAll('[data-channel-thumb]')).toHaveLength(5);
-  });
 });

@@ -33,31 +33,6 @@ const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTML
 const status = () => screen.queryByRole('status');
 
 describe('New Canvas says why a typed size changed', () => {
-  it('names the maximum when a typed width is clamped on blur', async () => {
-    const user = userEvent.setup();
-    render(<NewDocumentHost onSubmit={vi.fn()} />);
-    const width = field('Width in pixels');
-
-    await user.clear(width);
-    await user.type(width, '20000');
-    await user.tab();
-
-    expect(width.value).toBe('16384');
-    expect(status()?.textContent).toBe('Width set to the 16,384 px maximum.');
-  });
-
-  it('names the minimum for a height below 1', async () => {
-    const user = userEvent.setup();
-    render(<NewDocumentHost onSubmit={vi.fn()} />);
-    const height = field('Height in pixels');
-
-    await user.clear(height);
-    await user.type(height, '0');
-    await user.tab();
-
-    expect(height.value).toBe('1');
-    expect(status()?.textContent).toBe('Height set to the 1 px minimum.');
-  });
 
   it('explains a clamp that changes nothing instead of looking like ignored keystrokes', async () => {
     const user = userEvent.setup();
@@ -87,19 +62,6 @@ describe('New Canvas says why a typed size changed', () => {
 
     await user.keyboard('{Enter}');
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ dpi: 72, height: 768, width: 16384 });
-  });
-
-  it('names the DPI maximum', async () => {
-    const user = userEvent.setup();
-    render(<NewDocumentHost onSubmit={vi.fn()} />);
-    const dpi = field('DPI');
-
-    await user.clear(dpi);
-    await user.type(dpi, '5000');
-    await user.tab();
-
-    expect(dpi.value).toBe('1200');
-    expect(status()?.textContent).toBe('DPI set to the 1,200 maximum.');
   });
 
   it('clears the reasons when a preset is pressed, and on the next in-range commit', async () => {

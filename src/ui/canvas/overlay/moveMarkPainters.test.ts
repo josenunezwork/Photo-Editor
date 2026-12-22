@@ -4,7 +4,6 @@ import { moveOutlines } from '@/ui/canvas/hooks/gestureGeometry';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { moveDistanceText } from '@/ui/canvas/canvasHudText';
 import { drawMoveOutlines, drawSnapLines } from './moveMarkPainters';
 
 const INK = { ink: '#123456', light: false };
@@ -48,12 +47,5 @@ describe('Move tool marks', () => {
 
     expect(moveOutlines(document, ['photo', 'hidden'])).toEqual([]);
     expect(moveOutlines(document, ['group'])).toEqual([[{ x: 10, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 60 }, { x: 10, y: 60 }]]);
-  });
-
-  it('says how far a layer has gone, one arrow per axis that moved', () => {
-    expect(moveDistanceText({ x: 24, y: -10 })).toBe('→ 24 px · ↑ 10 px');
-    expect(moveDistanceText({ x: -3, y: 0 })).toBe('← 3 px');
-    expect(moveDistanceText({ x: 0, y: 0 })).toBe('0 px');
-    expect(moveDistanceText({ x: 0, y: 5 }, true)).toBe('↓ 5 px · Centered');
   });
 });

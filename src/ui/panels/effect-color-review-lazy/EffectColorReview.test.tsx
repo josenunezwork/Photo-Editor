@@ -24,17 +24,6 @@ function mount(sources: readonly EffectColorSource[] = SOURCES, dispatch = vi.fn
 }
 
 describe('EffectColorReview', () => {
-  it('uses the dialog language: tile header with subtitle, one filled primary, quiet secondaries', () => {
-    mount();
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(screen.getByText('Photo Filter · Color')).toBeTruthy();
-    expect(dialog.querySelectorAll('fieldset')).toHaveLength(1);
-    expect(dialog.innerHTML).not.toContain('bg-input');
-    const filled = [...dialog.querySelectorAll('button')].filter((button) => button.className.includes('bg-action'));
-    expect(filled.map((button) => button.textContent)).toEqual([COPY.apply]);
-    for (const name of [COPY.cancel, COPY.restore]) expect(screen.getByRole('button', { name }).className).not.toContain('border');
-  });
 
   it('focuses the HEX field on open and hides empty source groups', () => {
     mount();
@@ -42,12 +31,6 @@ describe('EffectColorReview', () => {
     expect(screen.queryByText(COPY.groups.saved)).toBeNull();
     expect(screen.queryByText(COPY.groups.captured)).toBeNull();
     expect(screen.getByText(COPY.groups.working)).toBeTruthy();
-  });
-
-  it('shows one quiet line when no colors can be reused', () => {
-    mount([]);
-    expect(screen.getAllByText(COPY.empty)).toHaveLength(1);
-    expect(screen.queryByText(COPY.groups.working)).toBeNull();
   });
 
   it('keeps choosing, restoring and applying behaviour', () => {

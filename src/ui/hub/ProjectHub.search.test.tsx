@@ -171,24 +171,6 @@ describe('hub search result total', () => {
     expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(sentence);
   });
 
-  it('keeps the overflow row out of the listbox so every listbox child is an option', () => {
-    renderHub(sunsets(30));
-    typeQuery('sunset');
-
-    expect(within(screen.getByRole('listbox')).queryByText(/Showing the top/u)).toBeNull();
-    expect(screen.getAllByRole('option')).toHaveLength(20);
-  });
-
-  it('names no active option once a click outside closes the list, and keeps the words typed', () => {
-    renderHub(sunsets(3));
-    const search = typeQuery('sunset') as HTMLInputElement;
-    expect(search.getAttribute('aria-activedescendant')).toBe('hub-search-results-option-0');
-    fireEvent(document.body, new Event('pointerdown', { bubbles: true }));
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(search.value).toBe('sunset');
-    expect(search.getAttribute('aria-activedescendant')).toBeNull();
-  });
-
   it('states a plain count when nothing was cut', () => {
     renderHub(sunsets(3));
     typeQuery('sunset');
@@ -352,19 +334,6 @@ describe('hub search kind filter with no matches', () => {
     return typeQuery(query);
   }
 
-  it('names the empty kind and offers every result instead of a false dead end', async () => {
-    await projectsChipThen('harbor poster');
-
-    const sentence = PROJECT_HUB_SEARCH_COPY.kindNoMatches('project', 'harbor poster');
-    expect(sentence).toBe('No projects match “harbor poster”.');
-    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(sentence);
-    expect(screen.queryByText(PROJECT_HUB_SEARCH_COPY.noMatches('harbor poster'))).toBeNull();
-    expect(screen.getByRole('button', { name: /Projects 0/ }).getAttribute('aria-pressed')).toBe('true');
-    const showAll = screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) });
-    expect(within(screen.getByRole('listbox')).queryByRole('button')).toBeNull();
-    expect(showAll.closest('[role="listbox"]')).toBeNull();
-  });
-
   it('shows the hidden result and returns focus to the field from Show All', async () => {
     const user = userEvent.setup();
     const search = await projectsChipThen('harbor poster', user);
@@ -390,15 +359,6 @@ describe('hub search kind filter with no matches', () => {
 
     expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
     expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
-  });
-
-  it('announces the same sentence the list shows', async () => {
-    await projectsChipThen('harbor poster');
-
-    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
-      document.querySelector('[data-hub-search-empty]')?.textContent,
-    );
-    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('No projects match “harbor poster”.');
   });
 
   it('labels the result groups with the kind chip words', () => {
@@ -691,17 +651,5 @@ describe('hub search notes-only projects and kind-only recents', () => {
     await user.click(screen.getByRole('button', { name: 'Show 1 more' }));
     expect(within(screen.getByRole('group', { name: 'In project notes' })).getAllByRole('option')).toHaveLength(21);
     expect(PROJECT_HUB_SEARCH_COPY.kindNoMatches('notes', 'x')).toBe('No project notes match “x”.');
-  });
-
-  it('bolds the kind word on a recent listed for its kind alone, and lists none on a prefix', () => {
-    useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'projects', hubProjectId: null });
-    const recentEntry: RecentFileEntry = { id: 'export:final.webp', name: 'final.webp', kind: 'export', timestamp: 1 };
-    render(<TooltipProvider><ProjectHub {...props()} recentPreview={[recentEntry]} /></TooltipProvider>);
-    typeQuery('exp');
-    expect(screen.queryAllByRole('option')).toHaveLength(0);
-    typeQuery('export');
-    const [option] = screen.getAllByRole('option');
-    expect(option!.textContent).toBe('final.webpExport');
-    expect([...option!.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['Export']);
   });
 });

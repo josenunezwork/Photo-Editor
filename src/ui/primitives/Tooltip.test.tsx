@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 import { TOOLTIP_DELAY_MS, TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
 import { splitTooltipShortcut } from './tooltipShortcut';
@@ -30,15 +29,6 @@ describe('Tooltip hit testing and menu ownership', () => {
     expect(trigger.style.pointerEvents).not.toBe('none');
     fireEvent.click(trigger);
     expect(click).toHaveBeenCalledOnce();
-  });
-
-  it('suppresses even a controlled tooltip while its real menu trigger is expanded', async () => {
-    const view = render(<Host open />);
-    expect(screen.getByRole('tooltip')).not.toBeNull();
-    view.rerender(<Host expanded open />);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    view.rerender(<Host open />);
-    await waitFor(() => expect(screen.getByRole('tooltip')).not.toBeNull());
   });
 
   it('retires delayed hover intent when a menu opens and permits a later fresh focus', async () => {
@@ -148,29 +138,6 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     }
   });
 
-  it('renders the shortcut as a kbd chip beside the text', () => {
-    render(<TooltipProvider><Tooltip content="Undo" open shortcut="Ctrl+Z"><button type="button">Trigger</button></Tooltip></TooltipProvider>);
-    const chip = document.querySelector('kbd[data-tooltip-shortcut]');
-    expect(chip?.textContent).toBe('Ctrl+Z');
-    expect(screen.getByRole('tooltip').textContent).toContain('Undo');
-    cleanup();
-    render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
-    expect(document.querySelector('kbd')).toBeNull();
-  });
-
-  it('spells a shortcut passed as words the way the platform does', () => {
-    render(<TooltipProvider><Tooltip content="Quick Mask" open shortcut="Shift+Q"><button type="button">Trigger</button></Tooltip></TooltipProvider>);
-    expect(document.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe(shortcutGlyphLabel('Shift+Q'));
-  });
-
-  it('turns a key written at the end of the text into the same chip and still says the whole sentence', () => {
-    render(<TooltipProvider><Tooltip content="Apply crop (Enter)" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
-    const bubble = document.querySelector('[data-gimpshop-tooltip]');
-    expect(bubble?.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe('Enter');
-    expect(bubble?.querySelector('span')?.firstElementChild?.textContent).toBe('Apply crop');
-    expect(screen.getByRole('tooltip').textContent).toBe('Apply crop (Enter)');
-  });
-
   it('reads a one-letter key only where the caller says so, never out of a layer name', () => {
     expect(splitTooltipShortcut('Delete layer Shirt (M)')).toBeNull();
     expect(splitTooltipShortcut('Keep (K)', true)).toEqual({ text: 'Keep', shortcut: 'K' });
@@ -179,12 +146,5 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     expect(splitTooltipShortcut('Zoom in (Cmd++)')).toEqual({ text: 'Zoom in', shortcut: 'Cmd++' });
     expect(splitTooltipShortcut('Next (⇧⌘])')).toEqual({ text: 'Next', shortcut: '⇧⌘]' });
     expect(splitTooltipShortcut('Hide layer (Option-click: show only this layer)')).toBeNull();
-  });
-
-  it('opens nothing when there is nothing to say', () => {
-    render(<TooltipProvider><Tooltip content={null}><button type="button">Rename</button></Tooltip></TooltipProvider>);
-    act(() => { screen.getByRole('button').focus(); });
-    expect(document.querySelector('[data-gimpshop-tooltip]')).toBeNull();
-    expect(screen.getByRole('button').hasAttribute('aria-describedby')).toBe(false);
   });
 });

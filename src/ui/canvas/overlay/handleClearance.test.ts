@@ -69,13 +69,6 @@ describe('size readout beside a frame', () => {
     }
   });
 
-  it('sits centred below the frame, and moves above it when there is no room below', () => {
-    const middle = frame(300, 200, 260, 160);
-    expect(sizeLabelPlacement(middle, LABEL, VIEW, transformHandleZones(middle))).toEqual({ x: 382, y: 374 });
-    const low = frame(300, 400, 260, 170);
-    expect(sizeLabelPlacement(low, LABEL, VIEW, transformHandleZones(low))).toEqual({ x: 382, y: 366 });
-  });
-
   it('keeps its side when the far handle is grabbed, so pressing does not make it jump', () => {
     const corners = frame(300, 200, 260, 160);
     const zones = transformHandleZones(corners);

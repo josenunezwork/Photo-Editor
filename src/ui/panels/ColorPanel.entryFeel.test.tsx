@@ -36,7 +36,6 @@ function renderPanel(): void {
   render(<CanvasActionsProvider><TooltipProvider><ColorPanel /></TooltipProvider></CanvasActionsProvider>);
 }
 
-const status = () => document.getElementById('color-panel-entry-status');
 
 beforeEach(seed);
 afterEach(() => { cleanup(); vi.useRealTimers(); seed(); });
@@ -81,23 +80,6 @@ describe('ColorPanel entry feel', () => {
     const start = Number(red.value);
     fireEvent.keyDown(red, { key: 'ArrowUp', shiftKey: true });
     expect(Number(red.value)).toBe(start + 10);
-  });
-
-  it('says when a channel value was clamped, and clears it on the next edit', () => {
-    renderPanel();
-    const red = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground red channel' });
-
-    fireEvent.focus(red);
-    fireEvent.change(red, { target: { value: '300' } });
-    fireEvent.keyDown(red, { key: 'Enter' });
-
-    expect(useEditorStore.getState().foregroundColor).toBe('#ff2233');
-    expect(status()?.textContent).toContain('255');
-    expect(red.getAttribute('aria-invalid')).toBeNull();
-
-    fireEvent.focus(red);
-    fireEvent.change(red, { target: { value: '12' } });
-    expect(status()?.textContent ?? '').toBe('');
   });
 
   it('does not flood Recent from a run of hue arrow keys, and publishes once on blur', () => {

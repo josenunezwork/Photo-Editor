@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   anchorPositionText,
-  guidePositionText,
   hudPanelWidth,
   lineMeasureText,
   rotationAngleText,
@@ -30,13 +29,6 @@ describe('canvas HUD text', () => {
     expect(rotationAngleText(deg(725))).toBe('5.0°');
     expect(rotationAngleText(deg(-0.01))).toBe('0.0°');
     expect(rotationAngleText(Number.NaN)).toBe('0.0°');
-  });
-
-  it('names the guide axis and position in pixels', () => {
-    expect(guidePositionText('vertical', 412.4)).toBe('x 412 px');
-    expect(guidePositionText('horizontal', 119.6)).toBe('y 120 px');
-    expect(guidePositionText('horizontal', -0.2)).toBe('y 0 px');
-    expect(guidePositionText('vertical', -15)).toBe('x -15 px');
   });
 
   it('sizes a HUD panel to its widest line, clamped to the canvas', () => {

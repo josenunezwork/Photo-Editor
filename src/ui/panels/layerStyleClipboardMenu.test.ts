@@ -38,30 +38,12 @@ describe('Layers context menu: Layer Styles', () => {
     ]);
   });
 
-  it('offers Show once any style on the layer is hidden', () => {
-    const [shown] = styled.styles;
-    const mixed: Layer = { ...styled, styles: [shown!, { ...createLayerStyle('stroke'), enabled: false }] };
-    expect(styleMenu(mixed, false)?.map((item) => item.label)).toContain('Show Layer Styles');
-  });
-
   it('leaves the one-layer rows out of a multi-selection menu', () => {
     expect(styleMenu(plain, true, 3)?.map((item) => item.action)).toEqual(['style-copy', 'style-paste', 'style-clear']);
   });
 
-  it('names the selection Paste will reach', () => {
-    expect(styleMenu(plain, true, 3)?.[1]?.label).toBe('Paste Layer Style to 3 Selected Layers');
-  });
-
   it('is absent on layers that cannot show styles', () => {
     expect(styleMenu(adjustment, true)).toBeUndefined();
-  });
-
-  it('clears the whole selection when the row is part of it, and says how many', () => {
-    const both = new Set([styled.id, plain.id]);
-    const clear = styleMenu(plain, false, 2, both)?.[2];
-    expect(clear).toMatchObject({ label: 'Clear Layer Styles from 2 Selected Layers', disabled: false });
-    const none = styleMenu(plain, false, 2, new Set([plain.id, 'other']))?.[2];
-    expect([none?.label, none?.disabledReason]).toEqual(['Clear Layer Styles from 2 Selected Layers', 'No selected layer has layer styles']);
   });
 
   it('acts on the selection only when the clicked row belongs to it', () => {

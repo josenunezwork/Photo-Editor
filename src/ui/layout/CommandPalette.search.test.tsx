@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
-import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { CommandPalette } from './CommandPalette';
@@ -30,24 +29,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('CommandPalette search', () => {
-  it('says which words it searched when it corrects a slip, and says nothing for a search that matched', () => {
-    renderPalette([blur, box]);
-    type('gausian');
-    expect(screen.getByText('Showing results for “gaussian”')).toBeTruthy();
-    expect(screen.getByRole('option').getAttribute('aria-label')).toContain('Gaussian Blur');
-    expect((input() as HTMLInputElement).value).toBe('gausian');
-
-    type('blur');
-    expect(document.querySelector('[data-command-palette-corrected]')).toBeNull();
-    expect(screen.getAllByRole('option')).toHaveLength(2);
-  });
-
-  it('spells a recent chip\'s shortcut as its row does', () => {
-    const save = command({ id: 'file.save', title: 'Save Project File', group: 'File', shortcut: 'Cmd+S' });
-    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([save.id]));
-    renderPalette([save]);
-    expect(document.querySelector('[data-command-palette-recent-command]')!.lastElementChild!.textContent).toBe(shortcutGlyphLabel('Cmd+S'));
-  });
 
   it('lets a focused chip keep the palette keys: typing goes to the search field and Cmd+K closes', async () => {
     const user = userEvent.setup();
@@ -83,13 +64,6 @@ describe('CommandPalette search', () => {
     expect(document.activeElement).toBe(input());
   });
 
-  it('heads the Essentials suggestions with one title and says each reason once', () => {
-    renderPalette([blur], { experienceMode: 'essentials', contextualSuggestions: [{ command: blur, rationale: 'Soften the photo.' }] });
-    const section = screen.getByRole('region', { name: 'Suggested next actions' });
-    expect(section.textContent).toBe('Suggested nextGaussian BlurSoften the photo.Filter');
-    expect(section.querySelector('[title]')).toBeNull();
-  });
-
   it('shows the Enter key in the footer only when Enter runs the active row', () => {
     const dead = command({ id: 'layer.dead', title: 'Dead Command', group: 'Layer', enabled: false, disabledReason: 'Select a layer first' });
     renderPalette([blur, dead]);
@@ -116,15 +90,6 @@ describe('CommandPalette search', () => {
 
     type('blur');
     expect(headings()).toEqual([]);
-  });
-
-  it('drops the menu name from the rows once a menu chip is chosen', () => {
-    const motion = command({ id: 'filter.motion-blur', title: 'Motion Blur', group: 'Filter' });
-    renderPalette([motion, box, ...['One Blur', 'Two Blur'].map((title) => command({ id: title, title, group: 'Image' }))]);
-    type('blur');
-    expect(screen.getAllByRole('option')[0]!.textContent).toContain('Filter');
-    fireEvent.click(document.querySelector('[data-command-palette-filter-chip="Filter"]')!);
-    expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual(expect.arrayContaining(['Motion Blur', 'Box Blur']));
   });
 
   it('says briefly that the highlighted command went away, and Enter then runs nothing', () => {

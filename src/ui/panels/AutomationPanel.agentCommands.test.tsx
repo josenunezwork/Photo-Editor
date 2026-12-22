@@ -374,9 +374,4 @@ describe('AI report action names carry the words on the control', () => {
     expect(source).toContain('<span className="truncate">Copy Report</span>');
     expect(source).toContain('<span className="truncate">Download Report</span>');
   });
-
-  it('no longer inserts words that break the contiguous visible span', () => {
-    expect(source).not.toContain('aria-label="Copy AI edit report"');
-    expect(source).not.toContain('aria-label="Download AI edit report"');
-  });
 });

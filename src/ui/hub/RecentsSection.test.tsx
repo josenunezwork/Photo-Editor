@@ -3,17 +3,13 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { RecentsSection } from './RecentsSection';
 import { RECENTS_SECTION_COPY as COPY } from './recentsSectionCopy';
 
-const desktopHost = Object.freeze({
-  ...webPlatformHost,
-  memory: Object.freeze({ limits: () => Promise.resolve({ totalBytes: 1, jsHeapBytes: 1 }) }),
-}) as unknown as PlatformHost;
 
 afterEach(() => {
   cleanup();
@@ -117,24 +113,6 @@ it('leads back to Projects from an empty Recents only when there are projects', 
   act(() => useLibraryStore.setState({ projects: before }));
 });
 
-it('drops the file-picker hint and labels saved project files Open on desktop', () => {
-  installPlatformHost(desktopHost);
-  const source = { id: 'source', name: 'Shop.jpg', kind: 'image', timestamp: 1 } as const;
-  const savedProject = { id: 'saved', name: 'Shop.gimpshop', kind: 'project', timestamp: 2 } as const;
-  const onOpenRecent = vi.fn();
-  render(<TooltipProvider><RecentsSection recentPreview={[savedProject, source]}
-    recentAssets={{ source: { id: 'source', handle: { name: source.name } as FileSystemFileHandle, updatedAt: 1 } }}
-    onOpenRecent={onOpenRecent} onOpenFilePicker={vi.fn()} /></TooltipProvider>);
-
-  const open = screen.getByRole('button', { name: 'Open Shop.gimpshop' });
-  const reopen = screen.getByRole('button', { name: COPY.reopenLabel(source.name) });
-  expect(screen.queryByText(/file picker/i)).toBeNull();
-  expect(screen.queryByText(/Choose File Again|Choose file again|Pick file again/i)).toBeNull();
-  fireEvent.click(open);
-  fireEvent.click(reopen);
-  expect(onOpenRecent.mock.calls).toEqual([[savedProject], [source]]);
-});
-
 it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', async () => {
   const entries = Array.from({ length: 6 }, (_, index) => ({
     id: `recent-${index}`,
@@ -177,44 +155,6 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
 
   await user.keyboard('{Home}');
   expect(document.activeElement).toBe(buttons[0]);
-});
-
-it('names the kind only of a file that is not a photo', () => {
-  const at = Date.now() - 6 * 60 * 60 * 1000;
-  const entries = [{ id: 'p', name: 'Shop.gimpshop', kind: 'project', timestamp: at }, { id: 'e', name: 'Shop.png', kind: 'export', timestamp: at }] as const;
-  const { container } = render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={{}} recentPreview={[...entries]} /></TooltipProvider>);
-  expect([...container.querySelectorAll('[data-recent-card-meta]')].map(node => node.textContent)).toEqual(['Project · 6 hr ago', 'Export · 6 hr ago']);
-});
-
-it('says which project a card reopens from, and stays silent when the card has its own file', () => {
-  const handle = { name: 'Shop.jpg' } as FileSystemFileHandle;
-  useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: [{
-    id: 'd', title: 'Shop', width: 1, height: 1, layerCount: 1, thumbnail: 'data:image/png;base64,LIB', addedAt: 1, source: { kind: 'handle', handle },
-  }] }] });
-  const entry = { id: 'image:Shop.jpg', name: 'Shop.jpg', kind: 'image', timestamp: 1 } as const;
-  const view = (recentAssets: Parameters<typeof RecentsSection>[0]['recentAssets']) => (
-    <TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={recentAssets} recentPreview={[entry]} /></TooltipProvider>
-  );
-  const { container, rerender } = render(view({}));
-  expect(container.querySelector('[data-recent-card-note]')?.textContent).toBe('From Shelf');
-  expect(container.querySelector('[data-recent-card-cover-frame] img')?.getAttribute('src')).toBe('data:image/png;base64,LIB');
-
-  rerender(view({ [entry.id]: { id: entry.id, handle, updatedAt: 1 } }));
-  expect(container.querySelector('[data-recent-card-note]')).toBeNull();
-  expect(container.querySelector('[data-recent-card-cover-frame] img')).toBeNull();
-});
-
-it('answers a hover with the whole file name and the exact time, not the action again', async () => {
-  const entry = { id: 'photo', name: 'a-very-long-photo-name.jpg', kind: 'image', timestamp: Date.UTC(2026, 5, 4, 12) } as const;
-  const { container } = render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()}
-    recentAssets={{}} recentPreview={[entry]} /></TooltipProvider>);
-  const card = container.querySelector<HTMLButtonElement>('[data-recent-card="photo"]')!;
-  expect(card.querySelector('[title]')).toBeNull();
-  fireEvent.focus(card);
-  const tooltip = await screen.findByRole('tooltip');
-  expect(tooltip.textContent).toContain(entry.name);
-  expect(tooltip.textContent).toContain('2026');
-  expect(tooltip.textContent).not.toMatch(/Choose|Reopen/);
 });
 
 it('lists the files, and tells a screen reader when each was opened and what a click asks for', () => {

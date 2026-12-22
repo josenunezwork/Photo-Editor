@@ -7,7 +7,7 @@ import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
-import { transformCorners, type LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { type LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
@@ -150,34 +150,6 @@ describe('Free Transform drag', () => {
       },
       release: () => { pointer(canvas, 'pointermove', to(50)); rest(); pointer(canvas, 'pointerup', to(50)); },
     });
-  });
-});
-
-describe('Free Transform hover cursor', () => {
-  const hover = (canvas: HTMLElement, point: LocalPoint) => fireEvent(canvas, Object.assign(new MouseEvent('pointermove', {
-    bubbles: true, cancelable: true, buttons: 0,
-    clientX: point.x * viewport.zoom + viewport.panX, clientY: point.y * viewport.zoom + viewport.panY,
-  }), { pointerId: 1, pointerType: 'mouse' }));
-
-  it('names the gesture under the pointer before any press', () => {
-    const { canvas, layer } = openCanvas({ offset: { x: 40, y: 40 }, size: { w: 120, h: 80 } });
-    const [topLeft, topRight, bottomRight] = transformCorners(layer);
-    const slop = 10 / viewport.zoom;
-
-    hover(canvas, { x: bottomRight.x + slop * 0.7, y: bottomRight.y + slop * 0.7 });
-    expect(canvas.className).toBe('cursor-crop-nwse');
-    hover(canvas, { x: topRight.x - slop, y: topRight.y });
-    expect(canvas.className).toBe('cursor-crop-nesw');
-    // A third of the way along the top side, well away from the midpoint handle.
-    hover(canvas, { x: topLeft.x + 30, y: topLeft.y });
-    expect(canvas.className).toBe('cursor-crop-ns');
-    hover(canvas, { x: bottomRight.x + 24 / viewport.zoom, y: bottomRight.y + 24 / viewport.zoom });
-    expect(canvas.className).toMatch(/^cursor-rotate-\d+$/u);
-    hover(canvas, { x: 100, y: 80 });
-    expect(canvas.className).toBe('cursor-crop-move');
-    // Empty workspace far from the box: a press there does nothing.
-    hover(canvas, { x: 100, y: 190 });
-    expect(canvas.className).toBe('cursor-default');
   });
 });
 

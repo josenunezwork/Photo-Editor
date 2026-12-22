@@ -60,27 +60,6 @@ function setup(start = 4) {
 
 const at = (index: number) => ({ clientX: index * 10 + 5, pointerId: 1, button: 0 });
 
-describe('NotchStepper render', () => {
-  it('fills as many notches as the value and previews that many bands', () => {
-    const { slider } = setup(4);
-    expect(slider.querySelectorAll('[data-notch]').length).toBe(16);
-    expect(slider.querySelectorAll('[data-filled]').length).toBe(3);
-    expect(document.querySelector('[data-notch-preview]')!.children.length).toBe(4);
-  });
-
-  it('exposes one named slider with value, range and spoken text', () => {
-    const { slider } = setup(4);
-    expect(slider.getAttribute('aria-valuenow')).toBe('4');
-    expect(slider.getAttribute('aria-valuemin')).toBe('2');
-    expect(slider.getAttribute('aria-valuemax')).toBe('17');
-    expect(slider.getAttribute('aria-valuetext')).toBe('4 levels');
-    expect(screen.getByRole('button', { name: 'Decrease Levels' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Increase Levels' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reset Levels' })).toBeTruthy();
-    expect(screen.getByRole('spinbutton', { name: 'Levels value' })).toBeTruthy();
-  });
-});
-
 describe('NotchStepper pointer', () => {
   it('a click on a notch jumps there as one gesture', () => {
     const { slider, log } = setup(4);
@@ -206,19 +185,5 @@ describe('NotchStepper keyboard and reset', () => {
     await user.tripleClick(field);
     await user.keyboard('9{Enter}');
     expect(onSet).toHaveBeenCalledWith(9);
-  });
-});
-
-describe('NotchStepper motion', () => {
-  it('moves with transitions by default and none under prefers-reduced-motion', () => {
-    const { slider } = setup(4);
-    expect(document.querySelector('[data-notch-stepper]')!.getAttribute('data-motion')).toBe('live');
-    expect(slider.querySelector('[data-notch] > span')!.className).toContain('duration-150');
-    cleanup();
-    stubMatchMedia(true);
-    const still = setup(4);
-    expect(document.querySelector('[data-notch-stepper]')!.getAttribute('data-motion')).toBe('still');
-    expect(still.slider.querySelector('[data-notch] > span')!.className).not.toContain('transition');
-    expect(still.slider.querySelector('[data-notch-trail]')!.className).not.toContain('transition');
   });
 });

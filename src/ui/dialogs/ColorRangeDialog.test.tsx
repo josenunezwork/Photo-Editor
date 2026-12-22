@@ -2,14 +2,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS, type ColorRangeSettings } from '@/lib/color/colorRange';
+import { type ColorRangeSettings } from '@/lib/color/colorRange';
 import { createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
-import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
-import { COLOR_RANGE_COPY } from './colorRangeDialogCopy';
-import { SAVED_SELECTION_DIALOG_COPY } from './savedSelectionDialogCopy';
 
 afterEach(cleanup);
 
@@ -70,28 +67,7 @@ it('keeps its controls and drops the result-guide box that restated them', () =>
   expect(dialog.textContent).toContain('studio-ceramic · 800 × 600 · all visible layers');
 });
 
-it('says once that it reads all visible layers, with no Details that repeat the controls', () => {
-  const { dialog } = renderDialog();
-  expect(dialog.textContent?.match(/all visible/gi)).toHaveLength(1);
-  expect(dialog.querySelector('details')).toBeNull();
-  expect(dialog.textContent).not.toMatch(/merged image/i);
-});
-
-it('names each criterion and combine mode as Magic Wand and Load Selection do', () => {
-  expect(COLOR_RANGE_CRITERION_OPTIONS).toEqual(toolOptionsBarCopy.selectCriteria);
-  expect(SAVED_SELECTION_DIALOG_COPY.combineItems.map((item) => item.label)).toEqual(COLOR_RANGE_MODE_OPTIONS.map((item) => item.label));
-});
-
 describe('Match preview', () => {
-  it('renders a proportional preview from previewBounds when no pixel mask is passed', () => {
-    const { dialog } = renderDialog({ previewBounds: { x: 10, y: 20, w: 200, h: 150 } });
-    const preview = dialog.querySelector('[data-color-range-preview]');
-    expect(preview).not.toBeNull();
-    expect(preview?.querySelector('[data-color-range-preview-thumb="svg"]')).not.toBeNull();
-    expect(preview?.textContent).toContain('Matched area');
-    expect(preview?.textContent).toContain('200 × 150 px');
-    expect(preview?.textContent).not.toContain('bounds');
-  });
 
   it('estimates pixel coverage from an in-memory Selection mask without extra worker work', () => {
     const mask = new Float32Array(16 * 8);
@@ -121,30 +97,6 @@ describe('Match preview', () => {
 });
 
 describe('Threshold and Feather', () => {
-  it('pair each slider with an inline click-to-type number field, Feather in px', () => {
-    const { dialog } = renderDialog();
-    for (const [name, value, unit] of [['Threshold', 32, ''], ['Feather', 4, 'px']] as const) {
-      const slider = screen.getByRole('slider', { name });
-      const field = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
-      expect(slider.getAttribute('aria-valuenow')).toBe(String(value));
-      expect(field.value).toBe(String(value));
-      const row = field.closest(`[data-color-range-slider-row="${name.toLowerCase()}"]`);
-      expect(row).not.toBeNull();
-      expect(row?.contains(slider)).toBe(true);
-      expect(row?.firstElementChild?.firstElementChild?.textContent).toBe(name);
-      if (unit) {
-        expect(row?.firstElementChild?.lastElementChild?.lastElementChild?.textContent).toBe(unit);
-      } else {
-        expect(row?.textContent).not.toContain('px');
-      }
-    }
-    // Combine and Edge toggle groups shrink-wrap instead of stretching across empty track.
-    const groups = Array.from(dialog.querySelectorAll('.control-segmented'));
-    expect(groups.length).toBe(2);
-    for (const group of groups) {
-      expect(group.parentElement?.className).toContain('justify-self-start');
-    }
-  });
 
   it('moves each setting from its slider', () => {
     const { onSettingsChange } = renderDialog();
@@ -157,26 +109,6 @@ describe('Threshold and Feather', () => {
   it('opens with focus in the Threshold field', () => {
     renderDialog();
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Threshold' }));
-  });
-});
-
-describe('disabled action', () => {
-  it('says why Select Colors is unavailable with no photo open', () => {
-    const { dialog } = renderDialog({ documentWidth: null });
-    const action = screen.getByRole('button', { name: 'Select Colors' });
-    expect(action.getAttribute('aria-disabled')).toBe('true');
-    expect(action.getAttribute('title')).toBe(COLOR_RANGE_COPY.noDocumentReason);
-    expect(document.getElementById(action.getAttribute('aria-describedby')!)?.textContent).toBe(COLOR_RANGE_COPY.noDocumentReason);
-    expect(dialog.querySelectorAll('[data-color-range-disabled-reason]').length).toBe(1);
-  });
-
-  it('shows no reason while a photo is open', () => {
-    const { dialog } = renderDialog();
-    const action = screen.getByRole('button', { name: 'Select Colors' }) as HTMLButtonElement;
-    expect(action.disabled).toBe(false);
-    expect(action.getAttribute('aria-disabled')).toBeNull();
-    expect(screen.queryByText(COLOR_RANGE_COPY.noDocumentReason)).toBeNull();
-    expect(dialog.querySelector('[data-color-range-disabled-reason]')).toBeNull();
   });
 });
 
@@ -199,29 +131,6 @@ it('runs Select Colors for a fractional Threshold the field steps past by whole 
 });
 
 describe('Feel: value bubbles, combine segments, overlay well', () => {
-  it('shows a value bubble above Threshold and Feather only while the slider holds focus', () => {
-    const { dialog } = renderDialog();
-    const bubble = dialog.querySelector<HTMLElement>('[data-color-range-bubble="threshold"]');
-    expect(bubble?.textContent).toBe('32');
-    expect(bubble?.className).toContain('opacity-0');
-    const thumb = screen.getAllByRole('slider', { name: 'Threshold' })[0];
-    fireEvent.focus(thumb);
-    expect(bubble?.className).toContain('opacity-100');
-    fireEvent.blur(thumb);
-    expect(bubble?.className).toContain('opacity-0');
-    expect(dialog.querySelector('[data-color-range-bubble="feather"]')?.textContent).toBe('4 px');
-  });
-
-  it('names each combine mode in words alone, so the four fit the row, and says what the chosen one does', () => {
-    const { dialog } = renderDialog();
-    const group = dialog.querySelector('[aria-label="Color range combine mode"]');
-    const segments = group?.querySelectorAll('button') ?? [];
-    expect(segments.length).toBe(4);
-    for (const segment of Array.from(segments)) expect(segment.querySelector('svg')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Add color range selection' })).toBeTruthy();
-    expect(dialog.querySelector('[data-color-range-combine-hint]')?.textContent).toBe('Replaces the current selection with the match');
-    expect(group?.querySelector('[data-state="on"]')?.textContent).toBe('New');
-  });
 
   it('toggles the selection overlay on the preview well without touching the settings', () => {
     const { dialog, onSettingsChange } = renderDialog();

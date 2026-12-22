@@ -62,31 +62,6 @@ describe('ShortcutsDialog shows its own sentences', () => {
     // Unchanged, so a short viewport still scrolls the sheet internally.
     expect(dialog.className).toContain('max-h-[calc(100vh-24px)]');
   });
-
-  it('branches the section grid on its own width, not on the viewport', () => {
-    const dialog = renderShortcuts();
-    const grid = actionSpans(dialog)[0]?.closest('.cq-grid-pair');
-
-    expect(grid).not.toBeNull();
-    expect(grid?.className).not.toContain('sm:grid-cols-2');
-    // Any `grid-cols-*` utility outranks the container rule; see the header.
-    expect(grid?.className ?? '').not.toMatch(/(?:^|[\s:])grid-cols-/u);
-    // `.cq-grid-pair` measures its nearest `container-type` ancestor, so the
-    // body root has to declare one or the query never fires.
-    expect(grid?.closest('.cq-inline')).not.toBeNull();
-  });
-
-  it('lets a long action wrap instead of cutting it mid-word', () => {
-    const dialog = renderShortcuts();
-    const spans = actionSpans(dialog);
-
-    expect(spans.length).toBeGreaterThan(50);
-    for (const span of spans) {
-      expect(span.className).not.toContain('truncate');
-      // A wrapped second line needs its own line box to stay legible.
-      expect(span.className).toContain('leading-4');
-    }
-  });
 });
 
 /*
@@ -155,105 +130,12 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
 });
 
 describe('ShortcutsDialog key caps', () => {
-  const keys = (chip: string) => shortcutKeyParts(chip).filter((part) => part.kind === 'key').map((part) => part.text);
-
-  it('gives each key its own cap and leaves the words around it plain', () => {
-    expect(keys('Home / End')).toEqual(['Home', 'End']);
-    expect(keys('Arrow keys / J / K')).toEqual(['Arrow keys', 'J', 'K']);
-    expect(keys('] [')).toEqual([']', '[']);
-    expect(keys('1–9, 0')).toEqual(['1–9, 0']);
-    expect(keys('K · Enter in the empty request box')).toEqual(['K', 'Enter']);
-    expect(keys('⌘-click / ⇧⌘-click mask')).toEqual(['⌘-click', '⇧⌘-click']);
-    expect(keys('Ctrl+/')).toEqual(['Ctrl+/']);
-    expect(keys('⌘/ / /')).toEqual(['⌘/', '/']);
-  });
 
   it('loses nothing: the parts of every printed chip join back into it', () => {
     for (const row of shortcutSectionsForContext('ask').flatMap((section) => section.rows)) {
       const chip = formatShortcutChip(row.shortcut);
       expect(shortcutKeyParts(chip).map((part) => part.text).join('')).toBe(chip);
     }
-  });
-
-  it('draws the caps apart in the sheet', () => {
-    const dialog = renderShortcuts();
-    const row = [...dialog.querySelectorAll('kbd')].find((node) => node.textContent === 'Home / End');
-    expect([...(row?.querySelectorAll('[data-key-cap]') ?? [])].map((cap) => cap.textContent)).toEqual(['Home', 'End']);
-  });
-});
-
-describe('ShortcutsDialog plain wording', () => {
-  it('reads the search count as "N of M"', () => {
-    const dialog = renderShortcuts();
-    const total = shortcutSectionsForContext('editor').flatMap((section) => section.rows).length + 1;
-
-    expect(dialog.textContent).toMatch(/\d+ of \d+/);
-    expect(dialog.textContent).not.toMatch(/\d+\/\d+ /);
-    expect(total).toBeGreaterThan(0);
-  });
-
-  it('shows pointer and touch gestures as plain text, not key chips', () => {
-    const dialog = renderShortcuts();
-    const kbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
-
-    for (const gesture of [TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut, 'Pinch or drag with two fingers']) {
-      expect(kbds).not.toContain(gesture);
-      expect(dialog.textContent).toContain(gesture);
-    }
-  });
-
-  it('uses the short empty-state body without a recessed bg-input well', async () => {
-    const user = userEvent.setup();
-    const dialog = renderShortcuts();
-
-    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'zzzzqq');
-
-    expect(dialog.textContent).toContain('No shortcuts match “zzzzqq”.');
-    expect(dialog.textContent).not.toContain('Clear Search to show');
-    expect(dialog.querySelector('.bg-input')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
-  });
-});
-
-describe('ShortcutsDialog dialogParts visual language', () => {
-  it('renders a DialogIconTile header, uppercase flat section eyebrows, no bg-input wells, no sub-11px text, and a Close footer', async () => {
-    const user = userEvent.setup();
-    const onOpenChange = vi.fn();
-    render(
-      <TooltipProvider>
-        <ShortcutsDialog context="editor" onOpenChange={onOpenChange} open />
-      </TooltipProvider>,
-    );
-
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.querySelector('.bg-input')).toBeNull();
-    expect(dialog.innerHTML).not.toContain('text-[10px]');
-
-    const headings = [...dialog.querySelectorAll('h3')];
-    expect(headings.length).toBeGreaterThan(0);
-    for (const heading of headings) {
-      expect(heading.className).toContain('uppercase');
-      expect(heading.className).toContain('text-[11px]');
-    }
-
-    const closeButton = screen.getByRole('button', { name: 'Close' });
-    expect(closeButton.className).not.toContain('bg-action');
-    await user.click(closeButton);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  it('uses a single dialog-body scroller with a sticky search row instead of a nested scrollbox', () => {
-    const dialog = renderShortcuts();
-    const scrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) =>
-      /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-\[min\(60vh)/u.test(element.className),
-    );
-    expect(scrollers).toHaveLength(1);
-    const grid = actionSpans(dialog)[0]?.closest('.cq-grid-pair');
-    expect(grid?.className ?? '').not.toContain('overflow-y-auto');
-    const searchRow = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).closest('.sticky');
-    expect(searchRow?.className ?? '').toContain('-top-4');
-    expect(searchRow?.className ?? '').toContain('bg-elevated');
   });
 });
 

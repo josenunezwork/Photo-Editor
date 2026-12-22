@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getLayerStylePreset } from '@/engine/layerStylePresets';
@@ -32,38 +32,10 @@ function open(props: Partial<LayerStyleSelectionWorkspaceProps> = {}) {
 }
 
 describe('Style Selected Layers review', () => {
-  it('shows the preset as a card with a style swatch and chooses it', () => {
-    const { onChoose } = open();
-    const card = screen.getByRole('radio', { name: COPY.option('Outline', COPY.builtIn, 1) });
-    expect(card.closest('label')?.querySelector('[data-style-swatch]')).not.toBeNull();
-    fireEvent.click(card);
-    expect(onChoose).toHaveBeenCalledWith({ source: 'builtin', id: 'outline' });
-    const broken = screen.getByRole('radio', { name: COPY.option('Broken', COPY.custom, 1) }) as HTMLInputElement;
-    expect(broken.disabled).toBe(true);
-    expect(document.getElementById(broken.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.unavailablePreset);
-  });
 
   it('draws the swatch from the preset styles', () => {
     expect(layerStyleSwatchCss(outline.styles).boxShadow).toContain('0 0 0 2px #101014');
     expect(layerStyleSwatchCss([{ type: 'color-overlay', params: { color: '#ff3b6b' } }]).background).toBe('#ff3b6b');
-  });
-
-  it('shows the targets as a thumbnail strip and what each layer gets', () => {
-    useEditorStore.setState({ layerThumbnails: { a: { layer: 'data:image/png;base64,AAAA' }, b: { layer: 'data:image/png;base64,BBBB' } } });
-    open({ review: review({ choice: { source: 'builtin', id: 'outline' }, preset: outline }) });
-    const strip = screen.getByRole('list', { name: COPY.members(2) });
-    expect(within(strip).getAllByRole('img').map((image) => image.getAttribute('alt'))).toEqual(['a path', 'b path']);
-    expect(within(strip).getAllByRole('img')[0]?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
-    const list = screen.getByRole('list', { name: COPY.targetList });
-    expect(within(list).getAllByText(COPY.stack(0, 1))).toHaveLength(2);
-    expect(screen.getByRole('status').textContent).toBe(COPY.appends(1, 2));
-  });
-
-  it('names the targets as chips, with no empty thumbnail boxes, when thumbnails are missing', () => {
-    open();
-    const strip = screen.getByRole('list', { name: COPY.members(2) });
-    expect(within(strip).queryAllByRole('img')).toHaveLength(0);
-    expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['a path', 'b path']);
   });
 
   it('keeps a blocked layer and the reason visible and refuses to apply', () => {

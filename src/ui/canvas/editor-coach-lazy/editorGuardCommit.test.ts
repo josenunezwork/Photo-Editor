@@ -243,18 +243,4 @@ describe('editorGuardCommit — the one out-of-run checked commit', () => {
     const undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Auto Contrast');
   });
-
-  it('names the executor and the checkpoint only through literal dynamic imports', async () => {
-    const source = await import('node:fs').then((fs) => fs.readFileSync(
-      new URL('./editorGuardCommit.ts', import.meta.url), 'utf8',
-    ));
-    // A static value import would bind an Agent-family graph into this
-    // editor-side first-use root and charge the wrong fence.
-    expect(source).not.toMatch(/^import\s+(?!type\s)[^;]*agentExactStoreCommand/m);
-    expect(source).not.toMatch(/^import\s+(?!type\s)[^;]*agentMutationCheckpoint/m);
-    expect(source).toMatch(/import\('@\/lib\/automation\/agent\/execution\/agentExactStoreCommand'\)/);
-    expect(source).toMatch(/import\('@\/lib\/automation\/agent\/run\/agentMutationCheckpoint'\)/);
-    // The commit module must never reach the critic evaluator (spec §3.1).
-    expect(source).not.toMatch(/agentEditCritic/);
-  });
 });

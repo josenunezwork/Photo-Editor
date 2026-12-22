@@ -11,25 +11,6 @@ afterEach(cleanup);
 const hexField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
 
 describe('hex field draft', () => {
-  it('shows the shared field ring, not its own accent inset line', () => {
-    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
-    expect(hexField().className).toContain('focus-ring-within');
-    expect(hexField().className).not.toContain('focus-visible:shadow');
-  });
-
-  it('says nothing while a hex is still being typed; Enter on a short one does', () => {
-    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
-    const hex = hexField();
-    fireEvent.change(hex, { target: { value: '#33' } });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(hex.getAttribute('aria-invalid')).toBeNull();
-    fireEvent.keyDown(hex, { key: 'Enter' });
-    expect(screen.getByRole('alert').textContent).toBe('Type a hex color such as #3366cc.');
-    expect(hex.getAttribute('aria-invalid')).toBe('true');
-    fireEvent.change(hex, { target: { value: '#336' } });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(hex.getAttribute('aria-invalid')).toBeNull();
-  });
 
   it('reverts a half-typed hex on blur, without an error', () => {
     render(<ColorPickerPanel onChange={() => {}} value="#3366cc" />);

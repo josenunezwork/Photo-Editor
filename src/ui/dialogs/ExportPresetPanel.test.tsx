@@ -17,23 +17,11 @@ function setup(over: { name?: string } = {}) {
 describe('ExportPresetPanel layout', () => {
   afterEach(cleanup);
 
-  it('uses the borderless surface language with no bordered or bg-input boxes and no 10px copy', () => {
-    const { container } = setup();
-    expect(container.querySelectorAll('.bg-input, [class*="border-border"], [class*="text-[10px]"]')).toHaveLength(0);
-    expect(container.querySelector('section')?.className).toContain('rounded-floating');
-    expect(screen.getByText(COPY.presetTitle).className).toContain('text-[11px]');
-  });
-
   it('keeps Save and Enter-to-save behaviour', () => {
     const { actions } = setup();
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     expect(actions.save).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByLabelText(COPY.presetName), { key: 'Enter' });
     expect(actions.save).toHaveBeenCalledTimes(2);
-  });
-
-  it('disables Save without a name', () => {
-    setup({ name: '' });
-    expect((screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

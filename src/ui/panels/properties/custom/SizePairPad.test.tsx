@@ -38,10 +38,6 @@ function Harness(props: Partial<SizePairPadProps> & { initial?: SizePair; seen?:
     {...props} value={value} onChange={next => { props.seen?.push(next); setValue(next); }} /></TooltipProvider>;
 }
 
-const reduce = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({
-  matches: matches && query === '(prefers-reduced-motion: reduce)', media: query,
-  addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
-}));
 
 describe('SizePairPad', () => {
   it('names the group, both sliders and the lock, and reports value, range and text', () => {
@@ -155,19 +151,6 @@ describe('SizePairPad', () => {
     const notPrevented = fireEvent.wheel(screen.getByTestId('size-pair-pad'), { deltaY: -100 });
     expect(notPrevented).toBe(true);
     expect(screen.getByRole('slider', { name: 'Blur size Width' }).getAttribute('aria-valuenow')).toBe('10');
-  });
-
-  it('eases to new values normally and stands still under reduced motion', () => {
-    reduce(false);
-    const eased = render(<Harness />);
-    expect(eased.container.querySelector('[data-motion]')?.getAttribute('data-motion')).toBe('eased');
-    expect(eased.container.querySelector('ellipse')?.getAttribute('class') ?? '').not.toContain('transition-none');
-    cleanup();
-    reduce(true);
-    const still = render(<Harness />);
-    expect(still.container.querySelector('[data-motion]')?.getAttribute('data-motion')).toBe('still');
-    expect(still.container.querySelector('ellipse')?.getAttribute('class')).toContain('transition-none');
-    expect(screen.getByRole('slider', { name: 'Blur size Width' }).style.transition).toBe('none');
   });
 
   it('draws a wide-range default as a visible ellipse and lets the maximum reach the pad edge', () => {

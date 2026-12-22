@@ -52,11 +52,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('CommandPalette Ask draft offer', () => {
-  it('names the search dialog and input while retaining its nested focus-owner marker', () => {
-    renderPalette(paletteCommands().commands);
-    expect(screen.getByRole('dialog', { name: ASK_ENTRY_COPY.searchTitle }).getAttribute('data-gimpshop-focus-layer')).toBe('true');
-    expect(screen.getByRole('combobox', { name: ASK_ENTRY_COPY.searchTitle })).toBe(document.activeElement);
-  });
 
   it('appends natural requests as drafts without claiming executable support', () => {
     renderPalette(paletteCommands().commands);

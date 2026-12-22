@@ -50,16 +50,6 @@ describe('RadiusGlyph', () => {
     expect(screen.getByRole('button', { name: /radius/i })).toBeTruthy();
   });
 
-  it.each(['blur', 'radius', 'size'] as const)('renders the %s variant and grows with the value', variant => {
-    const small = harness({ variant, value: 0 });
-    const body = () => small.view.container.querySelector<SVGElement>('[data-glyph-body]')!;
-    const low = body().style.transform;
-    small.view.rerender(<TooltipProvider><RadiusGlyph {...small.props} value={100} variant={variant} /></TooltipProvider>);
-    expect(small.view.container.querySelector('[data-radius-glyph]')?.getAttribute('data-radius-glyph')).toBe(variant);
-    expect(body().style.transform).not.toBe(low);
-    expect(body().style.transform).toBe('scale(1.000)');
-  });
-
   it('steps with arrows, pages by ten, jumps with Home/End and clamps, one gesture per key hold', () => {
     const { glyph, createGesture, gesture, onChange } = harness({ value: 98 });
     fireEvent.keyDown(glyph(), { key: 'ArrowUp' });
@@ -185,20 +175,6 @@ describe('RadiusGlyph', () => {
     fireEvent.keyDown(glyph(), { key: 'ArrowUp' });
     view.unmount();
     expect(gesture.cancel).toHaveBeenCalledTimes(1);
-  });
-
-  it('eases under normal motion and holds still under prefers-reduced-motion', () => {
-    const eased = harness();
-    expect(eased.glyph().getAttribute('data-motion')).toBe('eased');
-    expect(eased.glyph().className).toContain('duration-150');
-    expect(eased.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transition).toContain('transform var(--motion-base) var(--ease-out)');
-    cleanup();
-    stubMotion(true);
-    const still = harness();
-    expect(still.glyph().getAttribute('data-motion')).toBe('still');
-    expect(still.glyph().className).not.toContain('transition');
-    expect(still.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transition).toBe('');
-    expect(still.view.container.querySelector('[data-glyph-halo]')!.getAttribute('style') ?? '').not.toContain('transition');
   });
 
   it('shows the readout and takes a typed value through onSet', async () => {

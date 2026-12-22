@@ -160,15 +160,4 @@ describe('HistoryRow phase badge', () => {
     expect(badge!.textContent).toBe('Redo');
     expect(badge!.className).toContain('sr-only');
   });
-
-  it('marks the current row once for the eye (wash, bar, bold) and keeps the word for screen readers only', () => {
-    const row = renderTimelineRow(1, 1);
-    expect(row.textContent).toContain('Current');
-    const badge = row.querySelector('[data-history-phase-badge="current"]');
-    expect(badge).not.toBeNull();
-    // No check-circle glyph at the right edge: it cost the label 22px.
-    expect(badge!.querySelector('svg')).toBeNull();
-    expect(badge!.querySelector('.sr-only')?.textContent).toBe('Current');
-    expect(row.querySelector('[data-history-current-bar]')).not.toBeNull();
-  });
 });

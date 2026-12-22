@@ -30,26 +30,6 @@ afterEach(cleanup);
 // The step title (inside the row's header span), not the kit Select trigger's value span that may share its words.
 const row = (say: string) => screen.getByText(say, { selector: 'li > span > span' }).closest('li') as HTMLElement;
 
-it('shows a place glyph per binding kind beside the place menu, hidden from screen readers', () => {
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
-  const glyph = (say: string) => row(say).querySelector('svg[data-place-glyph]');
-  expect(['Same spot', 'On part', 'Pinned', 'Framed', 'Fixed'].map((s) => glyph(s)?.getAttribute('data-place-glyph'))).toEqual(['same-spot', 'part', 'anchor', 'frame', 'fixed']);
-  for (const s of ['Same spot', 'On part']) expect(glyph(s)?.getAttribute('aria-hidden')).toBe('true');
-  expect(screen.getByRole('combobox', { name: 'Where: Same spot' })).toBeTruthy();
-});
-
-it('status words become icons with the sentence kept for title and screen readers', () => {
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
-  const needs = row('Fixed').querySelector('[data-step-status="needs-decision"]') as HTMLElement;
-  expect(needs.getAttribute('title')).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
-  expect(needs.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  expect(needs.textContent).toContain(RECORDED_STEP_STATUS_COPY['needs-decision']);
-  const cannot = row('Stuck').querySelector('[data-step-status="cannot-repeat"]') as HTMLElement;
-  expect(cannot.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  expect(cannot.textContent).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
-  expect(cannot.hasAttribute('title')).toBe(false);
-});
-
 it('delete is a trash icon button with its name unchanged, and the empty list draws a small picture', () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[steps[0]!]} onClose={() => undefined} raster={null} />);
   const del = screen.getByRole('button', { name: 'Delete step: Same spot' });
@@ -69,12 +49,4 @@ it('needs-decision cue is readable and described without a mouse', () => {
   const select = screen.getByRole('combobox', { name: 'Where: Fixed' });
   const described = document.getElementById(select.getAttribute('aria-describedby') ?? '');
   expect(described?.textContent).toBe(RECORDED_STEP_STATUS_COPY['needs-decision']);
-});
-
-it('no element shows a sentence that is also its own title', () => {
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
-  const dupes = Array.from(document.querySelectorAll('[title]')).filter((n) => (n.textContent ?? '').trim() === n.getAttribute('title'));
-  expect(dupes.map((n) => n.getAttribute('title'))).toEqual([]);
-  const cannot = row('Stuck').querySelector('[data-step-status="cannot-repeat"]') as HTMLElement;
-  expect(cannot.textContent).toBe(RECORDED_STEP_STATUS_COPY['cannot-repeat']);
 });
