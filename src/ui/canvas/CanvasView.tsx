@@ -458,6 +458,8 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
+import { drawMoveOutlines, drawSnapLines } from './overlay/moveMarkPainters';
+import { moveOutlines } from './hooks/gestureGeometry';
 import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
@@ -1129,6 +1131,12 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
+  readonly moveMarks: unknown;
+  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
+  readonly moveHover: string | null;
+  /** The store's `selectedLayerIds` with the Move tool, else null: whose outlines are drawn. */
+  readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
@@ -1222,6 +1230,9 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
+    && painted.moveMarks === live.moveMarks
+    && painted.moveHover === live.moveHover
+    && painted.moveSelection === live.moveSelection
     && painted.pressBlocked === live.pressBlocked;
 }
 
@@ -1883,6 +1894,7 @@ export function CanvasView() {
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     pinchRef,
@@ -4994,6 +5006,9 @@ export function CanvasView() {
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
+        moveMarks: moveRef.current?.marks ?? null,
+        moveHover: activeTool === 'move' ? moveHoverRef.current : null,
+        moveSelection: activeTool === 'move' ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
@@ -5246,6 +5261,20 @@ export function CanvasView() {
         }
       }
 
+      if (activeTool === 'move' && document) {
+        const marks = moveRef.current?.marks;
+        if (marks) {
+          drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
+          drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawHudPill(marks.text, toScreen(marks.pointer));
+        } else {
+          const { selectedLayerIds } = useEditorStore.getState();
+          const hovered = liveSignature.moveHover;
+          drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
+        }
+      }
+
       drawPickedColorHud();
 
       if (guideDraft && document) {
@@ -5452,7 +5481,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

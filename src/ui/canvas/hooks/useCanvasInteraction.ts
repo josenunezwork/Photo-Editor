@@ -51,6 +51,7 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
   snapRectToGuides,
+  type RectGuideSnap,
 } from '@/lib/shell/guides';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -259,6 +260,8 @@ import {
   guideCoordinate,
   joinMagneticSegments,
   layersAtDocumentPoint,
+  moveDragStarted,
+  moveOutlines,
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
@@ -283,6 +286,8 @@ import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraight
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
+import { moveDistanceText } from '@/ui/canvas/canvasHudText';
+import { alignMoveDrag } from './moveAlignment';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
@@ -2428,6 +2433,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     panRef,
@@ -7817,6 +7823,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     updateCursor(point);
+    moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
+      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off'
+      ? moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect)?.id ?? null : null;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       // The overlay reads this delta each frame; no document or React state per move.
@@ -7952,6 +7961,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const move = moveRef.current;
 
     if (move && move.pointerId === event.pointerId && document) {
+      if (!move.marks && !moveDragStarted(move.start, docPoint, viewport.zoom)) {
+        event.preventDefault();
+        return;
+      }
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
       let lockHorizontalPosition = false;
@@ -7975,6 +7988,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
       };
       let nextOffset = rawOffset;
+      let guideHit: RectGuideSnap | null = null;
       // Snap the box the person sees: a group's layers together, a
       // free-transformed layer by its quad, a rotated layer by its turned box.
       const startBounds = showGuides && snapToGuides && !event.altKey ? moveTargetVisibleBounds(move.before, move.offsets) : null;
@@ -7987,21 +8001,50 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           viewport.zoom,
           DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
         );
+        guideHit = snapped;
         // The snap keeps the whole-pixel promise above: the centre of an odd-sized
         // layer lands within half a pixel of the guide instead of resampling soft.
         nextOffset = {
           x: lockHorizontalPosition ? rawOffset.x : Math.round(rawOffset.x + snapped.dx),
           y: lockVerticalPosition ? rawOffset.y : Math.round(rawOffset.y + snapped.dy),
         };
-        guideSnapMarksRef.current = nextGuideSnapMarks(
+      }
+
+      // An unlinked mask moves without its layer, so the layer's box says nothing about it.
+      const maskTarget = useEditorStore.getState().activeEditTarget?.kind === 'mask'
+        && findLayerById(move.before.layers, move.layerId)?.maskLinked === false;
+      const aligned = alignMoveDrag(move, rawOffset, nextOffset, {
+        guides: startBounds ? move.before.guides : [],
+        lockX: lockHorizontalPosition,
+        lockY: lockVerticalPosition,
+        snaps: snapToGuides && !event.altKey && !maskTarget,
+        zoom: viewport.zoom,
+      });
+      // Another layer's line may have won an axis from its guide: mark only the guides still held.
+      guideSnapMarksRef.current = startBounds && guideHit
+        ? nextGuideSnapMarks(
           guideSnapMarksRef.current,
           layerSnapMarks(
-            { vertical: lockHorizontalPosition ? null : snapped.vertical, horizontal: lockVerticalPosition ? null : snapped.horizontal },
-            { ...box, x: box.x + nextOffset.x - rawOffset.x, y: box.y + nextOffset.y - rawOffset.y },
+            {
+              vertical: !lockHorizontalPosition && aligned.offset.x === nextOffset.x ? guideHit.vertical : null,
+              horizontal: !lockVerticalPosition && aligned.offset.y === nextOffset.y ? guideHit.horizontal : null,
+            },
+            { ...startBounds, x: startBounds.x + aligned.offset.x - move.offset.x, y: startBounds.y + aligned.offset.y - move.offset.y },
           ),
           performance.now(),
-        );
-      } else guideSnapMarksRef.current = null;
+        )
+        : null;
+      nextOffset = aligned.offset;
+      moveHoverRef.current = null;
+      const delta = { x: nextOffset.x - move.offset.x, y: nextOffset.y - move.offset.y };
+      move.marks = {
+        delta,
+        outlines: maskTarget ? [] : move.outlines ??= moveOutlines(move.before, moveSelectionIds(
+          findLayerById(move.before.layers, move.layerId)!, useEditorStore.getState().selectedLayerIds) ?? [move.layerId]),
+        lines: aligned.lines,
+        text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
+        pointer: docPoint,
+      };
 
       schedulePreviewDocument(
         move.before,
@@ -9422,6 +9465,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     straightPaintGesture?.leave();
     brushCursorRef.current = null;
     lastCursorRef.current = null;
+    moveHoverRef.current = null;
     setCropHoverTarget(null);
     setRulerHover(null);
     setTransformHoverCursor(null);
@@ -9431,7 +9475,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hideWandPreview();
     placePressBlockReadout(null);
     hidePickerLoupe();
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setRulerHover, setTransformHoverCursor, straightPaintGesture]);
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, moveHoverRef, placePressBlockReadout, setCropHoverTarget, setCursor, setRulerHover, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
