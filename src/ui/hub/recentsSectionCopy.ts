@@ -4,6 +4,8 @@ export const RECENTS_SECTION_COPY = {
   emptyTitle: 'No recent files yet',
   emptyDescription: 'Photos and projects you open, save or export appear here.',
   startAction: 'Choose Photos…',
+  /** Photos opened from a project are not listed here, so the empty page leads back to where they are. */
+  projectsAction: 'Go to Projects',
   activityHeading: 'Files',
   /** Start's short row of the newest files, and its way to the whole list. */
   startHeading: 'Recent',

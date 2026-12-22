@@ -124,7 +124,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
-    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -1272,6 +1272,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
+                onOpenProjects={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}
