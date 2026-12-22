@@ -161,7 +161,8 @@ interface TurnedFrame { readonly members: readonly Layer[]; readonly bounds: Con
 /**
  * A set that was turned keeps its turned frame, so its next stretch follows its own sides and Angle reads what was
  * turned. Nothing is stored in the document: the frame belongs to these exact layer objects, so Undo and Redo bring the
- * right one back and any other edit of a member drops it.
+ * right one back and any other edit of a member drops it. A mirrored set keeps its frame too: a mirrored shape is measured
+ * by its outline rather than whole pixels, and a second flip about that slightly different middle would not bring it back.
  */
 const turnedFrames = new WeakMap<Layer, TurnedFrame>();
 
@@ -169,10 +170,10 @@ function setBounds(members: readonly Layer[]): ContentBox | null {
   return unionBox(members.map(layerContentBounds));
 }
 
-export function rememberLayerSetFrame(members: readonly Layer[], corners: FrameCorners): void {
+export function rememberLayerSetFrame(members: readonly Layer[], corners: FrameCorners, mirrored = false): void {
   const bounds = setBounds(members);
   if (!members[0] || !bounds) return;
-  if (Math.abs(frameAngle(corners)) < 1e-9) turnedFrames.delete(members[0]);
+  if (!mirrored && Math.abs(frameAngle(corners)) < 1e-9) turnedFrames.delete(members[0]);
   else turnedFrames.set(members[0], { members, bounds, corners });
 }
 

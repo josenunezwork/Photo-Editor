@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 
 import { layerContentBounds } from './layerContentBounds';
 import {
@@ -129,6 +130,33 @@ describe('the frame', () => {
     // Undo brings back the earlier layer objects, and with them the upright frame.
     expect(layerSetFrame(target(start))).toEqual(frame);
     expect(frameAngle(layerSetFrame(target([{ ...next[0]! }, next[1]!]))!)).toBe(0);
+  });
+
+  it('flips back to exactly where it was, when a mirrored shape measures differently', () => {
+    const shape: Layer = { ...layer('s', 0, 0, 200, 160), vector: { shapes: [{ id: 'rect', path: shapePathFromRect('rect', { x: 70.4, y: 20.7, w: 30.2, h: 40 }), fill: createVectorFill({ color: '#2020dc' }), stroke: createVectorStroke({ enabled: false }) }] } };
+    const target = (members: Layer[]) => ({ group: true, members, masks: [], locked: 0, hidden: 0 });
+    let members = [shape];
+    const start = layerSetFrame(target(members))!;
+    for (let flip = 0; flip < 2; flip += 1) {
+      const frame = layerSetFrame(target(members))!;
+      expect(frame).toEqual(start);
+      const map = mirrorMap(frameCenter(frame), 'horizontal');
+      members = [...mappedLayerSet(target(members), map)!.values()];
+      rememberLayerSetFrame(members, mappedFrame(frame, map, 'horizontal'), true);
+    }
+    expect(members[0]!.offset).toEqual({ x: 0, y: 0 });
+    expect(members[0]!.quad).toBeUndefined();
+  });
+
+  it('does not drift over a full circle of small turns', () => {
+    const start = [layer('a', 0, 0, 20, 20), layer('b', 83, 31, 41, 27)];
+    let members = start;
+    const center = { x: 62, y: 29 };
+    for (let step = 0; step < 360; step += 1) members = members.map((member) => mappedLayer(member, rotationMap(center, Math.PI / 180))!);
+    members.forEach((member, index) => layerDocumentCorners(member).forEach((corner, at) => {
+      const was = layerDocumentCorners(start[index]!)[at]!;
+      expect(Math.hypot(corner.x - was.x, corner.y - was.y)).toBeLessThan(1e-4);
+    }));
   });
 
   it('sizes along its own sides from its top-left corner', () => {
