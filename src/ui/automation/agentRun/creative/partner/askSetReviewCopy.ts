@@ -247,6 +247,10 @@ export const ASK_SET_REVIEW_COPY = {
     : `Nothing was prepared: Ask prepares up to ${countNoun(limit, 'photo')} at a time, and ${total} are open. Close photos until ${limit} or fewer are open.`,
   openProjectLookAction: 'Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
+  /** After Discard, in place of the line that announced the drafts. `kept` photos were kept one by one before it. */
+  replyDiscarded: (kept: number) => kept > 0
+    ? `Discarded the other drafts. ${countNoun(kept, 'kept photo')} ${kept === 1 ? 'stays' : 'stay'}.`
+    : 'Discarded the drafts. Nothing was kept.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
   replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {
     const parts = [`Prepared ${countNoun(counts.drafts, 'draft')} for ${countNoun(counts.total, 'photo')}.`];
