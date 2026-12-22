@@ -1016,6 +1016,10 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   selectAll: () => void;
   selectNone: () => void;
+  /** The selection the last deselect let go of, and the document it belongs to. One is kept, for Reselect. */
+  droppedSelection: { readonly documentId: string; readonly selection: Selection } | null;
+  /** Brings back `droppedSelection` when it still fits the open document, as one History step. */
+  reselect: () => void;
   invertSelection: () => void;
   featherActiveSelection: (radius: number) => void;
   undo: (request?: HistoryRequest) => void;
@@ -1253,6 +1257,13 @@ interface CompletedDocumentCommandWitness {
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
 const verifiedUndoPublications = new WeakMap<HistoryState, { readonly command: Command; readonly preimage: Document }>();
+
+/** What Select ▸ Reselect would bring back now: nothing while a selection is active, or for another document or size. */
+export function reselectableSelection({ document, droppedSelection }: Pick<EditorState, 'document' | 'droppedSelection'>): Selection | null {
+  if (!document || document.selection?.bounds || droppedSelection?.documentId !== document.id) return null;
+  const { selection } = droppedSelection;
+  return selection.width === document.width && selection.height === document.height ? selection : null;
+}
 
 /** The current cursor must still be the one History verified after replay settled. */
 export function verifiedUndoCommandForDocument(document: Document | null, history: HistoryState): Command | null {
@@ -5941,6 +5952,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), undoDocument, after);
       if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
       executeCommand(command, resolved);
+      if (selection === null && before.selection?.bounds) set({ droppedSelection: { documentId: before.id, selection: before.selection } });
+    },
+    droppedSelection: null,
+    reselect: () => {
+      const dropped = reselectableSelection(get());
+      if (dropped) get().setSelectionDirect(dropped, 'Reselect');
     },
     selectAll: () => {
       const document = get().document;

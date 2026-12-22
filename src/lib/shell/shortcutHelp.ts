@@ -210,6 +210,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
+      { action: 'Reselect the last selection', shortcut: SHORTCUTS.reselect },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
