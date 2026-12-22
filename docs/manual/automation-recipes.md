@@ -150,12 +150,29 @@ npm run engine
 the planner and the image service, and reports when missing image-service credentials leave local editing available.
 `npm run engine:doctor` runs only that check. The normal engine offers OpenAI with a $0.50 per-image reservation,
 or $1.50 when Gemini is selected. Override the provider or ceiling in the settings, or set
-`--image-provider none` to turn the service off. To offer the named helpers
-(`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs, save
-`--docker-image <toolkit image> --qualified-python-tools installed`: each start reads that image's id from the container
+`--image-provider none` to turn the service off. When no image is saved, the engine uses the installed worker image and
+offers its named helpers (`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs. It first
+checks that the image holds the packages they need; an image built before those packages were added runs without the
+helpers, and the check says so. To run a particular image with them, save
+`--docker-image <toolkit image> --qualified-python-tools installed`. Each start reads the image's id from the container
 runtime, writes the qualification to an owner-only temporary file, prints the image id it offers the helpers for, and
-removes the file when the engine stops. Without that setting, tasks run with the planner's own programs. The raw
-`automation:image-worker` script still needs an explicit qualification file.
+removes the file when the engine stops. The raw `automation:image-worker` script still needs an explicit
+qualification file.
+
+#### Add the local fill model
+
+Removals can also fill the gap with a model that runs in the sandbox on your computer (Big LaMa). It is not part of the
+image above. To add it, run:
+
+```sh
+npm run engine:setup-fill
+```
+
+The command first says what it downloads: about 204 MB for the model, from huggingface.co, and about 150 MB more for
+the sandbox's Python image and packages the first time. The finished image takes about 1.5 GB in the container runtime.
+Add `-- --dry-run` to see this without downloading anything. The command uses your saved Docker socket;
+`-- --docker-socket <path>` names another. Restart the engine afterwards: it picks the new image by itself, and
+`npm run engine:doctor` shows which image it uses. The engine never downloads the model on its own.
 
 The worker prints a loopback pairing address with a one-session token. Paste that whole address
 into the task panel; it is held only in the browser session. If the app is served at a different

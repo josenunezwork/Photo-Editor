@@ -5,7 +5,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
   debris: 'Loose bits or debris',
-  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Light halo around product', fringe: 'Colour fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
+  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Light halo around product', fringe: 'Color fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
 };
 /** What a person sees when a rule does not pass; the numbers behind it stay under Measurements. */
 export const RULE_HELP: Readonly<Record<RuleId, string>> = {
@@ -14,9 +14,9 @@ export const RULE_HELP: Readonly<Record<RuleId, string>> = {
   fill: 'The product is too small or too large in the frame.',
   size: 'The image is not the size this marketplace asks for.',
   aspect: 'The image is not square.',
-  centre: 'The product sits off centre.',
+  centre: 'The product sits off center.',
   halo: 'A light halo shows around the product.',
-  fringe: 'Background colour shows along the edges.',
+  fringe: 'Background color shows along the edges.',
   holes: 'A gap in the product may have been filled in.',
   components: 'More than one object is in the image.',
   shadow: 'This marketplace does not allow this shadow.',
@@ -32,7 +32,7 @@ export const RULE_HELP: Readonly<Record<RuleId, string>> = {
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
   changed: 'This source changed after intake. Remove it and add it again.',
-  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a colour profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This image could not be opened.', 'too-large': 'This image is too large to process on this device.', unavailable: 'This image can’t be reached, or permission was refused.',
+  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a color profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This image could not be opened.', 'too-large': 'This image is too large to process on this device.', unavailable: 'This image can’t be reached, or permission was refused.',
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
@@ -61,7 +61,7 @@ export const COPY = {
   keptBackground: 'Kept background',
   downloadKept: (name: string) => `Download “${name}” With Background`,
   manual: 'Use Magic Wand',
-  manualDetails: `Use Magic Wand on the background, or ${arrowText('Select', 'Color Range…')} to select by colour.`,
+  manualDetails: `Use Magic Wand on the background, or ${arrowText('Select', 'Color Range…')} to select by color.`,
   engineSelection: 'Select With SAM 3.1 Object…',
   editSource: 'Open the source photo in the editor to select its background.',
   cutoutChanged: 'This source changed after intake. Remove it and add it again before cutting it out.',

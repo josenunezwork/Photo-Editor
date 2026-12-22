@@ -51,6 +51,7 @@ import {
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
@@ -1193,14 +1194,17 @@ export function LayersPanel() {
       if (!row || viewport.clientHeight === 0) return;
       // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
       const panelStyle = getComputedStyle(panel);
+      // The closed Layer tools row counts too, or the sticky footer covers it; opened, its contents scroll.
+      const rowGap = parseFloat(panelStyle.rowGap) || 0;
+      const tools = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
+        ? footer.getBoundingClientRect().height + rowGap + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
         // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
         : (() => {
           let following = parseFloat(panelStyle.paddingBottom) || 0;
           for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
-            following += node.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0);
+            following += node.getBoundingClientRect().height + rowGap;
           }
           return following;
         })();
@@ -1882,8 +1886,20 @@ export function LayersPanel() {
     const firstFile = openableFiles[0] ?? null;
 
     if (firstFile) {
-      const mode = document ? 'place' : 'open';
-      void actions?.openFileByMode(firstFile, mode);
+      const opensAsDocument = isGimpshopProjectFile(firstFile) || isOpenRasterFile(firstFile) || isPhotoshopDropCandidate(firstFile);
+      const mode = document && !opensAsDocument ? 'place' : 'open';
+      // Ask for the handle now: drop items are emptied once this handler returns. A handle from another file
+      // would make Save overwrite that file, so it is used only when items and files line up one to one.
+      const files = Array.from(event.dataTransfer.files);
+      const items = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file');
+      const item = items.length === files.length ? items[files.indexOf(firstFile)] : undefined;
+      if (item) {
+        void getHandleFromDataTransferItem(item).then((handle) => (
+          actions?.openFileByMode(firstFile, mode, undefined, handle?.kind === 'file' ? handle : undefined)
+        ));
+      } else {
+        void actions?.openFileByMode(firstFile, mode);
+      }
       if (openableFiles.length > 1) {
         actions?.showToast(layersPanelExtraDroppedFilesMessage(openableFiles.length, mode), 'info');
       }
@@ -2810,8 +2826,9 @@ export function LayersPanel() {
         <p
           aria-atomic="true"
           className={clsx(
-            'break-words text-[12px] text-secondary',
-            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            'break-words px-1 text-[12px] text-secondary',
+            // Below the list, never over it: the last row is a drop target too.
+            dragFeedback && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
             dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
           )}
           role="status"

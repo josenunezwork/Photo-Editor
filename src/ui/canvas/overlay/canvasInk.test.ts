@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CANVAS_INK_FALLBACK, inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './canvasInk';
+import { CANVAS_INK_FALLBACK, inkAlpha, inkCasing, inkHandleFill, readCanvasInk, strokeInk } from './canvasInk';
 
 const root = document.documentElement;
 afterEach(() => { root.removeAttribute('style'); delete root.dataset.theme; });
@@ -24,6 +24,14 @@ describe('canvas ink', () => {
   it('cases a dark ink in white and a light ink in near-black', () => {
     expect(inkCasing({ ink: '#54a7ff', light: false }, 0.9)).toBe('rgba(14,14,16,0.9)');
     expect(inkCasing({ ink: '#1d4ed8', light: true }, 0.9)).toBe('rgba(255,255,255,0.9)');
+  });
+
+  it('strokes a wider casing under the ink and gives the line width back', () => {
+    const strokes: [string, number][] = [];
+    const context = { lineWidth: 1, strokeStyle: '', stroke() { strokes.push([this.strokeStyle, this.lineWidth]); } };
+    strokeInk(context as unknown as CanvasRenderingContext2D, { ink: '#1d4ed8', light: true });
+    expect(strokes).toEqual([['rgba(255,255,255,0.7)', 3], ['#1d4ed8ff', 1]]);
+    expect(context.lineWidth).toBe(1);
   });
 
   it('fills a handle with the tone its ink shows on', () => {

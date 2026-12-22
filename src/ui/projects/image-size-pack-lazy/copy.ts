@@ -2,9 +2,9 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { LIMITS } from '@/lib/export/pngSizePack/contract';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
-  scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is skipped and left unchanged.',
+  scope: 'Plain PNG and standard JPEG photos with no transparency, color profile or extra metadata. Anything else is skipped and left unchanged.',
   choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
-  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These photos have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
+  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These photos have no color profile; treat them as standard (sRGB) color.', srgbLabel: 'Standard color (sRGB)',
   dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`,
   prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: '100%', previewSize: 'Preview size', preview: 'Output preview', previewAction: 'Preview',
   results: 'Sized copies', photo: (index: number) => `Photo ${index + 1}`,
@@ -40,7 +40,7 @@ export const COPY = {
   dimensions: dimensionText,
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   needFiles: 'Choose PNG or JPEG photos first.',
-  needSrgb: 'Turn on Standard colour (sRGB) to confirm these photos have no colour profile.',
+  needSrgb: 'Turn on Standard color (sRGB) to confirm these photos have no color profile.',
   countLimit: `Choose up to ${countNoun(LIMITS.sources, 'photo')} at once.`,
   unexpected: 'Processing could not finish. Prepare the sizes again.',
   deliveryError: (_reason: string) => 'Saving stopped. Check each file below before trying again. Files already created were not removed.',

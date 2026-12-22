@@ -188,6 +188,7 @@ It then runs local image tools in a container sandbox on your machine. To try it
 
 ```bash
 npm run engine:doctor   # check what the engine needs
+npm run engine:setup-fill  # optional: build the sandbox with the local fill model (downloads about 204 MB)
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
@@ -237,8 +238,9 @@ browser it adds:
 - running SAM 3.1 selections on the Mac GPU, once a `desktop.json` file points at the model;
 - **Watch Folder…** on a project page: new photos dropped into a folder you choose are added to the
   project and get a saved Look, and kept results are saved into a folder inside it;
-- scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
-  and a notice when the run finishes.
+- scheduling a saved Look to run on a project at a chosen time while the app is open;
+- the progress of any project run: the Dock icon shows how many photos are left, or how many need you,
+  the menu bar shows the count done, and a notice tells you when a run ends while the window is hidden.
 
 There is no download. You build the app on your own Mac; it is signed ad hoc only (not with a
 developer identity, not notarised), has no auto-update, and is never published. The shell itself
@@ -258,9 +260,9 @@ npm run verify:quick   # typecheck, cached lint and the tests for your uncommitt
 npm run gate           # landing check: pins, static checks, build, related tests, bundle checks
 ```
 
-To deploy, serve `dist/` as static files from a host that applies `public/_headers`. Its
-cross-origin isolation header goes live over two releases, published in order, and a rollback must
-never go back past the first. See [Deployment](./docs/DEPLOYMENT.md).
+To deploy, serve `dist/` as static files from a host that applies `public/_headers`. A
+site that already runs a build from before 2026-12-16 takes two releases, in order, and must never
+roll back past the first. See [Deployment](./docs/DEPLOYMENT.md).
 
 ### Install as an app (PWA)
 
