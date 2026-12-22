@@ -3,7 +3,6 @@ import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -504,13 +503,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
         return;
       }
-      const before = useEditorStore.getState();
       if (!addLutEffect(asset, expected)) {
         actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
         return;
       }
       closeAddPopover();
-      showDocumentEditSuccess(actions?.showToast, 'Imported 3D LUT.', before);
     } catch {
       actions?.showToast(LUT_IMPORT_FAILED, 'error');
     }

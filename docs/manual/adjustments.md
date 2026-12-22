@@ -258,7 +258,7 @@ common tone correction, or use Add for the full filter library."* and three quic
 **Import 3D LUT…** opens a local browser file picker for a user-selected Iridas `.cube` file. The
 picker accepts a file from 1 byte through 2 MiB, and the closed parser requires `LUT_3D_SIZE` from 2
 through 32. With a non-group layer selected, a successful import appends one 3D LUT node as the
-undoable `Import 3D LUT` command and reports *"Imported 3D LUT."* The node is not present in the
+undoable `Import 3D LUT` command, listed with the layer's effects. The node is not present in the
 61-row search or the **Image** / **Filter** menus.
 
 The node applies its document-owned LUT asset in the linear working space and leaves alpha

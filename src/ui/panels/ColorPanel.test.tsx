@@ -759,11 +759,11 @@ describe('ColorPanel contrast and external color actions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS color to foreground' }));
     await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#abcdef'));
-    expect(actions.showToast).toHaveBeenCalledWith('Pasted #ABCDEF to foreground', 'success');
 
     await user.click(screen.getByRole('button', { name: 'Pick foreground color from screen' }));
     await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#12ab34'));
-    expect(actions.showToast).toHaveBeenCalledWith('Picked #12ab34', 'success');
+    // The swatch and HEX field show a pasted or picked color; only the clipboard copy needs a toast.
+    expect(actions.showToast).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a delayed Pick after the target switches away and back', async () => {
@@ -797,7 +797,7 @@ describe('ColorPanel contrast and external color actions', () => {
 
     await act(async () => { old.resolve('#abcdef'); await old.promise; });
     expect(useEditorStore.getState().foregroundColor).toBe('#123456');
-    expect(actions.showToast).toHaveBeenCalledTimes(1);
+    expect(actions.showToast).not.toHaveBeenCalled();
 
     const latest = deferred<string>();
     external.readHex.mockReturnValueOnce(latest.promise);
@@ -807,7 +807,7 @@ describe('ColorPanel contrast and external color actions', () => {
     await act(async () => { latest.resolve('#fedcba'); await latest.promise; });
     expect(input.value).toBe('#ffeeaa');
     expect(useEditorStore.getState().foregroundColor).toBe('#123456');
-    expect(actions.showToast).toHaveBeenCalledTimes(1);
+    expect(actions.showToast).not.toHaveBeenCalled();
   });
 
   it('keeps cancellation silent and reports real eyedropper or clipboard failures without mutating the color', async () => {
@@ -1133,12 +1133,12 @@ describe('ColorPanel saved picks', () => {
     for (const text of [...enabled, ...disabled]) expect(text).not.toMatch(/readout|snapshot/i);
   });
 
-  it('says saved pick in the toasts, the clear dialog and the empty line', async () => {
+  it('says saved pick in the clear dialog and the empty line, and lets the new row confirm a save', async () => {
     recordPickedColor(firstPick);
     const user = userEvent.setup();
     const actions = renderPanel();
     await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
-    expect(actions.showToast).toHaveBeenCalledWith('Saved pick #123456', 'success');
+    expect(actions.showToast).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Clear all saved picks' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Clear Saved Picks' });
     expect(dialog.textContent).not.toMatch(/readout|snapshot|pinned/i);

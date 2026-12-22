@@ -158,7 +158,6 @@ import {
   historyShowRecordingTabLabel,
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
-  historySnapshotJumpedToast,
   historySnapshotRenamedToast,
   HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
   HISTORY_FIND_CLOSE_TOOLTIP,
@@ -943,7 +942,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       commitBookmarks(result.bookmarks);
       setBookmarkDialog(null);
       setBookmarkNotice(null);
-      actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
+      const createdId = result.bookmark.id;
+      // The new row is the confirmation unless the search or kind filter hides it.
+      if (!historySnapshotDiscovery(entries, reconcileHistoryBookmarks(result.bookmarks, history).resolved, historySearch, historyKindFilter)
+        .bookmarks.some((bookmark) => bookmark.id === createdId)) {
+        actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
+      }
       return;
     }
 
@@ -975,7 +979,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       historySearch,
       historyKindFilter,
     );
-    if (!renamedDiscovery.bookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId)) {
+    const renamedShown = renamedDiscovery.bookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId);
+    if (!renamedShown) {
       bookmarkFocusRequestRef.current = {
         bookmarkId: renamedDiscovery.bookmarks[renamedDiscovery.bookmarks.length - 1]?.id ?? null,
         documentId,
@@ -985,7 +990,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
-    actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
+    if (!renamedShown) actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
@@ -995,7 +1000,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       if (useEditorStore.getState().document?.id !== documentId) return;
       if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
       setBookmarkNotice(null);
-      actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
     } : undefined);
 
     if (outcome.status === 'loading') {
@@ -1016,7 +1020,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       return outcome;
     }
     setBookmarkNotice(null);
-    if (present) actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
     return outcome;
   };
 
@@ -1661,7 +1664,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 export {
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
-  historySnapshotJumpedToast,
   historySnapshotRenamedToast,
 };
 
