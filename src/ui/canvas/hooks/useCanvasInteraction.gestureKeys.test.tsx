@@ -641,20 +641,18 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     expect(guides()).toBe(1);
   });
 
-  it('puts a layer back from an unfinished rotate and keeps the edit underneath', () => {
-    openEditor('transform');
-    const before = useEditorStore.getState().document!;
-    const layer = activeLayerOf(before)!;
-    cleanup();
-    render(<Editor draft={{
-      type: 'transform', mode: 'rotate', layerId: layer.id, before, start: at(50, 0), current: at(60, 5),
-      rect: { x: 0, y: 0, w: 100, h: 100 }, startRotation: 0, rotation: 0.2,
-    } as CanvasInteraction} />);
-    act(() => useEditorStore.getState().previewDocument({ ...before, layers: before.layers.map((item) => ({ ...item, rotation: 0.2 })) }));
+  it('drops an unfinished transform drag, and the release records nothing', () => {
+    const { canvas } = openEditor('transform');
+    const before = useEditorStore.getState().document;
+    const steps = undoLabels();
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    expect(canvas.dataset.interaction).toBe('transform');
     undo();
-    expect(screen.getByRole('region', { name: 'Canvas' }).dataset.interaction).toBe('none');
-    expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBe(layer.rotation);
-    expect(guides()).toBe(1);
+    expect(canvas.dataset.interaction).toBe('none');
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(undoLabels()).toEqual(steps);
   });
 
   it('a held Cmd+Z stops at the end of the draft; a new press undoes the edit', () => {
