@@ -106,7 +106,7 @@ appears beside it to say so. When it is live, pressing it opens a confirmation t
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
-> Adjust), show rulers, and hide the pixel grid. The current document, layers, and history stay
+> Adjust), hide rulers, and hide the pixel grid. The current document, layers, and history stay
 > unchanged.
 
 The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,

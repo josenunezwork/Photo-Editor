@@ -242,7 +242,7 @@ summary.*; if the clipboard write fails it reports *Could not copy Navigator vie
 ## Rulers
 
 **View ▸ Rulers** (**Cmd/Ctrl+R**) toggles a 24 px top ruler and a 28 px left
-ruler. The same toggle is the ruler button in the canvas zoom bar. Rulers are on by default.
+ruler. The same toggle is the ruler button in the canvas zoom bar. Rulers are off until you turn them on.
 
 - Rulers are measured in **image pixels** from the document origin. There is no unit setting.
 - Tick spacing adapts to zoom: the major step is chosen so labelled ticks stay at least 72 screen
@@ -518,7 +518,7 @@ and offers **Reload**. The render loop halts rather than looping on a broken con
 
 | State | Persists across a reload? |
 | --- | --- |
-| Rulers and pixel grid | Yes — saved locally on this device (defaults: rulers on, pixel grid off) |
+| Rulers and pixel grid | Yes — saved locally on this device (defaults: rulers off, pixel grid off) |
 | Guides visibility, guide snapping, annotations visibility, Performance HUD, Zen mode | No — they return to their defaults (guides/annotations/snapping on, Performance HUD/Zen off) |
 | Before/After comparison and its split | No — off, split 50% |
 | Zoom and pan | Per open tab, yes; across a reload, no — an image reopened as a flat file is fitted to the window |
@@ -533,7 +533,7 @@ drift from the reset defaults — useful when handing a setup to someone else. P
 as `focused panel handoff` or `reset drift handoff` reach it.
 
 **Window ▸ Reset Workspace** asks first, and the confirmation names exactly what it will do, e.g.
-*Reset workspace layout? This will show rulers, enable guide snapping, hide the pixel grid, and turn
+*Reset workspace layout? This will hide rulers, enable guide snapping, hide the pixel grid, and turn
 off the Before/After effects comparison. The current document, layers, and history stay unchanged.*
 It does not change the Essentials/Pro choice, and it does not touch your guides or annotations.
 
