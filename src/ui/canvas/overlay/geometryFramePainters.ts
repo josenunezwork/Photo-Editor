@@ -3,6 +3,7 @@
  * Everything takes screen-space geometry, so nothing here reads the viewport or the store.
  */
 
+import type { CropOverlay } from '@/tools/cropSession';
 import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
 import type { CanvasInk } from './canvasInk';
 import { crisp, drawHandle, strokeCased } from './markPainters';
@@ -28,17 +29,38 @@ export function cropShadeFill(dragging: boolean): string {
 
 type CropGridMode = 'rest' | 'dragging' | 'turning';
 
-/** Thirds to place the subject by, barely there at rest; a finer grid while the photo turns, to level its edges against. */
-export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, mode: CropGridMode): void {
-  const parts = mode === 'turning' ? 9 : 3;
+/** Where the straight overlays cut the box, as shares of each side. */
+const evenCuts = (parts: number): number[] => Array.from({ length: parts - 1 }, (_, index) => (index + 1) / parts);
+const GOLDEN_CUT = (3 - Math.sqrt(5)) / 2;
+const OVERLAY_CUTS: Record<Exclude<CropOverlay, 'diagonal'>, readonly number[]> = {
+  golden: [GOLDEN_CUT, 1 - GOLDEN_CUT], grid: evenCuts(6), none: [], thirds: evenCuts(3),
+};
+const TURNING_CUTS = evenCuts(9);
+
+/**
+ * The chosen lines to place the subject by, barely there at rest. While the photo turns it is always a finer grid, even
+ * with the lines off: that is what its edges are levelled against.
+ */
+export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, mode: CropGridMode, overlay: CropOverlay = 'thirds'): void {
   context.save();
   context.setLineDash([]);
   context.lineWidth = 1;
   context.strokeStyle = mode === 'rest' ? 'rgba(236,236,240,0.22)' : mode === 'dragging' ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.4)';
   context.beginPath();
-  for (let part = 1; part < parts; part += 1) {
-    const x = box.x + (box.w * part) / parts;
-    const y = box.y + (box.h * part) / parts;
+  const diagonal = mode !== 'turning' && overlay === 'diagonal';
+  if (diagonal) {
+    // One line at 45 degrees into the box from each corner, as far as the short side lets it go.
+    const reach = Math.min(box.w, box.h);
+    for (const [x, across] of [[box.x, 1], [box.x + box.w, -1]] as const) {
+      for (const [y, down] of [[box.y, 1], [box.y + box.h, -1]] as const) {
+        context.moveTo(x, y);
+        context.lineTo(x + across * reach, y + down * reach);
+      }
+    }
+  }
+  for (const cut of diagonal ? [] : mode === 'turning' ? TURNING_CUTS : OVERLAY_CUTS[overlay as Exclude<CropOverlay, 'diagonal'>]) {
+    const x = box.x + box.w * cut;
+    const y = box.y + box.h * cut;
     context.moveTo(x, box.y);
     context.lineTo(x, box.y + box.h);
     context.moveTo(box.x, y);
