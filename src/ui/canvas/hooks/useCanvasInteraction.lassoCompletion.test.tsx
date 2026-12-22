@@ -17,6 +17,13 @@ import {
   type CanvasInteractionPorts,
 } from './useCanvasInteraction';
 
+let liveInteractionRef: ReturnType<typeof useCanvasInteractionState>['interactionRef'];
+const polygonTrace = () => {
+  const live = liveInteractionRef.current;
+  if (live?.type !== 'lasso') throw new Error('No polygon trace');
+  return live;
+};
+
 function Canvas({ compositor = null }: { readonly compositor?: Compositor | null }) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
@@ -40,12 +47,14 @@ function Canvas({ compositor = null }: { readonly compositor?: Compositor | null
   };
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
+  liveInteractionRef = state.interactionRef;
   const vertexCount = draft?.type === 'lasso' ? draft.points.length : draft?.type === 'magneticLasso' ? draft.anchors.length : 0;
   const livePathCount = draft?.type === 'magneticLasso' ? draft.livePath.length : 0;
   return (
     <section
       aria-label="Canvas"
       data-livepath={livePathCount}
+      data-cursor={handlers.cursorClass}
       data-vertices={vertexCount}
       id="canvas-workspace"
       onClick={handlers.onCanvasClick}
@@ -324,6 +333,66 @@ describe('anchored lasso completion', () => {
     const priorSelection = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 60, y: 90 }], { width: 100, height: 100 });
     act(() => useEditorStore.getState().setSelectionDirect(priorSelection));
     expect(canvas.dataset.vertices).toBe('3');
+  });
+
+  describe('Shift while tracing a Polygon Lasso', () => {
+    const shift = { shiftKey: true };
+    const pressShift = (type: 'keydown' | 'keyup') => act(() => {
+      window.dispatchEvent(new KeyboardEvent(type, { key: 'Shift', shiftKey: type === 'keydown', bubbles: true }));
+    });
+    const selectRightCorner = () => {
+      const prior = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 90, y: 90 }, { x: 60, y: 90 }], { width: 100, height: 100 });
+      act(() => useEditorStore.getState().setSelectionDirect(prior));
+    };
+    const valueAt = (x: number, y: number) => useEditorStore.getState().document!.selection!.data[y * 100 + x];
+
+    it('straightens the live line and each new vertex to 45 degree steps', () => {
+      const { canvas } = openEditor();
+      click(canvas, [10, 10]);
+      pointer(canvas, 'pointermove', [60, 22], shift);
+      expect(polygonTrace().preview!.y).toBe(10);
+      click(canvas, [60, 22], 1, shift);
+      const [, second] = polygonTrace().points;
+      expect(second!.y).toBe(10);
+      expect(second!.x).toBeCloseTo(10 + Math.hypot(50, 12), 6);
+      click(canvas, [60, 40]);
+      expect(polygonTrace().points[2]).toEqual({ x: 60, y: 40 });
+    });
+
+    it('straightens and frees the live line when Shift changes without a mouse move', () => {
+      const { canvas } = openEditor();
+      click(canvas, [10, 10]);
+      pointer(canvas, 'pointermove', [60, 22]);
+      pressShift('keydown');
+      expect(polygonTrace().preview!.y).toBe(10);
+      pressShift('keyup');
+      expect(polygonTrace().preview).toEqual({ x: 60, y: 22 });
+    });
+
+    it('closes on the first vertex with Shift held and still replaces the old selection', () => {
+      const { canvas } = openEditor();
+      selectRightCorner();
+      corners.slice(0, 3).forEach((point) => click(canvas, point));
+      pressShift('keydown');
+      expect(canvas.dataset.cursor).toBe('cursor-crosshair');
+      pointer(canvas, 'pointermove', [12, 11], shift);
+      // Over the close target the line meets the pointer, so the target lights up.
+      expect(polygonTrace().preview).toEqual({ x: 12, y: 11 });
+      click(canvas, [12, 11], 1, shift);
+      expect(canvas.dataset.vertices).toBe('0');
+      expect(valueAt(45, 20)).toBe(1);
+      expect(valueAt(75, 75)).toBe(0);
+    });
+
+    it('still adds when the first click held Shift', () => {
+      const { canvas } = openEditor();
+      selectRightCorner();
+      click(canvas, corners[0], 1, shift);
+      corners.slice(1, 3).forEach((point) => click(canvas, point));
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      expect(valueAt(45, 20)).toBe(1);
+      expect(valueAt(75, 75)).toBe(1);
+    });
   });
 
   describe('first-vertex close target at fit zoom (8 screen px)', () => {

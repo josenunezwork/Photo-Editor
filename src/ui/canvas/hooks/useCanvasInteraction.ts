@@ -262,6 +262,7 @@ import {
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
+  polygonLassoPoint,
   snapAngleEndpoint,
   moveTargetLayer,
   moveHistoryLabel,
@@ -2466,6 +2467,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     mode: LassoTraceMode;
     vertices: readonly PointShape[] | null;
   } | null>(null);
+  /** The unsnapped pointer behind a Polygon Lasso's live line, so Shift can straighten or free it in place. */
+  const polygonPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
@@ -2494,6 +2497,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   useEffect(() => {
     const refreshMarqueeForModifiers = (shiftKey: boolean, altKey: boolean) => {
       const live = interactionRef.current;
+      if (live?.type === 'lasso' && live.mode === 'polygon' && polygonPointerRef.current) {
+        live.preview = polygonLassoPoint(live.points, polygonPointerRef.current, shiftKey, viewport.zoom);
+        if (brushCursorRef.current) brushCursorRef.current = { ...brushCursorRef.current };
+        return;
+      }
       if (live?.type !== 'marquee' || live.drag?.kind !== 'draw') {
         return;
       }
@@ -2540,7 +2548,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       window.removeEventListener('keyup', onSelectionModifierKey);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio]);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction, spacePressedRef, syncModifierKeys, toolOptions.marqueeAspectRatio, viewport.zoom]);
   const canvasKeyboardInteractionPorts = useMemo(() => ({
     isAutomationWorkspaceTarget,
     isEditableTarget,
@@ -5545,11 +5553,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitPolygonLasso = useCallback((points: readonly PointShape[]) => {
     const currentDocument = useEditorStore.getState().document;
-    const combineMode = effectiveLassoCombineMode(
-      lassoGestureRef.current,
-      modifierKeysRef.current,
-      toolOptions.selectionMode,
-    );
+    const combineMode = lassoGestureRef.current?.latchedMode ?? toolOptions.selectionMode;
     finishLassoTrace();
     if (!currentDocument || points.length < 3) return;
 
@@ -5647,8 +5651,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lassoTraceClickRef.current = { document: useEditorStore.getState().document, mode: press.mode, vertices: null };
         return;
       }
-      const points = [...(polygonDraft?.points ?? []), point];
-      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: point });
+      const vertex = polygonLassoPoint(polygonDraft?.points ?? [], point, press.modifiers.shiftKey, viewport.zoom);
+      const points = [...(polygonDraft?.points ?? []), vertex];
+      polygonPointerRef.current = null;
+      setInteraction({ type: 'lasso', mode: 'polygon', points, preview: vertex });
       lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: points };
       return;
     }
@@ -8082,7 +8088,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (liveInteraction?.type === 'lasso') {
       if (liveInteraction.mode === 'polygon') {
-        liveInteraction.preview = docPoint;
+        polygonPointerRef.current = docPoint;
+        liveInteraction.preview = polygonLassoPoint(liveInteraction.points, docPoint, event.shiftKey, viewport.zoom);
         event.preventDefault();
         return;
       }
@@ -8824,7 +8831,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (points.length === 0) {
           finishLassoTrace();
         } else {
-          const next = { ...liveInteraction, points };
+          const pointer = polygonPointerRef.current;
+          const preview = pointer ? polygonLassoPoint(points, pointer, event.shiftKey, viewport.zoom) : liveInteraction.preview;
+          const next = { ...liveInteraction, points, preview };
           interactionRef.current = next;
           setInteraction(next);
           if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
@@ -9230,7 +9239,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, viewport.zoom, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
