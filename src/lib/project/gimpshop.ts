@@ -50,7 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
+import { createDeepRasterCollector, parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { reissueRepeatedEntryIds } from './projectEntryIds';
@@ -284,7 +284,7 @@ export async function createGimpshopArchive({
   Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
-  const deepCandidates: DeepRasterCandidate[] = [];
+  const deep = createDeepRasterCollector(readLayerDeepPixels, DEFAULT_ARCHIVE_LIMITS, onDeepRasterSkipped);
 
   for (const layer of document.layers) {
     if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
@@ -296,8 +296,7 @@ export async function createGimpshopArchive({
       const pixels = readLayerPixels(layer);
       if (!pixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       pixelAssets.push({ asset: rasterAsset, pixels });
-      const deepPixels = readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
-      if (deepPixels) deepCandidates.push({ manifestIndex: layerManifests.length, asset: `layers/${layer.id}.deep.bin`, pixels: deepPixels });
+      deep.add(layer, layerManifests.length);
     }
     if (maskAsset) {
       const maskPixels = readMaskPixels(layer);
@@ -477,13 +476,10 @@ export async function createGimpshopArchive({
   };
 
   const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6 });
-  // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen.
-  if (deepCandidates.length > 0) {
-    return zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
-  }
-
-  files[MANIFEST_PATH] = encodeManifest();
-  return zip(files);
+  // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen. With none offered this is the plain 8-bit save.
+  const archive = zipWithDeepRasterAssets({ candidates: deep.candidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: deep.skip });
+  deep.report();
+  return archive;
 }
 
 /**

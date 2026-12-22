@@ -108,6 +108,38 @@ describe('a 16-bit document’s recovery copy', () => {
     expect(same((await restore(await offer()))?.deep?.data, half)).toBe(true);
   }, 60_000);
 
+  it('never restores 16-bit values an edit has replaced: a stroke, a whole-layer filter, Undo, an 8-bit upload, a save that left them out', async () => {
+    const half = halfBits();
+    const { options, state } = source(half);
+    let document = photo(16);
+    const original = half.slice();
+    const checkpoint = async (edit: string, dirty: PixelRect | null, extra: Partial<SaveTiledRecoverySessionOptions> = {}) => {
+      state.revision += 1;
+      state.dirty = dirty;
+      document = { ...document, revision: document.revision + 1 };
+      expect((await save(document, { ...options, ...extra } as typeof options)).status, edit).toBe('saved');
+      return (await restore(await offer()))?.deep?.data;
+    };
+    expect(same(await checkpoint('open', null), half)).toBe(true);
+
+    for (let y = 500; y < 530; y += 1) half.fill(0x2111, (y * WIDTH + 760) * 4, (y * WIDTH + 780) * 4);
+    expect(same(await checkpoint('stroke across four tiles', { x: 760, y: 500, w: 20, h: 30 }), half)).toBe(true);
+    for (let i = 0; i < half.length; i += 1) half[i] = half[i]! ^ 1;
+    expect(same(await checkpoint('filter', null), half)).toBe(true);
+    half.set(original);
+    expect(same(await checkpoint('undo', null), half)).toBe(true);
+    // A filter that runs in 8 bits leaves only 8-bit values in the layer.
+    half.fill(0x3c00);
+    expect(same(await checkpoint('8-bit upload', null), half)).toBe(true);
+
+    // A copy saved without its 16-bit values must not hand the next, partial save the older ones to reuse.
+    half.fill(0x3801, 0, 4_000);
+    const starved = await checkpoint('no room', { x: 0, y: 0, w: 1000, h: 1 }, { readLayerDeepPixels: async () => { throw new DOMException('full', 'QuotaExceededError'); } });
+    expect(starved).toBeUndefined();
+    half.fill(0x3802, 8_000, 8_004);
+    expect(same(await checkpoint('room again', { x: 399, y: 1, w: 1, h: 1 }), half)).toBe(true);
+  }, 90_000);
+
   it('stores no 16-bit values for an 8-bit document', async () => {
     const { options, reads } = source(halfBits());
     expect((await save(photo(), options)).status).toBe('saved');

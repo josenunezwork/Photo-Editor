@@ -113,3 +113,48 @@ describe('deep raster declarations are validated strictly (review F4)', () => {
     await expect(parseGimpshopProject(file(older))).rejects.toThrow(/deep raster/i);
   });
 });
+
+describe('a damaged or hostile 16-bit entry is refused before its values are used', () => {
+  const asset = 'layers/deep.deep.bin';
+  const header = (change: (view: DataView) => void) => (_manifest: LooseManifest, entries: Record<string, Uint8Array>) => {
+    const bytes = entries[asset]!.slice();
+    change(new DataView(bytes.buffer));
+    entries[asset] = bytes;
+  };
+  it.each<[string, (manifest: LooseManifest, entries: Record<string, Uint8Array>) => void, RegExp]>([
+    ['truncated', (_m, entries) => { entries[asset] = entries[asset]!.slice(0, -1); }, /payload length/],
+    ['cut inside its header', (_m, entries) => { entries[asset] = entries[asset]!.slice(0, 9); }, /malformed/],
+    ['empty', (_m, entries) => { entries[asset] = new Uint8Array(0); }, /malformed/],
+    ['longer than its size says', (_m, entries) => { entries[asset] = new Uint8Array([...entries[asset]!, 0, 0]); }, /payload length/],
+    ['declaring a size far over the caps', header((view) => { view.setUint32(8, 0xffff_ffff, true); view.setUint32(12, 0xffff_ffff, true); }), /maximum supported size/],
+    ['declaring no width', header((view) => { view.setUint32(8, 0, true); }), /width/],
+    ['the right length for another shape', header((view) => { view.setUint32(8, H, true); view.setUint32(12, W, true); }), /do not match its layer/],
+    ['declaring another format', header((view) => { view.setUint16(6, 2, true); }), /format does not match/],
+    ['of a later entry version', header((view) => { view.setUint16(4, 9, true); }), /Unsupported deep raster asset version/],
+    ['missing', (_m, entries) => { delete entries[asset]; }, /is missing/],
+    ['named after an object property', (manifest) => { manifest.layers[0]!.deepRasterAsset = 'constructor'; }, /malformed/],
+    ['pointed at the 8-bit pixels', (manifest) => { manifest.layers[0]!.deepRasterAsset = 'layers/deep.png'; }, /malformed/],
+    ['pointed outside the archive', (manifest) => { manifest.layers[0]!.deepRasterAsset = '../../etc/passwd'; }, /is missing/],
+    ['on a layer that is not raster', (manifest) => { manifest.layers[0]!.type = 'group'; }, /invalid deep raster declaration/],
+  ])('%s', async (_name, change, message) => {
+    await expect(parseGimpshopProject(file(rewriteManifest(await deepArchive(), change)))).rejects.toThrow(message);
+  });
+
+  it('refuses the entry stored twice, and ignores one no layer declares', async () => {
+    const archive = await deepArchive();
+    const entries = unzipSync(archive);
+    const twice = zipSync({ ...entries, 'layers/deep.deep.biX': entries[asset]! });
+    const wanted = new TextEncoder().encode('layers/deep.deep.bi');
+    for (let at = 0; at + wanted.length < twice.length; at += 1) {
+      if (twice[at + wanted.length] === 0x58 && wanted.every((byte, index) => twice[at + index] === byte)) twice[at + wanted.length] = 0x6e;
+    }
+    await expect(parseGimpshopProject(file(twice))).rejects.toThrow(/twice/);
+
+    const stray = await parseGimpshopProject(file(rewriteManifest(archive, (manifest) => {
+      delete manifest.layers[0]!.deepRasterAsset;
+      delete manifest.layers[0]!.deepRasterFormat;
+    })));
+    expect(stray.document.bitDepth).toBeUndefined();
+    expect(stray.document.layers).toHaveLength(1);
+  });
+});
