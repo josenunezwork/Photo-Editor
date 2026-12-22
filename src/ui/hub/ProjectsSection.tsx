@@ -319,7 +319,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
   const fraction = total > 0 ? Math.min(1, done / total) : 0;
   return (
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
-      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
+      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-control-track"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
         <ProgressFill percent={fraction * 100} />
       </span>

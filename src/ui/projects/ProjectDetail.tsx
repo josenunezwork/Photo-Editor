@@ -4718,7 +4718,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             <span className="shrink-0 text-[11px] text-muted">{storageLabel}</span>
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-control-track">
               <div
                 className="h-full rounded-full bg-accent"
                 style={{ width: meter.percent.toString() + '%' }}
