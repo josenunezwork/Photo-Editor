@@ -634,8 +634,7 @@ export function automationJobCancelCopy(
   job: Pick<AutomationJobRecord, 'status' | 'plan' | 'batchSummary'>,
 ): AutomationJobCancelCopy | null {
   const isProjectBatch = job.plan.kind === 'project-batch-v1';
-  const subject = isProjectBatch ? 'Batch' : 'Job';
-  const retrySubject = isProjectBatch ? 'another batch' : 'retrying this run';
+  const retrySubject = isProjectBatch ? 'another run' : 'retrying this run';
   const hasQueuedBatchCheckpoint =
     job.status === 'queued' &&
     isProjectBatch &&
@@ -649,43 +648,43 @@ export function automationJobCancelCopy(
       return {
         title: hasQueuedBatchCheckpoint
           ? 'Stop the Remaining Photos?'
-          : `Cancel Queued ${subject}?`,
+          : 'Cancel Queued Run?',
         body: hasQueuedBatchCheckpoint
           ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
-            ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
+            ? `This queued run will not start. No photos have been worked on and no browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
           ? 'Keep Running'
           : 'Keep Queued',
         confirmLabel: hasQueuedBatchCheckpoint
           ? 'Stop Remaining Photos'
-          : `Cancel ${subject}`,
+          : 'Cancel Run',
       };
     case 'running':
       return {
-        title: `Cancel Running ${subject}?`,
+        title: 'Cancel This Run?',
         body: isProjectBatch
-          ? `The batch will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another batch. ${browserDownloadCaveat}`
+          ? `The run will stop at a safe point between photos. Any photo interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
           : `The run will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this run. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Running',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     case 'paused':
       return {
-        title: `Cancel Paused ${subject}?`,
+        title: 'Cancel Paused Run?',
         body: isProjectBatch
-          ? `The photos that are left will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. This saved run will be terminally cancelled. ${browserDownloadCaveat}`
           : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     case 'interrupted':
       return {
-        title: `Cancel Interrupted ${subject}?`,
+        title: 'Cancel Interrupted Run?',
         body: `Cancellation terminalizes this saved run. Uncertain work still requires review before ${retrySubject}. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Interrupted',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: 'Cancel Run',
       };
     default:
       return null;
@@ -840,7 +839,7 @@ function MissionScopeDetails({
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
         />
         Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
-        frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
+        frozen {presentation.targetCount === 1 ? 'photo' : 'photos'}
       </summary>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
         <p>Loaded Library revalidation: current as of this Activity opening.</p>
@@ -850,7 +849,7 @@ function MissionScopeDetails({
           ))}
         </ul>
         <p>
-          Representative: frozen target {presentation.representativeOrdinal} of{' '}
+          Representative: frozen photo {presentation.representativeOrdinal} of{' '}
           {presentation.targetCount}.
         </p>
         <p className="text-muted">
@@ -1893,7 +1892,7 @@ function JobRowMoreDetails({
             ) : null}
             {selectedTargetCount !== null ? (
               <>
-                <dt className="text-muted">Selected Targets</dt>
+                <dt className="text-muted">Selected Photos</dt>
                 <dd>{selectedTargetCount}</dd>
               </>
             ) : null}

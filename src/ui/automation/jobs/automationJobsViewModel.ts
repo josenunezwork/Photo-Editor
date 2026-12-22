@@ -357,7 +357,7 @@ export function automationJobBatchProgress(
 export function automationJobBatchProgressLabel(
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'processed' | 'skipped' | 'total'>,
 ): string {
-  return `${progress.completed} of ${countNoun(progress.total, 'target')} settled: ${countNoun(progress.processed, 'processed target')} · ${countNoun(progress.skipped, 'skipped target')}`;
+  return `${progress.completed} of ${countNoun(progress.total, 'photo')} settled: ${progress.processed} processed · ${progress.skipped} skipped`;
 }
 
 /**
@@ -541,34 +541,34 @@ export function automationJobOutcomeSummary(
     };
   }
   if (targetCount === null) return null;
-  const targetLabel = `${targetCount} selected ${targetCount === 1 ? 'target' : 'targets'}`;
+  const targetLabel = countNoun(targetCount, 'selected photo');
   if (job.status === 'queued')
     return {
-      text: `Project batch queued for ${targetLabel}.`,
+      text: `This run is queued for ${targetLabel}.`,
       hasMetrics: false,
     };
   if (job.status === 'running')
     return {
-      text: `Project batch running for ${targetLabel}.`,
+      text: `This run is running for ${targetLabel}.`,
       hasMetrics: false,
     };
   if (job.status === 'paused')
     return {
-      text: `Project batch paused for ${targetLabel}.`,
+      text: `This run is paused for ${targetLabel}.`,
       hasMetrics: false,
     };
   if (job.status === 'failed')
     return {
-      text: `Project batch failed with ${targetLabel}.`,
+      text: `This run failed with ${targetLabel}.`,
       hasMetrics: false,
     };
   if (job.status === 'cancelled')
     return {
-      text: `Project batch cancelled with ${targetLabel}.`,
+      text: `This run was cancelled with ${targetLabel}.`,
       hasMetrics: false,
     };
   return {
-    text: `Project batch interrupted with ${targetLabel}.`,
+    text: `This run was interrupted with ${targetLabel}.`,
     hasMetrics: false,
   };
 }
@@ -587,7 +587,7 @@ export function automationJobLiveStatus(
   if (job.status === 'succeeded') return automationJobOutcomeLabel(job);
   const batchProgress = automationJobBatchProgress(job);
   const progress = batchProgress ?? automationJobProgress(job);
-  const unit = batchProgress ? 'targets' : 'steps';
+  const unit = batchProgress ? 'photos' : 'steps';
   const progressLabel = batchProgress
     ? automationJobBatchProgressLabel(batchProgress)
     : `${progress.completed} of ${progress.total} ${unit} settled`;
@@ -599,7 +599,7 @@ export function automationJobLiveStatus(
       job.status === 'running' &&
       job.batchSummary?.activeOrdinal !== null &&
       job.batchSummary?.activeOrdinal !== undefined
-        ? ` Active target ${job.batchSummary.activeOrdinal + 1}.`
+        ? ` Working on photo ${job.batchSummary.activeOrdinal + 1}.`
         : '';
     return `${automationJobStatusLabel(job.status)}. ${progressLabel}.${activeTarget}`;
   }
@@ -679,7 +679,7 @@ export function automationJobResumeMessage(
   if (job.plan.kind === 'project-batch-v1' && !job.batchSummary)
     return AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY;
   if (job.batchSummary?.resumeSafety === 'uncertain')
-    return 'A target was interrupted after dispatch. Review the project before starting a new batch; this run cannot auto-resume.';
+    return 'A photo was interrupted after dispatch. Review the project before starting a new run; this run cannot auto-resume.';
   return AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY;
 }
 
@@ -774,7 +774,7 @@ export function automationJobModelActivity(
       : null,
     recipeSummary,
     replaySummary:
-      'The reviewed recipe replays locally for each target; this run does not ask the planner again per target.',
+      'The reviewed recipe replays locally for each photo; this run does not ask the planner again per photo.',
     safetyNotice: hasObservedReceipt
       ? 'Hidden reasoning and raw provider output are not recorded or shown.'
       : 'This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown.',
@@ -812,13 +812,9 @@ export function automationJobModelActivityHandoffText(
  * rather than refusing as an unexplained invalid transition.
  */
 export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
-  batchFinished:
-    'This batch finished before the cancel applied. Nothing was cancelled.',
-  batchStopped:
-    'This batch had already stopped before the cancel applied. Nothing was cancelled.',
-  jobFinished:
+  finished:
     'This run finished before the cancel applied. Nothing was cancelled.',
-  jobStopped:
+  stopped:
     'This run had already stopped before the cancel applied. Nothing was cancelled.',
 } as const;
 
@@ -832,18 +828,11 @@ export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
  * applied cancel.
  */
 export function automationJobLateCancelNotice(
-  job: Pick<AutomationJobRecord, 'control' | 'plan' | 'status'>,
+  job: Pick<AutomationJobRecord, 'control' | 'status'>,
 ): string | null {
   if (job.control.kind !== 'cancel') return null;
-  const isBatch = job.plan.kind === 'project-batch-v1';
-  if (job.status === 'succeeded')
-    return isBatch
-      ? AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished
-      : AUTOMATION_JOB_LATE_CANCEL_COPY.jobFinished;
-  if (job.status === 'failed')
-    return isBatch
-      ? AUTOMATION_JOB_LATE_CANCEL_COPY.batchStopped
-      : AUTOMATION_JOB_LATE_CANCEL_COPY.jobStopped;
+  if (job.status === 'succeeded') return AUTOMATION_JOB_LATE_CANCEL_COPY.finished;
+  if (job.status === 'failed') return AUTOMATION_JOB_LATE_CANCEL_COPY.stopped;
   return null;
 }
 

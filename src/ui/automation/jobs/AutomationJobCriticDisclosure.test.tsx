@@ -102,12 +102,12 @@ describe('AutomationJobCriticDisclosure', () => {
     await openDisclosure();
 
     expect(screen.getByText(
-      'Pixel-check summary: 1 of 12 processed targets lacked one or more checks · 11 had measured findings · 0 had none of these measured findings.',
+      'Pixel-check summary: 1 of 12 processed photos lacked one or more checks · 11 had measured findings · 0 had none of these measured findings.',
     )).toBeTruthy();
     expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.authority)).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(8);
     // Unmeasured first, then the durable ordinal order inside the band.
-    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Target 2');
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Photo 2');
     expect(screen.getByText(AUTOMATION_JOB_CRITIC_DIGEST_COPY.overflow(4))).toBeTruthy();
   });
 
@@ -122,7 +122,7 @@ describe('AutomationJobCriticDisclosure', () => {
     expect(screen.queryByText(/completed the eight local checks/)).toBeNull();
   });
 
-  it('states a clear batch when every processed target completed every check', async () => {
+  it('states a clear batch when every processed photo completed every check', async () => {
     render(<AutomationJobCriticDisclosure
       job={job()}
       listItems={vi.fn(async () => ({ items: [succeeded(0), succeeded(1)], corruptCount: 0 }))}
@@ -130,7 +130,7 @@ describe('AutomationJobCriticDisclosure', () => {
     await openDisclosure();
 
     expect(screen.getByText(
-      'Pixel-check summary: all 2 processed targets completed the eight local checks · none of those checks reported a finding.',
+      'Pixel-check summary: all 2 processed photos completed the eight local checks · none of those checks reported a finding.',
     )).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
   });
@@ -180,11 +180,11 @@ describe('AutomationJobCriticDisclosure', () => {
     />);
     await act(async () => { await Promise.resolve(); });
     expect(listItems).toHaveBeenCalledWith('job-2');
-    expect(screen.getByText(/all 1 processed target completed the eight local checks/)).toBeTruthy();
+    expect(screen.getByText(/all 1 processed photo completed the eight local checks/)).toBeTruthy();
     await act(async () => {
       resolveOld?.({ items: [succeeded(0, [['white-balance-drifted', 400]])], corruptCount: 0 });
     });
-    expect(screen.getByText(/all 1 processed target completed the eight local checks/)).toBeTruthy();
+    expect(screen.getByText(/all 1 processed photo completed the eight local checks/)).toBeTruthy();
     expect(screen.queryByText(/1 had measured findings/)).toBeNull();
   });
 
@@ -208,7 +208,7 @@ describe('AutomationJobCriticDisclosure', () => {
     });
     await openDisclosure();
     expect(listItems).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/all 1 processed target completed the eight local checks/)).toBeTruthy();
+    expect(screen.getByText(/all 1 processed photo completed the eight local checks/)).toBeTruthy();
   });
 
   it('surfaces a read failure as recoverable copy rather than a broken job card', async () => {

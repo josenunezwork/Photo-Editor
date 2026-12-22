@@ -101,11 +101,11 @@ Promise<Readonly<Partial<Record<AutomationJobCriticId, number>>> | null> {
 
 export const AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY = Object.freeze({
   summaryLabel: 'Pixel checks',
-  loading: 'Reading the local target ledger…',
-  failed: 'Could not read the local target ledger. Retry after refreshing Activity.',
-  empty: 'No processed target in this run has been measured yet.',
-  rowsLabel: 'Targets that were not fully measured, or that had findings',
-  targetLabel: (ordinal: number): string => `Target ${ordinal + 1}`,
+  loading: 'Reading the local photo records…',
+  failed: 'Could not read the local photo records. Retry after refreshing Activity.',
+  empty: 'No processed photo in this run has been measured yet.',
+  rowsLabel: 'Photos that were not fully measured, or that had findings',
+  targetLabel: (ordinal: number): string => `Photo ${ordinal + 1}`,
 });
 
 /** The cache key: a job that has been written to since the read is re-read. */

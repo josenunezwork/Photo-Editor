@@ -6,7 +6,7 @@ import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 
 afterEach(cleanup);
 
-const SUMMARY = 'Pixel-check summary: 1 of 4 processed targets lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.';
+const SUMMARY = 'Pixel-check summary: 1 of 4 processed photos lacked one or more checks · 1 had measured findings · 2 had none of these measured findings.';
 
 describe('AutomationJobLiveRegion — CR8 aggregate pixel-check sentence', () => {
   it('speaks the summary only on a terminal transition, decided by the narration gate', () => {
