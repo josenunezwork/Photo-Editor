@@ -16,6 +16,7 @@ import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/meth
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
@@ -145,29 +146,63 @@ export async function resolveCatalogueSubject(
 
 export type CatalogueFramingFallback = 'smaller-frame' | 'limited-enlargement' | 'keep-size';
 
-/**
- * The Look with just enough extra margin that a product past the enlargement limit is enlarged to the limit instead of
- * not at all. The needed scale is recorded to two decimals, so the margin errs wide and never asks for more than the
- * limit. Null when the Look allows no enlargement or the product cannot be fitted this way.
- */
-function limitedEnlargementMethod(method: GeneralImageMethodDefinition, parameters: CatalogueMethodInput['parameters'],
-  receipt: LocalMethodResult['receipt']): { readonly method: GeneralImageMethodDefinition; readonly margin: number } | null {
-  const { requiredEnlargement: needs, enlargementLimit: limit } = receipt;
-  if (method.schema !== 'general-image-method-v6' || needs === undefined || limit === undefined || limit <= 1) return null;
+/** Marketplaces offer zoom only from 1000 px on the shorter edge, so a release never ships a smaller frame below it. */
+export const CATALOGUE_RELEASE_MIN_EDGE = 1000;
+/** How far under the Look's share of the frame a product may fall before a smaller frame shows it better. */
+export const CATALOGUE_SIZE_GAP = 0.04;
+
+type LocalMethod = Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }>;
+interface SmallProductFit { readonly method: LocalMethod; readonly margin?: number; readonly kind: 'limited-enlargement' | 'keep-size' }
+
+const lookMargin = (method: LocalMethod, parameters: CatalogueMethodInput['parameters']): number | null => {
   const frame = method.artifact.helpers.find(helper => helper.op === 'frame-subject');
   if (frame?.op !== 'frame-subject') return null;
   const binding = frame.margin;
-  const current = typeof binding === 'number' ? binding
+  const value = typeof binding === 'number' ? binding
     : parameters?.[binding.parameter] ?? method.parameters.find(parameter => parameter.name === binding.parameter)?.default;
-  if (typeof current !== 'number') return null;
-  const margin = Math.ceil((1 - (1 - 2 * current) * limit / (needs + 0.005)) / 2 * 10_000) / 10_000;
-  const widened = parseStoredGeneralImageMethodDefinition({ ...method, artifact: { ...method.artifact,
-    helpers: method.artifact.helpers.map(helper => helper === frame ? { ...frame, margin } : helper) } });
-  return widened ? { method: widened, margin } : null;
-}
+  return typeof value === 'number' ? value : null;
+};
 
-/** Marketplaces offer zoom only from 1000 px on the shorter edge, so a release never ships a smaller frame below it. */
-export const CATALOGUE_RELEASE_MIN_EDGE = 1000;
+/**
+ * The ways a release may finish a product that needs more enlargement than its Look allows, best first. The Look's own
+ * frame with a wider margin is best while the product stays near the Look's share of it. Past that a smaller frame of the
+ * same shape (never under the release minimum) keeps the product's share, then the full frame at the limit, then native
+ * scale. `needs` is recorded to two decimals, so every size errs small and none asks for more than the limit.
+ */
+function smallProductFits(method: LocalMethod, parameters: CatalogueMethodInput['parameters'], needs: number, limit: number): SmallProductFit[] {
+  const margin = lookMargin(method, parameters);
+  if (margin === null) return [];
+  const { artifact } = method, { width, height } = artifact.targetProfile;
+  const most = needs + 0.005, share = 1 - 2 * margin;
+  const parse = (value: unknown): LocalMethod | null => {
+    const parsed = parseStoredGeneralImageMethodDefinition(value);
+    return parsed?.schema === 'general-image-method-v6' ? parsed : null;
+  };
+  const enlarged = (canvas: { width: number; height: number }): SmallProductFit[] => {
+    const needed = most * Math.max(canvas.width / width, canvas.height / height);
+    const targetProfile = { ...artifact.targetProfile, ...canvas };
+    if (needed <= limit) {
+      const fitted = parse({ ...method, artifact: { ...artifact, targetProfile } });
+      return fitted ? [{ method: fitted, kind: 'limited-enlargement' }] : [];
+    }
+    if (limit <= 1) return [];
+    const wider = Math.ceil((1 - share * limit / needed) / 2 * 10_000) / 10_000;
+    const fitted = parse({ ...method, artifact: { ...artifact, targetProfile,
+      helpers: artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, margin: wider } : helper) } });
+    return fitted ? [{ method: fitted, margin: wider, kind: 'limited-enlargement' }] : [];
+  };
+  const native = (canvas: { width: number; height: number }): SmallProductFit[] => {
+    const fitted = parse({ ...method, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...canvas },
+      whenTooSmall: 'keep-size', keepSizeMinFill: GENERAL_IMAGE_METHOD_MARK_LIMITS.minKeepSizeMinFill } });
+    return fitted ? [{ method: fitted, kind: 'keep-size' }] : [];
+  };
+  const full = { width, height };
+  const shrink = Math.min(1, Math.max(limit / most, CATALOGUE_RELEASE_MIN_EDGE / Math.min(width, height)));
+  const smaller = { width: Math.floor(width * shrink + 1e-6), height: Math.floor(height * shrink + 1e-6) };
+  const near = share - share * limit / most <= CATALOGUE_SIZE_GAP;
+  if (near || shrink === 1) return [...enlarged(full), ...native(full)];
+  return [...enlarged(smaller), ...enlarged(full), ...native(smaller), ...native(full)];
+}
 
 type CatalogueMethodResult = LocalMethodResult & {
   readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
@@ -233,35 +268,60 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     // The decoded buffer is this call's alone and nothing writes it, so every run reads it in place.
     const run = (method: unknown, options: LocalMethodRunOptions = capabilityOptions) =>
       runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...options, sourceOwned: true });
-    // A release enlarges a product just past the limit up to the limit, so it stays near its neighbours' size. A ground
-    // line is placed inside the Look's own margin, so a baseline run keeps the native-scale answer.
-    const runLimited = async (method: GeneralImageMethodDefinition, receipt: LocalMethodResult['receipt']): Promise<CatalogueMethodResult | null> => {
-      const limited = input.catalogueRelease && input.baseline === undefined ? limitedEnlargementMethod(method, input.parameters, receipt) : null;
-      if (!limited) return null;
+    const tooSmall = (value: LocalMethodResult) => value.status === 'needs-check'
+      ? value.receipt.failures.length === 1 && value.receipt.failures[0] === 'source-enlargement-required'
+      : value.receipt.derived?.marginAdjusted === true;
+    /** A release finishes every product it can within the Look's limit; size alone never leaves a photo for a person. */
+    const finishSmallProduct = async (look: LocalMethod, first: LocalMethodResult): Promise<CatalogueMethodResult> => {
+      const { width, height } = look.artifact.targetProfile;
+      const canvas = smallerLocalMethodCanvas(look.artifact.targetProfile, methodSource);
+      let method = look, held: CatalogueMethodResult = first;
+      if (canvas && Math.min(canvas.width, canvas.height) >= CATALOGUE_RELEASE_MIN_EDGE) {
+        const fitted = parseStoredGeneralImageMethodDefinition({ ...look, artifact: { ...look.artifact, targetProfile: { ...look.artifact.targetProfile, ...canvas } } });
+        if (fitted?.schema === 'general-image-method-v6') {
+          method = fitted;
+          const retry = await run(fitted);
+          if (retry.status === 'checks-passed' && !tooSmall(retry)) return { ...retry, framingFallback: { kind: 'smaller-frame', method: fitted } };
+          // A later check can reveal a separate problem once the photo fits the frame.
+          if (!tooSmall(retry) && first.status === 'needs-check') return retry;
+          if (tooSmall(retry)) held = retry;
+          else method = look;
+        }
+      }
+      let { requiredEnlargement: needs, enlargementLimit: limit } = held.receipt;
+      if (needs === undefined || limit === undefined) {
+        // A keep-size Look does not record what it needed; the same Look without that setting does.
+        const { whenTooSmall: _whenTooSmall, keepSizeMinFill: _keepSizeMinFill, ...artifact } = method.artifact;
+        ({ requiredEnlargement: needs, enlargementLimit: limit } = (await run({ ...method, artifact })).receipt);
+      }
       const { roleProgram } = input;
-      // The compiled program carries the Look's margin, and the runner refuses a program whose margin is not the frame's.
-      const retry = await run(limited.method, roleProgram?.reframe?.kind === 'frame'
-        ? { ...capabilityOptions, roleProgram: { ...roleProgram, reframe: { ...roleProgram.reframe, margin: limited.margin } } } : capabilityOptions);
-      return retry.status === 'checks-passed' && retry.candidate.transform.scale > 1
-        ? { ...retry, framingFallback: { kind: 'limited-enlargement', method: limited.method } } : null;
+      for (const fit of needs === undefined || limit === undefined ? [] : smallProductFits(method, input.parameters, needs, limit)) {
+        // The compiled program carries the Look's margin, and the runner refuses a program whose margin is not the frame's.
+        const retry = await run(fit.method, fit.margin !== undefined && roleProgram?.reframe?.kind === 'frame'
+          ? { ...capabilityOptions, roleProgram: { ...roleProgram, reframe: { ...roleProgram.reframe, margin: fit.margin } } } : capabilityOptions);
+        if (retry.status === 'checks-passed') return { ...retry, framingFallback: { kind: fit.kind, method: fit.method } };
+      }
+      const kept = method.artifact.targetProfile;
+      return held.status === 'checks-passed'
+        ? { ...held, framingFallback: { kind: kept.width === width && kept.height === height ? 'keep-size' : 'smaller-frame', method } } : held;
     };
     let result: CatalogueMethodResult = await run(input.method);
-    if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
+    // A ground line is placed inside the Look's own margin, so a baseline release keeps the older steps below.
+    if (input.catalogueRelease && input.allowSmaller && input.baseline === undefined && parsedMethod?.schema === 'general-image-method-v6') {
+      if (tooSmall(result)) result = await finishSmallProduct(parsedMethod, result);
+    } else if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
       const smaller = smallerLocalMethodCanvas(target, methodSource);
-      // A release never ships a smaller frame below the minimum. There the product may still go on the Look's own frame,
-      // enlarged to the limit or else at native scale, when it fills enough of it; otherwise it keeps its first-pass hold.
+      // A release never ships a smaller frame below the minimum. There the product may still go on the Look's own frame
+      // at native scale (never enlarged) when it fills enough of it; otherwise the photo keeps its first-pass hold.
       const size = smaller && input.catalogueRelease && Math.min(smaller.width, smaller.height) < CATALOGUE_RELEASE_MIN_EDGE ? null : smaller;
       const keepSizeEligible = result.receipt.keepSizeEligible === true;
       const kind = smaller && !size ? (keepSizeEligible ? 'keep-size' : null) : size ? 'smaller-frame'
         : methodSource.width >= target.width && methodSource.height >= target.height && keepSizeEligible
           ? 'keep-size' : null;
-      const limited = kind === 'keep-size' ? await runLimited(parsedMethod, result.receipt) : null;
-      if (limited) {
-        result = limited;
-      } else if (kind) {
+      if (kind) {
         const retryArtifact = size ? { ...artifact, targetProfile: { ...target, ...size } }
           : { ...artifact, whenTooSmall: 'keep-size' };
         const retryMethod = parseStoredGeneralImageMethodDefinition({ ...parsedMethod, artifact: retryArtifact });
@@ -272,16 +332,13 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
           } else if (kind === 'smaller-frame') {
             // A later check can reveal a separate problem once the photo fits the frame.
             result = { status: retry.status, receipt: retry.receipt };
-            // The smaller frame can still need more than the limit; a product that fills it well enough is kept.
+            // The smaller frame can still need enlargement; a product that fills it well enough is kept at native scale.
             if (size && retry.status === 'needs-check' && retry.receipt.failures.length === 1
               && retry.receipt.failures[0] === 'source-enlargement-required' && retry.receipt.keepSizeEligible === true) {
-              const limitedSmaller = await runLimited(retryMethod, retry.receipt);
-              const keepSizeMethod = limitedSmaller ? null : parseStoredGeneralImageMethodDefinition({ ...parsedMethod,
+              const keepSizeMethod = parseStoredGeneralImageMethodDefinition({ ...parsedMethod,
                 artifact: { ...artifact, targetProfile: { ...target, ...size }, whenTooSmall: 'keep-size' } });
               const keepSize = keepSizeMethod ? await run(keepSizeMethod) : null;
-              if (limitedSmaller) {
-                result = limitedSmaller;
-              } else if (keepSizeMethod && keepSize?.status === 'checks-passed') {
+              if (keepSizeMethod && keepSize?.status === 'checks-passed') {
                 result = { ...keepSize, framingFallback: { kind: 'keep-size', method: keepSizeMethod } };
               }
             }

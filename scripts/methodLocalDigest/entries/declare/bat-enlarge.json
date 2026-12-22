@@ -2,5 +2,5 @@
   "lane": "bat-enlarge",
   "files": ["scripts/catalogue/localMethod.ts", "scripts/catalogue/methodWorker.ts"],
   "kind": "identity-change",
-  "reason": "In a catalogue release, a product past the Look's enlargement limit is enlarged to the limit with a wider margin instead of being kept at native scale. Other runs are unchanged."
+  "reason": "In a catalogue release without a ground line, a product past the Look's enlargement limit is finished within the limit (smaller frame or wider margin) instead of being kept at native scale or held. Other runs are unchanged."
 }

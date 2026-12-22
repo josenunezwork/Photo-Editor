@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMethodFile } from './methodCreate';
@@ -19,7 +19,7 @@ const method = (source: string, status: MethodRunRow['status'], failures: string
   outputs: status === 'written' ? [{ path: source + '.png', sha256: 'c'.repeat(64), verified: true }] : [], ...extra,
 });
 const routed = (route: string) => ({ execution: { subjectAdmission: { route, classicalReason: null, attempts: [] } } });
-const frame = { width: 2000, height: 2000 };
+const frame = { width: 2000, height: 2000, fill: 0.85 };
 
 describe('release on a smaller frame', () => {
   it('says which rows were released on a smaller frame and counts them in the report and the summary', () => {
@@ -37,17 +37,18 @@ describe('release on a smaller frame', () => {
     expect(report.rows[1]).toMatchObject({ status: 'released', route: 'method', outputs: [{ path: 'method/b.jpg.png' }],
       smaller: { width: 1200, height: 1200, note: 'released at 1200x1200, smaller than the 2000x2000 frame: source too small' } });
     expect(report.rows[2]?.smaller).toEqual({ width: 2000, height: 2000,
-      note: 'released in the 2000x2000 frame at native scale, not enlarged (product spans 53% of it): source too small', fill: 0.534 });
+      note: 'released in the 2000x2000 frame at native scale, not enlarged (product spans 53% of it): source too small', fill: 0.534, review: true });
     expect(report.rows[4]?.smaller).toEqual({ width: 2000, height: 2000,
-      note: 'released in the 2000x2000 frame enlarged only to the limit (product spans 64% of it): source too small', fill: 0.642 });
+      note: 'released in the 2000x2000 frame enlarged only to the limit (product spans 64% of it): source too small', fill: 0.642, review: true });
+    expect(report).toMatchObject({ releasedForReview: 2, releasedOverEnlarged: 0 });
     expect(report.rows[0]).not.toHaveProperty('smaller');
     expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
-      'Release complete: 4 of 5 photos released (3 released smaller: source too small), 1 held.',
+      'Release complete: 4 of 5 photos released (3 released smaller: source too small), 2 of them to review for size, 1 held.',
       '  held 1: source-too-small', 'Report: /r/report.json (exit 2)']);
     const tree = combineReleaseTree([{ folder: '', report }, { folder: 'x', report }], []);
     expect(tree.releasedSmaller).toBe(6);
     expect(releaseTreeSummaryText(tree, '/r/t.json').split('\n')[0])
-      .toBe('Release complete: 8 of 10 photos released in 2 folder(s) (6 released smaller: source too small), 2 held.');
+      .toBe('Release complete: 8 of 10 photos released in 2 folder(s) (6 released smaller: source too small), 4 of them to review for size, 2 held.');
   });
   it('keeps the summary line as before when nothing was released smaller', () => {
     const report = combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [], undefined, frame);
@@ -116,6 +117,46 @@ describe('release smaller-frame setting', () => {
 });
 
 describe('release enlargement limit', () => {
+  const past = (source: string, others: string[] = []) => ({ ...prepared(source, 'held', [...others, 'enlargement(needs=1.98x,limit=1.50x)']),
+    outputs: [{ path: 'candidates/' + source, sha256: 'd'.repeat(64) }] });
+  it("releases Prepare's picture for review when Method cannot finish the photo, whatever stopped it", async () => {
+    const rows = [past('a.jpg'), past('b.jpg'), past('c.jpg', ['segmentation:fail'])];
+    const report = combineReleaseReport(rows, [method('a.jpg', 'needs-check', ['not-separated']), method('b.jpg', 'written'),
+      method('c.jpg', 'needs-check', ['not-separated'])], undefined, [], undefined, frame);
+    expect(report).toMatchObject({ released: 2, held: 1, releasedOverEnlarged: 1, releasedForReview: 1 });
+    expect(report.rows[0]).toMatchObject({ status: 'released', route: 'prepare', outputs: [{ path: 'prepared/candidates/a.jpg' }], reasons: [],
+      overEnlarged: { review: true, note: 'enlarged 1.98x, past the 1.50x limit: check that it is sharp enough (not finished within the limit: not-separated)' } });
+    expect(report.rows[1]).toMatchObject({ status: 'released', route: 'method' });
+    expect(report.rows[1]).not.toHaveProperty('overEnlarged');
+    // Held by Prepare for another reason as well: that hold stands.
+    expect(report.rows[2]).toMatchObject({ status: 'held', outputs: [] });
+    // Method never ran: Prepare's picture still stands, as it did before the limit.
+    expect(combineReleaseReport([past('a.jpg')], [], 'stopped', [], undefined, frame).rows[0]).toMatchObject({ status: 'released', route: 'prepare' });
+    const person = combineReleaseReport([past('a.jpg')], [method('a.jpg', 'needs-check', ['not-separated'])], undefined, [], undefined, frame,
+      new Map([['a.jpg', { verdict: 'person' as const }]]));
+    expect(person.rows[0]).toMatchObject({ status: 'held', outputs: [] });
+  });
+  it('leaves a --baseline release without a limit, so it resumes an older one', async () => {
+    const options = { ...await fixture(), baseline: 0.9 };
+    await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: async () => [] });
+    expect(JSON.parse(await readFile(join(options.out, 'spec.json'), 'utf8'))).not.toHaveProperty('maxEnlargement');
+  });
+  it('checks every folder of a recursive release before starting one, and says why an older one cannot resume', async () => {
+    const { root } = await fixture();
+    const input = join(root, 'tree'), out = join(root, 'tree-out');
+    const add = async (name: string) => { await mkdir(join(input, name), { recursive: true }); await writeFile(join(input, name, 'x.jpg'), name); };
+    const ports = { prepare: vi.fn(async () => [prepared('x.jpg', 'prepared')]), method: async () => [] };
+    await add('b');
+    await runCatalogueRelease({ input, out, recursive: true }, ports);
+    const file = join(out, 'b', 'release-run.json'), saved = JSON.parse(await readFile(file, 'utf8'));
+    delete saved.spec.maxEnlargement;
+    await writeFile(file, JSON.stringify(saved));
+    await add('a');
+    ports.prepare.mockClear();
+    await expect(runCatalogueRelease({ input, out, recursive: true }, ports)).rejects.toThrow(/^Folder b: This --out was started by an older version .*new, empty --out.*No folder was started\.$/u);
+    expect(ports.prepare).not.toHaveBeenCalled();
+    expect((await readdir(out)).sort()).toEqual(['b', 'release-tree.json']);
+  });
   it('gives Prepare the limit Method uses: the fallback Look, or the supplied one', async () => {
     const runMethod = async () => [];
     const prepare = async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')];
@@ -136,8 +177,7 @@ describe('release enlargement limit', () => {
       model: 'm', revision: 'r', eligible: 0, sent: 0, admitted: 0, refused: 0, failed: 0, cached: 0, notSent: 0, photos: [],
       spend: { capMicros: 1, reservePerPhotoMicros: 1, thisRunMicros: 0, ledgerMicros: 0 } } }));
     await runCatalogueRelease({ ...options, paidOutlineCapMicros: 1_000_000 }, { outline,
-      prepare: async () => [prepared('a.jpg', 'held', ['enlargement(needs=1.98x,limit=1.50x)']),
-        prepared('b.jpg', 'held', ['segmentation:fail', 'enlargement(needs=1.98x,limit=1.50x)'])],
+      prepare: async () => [past('a.jpg'), past('b.jpg', ['segmentation:fail'])],
       method: async () => [method('a.jpg', 'needs-check', ['not-separated']), method('b.jpg', 'needs-check', ['not-separated'])] });
     expect(outline.mock.calls[0]![0].rows.map(row => row.source)).toEqual(['b.jpg']);
   });

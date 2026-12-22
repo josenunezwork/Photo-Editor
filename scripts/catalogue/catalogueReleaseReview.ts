@@ -8,9 +8,6 @@ import { inside } from './storage';
 /** One release folder's sheet: `review.html`, `review.json` and `.batch-thumbnails/`, all inside the folder. */
 export const RELEASE_REVIEW_STEM = 'review';
 
-/** How far below the Look's share of the frame a released product may fall before the sheet asks for a look. */
-const SMALLER_REVIEW_GAP = 0.04;
-
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
 
 interface ReleaseReviewRow {
@@ -22,7 +19,8 @@ interface ReleaseReviewRow {
   prepareReasons: string[];
   methodReasons: string[];
   advisory?: string;
-  smaller?: { note: string; fill?: number };
+  smaller?: { note: string; review?: true };
+  overEnlarged?: { note: string };
   paidOutline?: true;
 }
 
@@ -57,8 +55,7 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
   const { input } = await readJson(out, 'release-run.json') as { input?: unknown };
   if (typeof input !== 'string') throw new Error('release-run.json has no input folder.');
   refuseHeldOutPath(input);
-  const spec = parseSpec(await readJson(out, 'spec.json'));
-  const size = spec.sizes[0]!, lookFill = 1 - 2 * spec.framing.margin;
+  const size = parseSpec(await readJson(out, 'spec.json')).sizes[0]!;
   const rows: TriagePhoto[] = [];
   for (const row of report.rows) {
     const images = row.outputs.filter(output => IMAGE_OUTPUT.test(output.path));
@@ -71,8 +68,8 @@ export async function releaseReviewRows(out: string): Promise<{ rows: TriagePhot
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(out, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : [])];
-    const small = row.smaller?.fill !== undefined && row.smaller.fill < lookFill - SMALLER_REVIEW_GAP;
+    const extra = [...outputChanged, ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
+    const small = row.smaller?.review === true || row.overEnlarged !== undefined;
     const held = row.status === 'held';
     rows.push({
       photo: row.source, before: join(input, row.source), variants,

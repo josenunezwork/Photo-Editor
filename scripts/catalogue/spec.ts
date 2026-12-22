@@ -27,7 +27,7 @@ export interface PresentationSpec {
   ));
   filename: string;
   blockingQc: string[];
-  /** The most a product may be enlarged to fill its frame; a photo needing more is held. Absent, only `blockingQc` decides. */
+  /** The most a product may be enlarged to fill its frame; a photo needing more is held. Editor separation only. */
   maxEnlargement?: number;
   stages: { separation: string; tone: string };
 }
@@ -119,6 +119,7 @@ export function parseSpec(value: unknown): PresentationSpec {
     return { name, width, height };
   });
   if (new Set(sizes.map(size => size.name.toLowerCase())).size !== sizes.length) throw new CatalogueUsageError('spec.sizes: duplicate name');
+  if (s.maxEnlargement !== undefined && separation !== 'editor') throw new CatalogueUsageError('spec.maxEnlargement requires stages.separation "editor"');
   if (s.format !== 'png' && s.format !== 'jpeg') throw new CatalogueUsageError('spec.format: expected png or jpeg');
   const quality = number(s.quality, 'spec.quality', 1, 100, true);
   const framing = object(s.framing, 'spec.framing', ['rule', 'margin'], ['baseline', 'approvedCropAnchors']);

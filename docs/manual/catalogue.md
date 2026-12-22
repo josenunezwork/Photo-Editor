@@ -63,21 +63,38 @@ by design: this fallback keeps 2000 px, while `audit-set` derives its size from 
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
 The Look must use `logos: remove` (to run a replace-logo Look, use `npm run method -- run --method LOOK --in DIR --out DIR` instead). Neither stage calls a provider.
 
-A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
-fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
-held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum. Below that, the
-product stays in the Look's own frame when it fills at least half the space the margin leaves, enlarged to the limit
-with a wider margin; otherwise the photo stays held as `source-too-small` with the factor it needs. Prepare uses the
-same limit: a product past it is never released by Prepare and goes to Method. Its `report.json` row carries
-`smaller: { width, height, note }` (for example `released at 1200x1200, smaller than the 2000x2000 frame: source
-too small`). A source at least as large as the frame whose product needs more than the limit is enlarged to the limit
-in the full frame (`released in the 1000x1000 frame enlarged only to the limit (product spans 81% of it): source
-too small`). It is kept at native scale instead (`at native scale, not enlarged`) when the Look allows no
-enlargement, with `--baseline`, or when the enlarged result fails a check. `smaller.fill` is the share of the frame the
-product spans; the review sheet marks a photo more than 4 points under the Look's share as needing review. The
-top-level `releasedSmaller` counts every kind, and the summary line says how many. Output names
-and folders are unchanged. `--no-smaller` holds them instead, as before; a resumed run keeps the setting it
-started with.
+A product that would need more than the Look's enlargement limit (1.5x for the fallback Look, 1.25x for a Look that
+names none) is never released past it without being marked. Prepare hands it to Method, which finishes it inside the
+limit, so size alone does not hold a photo. Method tries, in order:
+
+1. A smaller frame of the same shape, no larger than the original, when the original is smaller than the frame.
+2. The Look's own frame with a wider margin, enlarged to the limit, while the product stays within 4 points of the share
+   the Look asks for.
+3. A smaller frame that shows the product at the Look's share.
+4. The Look's own frame at the limit, then native scale.
+
+A frame's shorter edge is never under 1000 px, the marketplace zoom minimum. The `report.json` row carries
+`smaller: { width, height, note, fill, review }`: for example `released at 1200x1200, smaller than the 2000x2000 frame:
+source too small`, or `released in the 1000x1000 frame enlarged only to the limit (product spans 64% of it): source too
+small`. `fill` is the share of the frame the product spans. `review: true` marks a product more than 4 points under the
+Look's share, or on a frame cut to its own size, and the review sheet lists it under Needs review.
+
+If Method cannot finish the photo for another reason, Prepare's own picture is released and marked
+`overEnlarged: { note, review }`, with the factor and what stopped Method. A photo Prepare held for any other reason
+stays held. The report counts `releasedSmaller`, `releasedOverEnlarged` and `releasedForReview`, and the summary line
+gives the number to review. Output names and folders are unchanged.
+
+What this means for some options:
+
+- `--no-smaller` turns off the smaller sizes above. A product past the limit is released from Prepare at the Look's full
+  size and marked `overEnlarged`. A photo Method would have had to fit stays held as `source-too-small`.
+- A Look with a 1x limit is now obeyed by Prepare as well. Its small products are shown at native scale, where Prepare
+  used to enlarge them, and are marked for review.
+- `--baseline` releases have no limit in Prepare and are the same as before.
+- A release started by a version without this limit cannot be resumed. The command says so and changes nothing; use a
+  new `--out`. With `--recursive`, every folder is checked before the first one starts.
+
+A resumed run keeps the `--no-smaller` setting it started with.
 
 A photo with a person or a hand in it is not released as a main image: it is held as a lifestyle photo
 (`room-scene:lifestyle-source`, grouped under `room-scene`), whichever stage would have released it. Before the
@@ -471,7 +488,8 @@ a field-specific error. Every field below is required except `stages` and `shado
   `segmentation`, `specks`, `subjectContrast`, `backdropLeak`. Every non-pass result is recorded,
   including advisory findings outside this list. Held output images remain available for review.
 - `maxEnlargement` (optional, 1 to 64) holds an image whose product must be enlarged more than this to fill its frame,
-  with the factor in the reason. Without it, only the `enlargement` rule in `blockingQc` can hold for size.
+  with the factor in the reason. It needs `stages.separation: "editor"`. Without it, only the `enlargement` rule in
+  `blockingQc` can hold for size.
 - `stages` defaults to the two names shown. `CatalogueStage` and `StageRegistry` in
   `scripts/catalogue/stages.ts` are the integration hooks for new local tone and separation adapters.
   Names select only reviewed repository registrations; a spec cannot choose executable paths,
