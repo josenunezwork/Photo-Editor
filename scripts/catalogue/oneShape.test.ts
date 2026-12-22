@@ -1,8 +1,14 @@
 // The promise of catalogue:one-shape: nothing invented and nothing cut is reported as fine.
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { oneShape } from './oneShape';
+import { oneShapeCatalogue } from './oneShapeIO';
 
 const policy = { width: 140, height: 140, margin: 0.1 };
 type Rgb = readonly [number, number, number];
@@ -40,4 +46,26 @@ describe('catalogue one shape', () => {
   ])('holds %s', (_name, source) => {
     expect(oneShape(source, policy)).toMatchObject({ verdict: 'held', image: null });
   });
+
+  it('keeps each picture under its own name when photos are added, and takes back one that is now held', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'one-shape-')), input = await mkdtemp(join(tmpdir(), 'one-shape-in-')), out = join(root, 'out');
+    const save = (name: string, { width, height, rgba }: DecodedSource) => writeFile(join(input, name), PNG.sync.write(Object.assign(new PNG({ width, height }), { data: Buffer.from(rgba) })));
+    const run = () => oneShapeCatalogue(input, out, { policy, format: 'png', concurrency: 1 });
+    const good = photo(200, 140, () => [240, 240, 240]);
+    try {
+      await save('b.png', good);
+      expect(await run()).toMatchObject({ pass: 1 });
+      const first = await readFile(join(out, 'images/000000.png'));
+      await save('a.png', photo(200, 140, () => [200, 210, 220]));
+      expect(await run()).toMatchObject({ images: 2, pass: 2 });
+      expect(await readFile(join(out, 'images/000000.png'))).toEqual(first);
+      await save('b.png', photo(200, 140, () => [240, 240, 240], { x: 60, y: 80, width: 80, height: 60 }));
+      expect(await run()).toMatchObject({ pass: 1, held: 1 });
+      await expect(readFile(join(out, 'images/000000.png'))).rejects.toThrow('ENOENT');
+      expect((await readFile(join(out, 'images/000001.png'))).length).toBeGreaterThan(0);
+      expect(await readFile(join(out, 'held/000000.png'))).toEqual(first);
+    } finally {
+      await Promise.all([root, input].map(path => rm(path, { recursive: true, force: true })));
+    }
+  }, 30_000);
 });
