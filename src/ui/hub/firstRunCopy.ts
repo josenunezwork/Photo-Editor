@@ -19,5 +19,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
   dropTitle: 'Drop photos anywhere',
+  /** The held files are known photos, so the drag says its one outcome instead of `dropTitle` and `dropDetail`. */
+  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${count.toString()} photos`,
   dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
 });
