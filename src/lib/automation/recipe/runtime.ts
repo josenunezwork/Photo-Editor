@@ -16,7 +16,7 @@ import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
-import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
+import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT_FIT_COPY, StepDoesNotFitPhotoError } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
 import type {
@@ -635,7 +635,8 @@ async function runAutomationStep(
 
   const documentWitnessAfter = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
   if (failClosedOnWitnessedMutationNoop && outcome?.status === 'no-op' && step.type !== 'resize-canvas') {
-    throw new Error(outcome.reason ?? `${outcome.historyLabel} did not change the editor before export.`);
+    const reason = outcome.reason ?? `${outcome.historyLabel} did not change the editor before export.`;
+    throw isAutomationMintedRecipeStep(step) ? new StepDoesNotFitPhotoError(reason, STEP_DOES_NOT_FIT_COPY.already) : new Error(reason);
   }
   return {
     ...(mutationStep ? { documentWitnessAfter, documentWitnessBefore } : {}),
@@ -946,9 +947,12 @@ async function runAutomationBatchUnlocked(
       if (!recipeResult.needsCheck && changed) await projectTarget?.retainResult?.(lease);
       return recipeResult;
     }, openOptions).catch((error: unknown): AutomationRunResult => {
-      if (!(error instanceof TextureLimitError)) throw error;
+      // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
+      const skipReason = error instanceof TextureLimitError ? error.message
+        : error instanceof StepDoesNotFitPhotoError && projectTarget?.retainResult && !recipe.steps.some(step => step.type === 'export') ? error.skipReason : null;
+      if (skipReason === null) throw error;
       guard?.assertActive();
-      return { needsCheck: error.message, documentName: file.name, exportFiles: [], notes: [error.message],
+      return { needsCheck: skipReason, documentName: file.name, exportFiles: [], notes: [skipReason],
         parameters: {}, recipeId: recipe.id, recipeName: recipe.name, steps: [] };
     });
     guard?.assertActive();
@@ -1150,7 +1154,8 @@ async function runAutomationProjectBatchUnlocked(
   lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
   options?: AutomationProjectTargetExecutionOptions,
 ): Promise<AutomationProjectBatchRunResult> {
-  if (!recipe.steps.some(step => step.type === 'export')) throw new Error(PROJECT_RECIPE_OUTPUT_COPY.required);
+  // A run needs somewhere to put its result: a saved version per photo (retainResult) or an export step.
+  if (!options?.retainResult && !recipe.steps.some(step => step.type === 'export')) throw new Error(PROJECT_RECIPE_OUTPUT_COPY.required);
   // Validate/materialize before source I/O so a stale, tampered, or
   // incompatible reviewed snapshot cannot open a transient editor document.
   const capturedLookPresets = capturedLookPresetMap(recipe, lookPresetSnapshots);
