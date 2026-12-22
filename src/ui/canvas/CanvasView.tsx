@@ -5398,7 +5398,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void import('@/engine/layerThumbnailRetention').then(({ retainLayerThumbnailsAsync }) => (
+      void import('@/engine/layerThumbnailRetention').then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -5425,12 +5425,13 @@ export function CanvasView() {
               return {};
             }
 
+            const { width, height } = layerThumbnailSize(layerSourceSize(layer));
             const [layerThumb, maskThumb] = await Promise.all([
               layer.type === 'raster'
-                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, false, width, height, controller.signal)
                 : Promise.resolve(null),
               layer.hasMask
-                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, true, width, height, controller.signal)
                 : Promise.resolve(null),
             ]);
             return {
