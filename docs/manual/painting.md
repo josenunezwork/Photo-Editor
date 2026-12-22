@@ -224,23 +224,22 @@ one History step — **Brush stroke** or **Pencil stroke**.
 
 **The controls, and what each one actually does:**
 
-- **Size** — dab diameter in pixels. Tooltip: *Brush size controls the paint diameter in pixels.*
-- **Hard** (hardness) — edge falloff for the procedural round tip. Tooltip: *Brush hardness controls
-  edge softness; 100% is a crisp edge.* At 100% the dab is a near-step edge; lower values widen the
+- **Size** — dab diameter in pixels. Tooltip: *Brush width in pixels ([ and ]).*
+- **Hard** (hardness) — edge falloff for the procedural round tip. Tooltip: *How crisp the edge is (Shift+[ and
+  Shift+]).* At 100% the dab is a near-step edge; lower values widen the
   falloff bell. Pencil ignores this entirely and binarizes its dab mask, which is why the Pencil shows
   the **Hard edge** pill instead of the slider. An image brush tip also replaces this slider, with the
   **Tip-defined edge** pill.
-- **Opac** (opacity) — the ceiling applied once to the whole finished stroke. Tooltip: *Brush opacity
-  controls the maximum transparency of each stroke.*
-- **Flow** — how quickly coverage builds while you drag. Tooltip: *Brush flow controls how quickly
-  paint builds up while dragging.* Within a single stroke, coverage rises toward the Flow value and
+- **Opac** (opacity) — the ceiling applied once to the whole finished stroke. Tooltip: *Caps how opaque each stroke can get.*
+- **Flow** — how quickly coverage builds while you drag. Tooltip: *How quickly the stroke builds up as you
+  drag.* Within a single stroke, coverage rises toward the Flow value and
   stops there, so painting back and forth over the same spot in one drag levels off rather than
   darkening without limit. Releasing and painting again starts a new stroke, which can build further.
-- **Spc** (spacing) — distance between dabs, as a percentage of brush size. Tooltip: *Brush spacing
-  sets the distance between paint dabs as a percentage of brush size.* Low values give a continuous
+- **Spc** (spacing) — distance between dabs, as a percentage of brush size. Tooltip: *Gap between dabs, as a
+  share of brush size; higher leaves a dotted line.* Low values give a continuous
   line; high values give a dotted trail.
-- **Smooth** (smoothing) — a stabilizer. Tooltip: *Brush smoothing stabilizes shaky strokes by trailing
-  the pointer; higher values lag more.* At 0 the stroke follows your raw pointer path exactly. Above 0
+- **Smooth** (smoothing) — a stabilizer. Tooltip: *Steadies a shaky hand; higher values
+  trail further behind the pointer.* At 0 the stroke follows your raw pointer path exactly. Above 0
   a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
@@ -294,9 +293,9 @@ active.
 
 When any tip other than Round is selected, two extra controls appear:
 
-- **Angle** (0–360) — *Rotate the image tip around its center.*
-- **Fixed angle / Follows stroke** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
-  stroke direction.*
+- **Angle** (0–360) — *Turn the tip.*
+- **Fixed angle / Follows stroke** — *Keep the tip at the angle you set* or *Turn the tip to follow the
+  stroke.*
 
 Brush and Eraser remember **separate** tip, angle, and rotation choices, so you can paint with a
 chalk tip and erase with a splatter tip without re-picking.
@@ -364,20 +363,19 @@ Tool hint: *"Click to fill similar pixels with the foreground color."*
 
 **Options:**
 
-- **Thr** (threshold, 0–255) — *Bucket fill threshold controls how similar clicked pixels must be to
-  receive the fill.*
+- **Thr** (threshold, 0–255) — *How far a color may differ from the one you click; higher fills
+  more.*
 - **Fill by** — the comparison criterion: **Composite**, **R**, **G**, **B**, **A**, **H**, **S**, or
   **V**. Composite compares the largest per-channel difference.
-- **Touching / Everywhere** — *Limit the fill to matching pixels connected to the click point*, or *Fill
-  every matching pixel in the sampled source, even if separated*.
-- **Edges / Edges and corners** (shown only when Touching is on) — *Fill only pixels connected horizontally or
-  vertically*, or *Also fill diagonally touching matching pixels*.
-- **All layers / This layer** — *Compare against the visible merged composite when finding pixels to fill*, or
-  *Compare against pixels from the active layer only when filling*.
-- **Smooth edge** — a pressed button: *Antialias the fill edge for smoother boundaries*; release it to keep
+- **Touching / Everywhere** — *Only matching pixels connected to where you click*, or *Every
+  matching pixel, connected or not*.
+- **Edges / Edges and corners** (shown only when Touching is on) — *Fill only pixels connected horizontally or vertically*, or *Also fill diagonally touching matching pixels*.
+- **All layers / This layer** — *Match against everything you see*, or
+  *Match against the active layer only*.
+- **Smooth edge** — a pressed button: *Smooth the jagged steps along the fill edge*; release it to keep
   the fill edge hard. Antialiasing produces partial coverage in a narrow band immediately
   past the threshold; it has no effect when the threshold is 0.
-- **Opac** — *Fill opacity controls transparency for bucket fills and gradients.*
+- **Opac** — *How opaque the fill is.*
 
 The guide pill summarizes the recipe, for example
 `Fill Contiguous 4-way · Composite <= 15 · Layer · Smooth`.
@@ -408,8 +406,8 @@ Gradient (`G`) is a drag: press where the ramp should start, release where it sh
   point; Reflected mirrors the linear ramp about the start point.
 - **Gradient color** — **FG to BG** (foreground swatch to background swatch), **FG to transparent**
   (foreground fading to alpha 0), or **Custom ramp**.
-- **Gradient blend space** — **sRGB** (*Interpolate gradient colors in perceptual sRGB space*) or
-  **Linear** (*Interpolate gradient colors in linear-light RGB for smoother light ramps*). The default
+- **Gradient blend space** — **sRGB** (*Blend evenly to the eye*) or
+  **Linear** (*Blend the way light mixes, with brighter middles*). The default
   is sRGB.
 - **Normal / Reverse** — *Swap the gradient start and end colors for the next drag.*
 - **Dither / Clean** — *Add subtle noise to reduce visible banding in smooth gradients* or *Disable
@@ -458,11 +456,11 @@ the canvas or press “Set source” in Tool Options."**
 
 - **Set source** — *Set the clone source with the next canvas press*. The pointer route to step 1.
 
-- **Fixed / Aligned** — *Each clone stroke starts from the original Alt-click source point*, or *Keep
-  the clone source offset aligned as you paint across strokes*. Changing the source point with
+- **Same spot / Aligned** — *Every stroke copies from the source you set*, or *The source follows the
+  brush from one stroke to the next*. Changing the source point with
   Alt-click always resets the aligned offset.
-- **This layer / All layers** — *Sample clone pixels from the active raster layer only*, or *Sample clone
-  pixels from the visible merged composite*.
+- **This layer / All layers** — *Clone from the active layer only*, or *Clone from
+  everything you see*.
 - Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
   applied to the clone result. Image brush tips and symmetry are not available.
 
@@ -558,19 +556,18 @@ on layer pixels only.
 
 **Dodge / Burn** (`O`):
 
-- **Dodge / Burn** — *Lighten pixels in the selected tonal range* / *Darken pixels in the selected
-  tonal range*.
-- **Shadows / Midtones / Highlights** — *Concentrate the effect in dark / middle / bright tones*.
+- **Dodge / Burn** — *Lighten* / *Darken*.
+- **Shadows / Midtones / Highlights** — *Mostly the dark / middle / bright tones*.
   Each range uses its own GIMP exposure curve, so Midtones is a gamma-style adjustment while Shadows
   and Highlights are affine.
-- **Exposure** (0–100, default 50) — *Strength of the dodge or burn transform.*
+- **Exposure** (0–100, default 50) — *How much each stroke lightens or darkens.*
 
 Commits as **Dodge stroke** or **Burn stroke**.
 
 **Sponge** (`Shift+O`):
 
 - **Saturate / Desaturate** — *Increase HSL saturation* / *Decrease HSL saturation*.
-- **Rate** (0–100, default 50) — *Strength of the saturation change.*
+- **Rate** (0–100, default 50) — *How much each stroke changes the color.*
 
 Commits as **Sponge stroke**.
 
@@ -587,10 +584,10 @@ not compound.
 Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp pixels; choose Push, Grow,
 Shrink, or Twirl and adjust size and strength."*
 
-- **Push** — *Shove pixels in the drag direction.*
-- **Grow** — *Bulge pixels outward from the brush center.*
-- **Shrink** — *Pinch pixels inward toward the brush center.*
-- **Twirl** — *Swirl pixels around the brush center.*
+- **Push** — *Push pixels the way you drag.*
+- **Grow** — *Swell what is under the brush.*
+- **Shrink** — *Pinch what is under the brush.*
+- **Twirl** — *Swirl what is under the brush.*
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
 - **Force** (1–100, default 50) — *How strongly each pass warps the pixels.*
 

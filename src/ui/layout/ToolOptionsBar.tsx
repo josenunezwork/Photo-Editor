@@ -633,8 +633,8 @@ export function ToolOptionsBar() {
             <>
               <ToggleGroup
                 items={[
-                  { value: 'dodge', label: 'Dodge', tooltip: 'Lighten pixels in the selected tonal range' },
-                  { value: 'burn', label: 'Burn', tooltip: 'Darken pixels in the selected tonal range' },
+                  { value: 'dodge', label: 'Dodge', tooltip: 'Lighten' },
+                  { value: 'burn', label: 'Burn', tooltip: 'Darken' },
                 ]}
                 label="Dodge or burn mode"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnMode: value as DodgeBurnMode })}
@@ -642,15 +642,15 @@ export function ToolOptionsBar() {
               />
               <ToggleGroup
                 items={[
-                  { value: 'shadows', label: 'Shadows', tooltip: 'Concentrate the effect in dark tones' },
-                  { value: 'midtones', label: 'Midtones', tooltip: 'Concentrate the effect in middle tones' },
-                  { value: 'highlights', label: 'Highlights', tooltip: 'Concentrate the effect in bright tones' },
+                  { value: 'shadows', label: 'Shadows', tooltip: 'Mostly the dark tones' },
+                  { value: 'midtones', label: 'Midtones', tooltip: 'Mostly the middle tones' },
+                  { value: 'highlights', label: 'Highlights', tooltip: 'Mostly the bright tones' },
                 ]}
                 label="Dodge and burn tonal range"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
                 value={options.dodgeBurnRange}
               />
-              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="Strength of the dodge or burn transform" value={options.dodgeBurnExposure} />
+              <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} />
             </>
           ) : null}
           {activeTool === 'sponge' ? (
@@ -661,7 +661,7 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
                 value={options.spongeMode}
               />
-              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="Strength of the saturation change" value={options.spongeRate} />
+              <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} />
             </>
           ) : null}
           {activeTool === 'blurSharpen' ? (
@@ -723,7 +723,7 @@ export function ToolOptionsBar() {
                     max={16}
                     min={2}
                     onValue={(symmetrySegments) => updateToolOptions({ symmetrySegments })}
-                    tooltip="Number of rotational copies around the canvas center, from 2 to 16"
+                    tooltip="Copies around the center, from 2 to 16"
                     value={options.symmetrySegments}
                   />
                 </div>
@@ -735,13 +735,13 @@ export function ToolOptionsBar() {
                       {
                         ariaLabel: 'Use rotations only',
                         label: 'Rotations',
-                        tooltip: 'Paint one copy in each radial segment',
+                        tooltip: 'Repeat the stroke in each segment',
                         value: 'rotations',
                       },
                       {
                         ariaLabel: 'Mirror each radial symmetry segment',
                         label: 'Mirrored',
-                        tooltip: 'Reflect each radial segment for a classic mandala',
+                        tooltip: 'Mirror the stroke in each segment, like a mandala',
                         value: 'mirrored',
                       },
                     ]}
@@ -800,10 +800,10 @@ export function ToolOptionsBar() {
         <>
           <ToggleGroup
             items={[
-              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction' },
-              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center' },
-              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center' },
-              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center' },
+              { value: 'push', label: 'Push', tooltip: 'Push pixels the way you drag' },
+              { value: 'grow', label: 'Grow', tooltip: 'Swell what is under the brush' },
+              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch what is under the brush' },
+              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl what is under the brush' },
             ]}
             label="Liquify mode"
             onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
@@ -2090,8 +2090,8 @@ function BrushTipPicker({
       </Popover.Root>
       {activeId ? (
         <>
-          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
-          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
+          <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Turn the tip" value={angle} />
+          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
         </>
       ) : null}
       {pendingDeleteId !== null ? (
