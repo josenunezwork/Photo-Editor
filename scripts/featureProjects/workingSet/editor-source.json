@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ec2aac2181d0ee9967fc5c68a17d1c3170346f66",
-  "editorRevision": "ec2aac2181d0ee9967fc5c68a17d1c3170346f66",
+  "qualifiedBase": "f6c1190f4d1a21c2b464cf15a27494c369a96224",
+  "editorRevision": "f6c1190f4d1a21c2b464cf15a27494c369a96224",
   "files": [
     {
       "path": "index.html",
@@ -16951,8 +16951,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/hoveredHandle.ts",
-      "sha256": "98379ac7ee9dae3dcae87d6ed11630fd65fdf66385ef515d35ac00436ab6499e",
-      "bytes": 3669
+      "sha256": "872b63d55d460d0002def87d54eab0e3a9b100bf434b6cd9a4c4d7be66904e65",
+      "bytes": 4079
     },
     {
       "path": "src/ui/canvas/overlay/inlineTextInk.ts",
