@@ -310,7 +310,7 @@ describe('CullMode walks the documents the grid was showing', () => {
     open(Array.from({ length: 2000 }, (_, i) => snapshot(`photo-${i}`, `tile-${i}`)));
     const film = screen.getByRole('listbox');
     Object.defineProperty(film, 'clientWidth', { value: 1200 });
-    fireEvent.scroll(film, { target: { scrollLeft: 152 * 1000 } });
+    fireEvent.scroll(film, { target: { scrollLeft: 102 * 1000 } });
     expect(filmIds().length).toBeLessThan(20);
     expect(filmIds()).toContain('photo-0');
 

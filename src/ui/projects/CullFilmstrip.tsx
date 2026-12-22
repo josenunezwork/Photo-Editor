@@ -7,8 +7,8 @@ import { documentFlag, documentRating } from './browserModel';
 import { cullPhotoIdentity } from './cullModeCopy';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
 
-const PHOTO_WIDTH = 144;
-const PHOTO_GAP = 8;
+const PHOTO_WIDTH = 96;
+const PHOTO_GAP = 6;
 const PHOTO_STRIDE = PHOTO_WIDTH + PHOTO_GAP;
 const OVERSCAN = 3;
 
@@ -63,13 +63,13 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
     <div
       aria-busy={persistencePending ? true : undefined}
       aria-label="Photos to cull"
-      className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2.5"
+      className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2"
       data-cull-film="true"
       onScroll={syncViewport}
       ref={stripRef}
       role="listbox"
     >
-      <div className="relative h-[108px]" style={{ width: Math.max(0, documents.length * PHOTO_STRIDE - PHOTO_GAP) }}>
+      <div className="relative h-[72px]" style={{ width: Math.max(0, documents.length * PHOTO_STRIDE - PHOTO_GAP) }}>
         {[...shown].sort((a, b) => a - b).map(index => {
           const ref = documents[index]!;
           const isCurrent = index === currentIndex;
@@ -82,7 +82,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
               aria-selected={isCurrent}
               aria-setsize={documents.length}
               className={
-                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
+                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
                 (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
               }
               data-cull-film-current={isCurrent ? 'true' : undefined}
@@ -100,10 +100,10 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
               type="button"
             >
               <LibraryThumbnailImage
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
                 fallback={(
-                  <div className="grid h-full w-full place-items-center bg-input text-muted">
-                    <ImageIcon aria-hidden="true" className="h-6 w-6" />
+                  <div className="grid h-full w-full place-items-center text-muted">
+                    <ImageIcon aria-hidden="true" className="h-5 w-5" />
                   </div>
                 )}
                 value={ref.thumbnail}
