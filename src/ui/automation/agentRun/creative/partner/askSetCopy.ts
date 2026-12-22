@@ -80,7 +80,8 @@ export const ASK_SET_SCOPE_COPY = {
   sampleDrafting: (total: number) => `Trying 1 of ${total}…`,
   sampleShown: (total: number, name: string) => `Tried on 1 of ${total}: ${name}`,
   sampleKeepFirst: 'Keep this photo first. Its hand-picked product is lost otherwise.',
-  sampleReply: (total: number) => `Drafted 1 of ${countNoun(total, 'photo')}. Look right? Do the rest below.`,
+  /** One photo is what is left when the others were removed from the project: there is no rest to do. */
+  sampleReply: (total: number) => total === 1 ? 'Drafted the one photo left.' : `Drafted 1 of ${countNoun(total, 'photo')}. Look right? Do the rest below.`,
   rest: (total: number) => total === 2 ? 'Do the Other Photo' : `Do the Other ${total - 1}`,
 };
 
