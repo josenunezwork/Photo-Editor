@@ -173,3 +173,26 @@ export function downsamplePreviewRgba(
   }
   return { width, height, data: out };
 }
+
+/** Draws sRGB bytes onto a preview canvas, sizing it to them; nothing happens where there is no 2D context. */
+export function paintPreviewPixels(
+  canvas: HTMLCanvasElement | null,
+  width: number,
+  height: number,
+  bytes: Uint8ClampedArray | Uint8Array,
+): void {
+  if (!canvas || typeof ImageData !== 'function') return;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  let context: CanvasRenderingContext2D | null = null;
+  try {
+    context = canvas.getContext('2d');
+  } catch {
+    context = null;
+  }
+  if (!context) return;
+  const clamped = bytes instanceof Uint8ClampedArray && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes
+    : new Uint8ClampedArray(bytes);
+  context.putImageData(new ImageData(new Uint8ClampedArray(clamped.buffer as ArrayBuffer, clamped.byteOffset, clamped.byteLength), width, height), 0, 0);
+}

@@ -9961,6 +9961,13 @@ export function CanvasView() {
     return compositor.readLayerSampleSrgb(layer, maxEdge);
   }, []);
 
+  const readActiveLayerPixels = useCallback(async (rect: { x: number; y: number; w: number; h: number } | null) => {
+    const compositor = compositorRef.current;
+    const layer = activeRasterLayer(useEditorStore.getState().document);
+    if (!compositor || !layer || bakedFilterSourceRefusal(layer)) return null;
+    return rect ? compositor.readLayerRegionPixelsSrgbAsync(layer, rect) : compositor.readLayerPixelsSrgbAsync(layer);
+  }, []);
+
   const resolveWandWorkerHost = useCallback(async (): Promise<WandSelectWorkerHost | null> => {
     const existing = wandWorkerHostRef.current;
     if (existing) {
@@ -11015,6 +11022,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       sampleActiveLayerPixels,
+      readActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement,

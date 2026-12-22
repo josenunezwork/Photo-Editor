@@ -435,6 +435,18 @@ interface PendingBandJob {
 
 type PendingJob = PendingSingleJob | PendingBandJob;
 
+/** The stage of a band job that has posted no bands yet. Never written: a job replaces its whole stage. */
+const IDLE_STAGE: BandStageState = {
+  stage: -1,
+  expectedWidth: 0,
+  slots: [],
+  received: new Uint8Array(0),
+  remaining: 0,
+  destination: new Uint8ClampedArray(0),
+  restoreAlphaFrom: null,
+  onComplete: () => undefined,
+};
+
 export class WholeLayerFilterWorkerHost {
   readonly #createWorker: WholeLayerFilterWorkerFactory;
 
@@ -587,6 +599,60 @@ export class WholeLayerFilterWorkerHost {
       targetBuffer === referenceBuffer ? [targetBuffer] : [targetBuffer, referenceBuffer],
       signal,
     );
+  }
+
+  /**
+   * The encoded noise of a whole photo, for `params.noise` when only a crop of it is then denoised. Transfers
+   * `pixels`. Null when the host is busy or stopped, or the worker failed.
+   */
+  measureNoise(input: {
+    readonly identity: WholeLayerFilterJobIdentity;
+    readonly width: number;
+    readonly height: number;
+    readonly pixels: Uint8ClampedArray;
+  }): Promise<string | null> {
+    if (this.#checkAdmission(input.identity)) return Promise.resolve(null);
+    this.#clearIdleTimer();
+    const worker = this.#ensureWorkers(1)?.[0];
+    if (!worker) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
+      const onError = (): void => { this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed); };
+      const pending: PendingBandJob = {
+        kind: 'band',
+        identity: input.identity,
+        width: input.width,
+        height: input.height,
+        settled: false,
+        settle: () => { resolve(null); },
+        detach: () => {
+          worker.removeEventListener('message', onMessage);
+          worker.removeEventListener('error', onError);
+          worker.removeEventListener('messageerror', onError);
+        },
+        awaitingNoise: (noise) => {
+          pending.settled = true;
+          pending.detach();
+          this.#pending = null;
+          this.#scheduleIdleRetirement();
+          resolve(noise);
+        },
+        stage: IDLE_STAGE,
+      };
+      this.#pending = pending;
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      worker.addEventListener('messageerror', onError);
+      const buffer = input.pixels.buffer as ArrayBuffer;
+      const message: WholeLayerFilterMeasureNoiseRequest = {
+        kind: 'measure-noise', identity: input.identity, width: input.width, height: input.height, pixels: buffer,
+      };
+      try {
+        worker.postMessage(message, [buffer]);
+      } catch {
+        this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
+      }
+    });
   }
 
   #planBandDispatch(input: WholeLayerFilterWorkerRunInput): {
@@ -1087,16 +1153,7 @@ export class WholeLayerFilterWorkerHost {
         settle: resolve,
         detach,
         awaitingNoise: null,
-        stage: {
-          stage: -1,
-          expectedWidth: 0,
-          slots: [],
-          received: new Uint8Array(0),
-          remaining: 0,
-          destination: new Uint8ClampedArray(0),
-          restoreAlphaFrom: null,
-          onComplete: () => undefined,
-        },
+        stage: IDLE_STAGE,
       };
       this.#pending = pending;
 

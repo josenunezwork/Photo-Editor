@@ -378,10 +378,17 @@ Two things follow from this, and both are deliberate:
 
 Every other photo action runs at full resolution.
 
-**Denoise** runs at full resolution too. Its dialog preview works on a smaller copy, where shrinking
-has already averaged away much of the noise, so the preview shows less of the benefit than the
-result. Fine lightness noise on strong texture, such as leather or weave, is kept rather than risk the
-texture. A saved recipe's Denoise step keeps its earlier result, made on a 1024 px copy.
+**The dialog's 100% view.** The main preview is a smaller copy, where shrinking has already hidden
+fine noise and detail. **Denoise**, **Remove Specks**, **Surface Blur**, **Edge-Preserving Smooth**,
+**Flatten Noise**, **Ink Sketch** and **Normal Map** therefore also show a small area at 100%: the
+photo's own pixels, filtered exactly as **Apply Filter** writes them. It opens on the most detailed
+part. Click or drag on the main preview to choose another, or focus it and use the arrow keys (hold
+`Shift` for bigger steps). **Before** switches both views. **Flatten Noise** cannot show an area that
+holds clear pixels. The other photo actions depend on the whole photo, so they have only the main preview.
+
+**Denoise** runs at full resolution too. Fine lightness noise on strong texture, such as leather or
+weave, is kept rather than risk the texture. A saved recipe's Denoise step keeps its earlier result,
+made on a 1024 px copy.
 
 ## Choosing between similar-sounding entries
 
@@ -548,7 +555,7 @@ Stated plainly, so you are not surprised:
   Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
   to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
   still no on-canvas *preview* of a photo action before you
-  apply it — the preview is a smaller copy inside the dialog — so to dial a result back,
+  apply it — the preview stays inside the dialog — so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
 - **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the
