@@ -1103,7 +1103,8 @@ interface AskSetRunHeading { readonly run: AskSetTileRun; readonly count: number
 /** A run's heading: its own full-width grid row, `ASK_SET_GRID_HEADING_HEIGHT` tall, which windowing counts as a row. */
 function runHeading({ run, count, waiting }: AskSetRunHeading) {
   return (
-    <h3 key={`run:${run}`} data-ask-set-run={run} className="col-span-full flex h-6 min-w-0 items-end truncate text-[11px] font-semibold leading-4 text-secondary">
+    <h3 key={`run:${run}`} data-ask-set-run={run} className={`col-span-full flex h-6 min-w-0 items-end truncate text-[11px] font-semibold leading-4 ${run === 'need' ? 'text-primary' : 'text-secondary'}`}>
+      {run === 'need' ? <span aria-hidden="true" className="mb-[5px] mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}
       {run === 'ready' ? COPY.runHeading.ready(count, waiting) : COPY.runHeading[run](count)}
     </h3>
   );
