@@ -1,4 +1,5 @@
 import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
+import { persistRecentColors } from '@/lib/recent/recentColors';
 import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -149,7 +150,7 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, normalizeTextRuns, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
@@ -283,6 +284,8 @@ export interface TextSpliceCommitRequest {
   readonly baseContent: string;
   readonly finalContent: string;
   readonly splices: readonly TextSplice[];
+  /** Styles of single letters in `finalContent` as the draft shows them; null for none. Left out, the splices carry the stored ones. */
+  readonly runs?: TextContent['runs'] | null;
 }
 
 export interface TextRunStyleCommitRequest extends TextFormatRange {
@@ -842,6 +845,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   addSavedColors: (colors: readonly string[]) => SavedPaletteMutationReceipt;
   clearSavedColors: () => SavedPaletteMutationReceipt;
   deleteSavedColor: (color: string) => SavedPaletteMutationReceipt;
+  moveSavedColor: (color: string, index: number) => SavedPaletteMutationReceipt;
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
@@ -6747,6 +6751,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // determine whether the supplied value is blank; otherwise retain the
       // exact string that was approved (including line endings).
       const content = options.content?.trim() ? options.content : baseText.content;
+      const runs = content === options.content ? normalizeTextRuns(content, options.runs) : undefined;
       const fontFamily = options.fontFamily?.trim() || baseText.fontFamily;
       const fontSize = clampFiniteNumber(options.fontSize, baseText.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
       const letterSpacing = clampFiniteNumber(options.letterSpacing, baseText.letterSpacing, MIN_TEXT_LETTER_SPACING, MAX_TEXT_LETTER_SPACING, 10);
@@ -6779,10 +6784,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ...(boxWidth ? { boxWidth } : {}),
             ...(boxHeight ? { boxHeight } : {}),
             overflow,
+            ...(runs ? { runs } : {}),
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow };
+        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -7391,7 +7397,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               return document;
             }
             const size = layerSourceSize(layer);
-            const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+            const finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
+              ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
+              ...(request.layout ? {
               // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
               ...(request.layout.x !== undefined && request.layout.x !== layer.text.x ? { x: request.layout.x } : {}),
               ...(request.layout.y !== undefined && request.layout.y !== layer.text.y ? { y: request.layout.y } : {}),
@@ -7407,6 +7415,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
+              } : {}),
             }, size.w, size.h) : replayed.text;
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
@@ -8347,6 +8356,11 @@ useEditorStore.subscribe((state) => {
     const selection = ownSelectionValue(state.document);
     if (selection) historySnapshotsBySelection.set(selection, snapshot);
   }
+});
+
+// Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
+useEditorStore.subscribe((state, previous) => {
+  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────

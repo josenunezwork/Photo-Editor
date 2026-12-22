@@ -699,6 +699,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionLoupe.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionLoupePlan.ts' },
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),

@@ -155,7 +155,8 @@ On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 - **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
 - Clicking away, or choosing another tool, applies the edit. The click does nothing else.
-- **Cmd+B** and **Cmd+I** (Ctrl on Windows and Linux) turn bold and italic on and off.
+- **Cmd+B** and **Cmd+I** (Ctrl on Windows and Linux) turn bold and italic on and off for the
+  selected letters, or for all of the text when none are selected.
 - Drag the frame to move the text, or hold **Cmd** (Ctrl on Windows and Linux) and drag from
   anywhere on it.
 - Applying an unchanged edit writes nothing. A real change, including a move, produces one
@@ -165,8 +166,11 @@ On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
   already open, the draft stays visible. Unlock the layer, copy the draft if needed, then cancel
   and start a new text edit; unlocking does not resume the retained draft.
 
-While the edit is open, the options bar's font, size, color, alignment and spacing change the text
-being edited. The Adjust panel has the rest.
+While the edit is open, font, weight, size, color, bold, italic and letter spacing, in the options bar
+or the Adjust panel, change the selected letters; with only a caret, or everything selected, they
+change all of the text. Alignment and line height are always for all of it. Where the letters differ,
+the control shows **—** (Bold and Italic show a small dash), and one choice gives them all the same
+style. **Weight** is in the options bar when the font has more weights than Regular and Bold.
 
 ---
 
@@ -231,7 +235,14 @@ unlocked layer's editor still opens.
 
 ## Formatting selected words
 
-In the Adjust panel content field, select a word or phrase and choose **Format Selected Text…**.
+Select a word on the canvas, or in the Adjust panel content field, and the font, size, letter spacing,
+weight, color, bold and italic controls change only that word. The panel's heading reads **Selected
+Text** with the words beside it; **Style Whole Text** goes back to all of the text. A choice made for
+all of the text replaces what single words had for that setting. Underline, strikethrough and caps are
+always for the whole text.
+
+To change several settings in one History step, select the words in the content field and choose
+**Format Selected Text…**.
 Finish any content edit or composition first. The review shows the captured phrase and layer,
 including mixed formatting where the selection crosses style ranges.
 
@@ -241,8 +252,7 @@ stored for CSS/SVG handoff and does not change the canvas rendering.
 those character overrides while preserving color and decoration. Applying the review creates
 one History step; Undo restores the previous formatting.
 
-Ordinary **Layer Defaults** controls still describe the whole layer and text-box layout. They do
-not overwrite selected-text overrides. The review refuses stale selections, incomplete characters
+The other controls describe the whole layer and text-box layout. The review refuses stale selections, incomplete characters
 and changes that would exceed 256 style ranges. Browsers without genuine grapheme segmentation
 cannot author selected-text formatting. An unconfirmed result asks you to inspect the text
 and History before another edit. Formatting controls load on first use; a cold offline open may

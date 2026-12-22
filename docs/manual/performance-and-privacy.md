@@ -287,6 +287,7 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
+`gimpshop.recentColors.v1`,
 `gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 
 ### The device-storage meter

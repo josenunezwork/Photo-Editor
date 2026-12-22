@@ -3,7 +3,7 @@ import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
@@ -17,6 +17,9 @@ import { CROP_PRESETS } from '@/tools/cropPresets';
 import { useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
+import { fontWeightChoices, fontWeightName } from '@/lib/shell/fontWeights';
+import { getLocalFontSessionSnapshot, subscribeLocalFontSession } from '@/lib/shell/localFontSession';
+import { textStyleSummary, wholeTextStyle } from '@/lib/text/textRunFormatting';
 import { linearToSrgbChannel, rgbaToHex } from '@/lib/color/color';
 import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
@@ -84,7 +87,8 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
-import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
+import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
+import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
@@ -152,6 +156,8 @@ export function ToolOptionsBar() {
   const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
   const inlineTextStyle = useInlineTextStyle() ?? actions?.inlineTextStyle ?? null;
+  const inlineTextScope = useInlineTextScope();
+  const installedFontFaces = useSyncExternalStore(subscribeLocalFontSession, getLocalFontSessionSnapshot, getLocalFontSessionSnapshot).faces;
   // Never shows effect values: holds the pre-drag document through a Properties slider drag.
   const document = useDocumentExceptEffectPreview();
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -345,34 +351,33 @@ export function ToolOptionsBar() {
   const selectedText = selectedTextLayer?.text ?? null;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;
-    inlineTextDraftAdmission(actions).runEdit(() => setTextContent(selectedTextLayer.id, patch));
+    inlineTextDraftAdmission(actions).runEdit(() => {
+      const live = findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer.id)?.text;
+      if (live) setTextContent(selectedTextLayer.id, wholeTextStyle(live, patch));
+    });
   };
-  const displayedTextColor = inlineTextStyle?.color ?? selectedText?.color ?? foregroundColor;
-  const displayedTextOptions = inlineTextStyle
+  // The style of what a choice here changes: the letters selected in the draft, or all of the text. Letters that differ
+  // read as mixed; the figure behind a mixed control is the text's own.
+  const editedText = inlineTextStyle ?? selectedText;
+  const textStyle = editedText ? textStyleSummary(editedText, inlineTextStyle ? inlineTextScope?.range ?? null : null) : null;
+  const textStyleIsMixed = textStyle !== null && [textStyle.fontFamily, textStyle.fontSize, textStyle.fontWeight, textStyle.color,
+    textStyle.italic, textStyle.letterSpacing].includes(null);
+  const textWeights = textStyle?.fontFamily ? fontWeightChoices(textStyle.fontFamily, installedFontFaces) : [];
+  const displayedTextColor = textStyle?.color ?? editedText?.color ?? foregroundColor;
+  const displayedTextOptions = editedText && textStyle
     ? {
         ...options,
-        textAlign: inlineTextStyle.align,
-        textBold: inlineTextStyle.bold,
-        textFontFamily: inlineTextStyle.fontFamily,
-        textFontSize: inlineTextStyle.fontSize,
-        textItalic: inlineTextStyle.italic,
-        textLetterSpacing: inlineTextStyle.letterSpacing,
-        textLineHeight: inlineTextStyle.lineHeight,
+        textAlign: editedText.align,
+        textBold: textStyle.bold === true,
+        textFontFamily: textStyle.fontFamily ?? editedText.fontFamily,
+        textFontSize: textStyle.fontSize ?? editedText.fontSize,
+        textItalic: textStyle.italic === true,
+        textLetterSpacing: textStyle.letterSpacing ?? editedText.letterSpacing,
+        textLineHeight: editedText.lineHeight,
       }
-    : selectedText
-      ? {
-          ...options,
-          textAlign: selectedText.align,
-          textBold: selectedText.bold,
-          textFontFamily: selectedText.fontFamily,
-          textFontSize: selectedText.fontSize,
-          textItalic: selectedText.italic,
-          textLetterSpacing: selectedText.letterSpacing,
-          textLineHeight: selectedText.lineHeight,
-        }
-      : options;
+    : options;
   const activeTextToolStyleId = textToolStylePresets.find((preset) => (
-    textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
+    !textStyleIsMixed && textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
   ))?.id ?? 'manual';
 
   // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
@@ -1013,6 +1018,12 @@ export function ToolOptionsBar() {
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
+          mixed: {
+            bold: textStyle?.bold === null, color: textStyle?.color === null, fontFamily: textStyle?.fontFamily === null,
+            fontSize: textStyle?.fontSize === null, italic: textStyle?.italic === null, letterSpacing: textStyle?.letterSpacing === null,
+          },
+          weight: textStyle ? textStyle.fontWeight : null,
+          weights: textWeights,
           layerId: selectedTextLayer?.id,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
@@ -1029,7 +1040,8 @@ export function ToolOptionsBar() {
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
-            setForegroundColor(color);
+            // Every tick of a drag; the picker adds the settled color to Recent when it closes.
+            setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             // The swatch can settle after its layer was deleted or undone away.
@@ -1066,6 +1078,12 @@ export function ToolOptionsBar() {
             updateToolOptions({ textLineHeight });
           },
           onReturnFocus: () => actions?.focusInlineText?.(),
+          // New text keeps only Bold as its default, so a weight is for the text at hand.
+          onWeightChange: (fontWeight) => {
+            actions?.updateInlineTextStyle?.({ fontWeight });
+            applyToSelectedTextLayer({ fontWeight });
+            actions?.focusInlineText?.();
+          },
           selectedStylePresetId: activeTextToolStyleId,
           stylePresets: textToolStylePresets,
         }) : null}
@@ -1706,10 +1724,16 @@ function GradientRampEditor({
 // ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
 /**
- * The swatch of a committed text layer: a pick shows here and reaches the layer once, when the picking ends. Keyed by
- * layer, so a pick still open when the tool, layer or bar changes settles on its own layer instead of going stale.
+ * The text color swatch. A pick shows here and reaches the text once, when the picking ends. Keyed by layer, so a pick
+ * still open when the tool, layer or bar changes settles on its own layer instead of going stale.
+ * With `onLive` (an open draft) each tick goes to the text instead, except over letters of different colors: the draft
+ * would lose which was which, and Escape could not put them back.
  */
-function LayerColorSwatch({ color, label, onPick }: { color: string; label: string; onPick: (color: string) => void }) {
+function TextColorSwatch({ color, label, mixed, onLive, onPick }: {
+  color: string; label: string; mixed: boolean; onLive?: (color: string) => void; onPick: (color: string) => void;
+}) {
+  const live = useRef(false);
+  const openedWith = useRef(color);
   const [draft, setDraft] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
   const pickRef = useRef(onPick);
@@ -1732,7 +1756,24 @@ function LayerColorSwatch({ color, label, onPick }: { color: string; label: stri
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [picking, settle]);
-  return <ColorSwatch hideLabel label={label} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
+  return (
+    <ColorSwatch
+      hideLabel
+      label={label}
+      mixed={mixed && draft === null}
+      onCancel={() => {
+        if (live.current && color !== openedWith.current) onLive?.(openedWith.current);
+        hold(null);
+      }}
+      onChange={(next) => { if (live.current && onLive) onLive(next); else hold(next); }}
+      onOpenChange={(open) => {
+        if (!open) { settle(); return; }
+        live.current = onLive !== undefined && !mixed;
+        openedWith.current = color;
+      }}
+      value={draft ?? color}
+    />
+  );
 }
 
 function textToolControls({
@@ -1747,6 +1788,7 @@ function textToolControls({
   letterSpacing,
   layerId,
   lineHeight,
+  mixed,
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
@@ -1759,8 +1801,11 @@ function textToolControls({
   onLetterSpacingChange,
   onLineHeightChange,
   onReturnFocus,
+  onWeightChange,
   selectedStylePresetId,
   stylePresets,
+  weight,
+  weights,
 }: {
   align: TextContent['align'];
   bold: boolean;
@@ -1774,6 +1819,8 @@ function textToolControls({
   /** The committed layer being edited: it takes a scrub or a colour pick once, at the end, so each is one Undo step. */
   layerId: string | undefined;
   lineHeight: number;
+  /** Fields in which the letters these controls change differ from each other. */
+  mixed: { readonly [K in 'bold' | 'color' | 'fontFamily' | 'fontSize' | 'italic' | 'letterSpacing']: boolean };
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
@@ -1787,9 +1834,19 @@ function textToolControls({
   onLineHeightChange: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
   onReturnFocus: () => void;
+  onWeightChange: (weight: number) => void;
   selectedStylePresetId: string;
   stylePresets: TextStylePreset[];
+  /** Null when the letters differ. */
+  weight: number | null;
+  /** The font's own weights; empty when it has none beyond Bold, and then there is no Weight control. */
+  weights: readonly number[];
 }) {
+  const weightOptions = [
+    ...(weight === null ? [{ value: 'mixed', label: '—', disabled: true }] : []),
+    ...[...new Set(weight === null ? weights : [...weights, Math.round(weight)])].sort((left, right) => left - right)
+      .map((choice) => ({ value: choice.toString(), label: fontWeightName(choice) })),
+  ];
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
   const builtInStyleOptions = stylePresets
@@ -1806,7 +1863,9 @@ function textToolControls({
 
   return (
     <div className="flex items-center gap-2" onKeyDown={(event) => {
-      if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement) onReturnFocus();
+      // The color picker's fields bubble here through its portal; taking focus would close it before it can cancel.
+      if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement
+        && !event.target.closest('[data-color-picker]')) onReturnFocus();
     }}>
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
@@ -1814,6 +1873,7 @@ function textToolControls({
           <div className="min-w-0 flex-1">
             <FontBrowser
               align="start"
+              mixed={mixed.fontFamily}
               onChange={onFontFamilyChange}
               triggerClassName="w-full"
               value={fontFamily}
@@ -1821,29 +1881,40 @@ function textToolControls({
           </div>
         </div>,
       )}
+      {weights.length > 0 ? group('text-weight',
+        <div className="w-[104px]">
+          <Select
+            label="Text weight"
+            onChange={(value) => { if (value !== 'mixed') onWeightChange(Number(value)); }}
+            options={weightOptions}
+            value={weight === null ? 'mixed' : Math.round(weight).toString()}
+          />
+        </div>,
+      ) : null}
       <CompactNumber
         {...compactToolNumberMeta('text-font-size')}
         max={400}
         min={6}
         holdScrubFor={layerId}
+        mixed={mixed.fontSize}
         onValue={onFontSizeChange}
         value={fontSize}
       />
       {group('text-color',
         layerId === undefined
-          ? <ColorSwatch hideLabel label="Text color" onChange={onColorChange} value={color} />
-          : <LayerColorSwatch color={color} key={layerId} label="Text color" onPick={onLayerColorPick} />,
+          ? <TextColorSwatch color={color} key="draft" label="Text color" mixed={mixed.color} onLive={onColorChange} onPick={onColorChange} />
+          : <TextColorSwatch color={color} key={layerId} label="Text color" mixed={mixed.color} onPick={onLayerColorPick} />,
       )}
       {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
-          active={bold}
+          active={mixed.bold ? 'mixed' : bold}
           ariaLabel={boldMeta.ariaLabel}
           icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => onBoldChange(!bold)}
           tooltip={boldMeta.tooltip}
         />
         <TextStyleButton
-          active={italic}
+          active={mixed.italic ? 'mixed' : italic}
           ariaLabel={italicMeta.ariaLabel}
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => onItalicChange(!italic)}
@@ -1873,6 +1944,7 @@ function textToolControls({
         max={80}
         min={-20}
         holdScrubFor={layerId}
+        mixed={mixed.letterSpacing}
         onValue={onLetterSpacingChange}
         step={0.5}
         value={letterSpacing}
@@ -1915,7 +1987,8 @@ function TextStyleButton({
   onClick,
   tooltip,
 }: {
-  active: boolean;
+  /** 'mixed' when only some of the letters have it; the next press gives it to all of them. */
+  active: boolean | 'mixed';
   ariaLabel: string;
   icon: ReactNode;
   onClick: () => void;
@@ -1927,8 +2000,9 @@ function TextStyleButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-          active && 'bg-accent-surface text-primary',
+          'focus-ring relative grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+          active === true && 'bg-accent-surface text-primary',
+          active === 'mixed' && MIXED_STYLE_MARK_CLASS,
         )}
         onClick={onClick}
         type="button"
@@ -2628,6 +2702,7 @@ function CompactNumber({
   value,
   min,
   max,
+  mixed = false,
   onValue,
   step = 1,
   defaultValue,
@@ -2642,6 +2717,8 @@ function CompactNumber({
   value: number;
   min: number;
   max: number;
+  /** The letters this sets differ: the field shows "—", and a scrub starts from `value`. */
+  mixed?: boolean;
   onValue: (value: number) => void;
   step?: number;
   defaultValue?: number;
@@ -2657,7 +2734,7 @@ function CompactNumber({
   const releaseHeld = () => {
     const next = heldRef.current;
     hold(null);
-    if (next && next.layerId === holdScrubFor && next.value !== value) onValue(next.value);
+    if (next && next.layerId === holdScrubFor && (mixed || next.value !== value)) onValue(next.value);
   };
   const shownValue = held && held.layerId === holdScrubFor ? held.value : value;
   // A press on another canvas text opens its edit before this field blurs, and the typed figure would land there.
@@ -2722,6 +2799,7 @@ function CompactNumber({
           math
           max={max}
           min={min}
+          mixed={mixed && held === null}
           onClamp={(typed, committed) => setClampNotice({ committed, text: compactClampNotice(label, typed, committed, unit) })}
           onCommit={onValue}
           scrub={false}

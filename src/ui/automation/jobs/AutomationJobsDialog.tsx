@@ -55,6 +55,7 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
+import { RunStarterNote } from './RunStarterNote';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -1248,6 +1249,7 @@ function JobRow({
         </h3>
         {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span> : null}
       </div>
+      <div className="text-[12px] leading-4 text-secondary"><RunStarterNote job={job} /></div>
 
       {/*
         This region used to carry `liveStatus` directly, which changes on every
@@ -1446,6 +1448,7 @@ function JobRow({
         <p className={`min-w-0 flex-1 truncate text-[12px] leading-4 tabular-nums ${needsYou ? 'text-primary' : 'text-secondary'}`}>
           {needsYou ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-warn align-middle" data-activity-needs-you /> : null}
           {isRunningLook ? progressLabel : compactSummary}
+          <RunStarterNote job={job} separated />
         </p>
         {isRunningLook ? null : moreDetails}
         <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity actions" role="group">

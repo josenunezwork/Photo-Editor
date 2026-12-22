@@ -90,10 +90,10 @@ export function InlineTextInput({ ariaLabel, children, initialSelection, inputRe
       onCommit();
       return;
     }
-    if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === 'b' || event.key === 'i')) {
+    if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && /^[bi]$/i.test(event.key)) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) onToggleStyle(event.key === 'b' ? 'bold' : 'italic');
+      if (!event.repeat) onToggleStyle(event.key.toLowerCase() === 'b' ? 'bold' : 'italic');
       return;
     }
     // The controlled value write clears the browser's own undo stack, so after one step it stops

@@ -15,6 +15,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/theme/segmentScan.contract.test.ts",
+      "reason": "Scans UI sources for a chosen segment drawn by hand instead of with ToggleGroup or segmentStyles.ts.",
+      "include": ["^src/ui/.*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
       "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
       "include": ["^src/.*\\.tsx$"],

@@ -51,6 +51,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGate
 import { AskMark } from '@/ui/primitives/AskMark';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -2754,7 +2755,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       role="group"
                       aria-label={RESULT_COPY.draftVersionGroup}
                       data-general-image-draft-toggle="true"
-                      className="inline-flex items-center gap-0.5 rounded-full bg-control-fill p-0.5"
+                      className={`${SEGMENT_TRACK_CLASS} inline-flex items-center`}
                     >
                       <button
                         type="button"
@@ -2762,7 +2763,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'local'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'local' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${segmentStateClass(draftComparison.active === 'local')}`}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
@@ -2773,7 +2774,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'enhanced'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'enhanced' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${segmentStateClass(draftComparison.active === 'enhanced')}`}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}

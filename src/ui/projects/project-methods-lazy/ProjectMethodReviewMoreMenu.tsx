@@ -3,12 +3,13 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown } from 'lucide-react';
 import { MenuCheck } from '@/ui/primitives/menuParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 /** Review chrome recipes (W1-1): ghost actions for toolbars and the footer, and a segmented strip of section links. */
-export const REVIEW_SEGMENTS = 'control-segmented inline-flex gap-0.5 rounded bg-control-fill p-0.5';
-export const REVIEW_SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-[current=location]:bg-elevated aria-[current=location]:text-primary aria-[current=location]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
+export const REVIEW_SEGMENTS = `${SEGMENT_TRACK_CLASS} inline-flex`;
+export const reviewSegmentClass = (current: boolean): string => `focus-ring control-segment inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro ${segmentStateClass(current)}`;
 
 const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 

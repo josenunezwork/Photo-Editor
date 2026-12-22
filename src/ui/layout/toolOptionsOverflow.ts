@@ -35,6 +35,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-line-height',
     'text-style-preset',
     'text-alignment',
+    'text-weight',
     'text-emphasis',
     'text-font',
     'text-color',

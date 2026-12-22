@@ -1,4 +1,5 @@
 import type { TextSpliceCommitStatus } from '@/state/editorStore';
+import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import type { TextInputRejectionReason } from '@/lib/text/textInputSplice';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
@@ -16,6 +17,13 @@ export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus,
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
   if (status === 'document-stale' || status === 'content-stale') return 'The text changed while you were editing. Review the draft and try again.';
   return 'The text edit could not be applied. Your draft is still open. Try again.';
+}
+
+/** Why styling the selected letters changed nothing. */
+export function textStyleRefusalMessage(reason: TextRunFormatFailure): string {
+  return reason === 'run-cap-exceeded'
+    ? 'This text has too many different styles. Nothing was changed.'
+    : 'Those letters could not be styled. Nothing was changed.';
 }
 
 export const textPlacementCopy = {

@@ -5,9 +5,17 @@ import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFo
 export const HOT_FOLDER_COPY = {
   launch: 'Watch Folder…',
   launchWatching: 'Watching Folder',
+  /** The header button once a folder is chosen always says what the folder is doing, never the command. */
+  launchPaused: 'Folder Paused',
+  launchStopped: 'Folder Stopped',
+  launchMissing: 'Folder Missing',
+  launchNotWatched: 'Folder Not Watched',
   title: 'Watch a folder',
   /** The first pass adds the photos already in the folder too, so this must not promise new ones only. */
   intro: 'Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
+  /** A folder is saved but nothing watches it: the app was closed or reloaded since. Only a click starts it again. */
+  notWatched: (folder: string) => `“${folder}” isn’t being watched. Watching stops when the app closes. Start Watching picks up photos added since.`,
+  whileOpen: 'Works while the app is open, even with this project closed.',
   onDevice: 'Photos stay on this device. Nothing is uploaded.',
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
@@ -23,27 +31,42 @@ export const HOT_FOLDER_COPY = {
   start: 'Start Watching',
   pause: 'Pause',
   resume: 'Resume',
+  /** The one-click switch beside the header button; the popover's own buttons keep the short words. */
+  pauseWatching: 'Pause Watching',
+  resumeWatching: 'Resume Watching',
   stop: 'Stop Watching',
   /** Nothing is watching, but a folder from before is still remembered. */
   removeSaved: 'Remove Saved Folder',
   /** Without the person's tick, while saved Looks load, or when the running Look is no longer saved: never a raw id. */
   watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
+  noPhotosYet: 'No photos from this folder yet.',
+  /**
+   * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
+   * kept already (while paused, or when a write failed), so it is not called "not kept" either.
+   */
   counts: (queued: number, done: number, failed: number) => [
-    `${queued} in queue`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
+    `${queued} not saved yet`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
+  /** Changed files the folder leaves alone until the project page's question about them is answered. */
+  asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
+    : `${count.toLocaleString('en-US')} changed files need your answer on the project page.`),
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {
-      case 'gone': return `“${folder}” was moved or deleted. Choose it again to keep watching.`;
+      case 'gone': return `“${folder}” can’t be found. If it’s on a drive, connect the drive and resume. If it was moved, choose it again.`;
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
-      case 'failed': return `Watching “${folder}” stopped after an error. Resume to try again.`;
-      default: return `Paused. New photos in “${folder}” wait until you resume.`;
+      case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure GIMPshop can still open the folder, then resume or choose it again.`;
+      default: return `New photos in “${folder}”, and results you keep, wait until you resume.`;
     }
   },
   pickFailed: 'That folder could not be opened. Choose another.',
 } as const;
 
-export function hotFolderLaunchLabel(status: HotFolderStatus): string {
-  return status.kind === 'watching' ? HOT_FOLDER_COPY.launchWatching : HOT_FOLDER_COPY.launch;
+/** `remembered`: a folder is saved for the project but nothing watches it, as after the app was closed. */
+export function hotFolderLaunchLabel(status: HotFolderStatus, remembered = false): string {
+  if (status.kind === 'off') return remembered ? HOT_FOLDER_COPY.launchNotWatched : HOT_FOLDER_COPY.launch;
+  if (status.kind === 'watching') return HOT_FOLDER_COPY.launchWatching;
+  if (status.reason === 'gone') return HOT_FOLDER_COPY.launchMissing;
+  return status.reason === undefined || status.reason === 'person' ? HOT_FOLDER_COPY.launchPaused : HOT_FOLDER_COPY.launchStopped;
 }

@@ -3,6 +3,7 @@ import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group';
 import { clsx } from 'clsx';
 
+import { SEGMENT_THUMB_CLASS } from './segmentStyles';
 import { Tooltip } from './Tooltip';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from './useGlidingMark';
 
@@ -53,9 +54,9 @@ interface ToggleGroupProps {
 export const TOGGLE_GROUP_COARSE_FLOOR_CLASS =
   '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11';
 
-/** The sliding selection pill. Written as a literal so Tailwind scans it; `ToggleGroup.test.ts` pins it. */
+/** The sliding selection pill: the shared thumb, moved by `useGlidingMark`. */
 export const TOGGLE_GROUP_PILL_CLASS =
-  'pointer-events-none absolute left-0 top-0 rounded-[6px] bg-[var(--segment-thumb)] opacity-0 shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none';
+  `pointer-events-none absolute left-0 top-0 rounded-[6px] opacity-0 ${SEGMENT_THUMB_CLASS} transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none`;
 
 const ARROW_STEP: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowLeft: -1, ArrowUp: -1 };
 

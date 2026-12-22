@@ -294,6 +294,15 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/libraryDb.ts',
   'src/lib/library/libraryRecordGuards.ts',
   // Library writes and the canvas share these small boundaries from boot.
+  'src/lib/library/brandKitColors.ts',
+  // Small shared controls and copy the start-up page already fetches, each in a chunk of its own until now.
+  'src/lib/project/photoshopCopy.ts',
+  'src/lib/shell/gridRoving.ts',
+  'src/ui/primitives/ToggleGroup.tsx',
+  'src/ui/primitives/buttonStyles.ts',
+  'src/ui/primitives/menuStyles.ts',
+  'src/ui/primitives/segmentStyles.ts',
+  'src/ui/primitives/useGlidingMark.ts',
   'src/lib/library/libraryNotifications.ts',
   'src/lib/library/projectDocumentAccess.ts',
   'src/lib/library/projectPhotoHead.ts',
@@ -819,6 +828,7 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/activityHistory.ts',
   // Only the dialog imports the Exports section; left off, it became a precached orphan of this chunk.
   'src/ui/automation/jobs/ActivityExportsSection.tsx',
+  'src/ui/automation/jobs/RunStarterNote.tsx',
   'src/ui/automation/jobs/activityExports.ts',
   'src/ui/automation/jobs/AutomationJobControlOutcome.tsx',
   'src/ui/automation/jobs/automationJobControlOutcomes.ts',

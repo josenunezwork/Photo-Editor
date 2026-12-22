@@ -19,6 +19,7 @@ import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/projec
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
@@ -212,26 +213,16 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                       {TARGET_REVIEW_COPY.selectMatchingInProject}
                     </button>
                   ) : null}
-                  <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
-                  <button
-                    aria-pressed={viewMode === 'grid'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-                    onClick={() => setViewMode('grid')}
-                    type="button"
-                  >
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.gridView}
-                  </button>
-                  <button
-                    aria-pressed={viewMode === 'table'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-                    onClick={() => setViewMode('table')}
-                    type="button"
-                  >
-                    <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.tableView}
-                  </button>
-                  </div>
+                  <ToggleGroup
+                    items={[
+                      { value: 'grid', label: copy.gridView, icon: <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /> },
+                      { value: 'table', label: copy.tableView, icon: <TableIcon aria-hidden="true" className="h-3.5 w-3.5" /> },
+                    ]}
+                    coarse="floor"
+                    label={copy.viewModeLabel}
+                    onValueChange={value => setViewMode(value as typeof viewMode)}
+                    value={viewMode}
+                  />
                 </div>
               </div>
               <p className="sr-only">{copy.filterHelp}</p>

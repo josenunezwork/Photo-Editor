@@ -73,6 +73,8 @@ import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 
 const SPIN_WORKING = energyView('working');
 
@@ -818,7 +820,7 @@ function ProjectMethodTeachStepBody({
       : 'bg-accent-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]';
     const negativeSelectedClass = kind === 'verdict'
       ? 'bg-success-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--success)]'
-      : 'bg-elevated font-semibold text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_0_0_1px_var(--hairline)]';
+      : `${segmentStateClass(true)} font-semibold`;
     return (
       <li
         className={`grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded-floating bg-control-fill p-2.5 ${
@@ -837,14 +839,14 @@ function ProjectMethodTeachStepBody({
           source={source}
         />
         <div
-          className="control-segmented grid grid-cols-2 gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          className={`${SEGMENT_TRACK_CLASS} grid grid-cols-2`}
           data-teach-step-polarity={example.positive ? 'positive' : 'negative'}
           role="group"
         >
           <button
             aria-pressed={example.positive}
             className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
+              example.positive ? positiveSelectedClass : `${segmentStateClass(false)} font-medium`
             }`}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({
@@ -867,7 +869,7 @@ function ProjectMethodTeachStepBody({
           <button
             aria-pressed={!example.positive}
             className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
+              !example.positive ? negativeSelectedClass : `${segmentStateClass(false)} font-medium`
             }`}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
@@ -1078,36 +1080,12 @@ function ProjectMethodTeachStepBody({
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                aria-label={COPY.provenPreviewViewLabel}
-                className="control-segmented inline-flex gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
-                role="group"
-              >
-                <button
-                  aria-pressed={provenPreviewMode === 'original'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'original'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
-                  onClick={() => setProvenPreviewMode('original')}
-                  type="button"
-                >
-                  {COPY.viewOriginal}
-                </button>
-                <button
-                  aria-pressed={provenPreviewMode === 'mask'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'mask'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
-                  onClick={() => setProvenPreviewMode('mask')}
-                  type="button"
-                >
-                  {COPY.viewStepMask}
-                </button>
-              </div>
+              <ToggleGroup
+                items={[{ value: 'original', label: COPY.viewOriginal }, { value: 'mask', label: COPY.viewStepMask }]}
+                label={COPY.provenPreviewViewLabel}
+                onValueChange={value => setProvenPreviewMode(value as typeof provenPreviewMode)}
+                value={provenPreviewMode}
+              />
               {provenPreviewMode === 'mask' ? <ProjectMethodMaskLegend showOverlap={false} /> : null}
             </div>
           ) : null}

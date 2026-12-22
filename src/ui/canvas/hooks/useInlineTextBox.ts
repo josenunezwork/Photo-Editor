@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
@@ -6,15 +6,25 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
+import type { InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
 
 import type { InlineTextEditState } from './interactionTypes';
 
 interface Ports {
   editRef: MutableRefObject<InlineTextEditState | null>;
-  inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
   sessionRef: MutableRefObject<TextDraftSession | null>;
   setEdit: (edit: InlineTextEditState) => void;
+  /** The draft's native input: its selection says which letters a style choice is for. */
+  inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
+  onStyleRefused?: (reason: TextRunFormatFailure) => void;
+}
+
+/** The draft with the selection the person sees now; a caret moved since the last edit is not in the session yet. */
+function atLiveSelection(session: TextDraftSession, input: HTMLTextAreaElement | null | undefined): TextDraftSession {
+  if (!input || input.value !== session.current.currentText.content) return session;
+  return setTextDraftSelection(session, { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection });
 }
 
 /** Without a drag mark (arrow keys, a scrubbed figure, the color picker), updates of one kind closer together than this belong to one step. */
@@ -35,42 +45,37 @@ function streamOf(patch: TextDraftLayout): string | null {
   return kinds.size === 1 ? [...kinds][0]! : null;
 }
 
-/** Caret moves reach the session only here, so a step records where the caret really stood. */
-function withLiveSelection(session: TextDraftSession, node: HTMLTextAreaElement | null | undefined): TextDraftSession {
-  return node
-    ? setTextDraftSelection(session, { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 })
-    : session;
-}
-
 /** Box and type-size changes belong to the same local transaction as typing. */
-export function useInlineTextBox({ editRef, inputRef, sessionRef, setEdit }: Ports) {
+export function useInlineTextBox({ editRef, inputRef, onStyleRefused, sessionRef, setEdit }: Ports) {
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
   const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
     const edit = editRef.current;
-    const session = sessionRef.current;
-    if (!edit || !session || session.composition) return;
+    if (!edit || !sessionRef.current || sessionRef.current.composition) return;
+    const session = atLiveSelection(sessionRef.current, inputRef?.current);
+    const { content } = session.current.currentText;
     const now = performance.now();
     const kind = streamOf(patch);
     if (drag === 'start') lastStream.current = null;
     const previous = lastStream.current;
     const joins = previous !== null && previous.kind === kind && previous.session === session
       && (drag === 'move' || (drag === undefined && now - previous.at <= STREAM_GAP_MS));
-    const before = withLiveSelection(session, inputRef?.current);
-    const next = updateTextDraftLayout(before, patch, { coalesce: joins });
-    if (next === before) return;
+    const next = updateTextDraftLayout(session, patch, {
+      coalesce: joins, onRefused: onStyleRefused, range: partialTextRange(content, session.current.selection),
+    });
+    if (next === session) return;
     lastStream.current = kind ? { at: now, kind, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
-  }, [editRef, inputRef, sessionRef, setEdit]);
+  }, [editRef, inputRef, onStyleRefused, sessionRef, setEdit]);
 
   /** Moves one step through the draft's own history: typing, style and box changes alike. */
   const stepHistory = useCallback((intent: 'undo' | 'redo') => {
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session) return;
-    const before = withLiveSelection(session, inputRef?.current);
+    const before = atLiveSelection(session, inputRef?.current);
     const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
     if (next === before) return;
     sessionRef.current = next;
@@ -79,14 +84,15 @@ export function useInlineTextBox({ editRef, inputRef, sessionRef, setEdit }: Por
     setEdit({ ...edit, currentText, draft: currentText.content, restoreSelection: { ...selection }, splices: next.splices.slice(0, spliceCount) });
   }, [editRef, inputRef, sessionRef, setEdit]);
 
-  /** The same change the options bar's Bold and Italic buttons make: the draft, and the default for new text. */
+  /** The same change the options bar's Bold and Italic buttons make: the selected letters, or all of them, and the default for new text. */
   const toggleStyle = useCallback((style: 'bold' | 'italic') => {
-    const text = sessionRef.current?.current.currentText;
-    if (!text) return;
-    const on = !text[style];
+    if (!sessionRef.current) return;
+    const { currentText: text, selection } = atLiveSelection(sessionRef.current, inputRef?.current).current;
+    // Letters that differ all turn on first, as in any text editor.
+    const on = textStyleSummary(text, partialTextRange(text.content, selection))[style] !== true;
     changeLayout(style === 'bold' ? { bold: on, fontWeight: on ? 700 : 400 } : { italic: on });
     useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on });
-  }, [changeLayout, sessionRef]);
+  }, [changeLayout, inputRef, sessionRef]);
 
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     const next = state.toolOptions;
@@ -136,6 +142,34 @@ export function useInlineTextBox({ editRef, inputRef, sessionRef, setEdit }: Por
   }, [sessionRef, setEdit]);
 
   return { beginPlacement, changeLayout, stepHistory, toggleStyle };
+}
+
+/** Tells the options bar and the Inspector the draft's style and which letters are selected, as either changes. */
+export function useInlineTextStylePublication({ edit, inputRef, publish }: {
+  edit: InlineTextEditState | null;
+  inputRef: MutableRefObject<HTMLTextAreaElement | null>;
+  publish: (style: TextContent | null, scope?: InlineTextStyleScope | null) => void;
+}) {
+  useLayoutEffect(() => {
+    if (!edit) { publish(null); return undefined; }
+    const text = edit.currentText;
+    const report = () => {
+      const input = inputRef.current;
+      const range = input && input.value === text.content
+        ? partialTextRange(text.content, { start: input.selectionStart, end: input.selectionEnd }) : null;
+      publish(text, { layerId: edit.layerId, range });
+    };
+    report();
+    // Both events: browsers differ on which one a selection set from code (a drag over the letters) fires.
+    const { ownerDocument } = inputRef.current ?? { ownerDocument: globalThis.document };
+    ownerDocument.addEventListener('selectionchange', report, true);
+    ownerDocument.addEventListener('select', report, true);
+    return () => {
+      ownerDocument.removeEventListener('selectionchange', report, true);
+      ownerDocument.removeEventListener('select', report, true);
+    };
+  }, [edit, inputRef, publish]);
+  useEffect(() => () => publish(null), [publish]);
 }
 
 /**

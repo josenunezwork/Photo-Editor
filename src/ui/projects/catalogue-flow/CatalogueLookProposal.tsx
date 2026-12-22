@@ -11,6 +11,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
@@ -386,10 +387,10 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
-const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent aria-pressed:bg-elevated aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]';
+const SEGMENT = 'focus-ring control-segment inline-flex h-6 items-center justify-center rounded-[6px] px-2 text-[12px] transition-colors duration-150 ease-pro';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
 const SUGGESTION = 'focus-ring inline-flex h-6 items-center rounded-full bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)]';
-const TRACK = 'control-segmented inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5';
+const TRACK = `${SEGMENT_TRACK_CLASS} inline-flex`;
 
 function sizeChipLabel(choice: LookSizeChoice): string {
   if (choice === 'photos') return COPY.originalSizeChip;
@@ -440,18 +441,18 @@ function LookChips({ chips, disabled, onChip }: {
         label={COPY.chipBackground} onValueChange={value => onChip({ kind: 'background', value })} value={view.background ?? ''} /></div>
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="room">{caption(COPY.chipRoomCaption)}
       <div aria-label={COPY.chipRoom} className={TRACK} role="group">
-        <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
+        <button className={`${SEGMENT} ${segmentStateClass(false)}`} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
           onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
         {/* The margin between the two steps, as the dialog's slider shows it; it announces with the look line, not here. */}
         <span className="inline-flex h-6 items-center px-1.5 text-[11px] tabular-nums text-secondary" data-catalogue-look-room-value>
           {COPY.roomValue(view.marginPercent)}</span>
-        <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
+        <button className={`${SEGMENT} ${segmentStateClass(false)}`} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
           onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>
       </div></div>
     {/* A lone toggle: pressed reads as a filled chip with a check, and the look line says "soft shadow"; off is plain and puts
         back the shadow the look had before (a removed one stays removed; the look line says so). */}
     <span className={TRACK}>
-      <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1`} data-catalogue-look-chip="shadow" disabled={disabled}
+      <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1 ${segmentStateClass(view.shadow)}`} data-catalogue-look-chip="shadow" disabled={disabled}
         onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">
         {view.shadow ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}{COPY.softShadow}
       </button>
