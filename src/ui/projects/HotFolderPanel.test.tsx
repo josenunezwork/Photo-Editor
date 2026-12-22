@@ -290,6 +290,13 @@ describe('HotFolderPanel', () => {
     expect(Boolean(lookLabel.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
+  it('says what happens to the next photo when the folder is not ticked and nothing waits', async () => {
+    runAs({ kind: 'watching', ...counts, waiting: 0 });
+    await openRunningPanel(COPY.launchWatching);
+    expect(await screen.findByText(UNATTENDED_COPY.folderOff('Old'))).toBeTruthy();
+    expect(screen.queryByText(UNATTENDED_COPY.folderOn('Old', 'Clean White'))).toBeNull();
+  });
+
   it('says photos wait for the person when the folder is not ticked', async () => {
     runAs({ kind: 'watching', ...counts, waiting: 3 });
     await openRunningPanel(COPY.launchWatching);

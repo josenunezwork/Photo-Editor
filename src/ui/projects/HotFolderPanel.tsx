@@ -534,6 +534,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ) : null}
                     {tick.on === false && status.waiting > 0 ? (
                       <p className="text-[12px] leading-5 text-primary">{UNATTENDED_COPY.waiting(status.waiting)}</p>
+                    ) : tick.on === false && status.kind === 'watching' ? (
+                      <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
                     <UnattendedTick
                       busy={tick.busy}

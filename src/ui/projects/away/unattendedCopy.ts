@@ -7,6 +7,8 @@ export const UNATTENDED_COPY = {
   promise: 'Nothing is kept, sent or paid for without you.',
   saveFailed: 'That couldn’t be saved. Try again.',
   folderOn: (folder: string, look: string) => `New photos in “${folder}” get “${look}” by themselves, as drafts.`,
+  /** The tick is off and nothing waits yet: what will happen to the next photo. */
+  folderOff: (folder: string) => `New photos in “${folder}” are added to the project. The look doesn’t run on them by itself.`,
   /** The count is photos this folder has not started; the person may have run the Look on them by hand since. */
   waiting: (count: number) => (count === 1 ? '1 new photo is in the project. The look hasn’t started on it by itself.'
     : `${count.toLocaleString('en-US')} new photos are in the project. The look hasn’t started on them by itself.`),
