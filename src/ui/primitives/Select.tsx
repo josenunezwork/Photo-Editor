@@ -357,7 +357,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised py-1 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined
@@ -374,7 +374,7 @@ export function Select({
             <SelectPrimitive.ScrollUpButton className="flex h-6 shrink-0 items-center justify-center border-b border-border bg-panel-raised text-muted">
               <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
             </SelectPrimitive.ScrollUpButton>
-            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto">
+            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-1">
               {hasGroups
                 ? groups.map((group, groupIndex) => (
                     <SelectPrimitive.Group key={group.label}>
@@ -442,12 +442,12 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner pl-6 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}
     >
-      <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
+      <SelectPrimitive.ItemIndicator className="absolute left-1.5 inline-flex items-center">
         <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
       </SelectPrimitive.ItemIndicator>
       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>

@@ -117,7 +117,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       {inMenu && !shown ? null : <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}
@@ -129,7 +129,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
           {keys ? (
             <span className="flex items-center gap-2">
               <span className="min-w-0">{words}</span>{' '}
-              <kbd className="shrink-0 whitespace-nowrap rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
+              <kbd className="shrink-0 whitespace-nowrap rounded-sm border border-hairline px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
             </span>
           ) : content}
         </TooltipPrimitive.Content>

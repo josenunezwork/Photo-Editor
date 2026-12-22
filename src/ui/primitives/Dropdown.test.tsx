@@ -136,11 +136,11 @@ describe('Dropdown danger tone', () => {
     expect(danger.className).toContain('text-ai-error-raised');
     expect(danger.className).toContain('data-[highlighted]:bg-danger-surface');
     expect(danger.className).not.toContain('text-secondary');
-    expect(danger.className).not.toContain('data-[highlighted]:bg-hover');
+    expect(danger.className).not.toContain('data-[highlighted]:bg-control-fill-hover');
     expect(danger.getAttribute('data-tone')).toBe('danger');
 
     expect(plain.className).toContain('text-secondary');
-    expect(plain.className).toContain('data-[highlighted]:bg-hover');
+    expect(plain.className).toContain('data-[highlighted]:bg-control-fill-hover');
     expect(plain.className).not.toContain('danger');
     expect(plain.hasAttribute('data-tone')).toBe(false);
   });
