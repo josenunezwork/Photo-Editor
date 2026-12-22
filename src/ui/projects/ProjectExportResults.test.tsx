@@ -228,7 +228,7 @@ it('says only the non-zero counts after a rating, in plain words, with a short r
   expect(screen.getByText('3 changes saved · 1 photo to check')).toBeTruthy();
   expect(screen.queryByText(/\b0 /)).toBeNull();
   expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Retry Failed' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Try Failed Again' })).toBeTruthy();
   expect(screen.getByText('Retries only the photos that failed here and are still in this project.')).toBeTruthy();
   expect(screen.getByText(/Not confirmed; check the project before retrying/)).toBeTruthy();
 });

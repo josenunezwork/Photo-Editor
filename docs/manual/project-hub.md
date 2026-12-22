@@ -501,7 +501,7 @@ The tile's action row offers:
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
 tiles even when a filter hides its tile. If opening is refused or cannot finish, the same area
-keeps the outcome with **Retry Open** and **Dismiss**. Retry Open first confirms that the tile, version or
+keeps the outcome with **Try Again** and **Dismiss**. Try Again first confirms that the tile, version or
 file reference is still available; it does not silently substitute a different source.
 
 ### Recovering missing sources

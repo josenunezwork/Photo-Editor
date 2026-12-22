@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ACTIVITY_COPY } from './activity/activityCopy';
 import { ASK_COPY } from './askCopy';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 
 describe('Ask words', () => {
   it('holding Before says what releasing shows, not "keep"', () => {
@@ -15,5 +16,12 @@ describe('Ask words', () => {
     expect(ASK_COPY.activityUnavailable).toBe('No requests yet.');
     expect(ACTIVITY_COPY.title).toBe('Requests');
     expect(ACTIVITY_COPY.liveReviewUnavailable).toBe('This series isn’t open any more. This list stays open.');
+  });
+
+  it('names the retry of a set tile "Try Again", like the rest of Ask, and keeps the image engine in its paid label', () => {
+    expect(ASK_SET_REVIEW_COPY.retryOne).toBe('Try Again');
+    expect(ASK_SET_REVIEW_COPY.retryLabel(2, 'Photo 2')).toBe('Try #2 Photo 2 again with the image engine');
+    expect(ASK_SET_REVIEW_COPY.retryPrepLabel(2, 'Photo 2')).toBe('Try #2 Photo 2 again');
+    expect(ASK_SET_REVIEW_COPY.noteStoppedDraft).toBe('Stopped before this draft was finished. Try again to finish it.');
   });
 });
