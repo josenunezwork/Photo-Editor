@@ -193,8 +193,8 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
             seed[y * width + x] = Math.round(255 * Math.max(0, Math.min(1, 0.5 + (inRect(x, y) ? inside + 0.5 : -outside) / 16)));
           }
         }
-        const grid = { width: Math.ceil(width / 2), height: Math.ceil(height / 2), hardCoverage: hard };
-        const run = async (rgba: Uint8Array) => {
+        const run = async (rgba: Uint8Array, cellPx = 2) => {
+          const grid = { width: Math.ceil(width / cellPx), height: Math.ceil(height / cellPx), hardCoverage: hard };
           const canvas = document.createElement('canvas');
           canvas.width = 64; canvas.height = 64;
           const compositor = new engine.Compositor(canvas);
@@ -218,12 +218,19 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
           const subject = x >= rect.x + 3 && x < rect.x + rect.w - 3 && y >= rect.y + 3 && y < rect.y + rect.h - 3;
           edged.set(subject ? [200, 70, 40, 255] : [235, 235, 235, 255], (y * width + x) * 4);
         }
-        return { flat: await run(flat), edged: await run(edged) };
+        return { flat: await run(flat), edged: await run(edged), wideFlat: await run(flat, 12.5), wide: await run(edged, 12.5), part: await run(edged, 2.5) };
       });
       expect(result.flat).toEqual({ ok: true, maxDiff: 0, heldDiff: 0 });
       expect(result.edged.ok).toBe(true);
       expect(result.edged.maxDiff).toBeLessThanOrEqual(1);
       expect(result.edged.heldDiff).toBeGreaterThan(100);
+      // Wider cells: the held coverage also labels the grid cells (heldSideWeight 0.5 and 1).
+      expect(result.wideFlat).toEqual({ ok: true, maxDiff: 0, heldDiff: 0 });
+      for (const wide of [result.wide, result.part]) {
+        expect(wide.ok).toBe(true);
+        expect(wide.maxDiff).toBeLessThanOrEqual(1);
+        expect(wide.heldDiff).toBeGreaterThan(100);
+      }
     } finally {
       await page.close();
     }

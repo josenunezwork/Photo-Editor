@@ -1,5 +1,6 @@
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Activity } from 'lucide-react';
 
@@ -20,10 +21,14 @@ import { automationJobDisplayName, automationJobEndedAt, automationJobSections, 
 import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
+import { useHubActivitySeat } from '@/ui/hub/hubActivitySeat';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+
+/** In the Hub's side rail: a row like the sections above it, with the work's own line under the name. It covers no photo. */
+const RAIL_LAUNCHER_CLASS = 'focus-ring mx-2 mb-2 flex w-[calc(100%-1rem)] min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded px-3 py-1.5 text-left text-[13px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The launcher sits in the EDITOR STAGE's bottom-right corner, not the raw
@@ -171,7 +176,7 @@ function useMinuteClock(active: boolean): number {
 
 const ProjectAutomationWorkspace = retryableSurface(async () => ({
   default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
-}), 'Run Recipe', 'dialog', { widthClass: 'w-[min(980px,calc(100vw-48px))]', rows: 10, title: null });
+}), 'Apply Recorded Steps', 'dialog', { widthClass: 'w-[min(980px,calc(100vw-48px))]', rows: 10, title: null });
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
 }), 'Activity', 'dialog', {
@@ -262,7 +267,10 @@ export function AutomationWorkspaceHost() {
     snapshotStale: refreshError !== null,
   });
   const launcherSummary = automationJobsLauncherSummary(jobs, health);
+  const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
   const hubNow = useMinuteClock(hubOpen);
+  const hubSeat = useHubActivitySeat();
+  const railSeat = hubOpen && !aiTreatmentVisible ? hubSeat : null;
   const hubLine = hubOpen ? hubActivityLine(jobs, hubNow) : null;
   const launcherVisible = hubOpen ? hubLine !== null || jobs.length > 0
     : jobs.length > 0 || hydrationState === 'ready' || hydrationState === 'error';
@@ -271,7 +279,6 @@ export function AutomationWorkspaceHost() {
   const [recipeHistoryProjectId, setRecipeHistoryProjectId] = useState<string | null>(null);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [jobsExactTarget, setJobsExactTarget] = useState<AutomationJobsExactTarget | null>(null);
-  const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
   const [projectOptionsReturn, setProjectOptionsReturn] = useState<ProjectOptionsReturn | null>(null);
   const projectOptionsReady = useDocumentTabsStore(state => projectOptionsReturn !== null && !state.busy);
   const projectOptionsJobActive = jobs.some(job => job.id === projectOptionsReturn?.jobId
@@ -474,7 +481,20 @@ export function AutomationWorkspaceHost() {
           />
         </Suspense>
       ) : null}
-      {launcherVisible ? (
+      {launcherVisible && railSeat ? createPortal(
+        <button
+          aria-describedby={hubLine ? 'hub-activity-progress' : undefined}
+          aria-label={ACTIVITY_COPY.open}
+          className={RAIL_LAUNCHER_CLASS}
+          data-automation-jobs-launcher="rail"
+          onClick={openLauncherJobs}
+          ref={jobsLauncherRef}
+          type="button"
+        >
+          <Activity aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span>{ACTIVITY_COPY.title}</span>
+          {hubLine ? <span className="line-clamp-3 w-full break-words text-[11px] leading-4 text-secondary" id="hub-activity-progress">{hubLine}</span> : null}
+        </button>, railSeat) : launcherVisible ? (
         // Icon-only in the editor, so it names itself like the bell beside it; Projects prints the name.
         <Tooltip content={launcherSummary.badge ? launcherSummary.ariaLabel : ACTIVITY_COPY.title} open={hubOpen ? false : undefined} side="top">
         <button

@@ -21,7 +21,8 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { noteAskTurnRun, resetAskTurnInputsForTests } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
-import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { noteAskAreaClickPick, resetAskAreaFinderQuestionForTests } from '@/ui/automation/agentRun/creative/partner/area/askAreaFinderQuestion';
+import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -271,6 +272,8 @@ const pause = () => {
   engineFailFastGuard.recordFailure();
 };
 const ENGINE_OPEN_NAMES = [ASK_COPY.openInEngine, ASK_OFFER_COPY.sendToEngine, ASK_OFFER_COPY.reviewInEngine];
+const DEVICE_CANNOT = 'Ask can’t do this on this device, so it needs the image engine.';
+const cardReason = () => document.querySelector('[data-general-image-send-card] [data-general-image-send-device-cannot]')?.textContent ?? null;
 const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
 const token = 'a'.repeat(64);
 const remembered = {
@@ -430,6 +433,38 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       expect(occurrences(ENGINE_FAILURE_COPY.back)).toBe(0);
     });
   }
+
+  it('Ask\'s own open after it could not make the change stops at the Send card, whatever setup is remembered', { timeout: 60_000 }, async () => {
+    await run(FAMILIES.find(family => family.name === 'auto-open')!, false);
+    expect(handOffs()).toEqual(['open:Put it on a beach']);
+    const primary = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-general-image-send-primary]');
+      expect(button?.disabled).toBe(false);
+      return button!;
+    }, { timeout: 30_000 });
+    await settle(20);
+    // The Send card is up, the setup is remembered, and still nothing was captured to send or put to the provider.
+    expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    expect(started()).toBe(false);
+    // It says why it opened, first on the card, and claims nothing about sending: the warm-up may already have run.
+    expect(cardReason()).toBe(DEVICE_CANNOT);
+    expect(document.querySelector('[data-general-image-send-body]')?.firstElementChild?.textContent).toBe(DEVICE_CANNOT);
+    fireEvent.click(primary);
+    await waitFor(() => expect(started()).toBe(true), { timeout: 10_000 });
+  });
+
+  it('gives the same reason for a removal the device declined, and none on a card a press or the host\'s routing opened', { timeout: 90_000 }, async () => {
+    const reasonFor = async (family: Family) => {
+      await run(family, false);
+      await waitFor(() => expect(document.querySelector('[data-general-image-send-card]')).not.toBeNull(), { timeout: 30_000 });
+      const reason = cardReason();
+      reset();
+      return reason;
+    };
+    expect(await reasonFor(FAMILIES.find(family => family.name === 'marked-area removal')!)).toBe(DEVICE_CANNOT);
+    expect(await reasonFor(FAMILIES.find(family => family.name === 'glass')!)).toBeNull();
+    expect(await reasonFor({ name: 'named engine', engine: 'remembered', words: ['Use the image engine to add a hat'] })).toBeNull();
+  });
 
   it('an express send that is not held captures the photo for itself, so `started` sees a run', async () => {
     await run(FAMILIES.find(family => family.name === 'express')!, false);
@@ -599,6 +634,82 @@ describe('a held continuation of a kept result stays a continuation that sends n
   }
 });
 
+describe('a second press that leaves out an older mark', () => {
+  const composer = () => screen.getByRole('textbox');
+  const sendButton = () => screen.getByTestId('drive-ask-send');
+  const line = () => document.querySelector('[data-ask-route-line]')?.textContent;
+  const press = async () => { fireEvent.click(sendButton()); await settle(); };
+  const later = () => { const at = Date.now() + 1_000; vi.spyOn(Date, 'now').mockImplementation(() => at); };
+  /** A click still being found, as the canvas names it. */
+  const find = () => {
+    const end = noteAskAreaClickPick({ lands: () => true, held: () => {}, cancel: () => { end(); clearAskMarkedArea(useEditorStore.getState().document); } });
+  };
+  afterEach(() => { resetAskAreaFinderQuestionForTests(); });
+
+  for (const words of ['Remove this', 'Put it on a beach']) {
+    it(`"${words}": says so on the button first, then stops at the Send card with nothing started`, async () => {
+      await run({ name: 'none', engine: 'remembered', words: [], size: [4, 1], brushed: true }, false);
+      find();
+      fireEvent.change(composer(), { target: { value: words } });
+      await press();
+      expect(handOffs()).toEqual([]);
+      expect(sendButton().getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
+      expect(line()).toMatch(/^Image engine/u);
+      later();
+      await press();
+      await settle(20);
+      expect(handOffs()).toEqual([`open:${words}`]);
+      expect(started()).toBe(false);
+    });
+  }
+
+  it('a continuation of a kept result only fills in its direction', async () => {
+    await run({ name: 'kept', engine: 'remembered', words: [], size: [4, 1], brushed: true }, false);
+    const before = effects.keptBefore!();
+    act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+    act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
+    await settle();
+    find();
+    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    await press();
+    expect(sendButton().getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
+    later();
+    await press();
+    expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
+  });
+
+  it('with no older mark the press takes the route the button already named', async () => {
+    await run({ name: 'none', engine: 'remembered', words: [] }, false);
+    find();
+    fireEvent.change(composer(), { target: { value: 'Put it on a beach' } });
+    const named = sendButton().getAttribute('aria-label');
+    await press();
+    expect(sendButton().getAttribute('aria-label')).toBe(named);
+    later();
+    await press();
+    expect(handOffs()).toEqual(['express:Put it on a beach']);
+  });
+});
+
+describe('the line under the box after an engine Keep', () => {
+  it.each([
+    ['names the image service the next request may pay, with the allowance', 'gemini', / · up to \$2\.00 for paid images from Gemini$/u],
+    ['names none once the engine uses another service than the approved one', 'openai', / · up to \$2\.00 for paid images$/u],
+  ] as const)('%s', async (_name, provider, said) => {
+    const imageService = { provider, model: 'gemini-nano-banana-2.1' } as unknown as GeneralImageWorkerStatus['imageService'];
+    effects.connection = { phase: 'connected', worker: { ...status, imageService }, needsReconnect: false };
+    await run({ name: 'kept', engine: 'remembered', words: [] }, false);
+    act(() => { generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / gemini-nano-banana-2.1' }); });
+    const before = effects.keptBefore!();
+    act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+    act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
+    await settle();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
+    await settle();
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toMatch(said);
+  });
+});
+
 describe('engine copy changes only for a request that is held (round 5)', () => {
   for (const words of ['Erase the stamp', 'Remove the label on the bottle', 'Remove the objects']) {
     it(`"${words}" never hands off, so the pause leaves its reply as it is`, async () => {
@@ -644,6 +755,96 @@ describe('Connect Image Engine is the person\'s own click (round 5)', () => {
     // The words are a turn now, so they are not also waiting in the box.
     expect(document.querySelector('[data-ask-turn-bubble]')?.textContent).toBe('Put it on a beach');
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+  });
+});
+
+describe('Ask Again after a Send card closed unsent', { timeout: 60_000 }, () => {
+  const again = () => document.querySelector<HTMLButtonElement>('[data-ask-latest-actions] [data-ask-turn-again]');
+  const card = () => document.querySelector('[data-general-image-send-card]');
+  const closeCard = async () => {
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
+    await settle();
+    expect(card()).toBeNull();
+  };
+  const spoken = () => document.querySelector('[data-ask-unsent-status]');
+  it('says once that Ask Again opens the card again, in a region that was there before the words', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    const region = spoken();
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region!.textContent).toBe('');
+    await closeCard();
+    expect(spoken()).toBe(region);
+    expect(region!.textContent).toBe('Ask Again under your last request opens that card again.');
+    fireEvent.click(again()!);
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    expect(spoken()!.textContent).toBe('');
+  });
+
+  for (const name of ['auto-open', 'glass', 'offer without a remembered setup']) {
+    it(`${name}: stays visible on that turn, and shows the card again without sending`, async () => {
+      const family = FAMILIES.find(each => each.name === name)!, words = family.words.at(-1)!;
+      await run(family, false);
+      await closeCard();
+      expect(again()).not.toBeNull();
+      expect(again()!.closest('[data-ask-request]')?.textContent).toContain(words);
+      expect(again()!.closest('[data-ask-latest-actions]')!.className).not.toContain('opacity-0');
+      const bubbles = document.querySelectorAll('[data-ask-turn-bubble]').length;
+      fireEvent.click(again()!);
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      await settle(20);
+      expect(cardReason()).toBeNull();
+      expect(handOffs()).toEqual([`open:${words}`, `open:${words}`]);
+      expect(started()).toBe(false);
+      expect(document.querySelectorAll('[data-ask-turn-bubble]')).toHaveLength(bubbles);
+      // Closed again, the way back is there again; the next request takes it away.
+      await closeCard();
+      expect(again()!.closest('[data-ask-latest-actions]')!.className).not.toContain('opacity-0');
+      await sendWords('Make it warmer');
+      await settle();
+      expect(document.querySelector('[data-ask-latest-actions]:not([class*="opacity-0"])')).toBeNull();
+    });
+  }
+
+  it('comes back with the words as they were edited on the card, each time it closes', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    const edit = async (from: string, to: string) => {
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      fireEvent.click(within(card() as HTMLElement).getByRole('button', { name: 'Full setup' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Change Request' }));
+      fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
+      await settle();
+      fireEvent.click(again()!);
+      await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+      await settle(20);
+    };
+    await edit('Put it on a beach', 'Put it on a sunny beach');
+    expect(card()!.textContent).toContain('Put it on a sunny beach');
+    await edit('Put it on a sunny beach', 'Put it on a rocky beach');
+    expect(card()!.textContent).toContain('Put it on a rocky beach');
+    // Words emptied on the card leave the request itself to ask again.
+    await edit('Put it on a rocky beach', ' ');
+    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a sunny beach', 'open:Put it on a rocky beach', 'open:Put it on a rocky beach']);
+    expect([...document.querySelectorAll('[data-ask-turn-bubble]')].map(bubble => bubble.textContent)).toEqual(['Put it on a beach']);
+    expect(started()).toBe(false);
+  });
+
+  it('a request that would start at once with the remembered setup stops at the card when it is asked again', async () => {
+    await run({ name: 'none', engine: 'offered', words: [] }, false);
+    await sendWords('Put it on a beach');
+    await closeCard();
+    act(() => { generalImageSessionSetup.set(remembered); });
+    await settle();
+    fireEvent.click(again()!);
+    await waitFor(() => expect(card()).not.toBeNull(), { timeout: 30_000 });
+    await settle(20);
+    expect(handOffs()).toEqual(['open:Put it on a beach', 'open:Put it on a beach']);
+    expect(started()).toBe(false);
   });
 });
 

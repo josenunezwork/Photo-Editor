@@ -66,7 +66,8 @@ import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from '
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
 import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
-import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
+import { DeleteLookDialog } from '@/ui/projects/look-versions/DeleteLookDialog';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
@@ -93,6 +94,7 @@ import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles'
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
@@ -545,7 +547,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
-  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk } = useProjectLookApply({ project, live, setMessage });
+  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk, applyWithoutModel, appliesWithoutModel } = useProjectLookApply({ project, live, setMessage });
   const modelQuestion = useRef<HTMLDivElement | null>(null);
   const applyButton = useRef<HTMLButtonElement | null>(null);
   // Focus goes to the question, never to its Download: a second press of the key that pressed Apply must not say yes.
@@ -746,6 +748,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, newPhotoLimit, projectSizeSplit.groups, savedLooks]);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  const [deletingLook, setDeletingLook] = useState<SavedProjectMethod | null>(null);
   // The pre-trial room warning shows only when saving a new version would really be refused for room.
   const versionSlotBlocked = useLookVersionSlotBlocked(project.id, base);
   // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
@@ -1551,7 +1554,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={recipeAutomationId ? ROLE_COPY.recipeDescription : ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
-    <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
+    <div className="grid gap-3 py-3 outline-none" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
         <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}:${recipeAutomationId ?? ''}`} project={project}
@@ -1615,13 +1618,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     returnFocusFallback={reviewSection ? reviewReturnFocus : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { cancelPendingTrial(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
-    <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
+    <div className={`grid min-w-0 outline-none grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
       {(view === 'list' || view === 'samples') && !scoped && hasRoleEdits ? <button className={`${BUTTON} w-fit`} type="button"
         onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
-      <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
+      <input accept=".json,application/json" className="hidden" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
       {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 flex-wrap items-center gap-x-5 gap-y-2" data-project-method-step-header="true">
       {back && !backInTitleBar ? backControl : null}
@@ -1738,6 +1741,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 opensDialog: false,
                 onSelect: () => void saveLookToFile(method, latest),
               },
+              { key: 'delete-look', label: DELETE_LOOK_COPY.launch, danger: true, dataAttribute: 'data-project-look-delete', onSelect: () => setDeletingLook(method) },
             ] : [];
             // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
             const rowApplyCounts = !latest.stale && !fixedScope
@@ -2189,8 +2193,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {/* In the step, away from Apply: a double click there must not land on Download. */}
           {asksForModel ? <div className="focus-ring rounded" data-project-method-model-question="true" ref={modelQuestion} tabIndex={-1}>
             <ObjectModelAsk onReady={dismissModelAsk}
-              onNotNow={() => { dismissModelAsk(); window.setTimeout(() => applyButton.current?.focus()); }} />
-          </div> : null}
+              onNotNow={() => { applyWithoutModel(); window.setTimeout(() => applyButton.current?.focus()); }} />
+          </div> : appliesWithoutModel ? <p className="text-[12px] text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
@@ -2322,6 +2326,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { confirmDelete(deleting); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
+    {deletingLook ? <DeleteLookDialog key={deletingLook.methodId} look={deletingLook} onClose={() => setDeletingLook(null)}
+      onDeleted={() => { onLooksChanged?.(); void reload(); }} project={project}
+      returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
         onClose={() => setProofSheetMethod(null)}

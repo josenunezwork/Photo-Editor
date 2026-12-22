@@ -1292,6 +1292,22 @@ function AskSetTileGrid({
     syncViewport();
   }, [inline, syncViewport]);
 
+  const bringTileIntoView = useCallback((id: string) => {
+    const pane = resolveScrollPane();
+    const grid = gridRef.current;
+    const { layout: currentLayout, tiles: currentTiles } = latest.current;
+    if (!pane || !grid || !currentLayout) return;
+    const index = currentTiles.findIndex(tile => tile.id === id);
+    if (index < 0) return;
+    const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+    const gridOffsetTop = Math.round(grid.getBoundingClientRect().top - paneTop + pane.scrollTop);
+    const targetTop = askSetRowScrollTarget(currentLayout, index, gridOffsetTop, pane.clientHeight, pane.scrollTop, 'nearest');
+    if (targetTop !== null) {
+      pane.scrollTop = targetTop;
+      syncViewport();
+    }
+  }, [resolveScrollPane, syncViewport]);
+
   // When 100% inspection closes after stepping to a tile outside the current window, bring that tile's row into view
   // without altering scrollTop if it is already visible.
   const prevInspectedId = useRef<string | null>(inspectedTileId);
@@ -1301,26 +1317,16 @@ function AskSetTileGrid({
     | null
   >(null);
   const focusedTileId = useRef<string | null>(null);
+  /** The focused photo while its Keep runs, with the photos that followed it then: the kept one moves to the end. */
+  const keepingFocus = useRef<{ readonly id: string; readonly next: readonly string[] } | null>(null);
   useLayoutEffect(() => {
     const previous = prevInspectedId.current;
     prevInspectedId.current = inspectedTileId;
     if (!previous || inspectedTileId !== null) return;
     const doc = gridRef.current?.ownerDocument;
     if (doc && (!doc.activeElement || doc.activeElement === doc.body)) pendingFocusTileId.current = { id: previous, mode: 'restore' };
-    const pane = resolveScrollPane();
-    const grid = gridRef.current;
-    const { layout: currentLayout, tiles: currentTiles } = latest.current;
-    if (!pane || !grid || !currentLayout) return;
-    const index = currentTiles.findIndex(tile => tile.id === previous);
-    if (index < 0) return;
-    const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
-    const gridOffsetTop = Math.round(grid.getBoundingClientRect().top - paneTop + pane.scrollTop);
-    const targetTop = askSetRowScrollTarget(currentLayout, index, gridOffsetTop, pane.clientHeight, pane.scrollTop, 'nearest');
-    if (targetTop !== null) {
-      pane.scrollTop = targetTop;
-      syncViewport();
-    }
-  }, [inspectedTileId, resolveScrollPane, syncViewport]);
+    bringTileIntoView(previous);
+  }, [inspectedTileId, bringTileIntoView]);
 
   const handleHeightMeasured = useCallback((tileId: string, height: number) => {
     if (!Number.isFinite(height) || height <= 0) return;
@@ -1410,8 +1416,8 @@ function AskSetTileGrid({
   const mountedIds = new Set(mountedTiles.map(tile => tile.id));
   const firstVisibleId = range && layout ? tiles[Math.min(tiles.length - 1, layout.rowStart[range.firstVisibleRow]!)]?.id ?? null : null;
   // Focus lands on a tile's own controls: after `]`/`[` scrolls an unmounted photo into the window, after the 100%
-  // view closes (on the photo it ended on), or when the focused tile scrolls out of the window and unmounts (on the
-  // first visible tile), so the keyboard never drops to <body>.
+  // view closes (on the photo it ended on), once the focused photo is kept (on the next draft), or when the focused
+  // tile scrolls out of the window and unmounts (on the first visible tile), so the keyboard never drops to <body>.
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
@@ -1437,7 +1443,25 @@ function AskSetTileGrid({
     }
     if (doc.activeElement && doc.activeElement !== doc.body) {
       pendingFocusTileId.current = null;
+      keepingFocus.current = null;
       return;
+    }
+    const held = focusedTileId.current;
+    const heldAt = held === null ? -1 : tiles.findIndex(tile => tile.id === held);
+    // Its Keep greyed while it runs; focus waits for the outcome rather than land on a control Enter would press.
+    if (heldAt >= 0 && tiles[heldAt]!.busyAction === 'keeping') {
+      keepingFocus.current ??= { id: held!, next: [...tiles.slice(heldAt + 1), ...tiles.slice(0, heldAt)].map(tile => tile.id) };
+      return;
+    }
+    const keeping = keepingFocus.current;
+    keepingFocus.current = null;
+    if (keeping && heldAt >= 0 && keeping.id === held && tiles[heldAt]!.status === 'kept') {
+      const nextId = keeping.next.find(id => tiles.some(tile => tile.id === id && canKeepSetTile(tile)));
+      if (nextId !== undefined) {
+        focusedTileId.current = nextId;
+        ignoreHeldKeyUntilRelease();
+        bringTileIntoView(nextId);
+      }
     }
     // A tile that changed run (a Keep moves it to "done") is moved in the DOM, which drops its focus: it gets it back.
     const focused = focusedTileId.current;
@@ -1476,9 +1500,9 @@ function AskSetTileGrid({
         focusedTileId.current = latest.current.tiles.find(tile => String(tile.ordinal) === ordinal)?.id ?? null;
       }}
       onBlur={event => {
-        // A tile removed while focused is disconnected by the time this runs; only a real move away clears the memory.
+        // A tile removed while focused is disconnected by now, and a Keep that runs is greyed; only a real move away clears the memory.
         const left = event.target;
-        queueMicrotask(() => { if (left.isConnected && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
+        queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled') && !gridRef.current?.contains(left.ownerDocument.activeElement)) focusedTileId.current = null; });
       }}
     >
       {mountedTiles.flatMap((tile, offset) => {

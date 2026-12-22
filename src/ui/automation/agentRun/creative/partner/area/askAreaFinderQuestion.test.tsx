@@ -30,7 +30,7 @@ vi.mock('@litertjs/core', () => ({ isWebGPUSupported: () => gpu.supported, loadL
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { AskAreaComposerBar, preloadAskMarkMenu } = await import('./AskAreaComposerBar');
 const { ASK_AREA_CONTEXT_EVENT, resetAskAreaMenuForTests } = await import('./askAreaMenu');
-const { getAskAreaRawState, clearAskMarkedArea, resetAskAreaState, setAskAreaToolMode } = await import('./askAreaState');
+const { beginAskAreaPendingRequest, getAskAreaRawState, clearAskMarkedArea, resetAskAreaState, resolveActiveAskArea, setAskAreaToolMode, setAskMarkedArea, subscribeAskAreaPendingRequestComplete } = await import('./askAreaState');
 const { prefetchAskAreaSelector, resetAskAreaSelectorPrefetchForTests } = await import('./askAreaSegmentation');
 const { holdSendForWaitingMark } = await import('./askAreaFinderQuestion');
 const { resetAskObjectSelectorForTests } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
@@ -129,6 +129,15 @@ it.each([
   }
   expect(screen.queryByText(QUESTION)).toBeNull();
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+});
+
+it('a clicked mark keeps its ring but shows no working light while the question waits for the person', async () => {
+  point();
+  await asked();
+  expect(document.querySelector('[data-ask-area-finding="point"]')).not.toBeNull();
+  expect(document.querySelector('[data-energy-live]')).toBeNull();
+  press('Download');
+  await waitFor(() => expect(document.querySelector('[data-energy-live]')).not.toBeNull());
 });
 
 it('arming Brush or Point, and the prefetch itself, request nothing and ask nothing', async () => {
@@ -284,6 +293,89 @@ it('a failed download says so, and Try Again is the person’s press', async () 
   await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(before));
 });
 
+const FINDING = 'Your mark is still being found, so it is not included yet. Wait a moment, or press Send again to send without it.';
+const send = () => { let held = false; act(() => { held = holdSendForWaitingMark(false); }); return held; };
+const activeArea = () => resolveActiveAskArea(useEditorStore.getState().document);
+/** The next press comes well after the last one. */
+const later = () => { const at = Date.now() + 1_000; vi.spyOn(Date, 'now').mockImplementation(() => at); };
+/** A click whose object finder is on its way (its download never ends by itself), over an older mark. */
+const findOverOldMark = async () => {
+  localStorage.setItem('gimpshop.objectFinderAllowed.v1', '1');
+  const { id, revision } = useEditorStore.getState().document!;
+  const old = new Float32Array(W * H).fill(1, 0, 900);
+  act(() => setAskMarkedArea({ documentId: id, revision, width: W, height: H }, old));
+  liveClick();
+  await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+  return old;
+};
+
+it('a press while the click is being found is held; the mark landing takes the sentence away', async () => {
+  await findOverOldMark();
+  expect(send()).toBe(true);
+  expect(screen.getByRole('alert').textContent).toBe(FINDING);
+  expect(activeArea().hasArea).toBe(false);
+  press('Cancel');
+  await waitFor(() => expect(activeArea().featheredMask).toBe(quickMask));
+  await waitFor(() => expect(screen.queryByText(FINDING)).toBeNull());
+  // A press already on its way when the hold ended is not taken; the next one is.
+  expect(send()).toBe(true);
+  later();
+  expect(send()).toBe(false);
+});
+
+it('the next deliberate press goes with no mark, and the stopped click never marks a later request', async () => {
+  await findOverOldMark();
+  expect(send()).toBe(true);
+  expect(send()).toBe(true);
+  later();
+  expect(send()).toBe(false);
+  expect(screen.queryByText(FINDING)).toBeNull();
+  expect(getAskAreaRawState()).toMatchObject({ entry: null, finding: false, setAside: false });
+  await settle();
+  expect(activeArea().hasArea).toBe(false);
+  expect(fetchSpy.mock.calls.every(([, init]) => init.signal!.aborted)).toBe(true);
+});
+
+it('Escape on the photo stops the find and the hold with it', async () => {
+  await findOverOldMark();
+  expect(send()).toBe(true);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByText(FINDING)).toBeNull());
+  // A press already on its way when the hold ended is not taken; the next one is.
+  expect(send()).toBe(true);
+  later();
+  expect(send()).toBe(false);
+});
+
+it('a held press takes over from the request the click was answering: the mark lands and nothing is sent', async () => {
+  localStorage.setItem('gimpshop.objectFinderAllowed.v1', '1');
+  const completed = vi.fn();
+  const stop = subscribeAskAreaPendingRequestComplete(completed);
+  act(() => beginAskAreaPendingRequest({ key: 'r1', text: 'make the box red', prompt: 'Click the box', mode: 'brush' }));
+  act(() => setAskAreaToolMode('point'));
+  pointer('pointerdown', 20, 15);
+  await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+  expect(send()).toBe(true);
+  expect(getAskAreaRawState()).toMatchObject({ pendingRequest: null, finding: true });
+  press('Cancel');
+  await waitFor(() => expect(activeArea().featheredMask).toBe(quickMask));
+  expect(completed).not.toHaveBeenCalled();
+  stop();
+});
+
+it('sending past the open question stops the waiting click too', async () => {
+  liveClick();
+  await asked();
+  expect(send()).toBe(true);
+  later();
+  expect(send()).toBe(false);
+  await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+  await settle();
+  expect(activeArea().hasArea).toBe(false);
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+// Last: the client remembers a computer that cannot run the model.
 it('never asks on a computer that could not run the model', async () => {
   gpu.supported = false;
   point();

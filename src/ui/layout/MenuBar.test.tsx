@@ -2510,7 +2510,7 @@ describe('application menubar roving focus', () => {
   });
 });
 
-describe('Browse Effect Presets command search entry', () => {
+describe('Browse Looks command search entry', () => {
   it('focuses Inspector on the Looks disclosure and reveals the dock even while Ask hides it', async () => {
     const doc = createBlankDocument(16, 8, 'Looks');
     const layerId = doc.activeLayerId!;
@@ -2528,8 +2528,8 @@ describe('Browse Effect Presets command search entry', () => {
     const matches = rankPaletteCommands(searchCommands.current, 'looks');
     const browseLooks = matches.find((match) => match.command.id === 'human:inspector:looks')?.command;
     expect(browseLooks).toMatchObject({
-      title: 'Browse Effect Presets',
-      group: 'Effect Presets',
+      title: 'Browse Looks',
+      group: 'Looks',
       humanOnly: true,
       managesFocusOnClose: true,
       enabled: true,

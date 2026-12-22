@@ -3,6 +3,7 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { reportAutosaveOutcome } from '@/lib/platform/autosaveStatus';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
   clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
@@ -63,7 +64,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
-  if (!session?.document || !session.dirty) {
+  // A held tab counts as saved, but its file may be about to lose its contents.
+  if (!session?.document || !(session.dirty || recoveryCopyIsHeld(tab.id))) {
     void clearRecoverySession(tab.id);
     return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
   }
@@ -75,7 +77,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   const current = () => {
     const latest = readSession(tab.id);
     return !useEditorStore.getState().automationDocumentIsolationActive
-      && latest?.dirty === true && latest.document === document && selections() === savedSelections
+      && (latest?.dirty === true || recoveryCopyIsHeld(tab.id)) && latest?.document === document && selections() === savedSelections
       && getProjectDocumentLink(document.id) === link;
   };
   const projectLink = recoveryProjectLinkCopy(link);

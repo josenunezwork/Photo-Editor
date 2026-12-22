@@ -17,6 +17,7 @@ import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipient
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
+import { generalImageScrollport, scrollTaskToStart } from './generalImageScrollport';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { engineProblemSentence } from './engineProblemCopy';
@@ -236,6 +237,8 @@ export interface GeneralImageSendCardReference {
 
 export interface GeneralImageSendCardProps {
   readonly goal: string;
+  /** Ask opened this card by itself after answering that it cannot do the request on this device: the card says why. */
+  readonly deviceCannot?: boolean;
   /** The paired engine, or null while it is being checked. */
   readonly worker: GeneralImageWorkerStatus | null;
   /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
@@ -297,7 +300,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -368,6 +371,33 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const footerRef = useRef<HTMLElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  // Sending greys the pressed button and then takes the card away, and the browser would drop keyboard focus to the page:
+  // the card holds it while it sends, and the turn it stood in after that.
+  const send = (sharePreview: boolean) => {
+    if (cardRef.current?.contains(document.activeElement)) cardRef.current.focus({ preventScroll: true });
+    onSend(sharePreview);
+  };
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    // Looked up as it leaves: the panel is moved to its turn after the card is first built.
+    return () => { if (card && document.activeElement === card) card.closest<HTMLElement>('[data-ask-now-turn]')?.focus({ preventScroll: true }); };
+  }, []);
+  // In a short window the sticky footer covers most of the card: open on its first lines, where the cost and limit are.
+  // The card is built before its place in the thread is laid out, so this waits until it is on screen; it looks again
+  // when the connection answers, because the image service's lines are what make the card tall.
+  const hasService = Boolean(service);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || typeof IntersectionObserver === 'undefined') return undefined;
+    const shown = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      shown.disconnect();
+      scrollTaskToStart(card);
+    });
+    shown.observe(card);
+    return () => shown.disconnect();
+  }, [hasService]);
   const connecting = !connected && !modelMissing && !problemBlocks;
   const flatSend = connecting || sending;
   const referenceNoun = LOGO_WORD.test(goal) || references.some(ref => LOGO_WORD.test(ref.name)) ? 'logo' : 'reference';
@@ -550,16 +580,18 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath). Focus
   // moves to the section itself when the card opens, so it draws no ring; its 12 px border encloses the footer too.
-  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
+  return <section ref={cardRef} tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
     <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => {
-      const scrollport = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
+      const body = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
       const footer = footerRef.current;
-      if (!scrollport || !footer) return;
+      if (!body || !footer) return;
+      const scrollport = generalImageScrollport(body);
       // Native focus scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls.
       const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
       const overlap = event.target.getBoundingClientRect().bottom + 4 - visibleBottom;
       if (overlap > 0) scrollport.scrollTop += overlap;
     }}>
+      {deviceCannot ? <p data-general-image-send-device-cannot="true" className="py-2 text-[11px] leading-4 text-secondary">{COPY.deviceCannot}</p> : null}
       <div className="flex min-w-0 items-center gap-2.5 py-3">
         <div
           data-general-image-send-photo-container="true"
@@ -699,7 +731,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </div> : null}
       {/* Marked so the thread's Latest pill never sits between Send with Photo and the words-only choice. */}
       <div data-ask-pill-avoid="true" className="grid gap-1">
-        <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>
+        <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => send(true)}>
           {flatSend ? <>
             <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>
             <span>{sending ? COPY.sending : COPY.connecting}</span>
@@ -716,7 +748,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           onPointerLeave={() => setWordsOnlyChoice(false)}
           onFocus={() => setWordsOnlyChoice(true)}
           onBlur={() => setWordsOnlyChoice(false)}
-          onClick={() => onSend(false)}
+          onClick={() => send(false)}
         >
           {COPY.sendWithoutPhoto}
         </button>

@@ -440,7 +440,9 @@ export function ProjectsSection() {
     if (!hydrated) return;
     // Strict Mode replays mount effects; consume the gesture only after that replay.
     const frame = requestAnimationFrame(() => {
-      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+      // An empty screen that leads with Import Folder… has no New Project button; its lead button stands in.
+      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
+        ?? document.querySelector<HTMLButtonElement>('[data-projects-empty] button');
       if (opener && takeProjectCreationRequest()) creation.begin(opener);
     });
     return () => cancelAnimationFrame(frame);
@@ -1546,9 +1548,9 @@ export function ProjectsSection() {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+    <div className="relative flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
-      <ProjectDeletionNotice />
+      <ProjectDeletionNotice floating />
       {!selectedProject ? pageHeader : null}
       {!selectedProject ? importNotices : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}

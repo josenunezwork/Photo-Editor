@@ -2138,6 +2138,28 @@ describe('preset and specialist controls', () => {
     expect(text(picked)?.fontSize).toBe(size);
   });
 
+  it('leaves a selected text layer inside a locked group alone and sets the tool default only', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Locked group text test'));
+    act(() => useEditorStore.getState().addTextLayer({ align: 'left', bold: false, content: 'Hello' }));
+    const open = useEditorStore.getState().document!;
+    const group = { ...createGroupLayer({ id: 'lockup', name: 'Lockup', width: 240, height: 160 }), locked: true };
+    const layers = [...open.layers.map((layer) => layer.text ? { ...layer, parentId: group.id } : layer), group];
+    useEditorStore.setState({ document: { ...open, layers }, canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.getState().updateToolOptions({ textAlign: 'center', textBold: false });
+    renderBar();
+    const before = useEditorStore.getState();
+    expect(activeLayerOf(before.document)?.text?.content).toBe('Hello');
+
+    await clickEnabled(user, 'Align text right');
+    await clickEnabled(user, 'Turn bold text on');
+
+    expect(useEditorStore.getState().toolOptions).toMatchObject({ textAlign: 'right', textBold: true });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('only sets the tool default when no text layer is selected', async () => {
     const user = userEvent.setup();
     renderReadyBar('text');

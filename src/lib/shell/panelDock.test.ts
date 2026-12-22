@@ -606,8 +606,8 @@ describe('panelDockBadgeShowsLabel', () => {
     expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', hasDocument: true })).toBe(false);
     expect(shows('history', { historyUndoCount: 1 })).toBe(true);
     expect(shows('history', { historyRedoCount: 1 })).toBe(true);
-    expect(shows('color', { recentColorCount: 1 })).toBe(true);
     expect(shows('color', { savedColorCount: 1 })).toBe(true);
+    expect(shows('color', { recentColorCount: 1 }), 'the label counts the palette, so it would read “0 in palette”').toBe(false);
   });
 });
 
@@ -866,11 +866,21 @@ describe('proPanelDockRoom', () => {
     expect(room.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
     expect(room.heights.properties).toBeDefined();
     expect(room.stackGive).toBe(0);
-    // A dock too short for even the Inspector floor and the opened panel scrolls rather than squeezing it.
+    // A dock too short for the opened panel alone gives it the whole group, so its own body scrolls.
     const tiny = proPanelDockRoom({ groupHeight: 150, stackSlack: 0, panels: lower(['properties', 'channels']), focus: 'channels' })!;
     expect(tiny.collapse).toEqual([]);
-    expect(tiny.heights.channels).toBe(PRO_PANEL_DOCK_USABLE_PX.channels);
+    expect(tiny.heights.channels).toBe(150);
     expect(tiny.fits).toBe(false);
+  });
+
+  it('takes History rows only while the opened panel alone is taller than the group', () => {
+    const at = (groupHeight: number, historySlack: number) =>
+      proPanelDockRoom({ groupHeight, stackSlack: 0, historySlack, panels: lower(['properties', 'navigator']), focus: 'navigator' })!;
+    // 1280 x 720 with Layers and History open: the group is 137 px and the whole map needs 197.
+    expect(at(137, 80)).toMatchObject({ historyGive: 60, stackGive: 60, fits: false });
+    expect(at(137, 80).heights.navigator).toBe(PRO_PANEL_DOCK_USABLE_PX.navigator);
+    expect(at(137, 20).heights.navigator).toBe(157);
+    expect(at(300, 80).historyGive).toBe(0);
   });
 
   it('opens a second panel from Window > Panels by collapsing the first, at 1440 x 900 and 1280 x 720', () => {

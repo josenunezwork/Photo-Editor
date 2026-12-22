@@ -2,6 +2,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { VectorShapeKind } from '@/model/VectorContent';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 import { resizeCursorClass, rotateCursorClass } from '@/ui/canvas/cursors/cursorDirection';
@@ -106,13 +107,10 @@ export function shapeDragHasExtent(kind: VectorShapeKind, rect: RectShape): bool
   return kind === 'line' ? Math.hypot(rect.w, rect.h) >= 1 : rectHasArea(rect);
 }
 
+/** The unturned box of the layer's artwork, about its own centre. */
 export function layerRect(layer: Layer): RectShape {
-  return {
-    x: layer.offset.x,
-    y: layer.offset.y,
-    w: layer.size.w,
-    h: layer.size.h,
-  };
+  const { offset, size } = layerContentFrame(layer);
+  return { x: offset.x, y: offset.y, w: size.w, h: size.h };
 }
 
 export function rectCenter(rect: RectShape): LocalPoint {
@@ -381,7 +379,7 @@ export function cursorClassForTransformHandle(handle: TransformHandle | null, co
 }
 
 /** The turning arrow wrapped round the box where the pointer is, so it keeps facing the middle through a drag. */
-export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): string {
+export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): `cursor-rotate-${string}` {
   const center = quadCentroid(corners);
   return rotateCursorClass(Math.atan2(pointer.y - center.y, pointer.x - center.x));
 }
@@ -482,12 +480,17 @@ export function cropPressTurns(rect: RectShape, point: LocalPoint, zoom: number,
   });
 }
 
-export type CropHoverTarget = RectDragKind | 'turn';
+type CropTurnCursor = ReturnType<typeof turningCursorClass>;
+/** What a press on the crop frame would do; a turn is named by its cursor, which faces the way the photo would go. */
+export type CropHoverTarget = RectDragKind | CropTurnCursor;
+
+/** The turning arrow for a crop: the photo turns about its own middle, wherever the crop box is. */
+export function cropTurnCursor(pointer: LocalPoint, { width, height }: { width: number; height: number }): CropTurnCursor {
+  return turningCursorClass([{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }], pointer);
+}
 
 export function cropCursorClass(target: CropHoverTarget | null): string | null {
   switch (target) {
-    case 'turn':
-      return 'cursor-transform-rotate';
     case 'move':
       return 'cursor-crop-move';
     case 'n':
@@ -505,6 +508,6 @@ export function cropCursorClass(target: CropHoverTarget | null): string | null {
     case 'draw':
       return 'cursor-crosshair';
     default:
-      return null;
+      return target;
   }
 }

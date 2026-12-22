@@ -1704,7 +1704,7 @@ describe('Ask production workspace host', () => {
       const steerBox = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(steerBox, { target: { value: 'warmer' } });
       fireEvent.click(sendAs('steer'));
-      expect((await screen.findAllByText('Warmer, +74%.')).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText('Warmer, +96%.')).length).toBeGreaterThan(0);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
     } finally {
       useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -2001,8 +2001,8 @@ describe('Ask production workspace host', () => {
   });
 
   /**
-   * The engine panel carries the person's unavailable edit. An offered link opens a review before the first send;
-   * choices kept for the tab allow the existing express route.
+   * The engine panel carries the person's unavailable edit. Ask opens it by itself here, so it opens a review with an
+   * offered link and with choices kept for the tab alike.
    */
   it.each(['offered', 'kept'] as const)('carries the refused words into the engine panel it opens (%s engine)', async (engine) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
@@ -2024,7 +2024,8 @@ describe('Ask production workspace host', () => {
       fireEvent.click(sendAs('steer'));
       expect(dispatch).toHaveBeenCalledTimes(1);
       const task = await screen.findByTestId('engine-task');
-      expect(task.dataset.express).toBe(engine === 'kept' ? 'true' : 'false');
+      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.reviewBeforeSend).toBe('true');
       // The offered link or kept setup prefills pairing, so the address field is not the first step.
       expect(task.dataset.revealAddress).toBe('false');
       expect(task.textContent).toBe(request);

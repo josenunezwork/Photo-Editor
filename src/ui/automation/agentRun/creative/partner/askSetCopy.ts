@@ -69,16 +69,19 @@ export const ASK_SET_SCOPE_COPY = {
   title: 'Photos to Change',
   show: (label: string) => `${label}. Show or change these photos`,
   choices: 'Which photos',
+  /** The number the set's drafts carry and words can use ("make #2 cooler"): the photo's place in the request. */
+  photoNumber: (number: number) => `#${number}`,
   selected: (count: number) => count === 1 ? 'The selected photo' : `The ${countNoun(count, 'selected photo')}`,
   needYou: (count: number) => count === 1 ? 'The photo that needs you' : `The ${countNoun(count, 'photo')} that need you`,
   group: (label: string, count: number) => `${label} (${count})`,
   fromWords: 'Your words name these photos. Change the words to choose others.',
   tryOne: 'Try One First',
-  tryOneHint: (total: number) => `Drafts the first photo only. Then you can do the other ${total - 1}.`,
+  tryOneHint: (name: string, total: number) => `Drafts ${name} only. Then you can do the other ${total - 1}.`,
   sampleDrafting: (total: number) => `Trying 1 of ${total}…`,
   sampleShown: (total: number, name: string) => `Tried on 1 of ${total}: ${name}`,
   sampleKeepFirst: 'Keep this photo first. Its hand-picked product is lost otherwise.',
-  sampleReply: (total: number) => `Drafted 1 of ${countNoun(total, 'photo')}. Look right? Do the rest below.`,
+  /** One photo is what is left when the others were removed from the project: there is no rest to do. */
+  sampleReply: (total: number) => total === 1 ? 'Drafted the one photo left.' : `Drafted 1 of ${countNoun(total, 'photo')}. Look right? Do the rest below.`,
   rest: (total: number) => total === 2 ? 'Do the Other Photo' : `Do the Other ${total - 1}`,
 };
 

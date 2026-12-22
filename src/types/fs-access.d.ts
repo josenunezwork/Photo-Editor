@@ -62,6 +62,14 @@ interface OpenFilePickerOptions {
   startIn?: FileSystemHandle | string;
 }
 
+interface SaveFilePickerOptions {
+  suggestedName?: string;
+  excludeAcceptAllOption?: boolean;
+  types?: FilePickerAcceptType[];
+  id?: string;
+  startIn?: FileSystemHandle | string;
+}
+
 interface DirectoryPickerOptions {
   id?: string;
   mode?: 'read' | 'readwrite';
