@@ -162,6 +162,11 @@ describe('AskKeptPill', () => {
       cleanup(); animate.mockClear();
       render(<AskKeptPill kind="discarded" placement="inline" />);
       expect(widths()).toEqual([['600px', '120px']]);
+      // Undo or Redo remounts a pill the bar already closed into: it fades in and no bar is drawn again.
+      cleanup(); animate.mockClear();
+      render(<AskKeptPill kind="kept" placement="inline" from={{ width: 480, height: 36 }} returning />);
+      expect(widths()).toEqual([]);
+      expect(animate).toHaveBeenCalledTimes(1);
     } finally { box.mockRestore(); HTMLElement.prototype.animate = real; }
   });
 });

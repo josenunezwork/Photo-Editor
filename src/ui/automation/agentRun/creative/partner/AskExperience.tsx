@@ -856,6 +856,8 @@ export function AskExperience(props: AskExperienceProps) {
   // The settled pill's arming (see `settledPill`): set by a bar on the photo, spent by the answer that replaced it.
   const settleArm = useRef<{ bar: boolean; key: string | null }>({ bar: false, key: null });
   const [settledGone, setSettledGone] = useState<string | null>(null);
+  // Undo can bring a kept edit back as the draft of the same turn; keeping it again is a new answer, with its own pill.
+  useEffect(() => { if (draftOnPhoto) setSettledGone(null); }, [draftOnPhoto]);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
   // When the keepable draft on the photo arrived, so the box's Enter-keeps guard can wait out a key already down.
@@ -1361,7 +1363,7 @@ export function AskExperience(props: AskExperienceProps) {
   else if (settleArm.current.bar && settledCandidate) settleArm.current = { bar: false, key: settledCandidate };
   const settledKey = settledCandidate !== null && settleArm.current.key === settledCandidate && settledGone !== settledCandidate ? settledCandidate : null;
   const settledPill: AskDraftSettledControl | null = settledKey === null ? null : settledKind === 'kept' && keptUndo ? {
-    kind: 'kept', key: settledKey, undone, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
+    kind: 'kept', key: settledKey, undone, returning: undone || keptUndo.redone === true, onUndo: keptUndo.onUndo, ...(keptUndo.onRedo ? { onRedo: keptUndo.onRedo } : {}), onLeave: () => setSettledGone(settledKey),
   } : props.discardedDraft ? {
     kind: 'discarded', key: settledKey, onBringBack: () => {
       // The pill leaves when pressed; focus that was on it goes on to the box, never to the page.

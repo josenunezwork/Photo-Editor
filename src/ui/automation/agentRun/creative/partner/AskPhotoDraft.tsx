@@ -252,6 +252,8 @@ export interface AskDraftSettledControl {
   readonly key?: string;
   /** Kept: the Keep is undone (from the pill, the thread or Edit > Undo), so the pill offers Keep again. */
   readonly undone?: boolean;
+  /** The judgement was already answered in this seat, and Undo or Redo remounted its pill: it fades in, with no settle. */
+  readonly returning?: boolean;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly onBringBack?: () => void;
@@ -351,7 +353,15 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
     if (!section || settledRef.current) return undefined;
     const rect = section.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) lastBarBoxRef.current = { width: rect.width, height: rect.height };
+    // The seat's own width lands a frame after the bar mounts, and until then the bar can wrap to two rows. The pill
+    // settles from the box the bar had when it was judged: a taller one reserves more room and re-zooms the photo.
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (settledRef.current || section.offsetWidth <= 0) return;
+      lastBarBoxRef.current = { width: section.offsetWidth, height: section.offsetHeight };
+    });
+    resize?.observe(section);
     return () => {
+      resize?.disconnect();
       if (settledRef.current) return;
       if (kept.current) leaveAskDraftBar(section, 'kept');
       else if (askDraftBarDiscarded(section)) leaveAskDraftBar(section, 'discarded');
@@ -445,6 +455,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
     key={settled.key ?? settled.kind}
     kind={settled.kind}
     undone={settled.undone}
+    returning={settled.returning}
     onUndo={settled.onUndo}
     onRedo={settled.onRedo}
     onBringBack={settled.onBringBack}
