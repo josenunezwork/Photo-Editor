@@ -76,7 +76,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
         : 'Saved to the opened file on this device.';
     }
     if (outcome?.delivery === 'download-requested') {
-      return 'Saved to your Downloads folder.';
+      return savesGoStraightToDownloads() ? 'Saved to your Downloads folder.' : 'Sent to your Downloads folder.';
     }
     if (outcome?.delivery === 'download-unconfirmed') {
       return 'Sent to your Downloads folder, though arrival could not be confirmed.';

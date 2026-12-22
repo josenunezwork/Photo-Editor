@@ -95,6 +95,13 @@ describe('PROJECT_SAVE_DETAILS_COPY across platforms', () => {
     expect(PROJECT_SAVE_DETAILS_COPY.caveatFor('download-unconfirmed')).toBe(PROJECT_SAVE_DETAILS_COPY.browserCaveat);
   });
 
+  it('claims a file landed in Downloads only where the app saved it there itself', () => {
+    installPlatformHost(webPlatformHost);
+    expect(PROJECT_SAVE_DETAILS_COPY.where(outcome('download-requested'), reviewDestination)).toBe('Sent to your Downloads folder.');
+    installPlatformHost(desktopHost);
+    expect(PROJECT_SAVE_DETAILS_COPY.where(outcome('download-requested'), reviewDestination)).toBe('Saved to your Downloads folder.');
+  });
+
   it('reads the host per use so switching hosts updates the copy immediately', () => {
     installPlatformHost(desktopHost);
     expect(PROJECT_SAVE_DETAILS_COPY.browserCaveat).toBe('Saved to Downloads.');
