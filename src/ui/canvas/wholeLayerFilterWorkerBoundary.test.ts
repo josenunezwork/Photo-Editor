@@ -8,13 +8,21 @@ async function canvasSource(): Promise<string> {
   return readFile(resolve(root, 'src/ui/canvas/CanvasView.tsx'), 'utf8');
 }
 
-/** The body of `runWholeLayerPixelOp`, from its declaration to its dependency array. */
-function runWholeLayerPixelOpBody(source: string): string {
+/**
+ * The body of `runWholeLayerPixelOp`, from its declaration to its dependency array, continued by the admitted part it
+ * hands to the lazily loaded `wholeLayerPixelOpRun.ts`: the order a run executes them in.
+ */
+async function runWholeLayerPixelOpBody(source: string): Promise<string> {
   const start = source.indexOf('const runWholeLayerPixelOp = useCallback(');
   expect(start, 'runWholeLayerPixelOp must exist').toBeGreaterThan(-1);
   const end = source.indexOf('const wholeLayerFilterActions = useMemo(', start);
   expect(end, 'the action map must follow the runner').toBeGreaterThan(start);
-  return source.slice(start, end);
+  const run = await readFile(resolve(root, 'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts'), 'utf8');
+  const admitted = run.indexOf('export async function executeWholeLayerPixelOp(');
+  expect(admitted, 'the admitted part must exist').toBeGreaterThan(-1);
+  const body = source.slice(start, end);
+  expect(body.match(/return await runModule\.executeWholeLayerPixelOp\(/g) ?? []).toHaveLength(1);
+  return body + run.slice(admitted);
 }
 
 /**
@@ -42,7 +50,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
   it('constructs the worker only through an awaited first-use import', async () => {
     const canvas = await canvasSource();
     expect(canvas).not.toMatch(/^import .*from '\.\/pixelOps\/wholeLayerFilterWorkerFactory'/m);
-    expect(canvas).toContain("await import('./pixelOps/wholeLayerFilterWorkerFactory')");
+    expect(canvas.match(/await Promise\.all\(\[\s*import\('\.\/pixelOps\/wholeLayerFilterWorkerFactory'\)/g) ?? []).toHaveLength(2);
     // The host type may be imported, but only as a type — a value import would drag the host and
     // the protocol onto the boot path with it.
     expect(canvas).toMatch(/import type \{ WholeLayerFilterWorkerHost \} from '\.\/pixelOps\/wholeLayerFilterWorkerHost'/);
@@ -53,7 +61,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // to history only when the gesture ends, so the document revision can be unchanged while the
     // layer's pixels are not. A document/revision check alone would let a worker result computed
     // from the pre-stroke layer overwrite the stroke.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     expect(body).toContain('const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId');
     expect(body).toContain('cloneRef.current?.layerId === layerId');
     expect(body).toContain('liquifyRef.current?.layerId === layerId');
@@ -66,7 +74,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // The store's resource-only commit explicitly cannot use its exact-predecessor check after the
     // GPU has been mutated, so a stale result is NOT rejected downstream. An A→B→A switch produces
     // a document equal on every scalar; only `!==` on the retained object catches it.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     expect(body).toContain('|| mutationDocument !== currentDocument');
     expect(body).toContain('|| mutationDocument.revision !== currentDocument.revision');
     expect(body).toContain('if (workerHost.generation !== identity.generation) {');
@@ -78,7 +86,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // contract is that nothing interleaves between the fence, the upload, the checked snapshots
     // and the history witness; one `await` slipped in here would reopen exactly the window the
     // fence exists to close.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     const fence = body.indexOf('const mutationState = useEditorStore.getState();');
     const transaction = body.indexOf('commitWitness = commitWholeLayerPixelOpTransaction({');
     expect(fence, 'the publication fence must exist').toBeGreaterThan(-1);
@@ -92,7 +100,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // (`verifyRollback`), which made that duplicate a never-read copy of the whole layer on the
     // main thread. The readback's buffer is transferred, so it is detached here: offering it as
     // `original` would compare against nothing, and dropping `verifyRollback` would leave no proof.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     expect(body).toContain('staged.original = stageWholeLayerReadbackForWorker(sourcePixels);');
     expect(body).not.toMatch(/\.buffer\.slice\(/);
     expect(body).toContain('pixels: sourcePixels.pixels,');
@@ -122,7 +130,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // It must nonetheless stay AFTER the awaited worker-factory import and the `workerHost.busy`
     // early return: above those it would either call a method on a host that does not exist yet or
     // burn a request id on a path that never runs.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     const busy = body.indexOf('if (workerHost.busy) {');
     const mint = body.indexOf('const identity = workerHost.nextIdentity(');
     const cancellable = body.indexOf('setCancellableBusyWork({');
@@ -140,7 +148,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // one inside the deferred callback (which is what saves the full-layer GPU→CPU readback and the
     // full-layer copy) and the publication fence (which catches a cancel landing during the worker
     // round trip). Neither is redundant and neither may be deleted as such.
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     expect(body.match(/workerHost\.generation !== identity\.generation/g) ?? []).toHaveLength(2);
 
     const defer = body.indexOf('await deferHeavyWork(');
@@ -170,7 +178,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
   });
 
   it('fails fast on a non-overlapping selection before paying for the GPU readback', async () => {
-    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const body = await runWholeLayerPixelOpBody(await canvasSource());
     const defer = body.indexOf('await deferHeavyWork(');
     const identityFence = body.indexOf('noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;', defer);
     const coverageCheck = body.indexOf('const coverage = wholeLayerFilterCoverage(', defer);

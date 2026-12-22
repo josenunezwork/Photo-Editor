@@ -32,7 +32,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
-import { clipboardCopyPixels, scopedExportPixels, scopedExportPixelsAsync, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
+import { scopedExportPixels, scopedExportPixelsAsync } from '@/ui/canvas/snapshot/exportRegions';
+import { clipboardCopyPixels, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions16';
 
 /** Keep final export review tied to the byte-identical encoded artifact. */
 function reviewedPreviewSnapshot(blob: Blob, sourceWidth: number, sourceHeight: number, width: number, height: number): CompositeSnapshot | null {

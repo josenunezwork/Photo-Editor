@@ -54,7 +54,8 @@ import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bu
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { folderScanDepthNotice } from '@/ui/projects/folderScanCopy';
-import { DROP_PREVIEW_LIMIT, requestDropProject, takeDropProjectRequest } from './hubDropProject';
+import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
+import { DROP_PREVIEW_LIMIT } from './hubDropPreviews';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';

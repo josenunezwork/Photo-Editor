@@ -80,7 +80,8 @@ import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaiting
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { dropIngestSources, DROP_STAGING_PROJECT_ID, DROP_PREVIEW_LIMIT, createDropPreviews } from './hubDropPreviews';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';

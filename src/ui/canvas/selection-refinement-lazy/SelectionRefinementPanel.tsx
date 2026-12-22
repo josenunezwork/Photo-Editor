@@ -10,7 +10,8 @@ import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
-import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementCopy';
+import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementControlsCopy';
 import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 
 const RADIUS_GLYPH_SPAN = 50;

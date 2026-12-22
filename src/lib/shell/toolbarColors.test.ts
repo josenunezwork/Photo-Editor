@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  colorChannelInputMeta,
   colorCssTokenCopyLabel,
   colorCssTokenText,
+} from './toolbarColors';
+import {
+  colorChannelInputMeta,
   colorHexCopyLabel,
   colorHexInputMeta,
   colorHexPasteLabel,
@@ -17,7 +19,7 @@ import {
   toolbarResetColorsTooltip,
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
-} from './toolbarColors';
+} from './toolbarColorLabels';
 
 describe('toolbar color labels', () => {
   it('normalizes compact foreground and background colors for labels', () => {

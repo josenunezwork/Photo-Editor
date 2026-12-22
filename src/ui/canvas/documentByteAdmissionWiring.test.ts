@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const GEOMETRY_TRANSACTION = readFileSync(fileURLToPath(new URL('./manualGeometryTransaction.ts', import.meta.url)), 'utf8');
 const DOCUMENT_IO = readFileSync(fileURLToPath(new URL('./hooks/useDocumentIO.ts', import.meta.url)), 'utf8');
 
 function callbackSlice(source: string, sourceLabel: string, startAnchor: string, endAnchor: string): string {
@@ -120,8 +121,8 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
 
   it('makes durable and transient geometry admissions before codec preparation and resource work', () => {
     const transaction = callbackSlice(
-      CANVAS_VIEW,
-      'CanvasView',
+      GEOMETRY_TRANSACTION,
+      'manualGeometryTransaction',
       'const plannedSelectionBytes = planned.selectionPlan?.outputBytes',
       'const retainedBefore = beforeBundle',
     );

@@ -206,13 +206,13 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
 
 describe('the whole-layer filter readback in CanvasView', () => {
   it.each([
-    ['runWholeLayerPixelOp', 'const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions = useMemo('],
-    ['matchColorToBelow', 'const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback('],
-  ])('%s hands the readback to the worker without duplicating the layer on the main thread', (_name, start, end) => {
+    ['runWholeLayerPixelOp', 'const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions = useMemo(', 'wholeLayerPixelOpRun.ts'],
+    ['matchColorToBelow', 'const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback(', 'matchColorRun.ts'],
+  ])('%s hands the readback to the worker without duplicating the layer on the main thread', (_name, start, end, run) => {
     // A `buffer.slice(0)` here is a synchronous copy of the whole layer (192 MB at 48 MP) before the
     // worker starts, kept alive until the filter ends. The duplicate was never read: both callers
     // pass `verifyRollback`, so the transaction proves rollback on the GPU against the backup.
-    const body = sliceBetween(start, end);
+    const body = sliceBetween(start, end) + readFileSync(new URL(`./pixelOps/${run}`, import.meta.url), 'utf8');
     expect(body).not.toMatch(/\.buffer\.slice\(/);
     expect(body).toContain('stageWholeLayerReadbackForWorker(');
     // The transferred readback is detached, so it must not be offered as the CPU rollback oracle…

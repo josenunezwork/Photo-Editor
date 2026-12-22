@@ -4,7 +4,8 @@ import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 
-import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload } from './layerStackSummary';
+import { layerStackSummaryPayload } from './layerStackSummary';
+import { layerStackSummaryCopyMeta, layerStackStatusMeta } from './layerStackStatus';
 
 function sampleDocument() {
   const background = createRasterLayer({ id: 'background', name: 'Background', width: 1600, height: 1000 });

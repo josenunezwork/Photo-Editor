@@ -8,21 +8,23 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
-  DIRECT_SELECT_LAYER_REQUIRED_HINT,
   GRADIENT_TARGET_REQUIRED_HINT,
-  QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
+  type ToolHintContext,
+} from './toolHints';
+import {
   QUICK_MASK_REFUSED_TOOL_IDS,
+  healToolHint,
+  transformToolHint,
+  DIRECT_SELECT_LAYER_REQUIRED_HINT,
+  QUICK_MASK_PAINT_HINT,
   WAND_TOOL_HINT,
   askAreaHintText,
-  healToolHint,
   maskHintState,
-  transformToolHint,
   toolHintStatusMeta,
   toolHintText,
   toolTooltipMeta,
-  type ToolHintContext,
-} from './toolHints';
+} from './toolHintText';
 
 const rasterContext: ToolHintContext = {
   activeLayer: { locked: false, type: 'raster' },

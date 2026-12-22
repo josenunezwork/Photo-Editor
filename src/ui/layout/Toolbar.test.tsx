@@ -67,7 +67,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
 }));
 
 import { SHORTCUTS, TOOL_LABELS } from '@/lib/shell/keymap';
-import { DIRECT_SELECT_LAYER_REQUIRED_HINT, toolHintText } from '@/lib/shell/toolHints';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT, toolHintText } from '@/lib/shell/toolHintText';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
@@ -77,8 +77,8 @@ import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistr
 import { createBlankDocument } from '@/model/Document';
 import {
   toolbarResetColorsAriaLabel,
-  toolbarSwapColorsAriaLabel,
-} from '@/lib/shell/toolbarColors';
+  toolbarSwapColorsAriaLabel
+} from '@/lib/shell/toolbarColorLabels';
 import { TOOLBAR_COPY } from './toolbarCopy';
 import { Toolbar } from './Toolbar';
 

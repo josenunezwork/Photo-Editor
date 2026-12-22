@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  navigatorCenterPan,
   navigatorFitRectViewport,
-  navigatorNudgePan,
-  navigatorRecenterPan,
-  navigatorThumb,
   navigatorViewCopyMeta,
   navigatorViewCopyPayload,
-  navigatorViewBox,
-  navigatorViewRect,
   navigatorViewSummary,
   navigatorVisibleDocumentRect,
 } from './navigator';
+import { navigatorThumb, navigatorRecenterPan, navigatorViewBox, navigatorViewRect, navigatorCenterPan, navigatorNudgePan } from './navigatorPanelView';
 
 describe('navigatorThumb', () => {
   it('fits a landscape document into the minimap, centered, preserving aspect', () => {

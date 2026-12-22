@@ -25,7 +25,7 @@ import {
   GENERAL_IMAGE_KEEP_HISTORY_LABEL,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
-import { geometryEditHistoryLabel } from '@/ui/canvas/geometryEditCopy';
+import { geometryEditHistoryLabel } from '@/ui/canvas/geometryEditResultCopy';
 import { SHAPE_SELECTION_COPY } from '@/ui/layout/shapeSelectionCopy';
 import { historyIconForCommand } from './history';
 

@@ -931,6 +931,32 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
+  { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/snapshot/exportRegions16.ts' },
+  // What the editor's bars and panels show once the editor opens; the start-up halves of these modules stay in entry.
+  ...([
+    'src/lib/color/colorContrastReadout.ts',
+    'src/lib/layer/layerStackStatus.ts',
+    'src/lib/platform/autosaveProtection.ts',
+    'src/lib/shell/navigatorPanelView.ts',
+    'src/lib/shell/toolHintText.ts',
+    'src/lib/shell/toolbarColorLabels.ts',
+  ] as const).map((path) => ({ chunk: 'editor-panel-parts' as const, match: 'exact' as const, path })),
+  // The admitted halves of the canvas edits, loaded when one starts. One chunk: they repeat the same fence and commit
+  // code, which compresses to about half beside its copies.
+  ...([
+    'src/ui/canvas/hooks/layerMergeRun.ts',
+    'src/ui/canvas/hooks/replaceContentsMemory.ts',
+    'src/ui/canvas/hooks/replaceContentsRun.ts',
+    'src/ui/canvas/hooks/replaceContentsStage.ts',
+    'src/ui/canvas/manualGeometryTransaction.ts',
+    'src/ui/canvas/pixelOps/matchColorRun.ts',
+    'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
+    'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
+    'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
+    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
+    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
+  ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },

@@ -13,6 +13,9 @@ import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 
 const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'useCanvasInteraction.ts'), 'utf8');
 const canvasSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../CanvasView.tsx'), 'utf8');
+// The whole-layer jobs carry the same fence in the parts they load on first use.
+const rasterFences = ['CanvasView.tsx', 'pixelOps/wholeLayerPixelOpRun.ts', 'pixelOps/matchColorRun.ts']
+  .map((path) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', path), 'utf8')).join('\n');
 const boundedSpot = source.slice(source.indexOf('const applyBoundedSpotHeal'), source.indexOf('const beginClone'));
 
 describe('bounded Spot Heal wiring', () => {
@@ -43,7 +46,7 @@ describe('bounded Spot Heal wiring', () => {
 
   it('blocks document transitions and competing raster operations during healing', () => {
     expect(canvasSource).toContain('|| healStrokeRef.current !== null');
-    expect(canvasSource.match(/healStrokeRef.current\?\.layerId === layerId/g)).toHaveLength(6);
+    expect(rasterFences.match(/healStrokeRef.current\?\.layerId === layerId/g)).toHaveLength(6);
     expect(canvasSource).toContain('healStrokeRef.current?.cancel()');
   });
 

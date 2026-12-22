@@ -3,10 +3,11 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
+import { colorContrastSummary } from '@/lib/color/colorContrast';
+import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
 import { RECENT_COLORS_EMPTY } from '@/lib/recent/recentColors';
 import { SAVED_PALETTE_EMPTY, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
-import { colorChannelInputMeta, colorHexInputMeta, colorSwatchSelectMeta } from '@/lib/shell/toolbarColors';
+import { colorChannelInputMeta, colorHexInputMeta, colorSwatchSelectMeta } from '@/lib/shell/toolbarColorLabels';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';

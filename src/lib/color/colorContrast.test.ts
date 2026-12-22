@@ -5,12 +5,12 @@ import {
   colorContrastCssTokensText,
   colorContrastRating,
   colorContrastRatio,
-  colorContrastReadoutMeta,
   colorContrastSummary,
   formatContrastRatio,
   readableBackgroundSuggestionMeta,
   readableForegroundSuggestionMeta,
 } from './colorContrast';
+import { colorContrastReadoutMeta } from './colorContrastReadout';
 
 describe('colorContrastRatio', () => {
   it('returns the maximum ratio for black on white', () => {

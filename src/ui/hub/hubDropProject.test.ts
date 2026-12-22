@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DROP_PROJECT_MIN_PHOTOS,
-  canPreviewDroppedPhoto,
-  createDropPreviews,
   dropFolderScanOptions,
   dropProjectName,
   hubDropRoutesToProject,
@@ -14,6 +12,7 @@ import {
   takeDropProjectRequest,
   type DropProjectRequest,
 } from './hubDropProject';
+import { canPreviewDroppedPhoto, createDropPreviews } from './hubDropPreviews';
 
 describe('hub drop routing', () => {
   it('uses project folder scan limits only for drops on the open hub', () => {

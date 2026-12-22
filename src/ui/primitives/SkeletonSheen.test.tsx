@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { GeometryProgressDialog } from '@/ui/canvas/GeometryProgressDialog';
-import { geometryEditProgressMessage } from '@/ui/canvas/geometryEditCopy';
+import { geometryEditProgressMessage } from '@/ui/canvas/geometryEditResultCopy';
 import { SKELETON_SHEEN_SECONDS, SkeletonSheen, skeletonSheenPhase } from './SkeletonSheen';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.body.replaceChildren(); });

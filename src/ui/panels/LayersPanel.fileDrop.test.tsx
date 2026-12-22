@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyCanvasDropOverlayMeta,
   FILE_DROP_OVERLAY_LABELS,
-  layersPanelExtraDroppedFilesMessage,
-  UNSUPPORTED_FILE_DROP_MESSAGE,
 } from '@/lib/shell/emptyCanvas';
+import {
+  layersPanelExtraDroppedFilesMessage,
+  UNSUPPORTED_FILE_DROP_MESSAGE
+} from '@/lib/shell/layersPanelDropCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
