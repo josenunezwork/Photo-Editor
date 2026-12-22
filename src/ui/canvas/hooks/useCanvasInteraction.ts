@@ -53,6 +53,7 @@ import {
   guidePositionInBounds,
   snapRectToGuides,
 } from '@/lib/shell/guides';
+import { beginBrushResize, fenceContextMenu, isBrushResizePress, stepBrushResize, type BrushResizeSession } from './brushResizeDrag';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
@@ -2398,6 +2399,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef,
     pressBlockedRef,
     altHeldRef,
+    brushResizeTextRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -2474,7 +2476,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
-  const syncModifierKeys = useCallback((shiftKey: boolean, altKey: boolean) => {
+  /** What Alt means until a live drag ends, whatever the key does meanwhile; null follows the key. */
+  const altHoldRef = useRef<boolean | null>(null);
+  const brushResizeRef = useRef<BrushResizeSession | null>(null);
+
+  const syncModifierKeys = useCallback((shiftKey: boolean, heldAltKey: boolean) => {
+    const altKey = altHoldRef.current ?? heldAltKey;
     const prev = modifierKeysRef.current;
     if (prev.shiftKey === shiftKey && prev.altKey === altKey) {
       return false;
@@ -2569,6 +2576,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     viewport,
   }), [brushCursorRef, containerRef, document, lastCursorRef, setCursor, viewport]);
   const { getLocalPoint, screenToDocument, updateCursor } = useCanvasPointerCoordinates(canvasPointerCoordinatePorts);
+  const endBrushResize = useCallback((restore: boolean) => {
+    if (restore && brushResizeRef.current) useEditorStore.getState().updateToolOptions(brushResizeRef.current.start);
+    brushResizeRef.current = null;
+    brushResizeTextRef.current = null;
+    altHoldRef.current = null;
+  }, [brushResizeTextRef]);
 
   const getDrawableTarget = useDrawableTarget(useMemo(() => ({
     activeEditTarget,
@@ -6809,6 +6822,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
+    if (isBrushResizePress(event, activeTool) && !spacePressedRef.current && !activeDrawableStroke() && !quickMaskStrokeRef.current) {
+      // Focus leaves a Tool Options field first, so its draft lands before the values are read.
+      claimCanvasKeyboard(event);
+      setLayerPicker(null);
+      fenceContextMenu();
+      const origin = getLocalPoint(event.clientX, event.clientY);
+      brushResizeRef.current = beginBrushResize(event.pointerId, origin, activeTool, useEditorStore.getState().toolOptions);
+      brushResizeTextRef.current = stepBrushResize(brushResizeRef.current, origin, viewport.zoom).text;
+      altHoldRef.current = false;
+      syncModifierKeys(event.shiftKey, false);
+      updateCursor(origin);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     if (event.button === 2) {
       return;
     }
@@ -7676,6 +7705,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);
+    const resize = brushResizeRef.current;
+    if (resize?.pointerId === event.pointerId) {
+      if (event.buttons !== 0) {
+        // The ring stays on the press point: `updateCursor` is not called.
+        const next = stepBrushResize(resize, point, viewport.zoom);
+        if (next.text !== brushResizeTextRef.current) useEditorStore.getState().updateToolOptions(next.patch);
+        brushResizeTextRef.current = next.text;
+        event.preventDefault();
+        return;
+      }
+      endBrushResize(false);
+    }
     const spotPress = askSpotPressRef.current;
     if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
       spotPress.dragged = true;
@@ -8185,6 +8226,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>, cancelledBecauseHidden = false) => {
+    if (brushResizeRef.current?.pointerId === event.pointerId) {
+      endBrushResize(event.type === 'pointercancel');
+      syncModifierKeys(event.shiftKey, event.altKey);
+      updateCursor(getLocalPoint(event.clientX, event.clientY));
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const pickerDrag = pickerDragRef.current?.pointerId === event.pointerId ? pickerDragRef.current : null;
     if (pickerDrag) {
       pickerDragRef.current = null;
@@ -8667,6 +8716,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && brushResizeRef.current) {
+        endBrushResize(true);
         event.preventDefault();
         return;
       }
@@ -9230,7 +9285,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, endBrushResize, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;

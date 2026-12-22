@@ -88,6 +88,8 @@ export interface CanvasInteractionState {
   readonly pressBlockedRef: MutableRefObject<boolean>;
   /** Alt as the canvas last saw it; the Liquify ring shows the reversed mode while it is held. */
   readonly altHeldRef: MutableRefObject<boolean>;
+  /** `Size · Hardness` beside the ring while a drag resizes the brush; null otherwise. */
+  readonly brushResizeTextRef: MutableRefObject<string | null>;
   readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
   readonly spacePressedRef: MutableRefObject<boolean>;
   readonly wandPreviewSelection: Selection | null;
@@ -116,6 +118,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const pressBlockedRef = useRef(false);
   const altHeldRef = useRef(false);
+  const brushResizeTextRef = useRef<string | null>(null);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
@@ -133,6 +136,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     brushCursorRef,
     pressBlockedRef,
     altHeldRef,
+    brushResizeTextRef,
     cloneAlignedOffsetRef,
     healStrokeRef,
     cloneRef,

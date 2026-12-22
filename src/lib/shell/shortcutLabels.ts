@@ -172,7 +172,7 @@ export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformL
   }).join(' / ');
 }
 
-const GESTURE_WORD = /^(click|drag|double-click)\b/i;
+const GESTURE_WORD = /^(click|drag|double-click|right-drag)\b/i;
 
 /**
  * A mouse-gesture row spelled for the viewer. On a Mac a modifier run followed by a gesture word becomes glyphs in

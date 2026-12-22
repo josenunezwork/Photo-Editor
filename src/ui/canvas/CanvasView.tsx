@@ -1117,6 +1117,8 @@ export interface OverlayLiveSignature {
   readonly selectionCarry: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** `brushResizeTextRef.current` — the readout of a brush resize drag. */
+  readonly brushResizeText: string | null;
   /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
   readonly liquifyMark: LiquifyRingMark;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
@@ -1206,6 +1208,7 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
     && painted.pressBlocked === live.pressBlocked
+    && painted.brushResizeText === live.brushResizeText
     && painted.liquifyMark === live.liquifyMark;
 }
 
@@ -1856,6 +1859,7 @@ export function CanvasView() {
     brushCursorRef,
     pressBlockedRef,
     altHeldRef,
+    brushResizeTextRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -4974,6 +4978,7 @@ export function CanvasView() {
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         pressBlocked: pressBlockedRef.current,
+        brushResizeText: brushResizeTextRef.current,
         liquifyMark: activeTool === 'liquify'
           ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
           : 'none',
@@ -5415,6 +5420,7 @@ export function CanvasView() {
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }
+      if (liveSignature.brushResizeText && brushCursorRef.current) drawHudPill(liveSignature.brushResizeText, brushCursorRef.current);
 
       frame = window.requestAnimationFrame(draw);
     };

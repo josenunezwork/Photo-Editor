@@ -660,6 +660,7 @@ on* above, and the Selections chapter for the full workflow.
 | Larger brush | `]` |
 | Softer brush (hardness −5) | `Shift+[` |
 | Harder brush (hardness +5) | `Shift+]` |
+| Resize the brush on the canvas | `Alt/Option+right-drag` or `Ctrl+Alt/Option+drag` |
 | Swap foreground / background colors | `X` |
 | Restore default colors | `D` |
 | Temporary Eyedropper (Brush, Pencil, Bucket Fill, Gradient; outside Quick Mask) | `Alt/Option+click` |
@@ -678,6 +679,11 @@ Brush keep **Alt/Option-click** for setting their sample source.)
 clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
+
+To resize on the canvas, hold **Alt** (**Option** on a Mac) and drag with the right button, or hold
+**Ctrl** and **Alt** (**Control** and **Option**) and drag with the left. Drag sideways for size and up
+or down for hardness; the ring stays where you pressed and shows both values. Press **Esc** before you
+let go to put the brush back.
 
 All of these are suppressed while focus is inside a text field.
 

@@ -615,6 +615,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Brush size up | ] |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
+| Brush size (sideways) and hardness (up or down) | Alt+right-drag / Ctrl+Alt+drag |
 | Swap colors | X |
 | Reset colors | D |
 
