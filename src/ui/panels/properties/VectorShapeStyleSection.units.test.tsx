@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { roundedRectOf } from '@/lib/vector/rectCorners';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -67,4 +68,17 @@ it('the gradient angle accepts arithmetic, wraps modulo 360 and shows deg', () =
   expect(gradient?.kind === 'linear' ? gradient.angleDeg : null).toBe(60);
   const field = screen.getByRole('spinbutton', { name: COPY.gradientAngle }) as HTMLInputElement;
   expect(field.parentElement!.querySelector('[data-number-unit]')?.textContent).toBe('deg');
+});
+
+it('rounds the corners of a drawn rectangle in one step each, up to half its side', () => {
+  open();
+  const shape = () => useEditorStore.getState().document!.layers.at(-1)!.vector!.shapes[0]!;
+  const steps = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
+  enter(COPY.cornerRadius, '2*2');
+  expect(roundedRectOf(shape().path)).toEqual({ x: 10, y: 10, w: 20, h: 20, radius: 4 });
+  enter(COPY.cornerRadius, '99');
+  expect(roundedRectOf(shape().path)?.radius).toBe(10);
+  expect(steps().slice(-2)).toEqual([COPY.editCornerRadius, COPY.editCornerRadius]);
+  act(() => { useEditorStore.getState().undo(); });
+  expect(roundedRectOf(shape().path)?.radius).toBe(4);
 });

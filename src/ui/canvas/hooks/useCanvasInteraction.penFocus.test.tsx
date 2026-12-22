@@ -72,10 +72,10 @@ function selectPen() {
 
 const anchors = [[10, 10], [65, 25], [35, 70]] as const;
 
-function press(canvas: HTMLElement, [clientX, clientY]: readonly [number, number], button = 0) {
+function press(canvas: HTMLElement, [clientX, clientY]: readonly [number, number], button = 0, shiftKey = false) {
   for (const type of ['pointerdown', 'pointerup']) {
     fireEvent(canvas, Object.assign(new MouseEvent(type, {
-      bubbles: true, cancelable: true, clientX, clientY, button, buttons: type === 'pointerup' ? 0 : 1,
+      bubbles: true, cancelable: true, clientX, clientY, button, shiftKey, buttons: type === 'pointerup' ? 0 : 1,
     }), { pointerId: 1, pointerType: 'mouse' }));
   }
 }
@@ -142,6 +142,41 @@ describe('keyboard ownership of Pen pointer gestures', () => {
       expect(useEditorStore.getState().history).toBe(before.history);
     },
   );
+
+  it('keeps a Shift-placed anchor on 45° from the last one, and still closes on the first', () => {
+    const { canvas } = selectPen();
+    press(canvas, [10, 10]);
+    press(canvas, [60, 13], 0, true);
+    press(canvas, [62, 70], 0, true);
+    press(canvas, [12, 11], 0, true);
+    const [subpath] = activeLayerOf(useEditorStore.getState().document)!.vector!.shapes[0]!.path.subpaths;
+    expect(subpath!.closed).toBe(true);
+    expect(subpath!.anchors).toHaveLength(3);
+    expect(subpath!.anchors[1]!.y).toBeCloseTo(10);
+    expect(subpath!.anchors[2]!.x).toBeCloseTo(subpath!.anchors[1]!.x);
+  });
+
+  it('takes up the shape under a Direct Selection press, but not a locked one', () => {
+    const { canvas } = selectPen();
+    const draw = (x: number) => {
+      ([[x, 10], [x + 30, 10], [x + 30, 40], [x, 40], [x, 10]] as const).forEach((point) => press(canvas, point));
+      return useEditorStore.getState().activeLayerId!;
+    };
+    const left = draw(5);
+    const right = draw(60);
+    act(() => useEditorStore.getState().setActiveTool('directSelect'));
+    const { history } = useEditorStore.getState();
+
+    press(canvas, [20, 25]);
+    expect(useEditorStore.getState().activeLayerId).toBe(left);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    act(() => useEditorStore.setState((state) => ({
+      document: { ...state.document!, layers: state.document!.layers.map((layer) => (layer.id === right ? { ...layer, locked: true } : layer)) },
+    })));
+    press(canvas, [75, 25]);
+    expect(useEditorStore.getState().activeLayerId).toBe(left);
+  });
 
   it('lets go of the selected anchor on Escape in Direct Selection, with no edit', () => {
     const { canvas } = selectPen();

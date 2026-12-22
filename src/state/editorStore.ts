@@ -163,6 +163,8 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
+import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
 import {
   shapePathFromRect,
   validateVectorContent,
@@ -7666,7 +7668,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: finalText } : current
+              current.text && !current.locked
+                ? { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, finalText.content), text: finalText } : current
             ));
             return result.after;
           },
@@ -7706,7 +7709,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      insertVectorLayer(content, 'Shape', 'Add shape layer');
+      insertVectorLayer(content, SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => {
       const content = validateVectorContent({
