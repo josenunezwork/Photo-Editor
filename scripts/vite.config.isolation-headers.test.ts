@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, preview, type Plugin } from 'vite';
+import { createServer, preview, type InlineConfig, type Plugin } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import config, { localIsolation, localIsolationHeaders } from '../vite.config';
 
@@ -21,7 +21,7 @@ function site(): string {
 }
 
 async function start(kind: 'dev' | 'preview', plugin: Plugin): Promise<string> {
-  const shared = { root: site(), configFile: false, logLevel: 'silent', plugins: [plugin] } as const;
+  const shared: InlineConfig = { root: site(), configFile: false, logLevel: 'silent', plugins: [plugin] };
   const address = { host: '127.0.0.1', port: 0 };
   if (kind === 'preview') {
     const server = await preview({ ...shared, preview: address });
