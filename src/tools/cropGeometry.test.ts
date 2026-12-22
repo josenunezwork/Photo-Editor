@@ -63,6 +63,27 @@ describe('constrained crop rotation', () => {
     expect(planned.resourceEntries[0]!.movedMaskCrop).toBeUndefined();
     expect(planDocumentGeometry(before, { ...crop, angle: NaN }).kind).toBe('refused');
   });
+  it('cuts a moved mask in place on a smaller canvas, and keeps the move on a larger one', () => {
+    const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 600, height: 400, effects: [] }), hasMask: true };
+    const resize = (layer: typeof look, width: number, height: number, anchor: 'center' | 'bottom-right') => {
+      const result = planDocumentGeometry(createDocument({ width: 600, height: 400, name: 'Mask', layers: [layer] }), { kind: 'resize-canvas', width, height, anchor });
+      if (result.kind !== 'planned') throw new Error('Expected resize plan');
+      return { layer: result.after.layers[0]!, cut: result.resourceEntries[0]!.movedMaskCrop };
+    };
+    const moved = { ...look, maskProperties: { inverted: true, offset: { x: 10, y: -5 } } };
+    for (const [width, height, x, y] of [[500, 300, 50, 50], [500, 500, 50, -50]] as const) {
+      const { layer, cut } = resize(moved, width, height, 'center');
+      expect(cut).toMatchObject({ x: x - 10, y: y + 5, width, height });
+      expect(layer.maskProperties).toEqual({ inverted: true, offset: undefined });
+    }
+    // Nothing is cut off a larger canvas, so the part of the mask outside the photo stays for a later move.
+    const larger = resize(moved, 700, 400, 'bottom-right');
+    expect(larger.cut).toBeUndefined();
+    expect(larger.layer.maskProperties).toEqual(moved.maskProperties);
+    const still = resize(look, 500, 300, 'center');
+    expect(still.cut).toBeUndefined();
+    expect(still.layer.offset).toEqual({ x: 0, y: 0 });
+  });
   it('keeps native resources and matches preview corners to the committed crop', () => {
     const before = createDocument({ width: 600, height: 400, name: 'Geometry', layers: [createRasterLayer({ width: 600, height: 400, name: 'Photo' })] });
     const angle = .1;

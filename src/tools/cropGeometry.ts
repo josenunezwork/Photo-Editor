@@ -59,6 +59,15 @@ export function cropOutputRect(rect: RectShape, size: { width: number; height: n
   return { x, y, w: right - x, h: bottom - y };
 }
 
+/**
+ * The photo as Straighten Auto reads it: a look with a mask changes nothing. The straight edge of such a mask
+ * is not a line in the photo, yet it can outweigh the horizon.
+ */
+export function documentForStraightenAuto(document: Document): Document {
+  if (!document.layers.some(layer => layer.type === 'adjustment' && layer.hasMask)) return document;
+  return { ...document, layers: document.layers.map(layer => layer.type === 'adjustment' && layer.hasMask ? { ...layer, effects: [] } : layer) };
+}
+
 const rotationPreviews = new WeakMap<Document, { angle: number; preview: Document }>();
 
 /** Layer transforms retain native resources; the same metadata renders a preview and the kept crop. */

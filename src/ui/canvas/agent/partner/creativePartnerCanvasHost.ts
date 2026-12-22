@@ -62,6 +62,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { proposeStraighten } from '@/tools/autoStraighten';
+import { documentForStraightenAuto } from '@/tools/cropGeometry';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -1441,7 +1442,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (live) {
             try {
               live.renderer.invalidate();
-              const tiltSample = live.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(live.document), 384);
+              const tiltSample = live.renderer.captureCompositeSample(documentForStraightenAuto(creativePartnerDocumentWithoutSelectionV1(live.document)), 384);
               ports.markDirty();
               const proposal = proposeStraighten(tiltSample);
               straightenProposal = proposal
