@@ -27,6 +27,12 @@ describe('marketplace dialog', () => {
     expect((screen.getByRole('button', { name: COPY.run(0) }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(COPY.noImages)).toBeTruthy();
   });
+  it('with no photos the run button names its action, not "0 images", and is described by its reason', () => {
+    render(<MarketplaceBatchDialog onClose={() => {}} />);
+    const run = screen.getByRole('button', { name: 'Make Marketplace-Ready' });
+    expect(run.hasAttribute('disabled')).toBe(true);
+    expect(document.getElementById(run.getAttribute('aria-describedby')!)!.textContent).toBe(COPY.noImages);
+  });
   it('draws its secondary controls at the 32 px, 13 px dialog size', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
     expect(screen.getByText(COPY.addFiles).closest('label')!.className).toBe(`${BUTTON_SECONDARY_LARGE} inline-flex cursor-pointer items-center focus-ring-has`);
@@ -257,7 +263,8 @@ it('keeps unavailable shadows disabled and connects each to its visible reason',
   }
 });
 it('uses the single-photo action only for one source', () => {
-  expect(COPY.run(0)).not.toBe(COPY.run(1));
+  expect(COPY.run(0)).toBe(COPY.run(1));
+  expect(COPY.run(0)).not.toMatch(/0/u);
   expect(COPY.run(2)).not.toBe(COPY.run(1));
 });
 
