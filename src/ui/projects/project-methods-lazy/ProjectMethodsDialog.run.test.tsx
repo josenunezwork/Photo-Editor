@@ -227,7 +227,7 @@ it('opens directly at Apply, uses exactly the notice photos even with an unrelat
   await screen.findByText(COPY.runNew(2));
   expect(screen.queryByRole('radio')).toBeNull();
   expect(ports.submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(container.ownerDocument.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, reviewDrafts: true, targets: photoIds.map(documentRefId => ({ documentRefId })) });
@@ -257,7 +257,7 @@ it('keeps the arrival wording when the notice opens a chooser and the chosen loo
   await screen.findByText(COPY.coverage(2, 5, 1));
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(arrivals.length) }));
   await screen.findByText(COPY.runNew(arrivals.length));
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.recipeId).toBe(method.methodId);
@@ -276,7 +276,7 @@ it('keeps a two-photo finding on-device and scoped through applying a saved look
   await screen.findByText(COPY.runSelection(2));
   expect(screen.queryByRole('radio')).toBeNull();
   expect(ports.submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, offlineOnly: true, targets: targetPhotoIds.map(documentRefId => ({ documentRefId })) });
@@ -297,7 +297,7 @@ it('offers all 600 photos and submits a single job for the entire project', asyn
   expect(screen.getByText(COPY.runProject(ids.length))).toBeTruthy();
   expect(screen.queryByRole('radio')).toBeNull();
   expect(ports.readSource).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
 
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1), { timeout: 10_000 });
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
@@ -317,7 +317,7 @@ it('says the photos left alone on the page before Apply, leaves them out of the 
   expect(screen.getByText(COPY.runProjectLeavingAlone(3, 2))).toBeTruthy();
   expect(screen.getByText('3 photos in the project (2 left alone)')).toBeTruthy();
   expect(screen.queryByText(COPY.runProject(5))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual(project.documents.slice(2).map(ref => ref.id));
@@ -358,7 +358,7 @@ it('Apply Look on the whole project records the run, closes to the page and focu
   status.setAttribute('data-project-method-run-status', 'true');
   onTestFinished(() => { status.remove(); });
   const { onClose } = await openWholeProjectApply(true);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(takeClosedProjectMethodRun('shop')).toBe('scoped-review');
   expect(document.querySelector('[data-review-job]')).toBeNull();
@@ -374,7 +374,7 @@ it('focuses the page band, not the header launcher that comes before it in the p
   band.setAttribute('data-project-method-band', 'true');
   onTestFinished(() => { launcher.remove(); band.remove(); });
   const { onClose } = await openWholeProjectApply(true);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(document.activeElement).toBe(band));
 });
@@ -383,7 +383,7 @@ it('keeps the dialog open with its message when the run is refused', async () =>
   takeClosedProjectMethodRun('shop');
   const { onClose } = await openWholeProjectApply();
   ports.submit.mockResolvedValue({ status: 'conflict' });
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await screen.findByText(COPY.runFailed);
   expect(onClose).not.toHaveBeenCalled();
   expect(takeClosedProjectMethodRun('shop')).toBeNull();
@@ -395,7 +395,7 @@ it('Apply and Watch Here keeps the in-dialog running view instead of returning t
   // It starts the run, so its label says so; Apply Look stays the one primary beside it.
   const watch = screen.getByRole('button', { name: 'Apply and Watch Here' });
   expect(watch.classList.contains('bg-action')).toBe(false);
-  expect(watch.nextElementSibling?.textContent).toBe(COPY.run);
+  expect(watch.nextElementSibling?.textContent).toMatch(/^Apply Look to \d+ Photos$/);
   expect(watch.nextElementSibling?.classList.contains('bg-action')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
   await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
@@ -415,7 +415,7 @@ it('starts a fresh run of the reviewed look with its offline setting for just th
   await screen.findByText(COPY.runAgainPhoto(refId));
   expect(ports.submit).not.toHaveBeenCalled();
   expect(screen.queryByRole('radio')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({ browserOnly: true, offlineOnly: true, targets: [{ documentRefId: refId }] });
@@ -447,7 +447,7 @@ it.each(['saved', 'unsaved'] as const)('retries a single changed photo only from
   expect(ports.readSource).not.toHaveBeenCalled();
 
   if (state === 'unsaved') ports.unsavedEdit.mockReturnValue(true);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   if (state === 'unsaved') {
     await screen.findByText(COPY.saveBeforeApplyAgain);
     expect(ports.submit).not.toHaveBeenCalled();
@@ -479,7 +479,7 @@ it.each(['as review opens', 'at Run'] as const)('keeps an unsaved Redo out of a 
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyAgain }));
   if (when === 'at Run') {
     ports.repeatState.mockReturnValue('redone');
-    fireEvent.click(await screen.findByRole('button', { name: COPY.run }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Apply Look( to|$)/ }));
   }
   await screen.findByText(COPY.keepOutcome['redone-undo-first']);
   expect(screen.queryByText(COPY.saveBeforeApplyAgain)).toBeNull();
@@ -514,7 +514,7 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   expect(scopeGroup.className.split(/\s+/)).toContain('flex-col');
   expect(within(scopeGroup).getAllByRole('radio')).toHaveLength(3);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const normalNewSubmission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(normalNewSubmission.plan.projectMethod).toMatchObject({
@@ -532,7 +532,7 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   fireEvent.click(newPhotos);
   expect(screen.getByText(COPY.runNew(1))).toBeTruthy();
   expect(screen.queryByRole('radio')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const scopedSubmission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(scopedSubmission.plan.projectMethod).toMatchObject({
@@ -550,7 +550,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
   expect(on(selection)).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids.slice(0, 3));
   withSelection.unmount();
@@ -561,7 +561,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   expect(screen.getByText(COPY.runProject(5))).toBeTruthy();
   expect(screen.queryByRole('radio')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const projectSubmission = ports.submit.mock.calls[0]![0] as AutomationJobSubmission;
   expect(projectSubmission.plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids);
@@ -606,7 +606,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   const groupDefault = mount({ project: mixedProject, selectedIds: ['m-0', 'm-1'] });
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(4, 32, 32) }))).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId))
     .toEqual(smallIds);
@@ -621,7 +621,7 @@ it.each([false, true])('blocks a stale look in the list or a direct new-photos c
   mount({ project, selectedIds: [], newPhotos: direct ? { methodId: method.methodId, photoIds: ids.slice(3) } : undefined });
   await screen.findByText(COPY.editorUpdatedLook);
   expect(screen.getAllByRole('button', { name: COPY.retryStaleLook })).toHaveLength(1);
-  for (const name of [COPY.run, COPY.apply, COPY.applyNew(2)]) expect(screen.queryByRole('button', { name })).toBeNull();
+  for (const name of [/^Apply Look( to|$)/, COPY.apply, COPY.applyNew(2)]) expect(screen.queryByRole('button', { name })).toBeNull();
   expect(ports.readSource).not.toHaveBeenCalled();
   expect(ports.submit).not.toHaveBeenCalled();
 });
@@ -934,7 +934,7 @@ it('scopes Try Again from a need-check group to just those photos through proof,
   await screen.findByRole('heading', { name: COPY.runTitle });
   expect(screen.getByText(COPY.runSelection(3))).toBeTruthy();
   expect(screen.queryByRole('radio')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
 
   await waitFor(() => expect(container.ownerDocument.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
@@ -1100,7 +1100,7 @@ it('offers arrivals and replacements as new while an older edited original waits
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }))).toBe(false);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
 
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submitted = ports.submit.mock.calls[0]![0] as AutomationJobSubmission;
   expect(submitted.plan.projectMethod).toMatchObject({
@@ -1124,7 +1124,7 @@ it('labels existing photos as waiting on the first run and preserves their scope
   mount({ project, selectedIds: [], newPhotos: { photoIds: noticeIds } });
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyWaiting(1) }));
   await screen.findByText(COPY.runWaiting(1));
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod).toMatchObject({
