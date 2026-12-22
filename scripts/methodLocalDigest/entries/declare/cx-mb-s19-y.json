@@ -1,6 +1,0 @@
-{
-  "lane": "cx-mb-s19-y",
-  "files": ["src/lib/automation/project/jobs/projectMethodLibrary.ts"],
-  "kind": "equivalent",
-  "reason": "Only `undoRefusal` changed: a kept result may still be undone after a layer was shown or hidden, because that adds no History step. The function reads the open document and its History and answers whether Undo may run; it never decides, renders or stores what a saved look produces, and a later real edit is still refused (projectMethodLibrary.test.ts)."
-}

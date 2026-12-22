@@ -1,8 +1,0 @@
-{
-  "lane": "cx-mb-s19-u",
-  "files": [
-    "src/engine/ops/registry.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Film Grain gains a hidden versionedParams entry, evenGrain, that only createNewAdjustmentNode adds, so a saved look's stored Film Grain node has no such key and keeps the older hash (evenGrain.test.ts sends uEven 0 for it; hiddenOpSettings.routes.test.ts covers every stored route). Two read-only helpers, usesEvenGrain and opDisplayLabel, are added and no saved-look code calls opDisplayLabel. No label, parameter, range, default or order changed."
-}
