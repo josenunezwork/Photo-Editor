@@ -98,9 +98,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       ]);
       if (abort.signal.aborted) return;
       if (list.status === 'project-missing' || !isCurrent()) throw new Error(COPY.changed);
-      // Save refuses while any saved look is unreadable, so say so before the samples are made.
       if (list.status !== 'ready') throw new Error(COPY.readFailed);
-      if (list.unreadableMethodIds) throw new Error(COPY.unreadableLook);
       if (list.fence.incarnation !== incarnation) throw new Error(COPY.changed);
       const ids = samples.map(({ photo }) => photo.id);
       const heads = new Map(project.documents.map(photo => [photo.id, photo]));
@@ -120,7 +118,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       setPrepared({ fence: list.fence, version, trials, learnedMarks: marks.templates.length > 0, markLearningDocumentIds, pickKey });
     };
     void prepare().catch(error => {
-      if (!abort.signal.aborted) setMessage(error instanceof Error && (error.message === COPY.changed || error.message === COPY.unreadableLook) ? error.message : COPY.readFailed);
+      if (!abort.signal.aborted) setMessage(error instanceof Error && error.message === COPY.changed ? error.message : COPY.readFailed);
     });
     return () => abort.abort();
   }, [attempt, isCurrent, offer.settings, pickKey, project, samples, watchSubject, startNeed, finishNeed, clearNeed]);
@@ -154,7 +152,9 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         closed = true;
         if (!signal?.aborted) onSaved(proof.context.version.definition.name);
       } else if (!signal?.aborted) {
-        setMessage(saved.status === 'stale' || saved.status === 'project-missing' ? COPY.changed
+        const kept = saved.status === 'quota' ? await listProjectMethods(project.id) : null;
+        const unreadable = kept?.status === 'ready' ? (kept.unreadableMethodIds?.length ?? 0) + (kept.unavailableMethods?.length ?? 0) : 0;
+        setMessage(unreadable > 0 ? COPY.quotaWithUnreadable : saved.status === 'stale' || saved.status === 'project-missing' ? COPY.changed
           : saved.status === 'quota' ? COPY.quota : COPY.failed);
       }
     } catch {

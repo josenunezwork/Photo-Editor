@@ -3,7 +3,7 @@ import { batchExportUnconfirmedReason, isAdmittedBatchExportReason, PROJECT_EXPO
 import type { BatchExportNamingPlan, BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExportNames';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
-import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
+import { ProjectFromNewerVersionError, type ProjectBatchRemovalResult, type ProjectDocumentRemovalGuard, type ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -87,6 +87,8 @@ export function projectDocumentFailureMessage(error: unknown): string {
   if (typeof error === 'string' && Object.values(PROJECT_EXPORT_DELIVERY_COPY).some(message => message === error)) {
     return error;
   }
+  // Authored: it says why nothing was changed and what to do.
+  if (error instanceof ProjectFromNewerVersionError) return error.message;
   return COPY.mutationFailed;
 }
 

@@ -402,6 +402,26 @@ export interface LibraryProject {
    * may have written it, so read it only through `readProductSheet`, never directly.
    */
   productSheet?: LibraryProductSheet;
+  /**
+   * Photos in the stored row this build cannot read. Set on read only, never stored: `documents` then lacks them, so
+   * the record checks refuse to write a project that carries this field.
+   */
+  unreadablePhotos?: readonly LibraryUnreadablePhoto[];
+}
+
+/** One photo this build cannot read. Its stored record stays exactly as it was written. */
+export interface LibraryUnreadablePhoto {
+  /** Place in the stored photo list, counted from zero. */
+  readonly index: number;
+  readonly title?: string;
+}
+
+/** A stored project whose own record this build cannot read. It is listed, never opened or written. */
+export interface ClosedLibraryProject {
+  readonly id: string;
+  readonly name?: string;
+  readonly photoCount?: number;
+  readonly inTrash: boolean;
 }
 
 /** What a person says about the products of a project. `products` rows and `shots` are checked one by one when read. */

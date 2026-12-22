@@ -20,7 +20,7 @@ import { editableSnapshotDecision } from './projectSnapshotModel';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
-import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, isUnreadableProjectRefusal, projectPhotoConflictMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
 
 export interface ProjectVersionSaveView {
@@ -265,6 +265,10 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     } catch (error) {
       if (error instanceof Error && isProjectPhotoConflictMessage(error.message)) {
         publish(attempt, { ...attempt.view, phase: 'stale-head', message: error.message });
+        return;
+      }
+      if (isUnreadableProjectRefusal(error)) {
+        publish(attempt, { ...attempt.view, phase: 'blocked', message: PROJECT_LINKED_COPY.unreadableProject });
         return;
       }
       publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',

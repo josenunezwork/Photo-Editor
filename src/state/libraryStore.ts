@@ -31,6 +31,7 @@ import {
   readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
+  ProjectFromNewerVersionError,
   loadProjectStrict,
   loadProjectsStrict,
   loadPendingProjectSeriesCleanupV1,
@@ -71,6 +72,7 @@ import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/li
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import { projectStartKey, setProjectPinned } from '@/lib/library/projectsHomePrefs';
 import type {
+  ClosedLibraryProject,
   LibraryDocumentRef,
   LibraryProductFamilyOverride,
   LibraryProject,
@@ -330,6 +332,8 @@ interface LibraryState {
   hydrationFailure: LibraryHydrationFailure | null;
   /** Durable projects, newest-updated first (mirrors `loadProjects`). */
   projects: LibraryProject[];
+  /** Stored projects this build cannot read: listed by name so none goes missing without a word, never opened or written. */
+  closedProjects: readonly ClosedLibraryProject[];
   /** Recent-asset side-table records keyed by their deterministic id. */
   recentAssets: Record<string, RecentAsset>;
   /** Durable cleanup journal projection; only explicit retry resumes its captured targets. */
@@ -843,13 +847,14 @@ export function subscribeLibraryProjectRefresh(): () => void {
     const hintsAtStart = hints;
     let failed = false;
     try {
-      const projects = all ? await loadProjectsStrict() : [
+      let closed: readonly ClosedLibraryProject[] | null = null;
+      const projects = all ? await loadProjectsStrict(rows => { closed = rows; }) : [
         ...before.filter(project => !ids.includes(project.id)),
         ...(await Promise.all(ids.map(loadProjectStrict))).filter(project => project !== null),
       ];
       if (!active) return;
       if (useLibraryStore.getState().projects === before) {
-        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects) });
+        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects), ...(closed ? { closedProjects: closed } : {}) });
       } else {
         // A local write or hydration won the race. Read again from the new cache baseline.
         refreshAll ||= all;
@@ -917,6 +922,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrationStatus: 'loading',
   hydrationFailure: null,
   projects: [],
+  closedProjects: [],
   lastDeletedProjectId: null,
   lastArchivedProjectId: null,
   recentAssets: {},
@@ -946,16 +952,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     let projectsAtStart = get().projects;
     let deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
+    let closedProjects: readonly ClosedLibraryProject[] = [];
+    const noteClosed = (rows: readonly ClosedLibraryProject[]) => { closedProjects = rows; };
     try {
       const [stored, recentAssets, pendingProjectCleanup] = await Promise.all([
-        loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
+        loadProjectsStrict(noteClosed), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
       ]);
       let projects = stored;
       // A lifecycle change can remove a row absent from the boot cache. Re-read before merging.
       while (!isCurrent && projectDeletionRevision !== deletionsAtStart) {
         projectsAtStart = get().projects;
         deletionsAtStart = projectDeletionRevision;
-        projects = await loadProjectsStrict();
+        projects = await loadProjectsStrict(noteClosed);
       }
       const byId: Record<string, RecentAsset> = {};
       for (const asset of recentAssets) {
@@ -971,6 +979,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrationStatus: 'ready',
           hydrationFailure: null,
           projects: mergeHydratedProjects(projects, projectsAtStart, state.projects),
+          closedProjects,
           recentAssets: mergeHydratedRecentAssets(byId, recentAssetsAtStart, state.recentAssets),
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
@@ -1177,6 +1186,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   permanentlyDeleteProject: async (id, expectedDeletedAt) => {
+    // Storage answers "nothing to delete" for a project it cannot fully read; the person hears why instead.
+    if (get().projects.some(project => project.id === id && project.unreadablePhotos)) throw new ProjectFromNewerVersionError();
     let pending: { operationId: string; projectId: string } | null = null;
     let deleted: LibraryProject | null = null;
     try {

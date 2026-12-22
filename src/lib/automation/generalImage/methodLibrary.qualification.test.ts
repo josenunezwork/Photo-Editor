@@ -134,7 +134,7 @@ describe('saved method qualification', () => {
       store.put({ ...row, evidence: { ...row.evidence, qualification: { ...q, [field]: replacement } } });
     });
     const issuer = vi.spyOn(qualificationModule, 'issueGeneralImageMethodQualification');
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' }); expect(issuer).not.toHaveBeenCalled();
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['method-1'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] }); expect(issuer).not.toHaveBeenCalled();
   });
 
   it('issues only frozen current same-object proofs including nested receipt identity', async () => {

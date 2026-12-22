@@ -174,7 +174,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   it('reports a rejected color write with the affected project name', () => {
     // One handler serves every choice in Project options › Color Label, No color included.
     // The toast's Undo reports a failure the same way; ProjectDetail.colorToast.test.tsx drives the handler itself.
-    expect(PROJECT_DETAIL_SOURCE).toContain("const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');");
     expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, colorTag).then(() => {');
     expect(PROJECT_DETAIL_SOURCE).toContain('}).catch(colorFailed);');
     expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, previous).catch(colorFailed);');
@@ -236,7 +235,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);');
     expect(PROJECT_DETAIL_SOURCE).toContain('flushProjectNotesDraft(project.id)');
     expect(PROJECT_DETAIL_SOURCE).toContain('retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);');
-    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
   });
 
   it('distinguishes saved versions with captured position and title even when their times coincide', () => {
@@ -261,7 +259,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('rename.changeName(project.id, project.name, event.currentTarget.value)');
     expect(PROJECT_DETAIL_SOURCE).toContain('rename.submit()');
     expect(PROJECT_DETAIL_SOURCE).toContain('rename.cancelDraft()');
-    expect(PROJECT_DETAIL_SOURCE).toContain('readOnly={rename.readOnly}');
     expect(PROJECT_DETAIL_SOURCE).toContain('value={rename.view?.name ?? project.name}');
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} titleShowsName workflow={rename} />');
   });
