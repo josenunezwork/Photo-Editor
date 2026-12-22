@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -1001,6 +1001,45 @@ describe('Close Review and Escape guard for live image engine work', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
     expect(props.onClose).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes on Escape from the box that opened it and gives focus back there, after the box has cleared its words', () => {
+    const box = document.createElement('textarea');
+    box.dataset.askComposer = 'true';
+    document.body.append(box);
+    try {
+      box.focus();
+      const props = surfaceProps(makeView());
+      const shown = render(<AskSetReviewSurface {...props} />);
+      // The box's own Escape (clearing words) is consumed there and is not the review's.
+      const cleared = (event: KeyboardEvent) => event.preventDefault();
+      box.addEventListener('keydown', cleared);
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).not.toHaveBeenCalled();
+      box.removeEventListener('keydown', cleared);
+      // Close Review from inside: focus was in the review, which is gone.
+      act(() => { (document.querySelector('[data-ask-set-review]') as HTMLElement).focus(); });
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+      shown.rerender(<AskSetReviewSurface {...props} view={makeView({ open: false })} />);
+      expect(document.activeElement).toBe(box);
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+      shown.rerender(<AskSetReviewSurface {...props} />);
+      fireEvent.keyUp(box, { key: 'Escape' });
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+      // Nothing focused is the review's Escape too, and an open dialog keeps its own.
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      document.body.append(dialog);
+      act(() => { box.blur(); });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+      dialog.remove();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(3);
+    } finally { box.remove(); }
   });
 
   it.each([

@@ -12,6 +12,7 @@ import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/li
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ignoreHeldKeyUntilRelease } from '@/ui/automation/agentRun/generalImage/generalImageSendCardKeys';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -49,6 +50,7 @@ import {
   shouldWindowAskSetGrid,
   type AskSetGridViewport,
 } from './askSetGridWindow';
+import { useAskSetReviewLeave } from './useAskSetReviewLeave';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
@@ -1784,7 +1786,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const requestClose = () => {
     if (view.keepingAll) return;
     if (engineWorkAtRisk) setConfirmClose(true);
-    else onClose();
+    else leave();
   };
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
@@ -1815,6 +1817,17 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     setChoosingPhoto(false);
     (reviewEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
   };
+
+  // Esc backs out of an open send confirmation or photo choice first; it never closes the review from under it.
+  const escapeReview = () => {
+    if (view.inspection || confirmClose || optionsOpen || view.keepingAll) return;
+    // The key may still be down when focus lands on the opener, where its repeats would clear or stop something else.
+    ignoreHeldKeyUntilRelease();
+    if (confirmShown) cancelConfirmEngine();
+    else if (choosingShown) cancelChoosingPhoto();
+    else requestClose();
+  };
+  const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, onEscape: escapeReview, onClose });
 
   const surface = (
     <section
@@ -1847,10 +1860,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          // Esc backs out of the open send confirmation first; it never closes the review from under it.
-          if (confirmShown) cancelConfirmEngine();
-          else if (choosingShown) cancelChoosingPhoto();
-          else requestClose();
+          escapeReview();
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -2206,7 +2216,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
         <button type="button" className={BUTTON_DANGER}
-          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
+          onClick={() => { setConfirmClose(false); leave(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
   </>;
