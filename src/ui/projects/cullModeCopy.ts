@@ -118,6 +118,7 @@ export const CULL_COMPARE_HINT = 'Compare two photos (C)';
 export const CULL_COMPARE_REFERENCE = 'Pinned';
 export const CULL_COMPARE_CHALLENGER = 'Comparing';
 export const CULL_COMPARE_PIN = 'Pin This One';
+export const CULL_COMPARE_PIN_HINT = 'Swap the two photos (S)';
 export const CULL_COMPARE_PREVIOUS = 'Previous photo on the right';
 export const CULL_COMPARE_NEXT = 'Next photo on the right';
 export const CULL_RATE_GROUP = 'Rate this photo';

@@ -40,6 +40,7 @@ import {
   CULL_RATE_GROUP,
   CULL_CLOSE_BLOCKED,
   CULL_COMPARE_PIN,
+  CULL_COMPARE_PIN_HINT,
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
   CULL_COMPLETE_BACK_HINT,
@@ -998,15 +999,15 @@ export function CullMode() {
     commitSelection({ ...activeSelection, comparison: pair });
   }, [commitSelection, selectionBlocked]);
 
-  const selectSide = (side: CullSide) => {
+  const selectSide = useCallback((side: CullSide) => {
     if (selectionBlocked()) return;
     const activeSelection = selectionRef.current;
     const resolved = resolveCullSelection(activeSelection, documentsRef.current);
     if (!resolved.comparison || resolved.comparison.side === side) return;
     commitSelection({ ...activeSelection, comparison: { ...resolved.comparison, side } });
-  };
+  }, [commitSelection, selectionBlocked]);
 
-  const pinChallenger = () => {
+  const pinChallenger = useCallback(() => {
     if (selectionBlocked()) return;
     const activeSelection = selectionRef.current;
     const resolved = resolveCullSelection(activeSelection, documentsRef.current);
@@ -1016,7 +1017,7 @@ export function CullMode() {
       index: resolved.challengerIndex,
       comparison: { referenceId: resolved.comparison.challengerId, challengerId: resolved.comparison.referenceId, side: 'reference' },
     });
-  };
+  }, [commitSelection, selectionBlocked]);
 
   const toggleCompare = useCallback(() => {
     if (!desktop || selectionBlocked()) return;
@@ -1233,6 +1234,14 @@ export function CullMode() {
       case 'lock-zoom':
         toggleZoomLock();
         break;
+      case 'switch-side': {
+        const side = resolveCullSelection(selectionRef.current, documentsRef.current).comparison?.side;
+        if (side) selectSide(side === 'reference' ? 'challenger' : 'reference');
+        break;
+      }
+      case 'swap':
+        pinChallenger();
+        break;
       case 'navigate':
         navigate(action.delta);
         break;
@@ -1252,7 +1261,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [applyFlag, applyRating, jump, navigate, selectionBlocked, toggleCompare, toggleZoom, toggleZoomLock, undoLastSessionMark]);
+  }, [applyFlag, applyRating, jump, navigate, pinChallenger, selectSide, selectionBlocked, toggleCompare, toggleZoom, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
   useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
@@ -1296,11 +1305,15 @@ export function CullMode() {
       if (hasOpenModalAboveCull(rootRef.current)) {
         return;
       }
+      if ((action.type === 'switch-side' || action.type === 'swap')
+        && !resolveCullSelection(selectionRef.current, documentsRef.current).comparison) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
 
       setResumed(false);
-      if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
+      if (event.repeat && (action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'lock-zoom')) return;
 
       if (action.type === 'close') {
         if (shortcutsOpen) {
@@ -1465,15 +1478,18 @@ export function CullMode() {
           <span className="truncate">{photo.title}</span>
         </button>
         {isReference ? null : (
-          <button
-            aria-disabled={headerControlsBlocked}
-            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
-            onClick={pinChallenger}
-            type="button"
-          >
-            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
-            {CULL_COMPARE_PIN}
-          </button>
+          <Tooltip content={CULL_COMPARE_PIN_HINT} letterKeys side="bottom">
+            <button
+              aria-disabled={headerControlsBlocked}
+              aria-keyshortcuts="S"
+              className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
+              onClick={pinChallenger}
+              type="button"
+            >
+              <Pin aria-hidden="true" className="h-3.5 w-3.5" />
+              {CULL_COMPARE_PIN}
+            </button>
+          </Tooltip>
         )}
       </div>
     ) : null;

@@ -24,6 +24,8 @@ import { SHORTCUTS } from './shortcutLabels';
  * - `Z` toggles between fit and 100% inspection;
  * - `L` keeps the 100% view while browsing;
  * - `C` opens or closes a side-by-side comparison;
+ * - `ArrowUp` / `ArrowDown` outline the other photo and `S` swaps the two, in
+ *   Compare only; in single view the overlay lets both through;
  * - `Escape` closes the overlay.
  *
  * In single view, setting a rating or flag advances immediately while the write
@@ -44,6 +46,8 @@ export type CullAction =
   | { type: 'zoom' }
   | { type: 'lock-zoom' }
   | { type: 'compare' }
+  | { type: 'switch-side' }
+  | { type: 'swap' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -102,6 +106,11 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
       return { type: 'lock-zoom' };
     case 'c':
       return { type: 'compare' };
+    case 'ArrowUp':
+    case 'ArrowDown':
+      return { type: 'switch-side' };
+    case 's':
+      return { type: 'swap' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -150,6 +159,8 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Zoom to 100%', shortcut: 'Z' },
   { action: 'Keep 100% between photos', shortcut: 'L' },
   { action: 'Compare two photos', shortcut: 'C' },
+  { action: 'Choose the other photo in Compare', shortcut: '↑ / ↓' },
+  { action: 'Swap the two photos in Compare', shortcut: 'S' },
   { action: 'Show these keys', shortcut: '?' },
   { action: 'Close Cull', shortcut: 'Esc' },
 ];
@@ -163,7 +174,12 @@ const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
   P: 'Pick the outlined photo',
   X: 'Reject the outlined photo',
   C: 'Stop comparing',
+  '↑ / ↓': 'Choose the other photo',
+  S: 'Swap: pin the photo on the right',
+  Z: 'Zoom both to 100%',
 };
+
+const COMPARE_ONLY_SHORTCUTS = new Set(['↑ / ↓', 'S']);
 
 const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
 
@@ -175,11 +191,11 @@ export function cullShortcutRows(
   comparison: boolean,
   desktop = true,
 ): ReadonlyArray<{ readonly action: string; readonly shortcut: string }> {
-  const rows = !comparison && !desktop
-    ? CULL_SHORTCUT_HINTS.filter((hint) => !DESKTOP_ONLY_SHORTCUTS.has(hint.shortcut))
-    : CULL_SHORTCUT_HINTS;
-  if (!comparison) return rows;
-  return rows.map((hint) => ({
+  if (!comparison) {
+    return CULL_SHORTCUT_HINTS.filter((hint) => !COMPARE_ONLY_SHORTCUTS.has(hint.shortcut)
+      && (desktop || !DESKTOP_ONLY_SHORTCUTS.has(hint.shortcut)));
+  }
+  return CULL_SHORTCUT_HINTS.map((hint) => ({
     shortcut: hint.shortcut,
     action: COMPARE_ACTION_OVERRIDES[hint.shortcut] ?? hint.action,
   }));

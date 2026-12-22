@@ -420,6 +420,8 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Zoom to 100% | Z |
 | Keep 100% between photos | L |
 | Compare two photos | C |
+| Choose the other photo in Compare | ↑ / ↓ |
+| Swap the two photos in Compare | S |
 | Show these keys | ? |
 | Close Cull | Esc |
 

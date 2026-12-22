@@ -790,6 +790,26 @@ describe('CullMode with the mouse, and jumping through a long set', () => {
     expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');
   });
 
+  it('chooses the other photo with ↑ or ↓ and swaps the two with S in Compare, and leaves those keys alone in single view', async () => {
+    await openSet('proj-compare-keys', [makeDoc('a'), makeDoc('b'), makeDoc('c')]);
+    const pane = (side: string) => document.querySelector(`[data-cull-pane="${side}"]`)?.getAttribute('data-cull-pane-document');
+    // fireEvent returns false when the key was taken.
+    expect(fireEvent.keyDown(window, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 's' })).toBe(true);
+
+    fireEvent.keyDown(window, { key: 'c' });
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(currentId()).toBe('b');
+    fireEvent.keyDown(window, { key: 'x' });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-compare-keys'))!.documents.map((doc) => doc.flag ?? null)).toEqual([null, 'reject', null]);
+    });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    expect(currentId()).toBe('a');
+    fireEvent.keyDown(window, { key: 's' });
+    expect([pane('reference'), pane('challenger')]).toEqual(['b', 'a']);
+  });
+
   it('goes to the first, last and next unflagged photo, starting over after the last and from the end band', async () => {
     await openSet('proj-jump', [
       makeDoc('a', 'Alpha', { flag: 'pick' }), makeDoc('b'), makeDoc('c', 'Gamma', { flag: 'reject' }), makeDoc('d'),

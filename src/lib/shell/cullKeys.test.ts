@@ -62,8 +62,8 @@ describe('cullKeyAction', () => {
     expect(cullKeyAction('Enter')).toBeNull();
     expect(cullKeyAction('Tab')).toBeNull();
     expect(cullKeyAction('a')).toBeNull();
-    expect(cullKeyAction('ArrowUp')).toBeNull();
-    expect(cullKeyAction('ArrowDown')).toBeNull();
+    expect(cullKeyAction('PageUp')).toBeNull();
+    expect(cullKeyAction('PageDown')).toBeNull();
   });
 });
 
@@ -109,6 +109,16 @@ it('maps C to Compare without advancing', () => {
   expect(cullKeyAction('c')).toEqual({ type: 'compare' });
   expect(cullKeyAction('C')).toEqual({ type: 'compare' });
   expect(cullActionAdvances({ type: 'compare' })).toBe(false);
+});
+
+it('maps the up and down arrows and S to Compare, and lists them only there', () => {
+  expect(cullKeyAction('ArrowUp')).toEqual({ type: 'switch-side' });
+  expect(cullKeyAction('ArrowDown')).toEqual({ type: 'switch-side' });
+  expect(cullKeyAction('s')).toEqual({ type: 'swap' });
+  expect(cullKeyAction('s', { metaKey: true })).toBeNull();
+  const single = cullShortcutRows(false).map((row) => row.shortcut);
+  expect(single).not.toContain('S');
+  expect(single).not.toContain('↑ / ↓');
 });
 
 it('documents the next-photo step for every advancing rating and flag shortcut', () => {

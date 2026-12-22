@@ -685,7 +685,9 @@ Keys:
 | **U** | Clear the flag (stay here) |
 | **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
 | **Z** | Zoom to 100%, or back to fit |
-| **C** | Compare side by side |
+| **C** | Compare side by side; zoom and pan then move both photos together |
+| **↑** / **↓** | In Compare, choose the other photo |
+| **S** | In Compare, swap the two photos, which pins the one on the right |
 | **L** | Keep 100% between photos |
 | **Esc** | Close Cull |
 
