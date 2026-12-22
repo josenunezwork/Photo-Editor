@@ -23,3 +23,10 @@ it('hands the rail the same "box holds words" test that turns the send seat back
   // The live turn is handed over once per run, not again each time the box gains or loses a word.
   expect(PANEL).toContain('}, [onLiveTurn, runLive, liveLineSource]);');
 });
+
+// The closed row says what the running request is doing, from the request alone: the row is not re-rendered often
+// enough to retire a 1.5 s event sentence on time, and Ask's chunk must not import the image task's sentence module.
+it('hands Ask’s live row the running request’s sentence', () => {
+  expect(PANEL).toContain('doing: generalImageRequestSentence(current),');
+  expect(read('src/ui/automation/agentRun/creative/partner/AskEngineLiveLine.tsx')).not.toContain('generalImageLiveLine\'');
+});

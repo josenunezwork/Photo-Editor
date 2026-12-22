@@ -40,6 +40,18 @@ describe('AskEngineLiveLine', () => {
     expect(document.querySelector('[data-ask-live-sentence]')!.className).toContain('truncate');
   });
 
+  it('fades a new sentence in when the words change, and keeps the same one still while only the clock ticks', () => {
+    const shown = render(<AskEngineLiveLine phase="painting" doing="Waiting for the image service" startedAt={0} usualMs={120_000} now={() => 42_000} />);
+    const first = document.querySelector('[data-ask-live-sentence]')!;
+    expect(first.className).toContain('animate-fade-in');
+    expect(first.className).toContain('motion-reduce:animate-none');
+    shown.rerender(<AskEngineLiveLine phase="painting" doing="Waiting for the image service" startedAt={0} usualMs={120_000} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')).toBe(first);
+    shown.rerender(<AskEngineLiveLine phase="checking" doing="Comparing it with your request" startedAt={0} usualMs={120_000} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')).not.toBe(first);
+    expect(document.querySelector('[data-ask-live-sentence]')!.textContent).toBe('Comparing it with your request');
+  });
+
   it('keeps the rail hidden until the row is opened, and hides it again', () => {
     render(<AskEngineLiveLine phase="planning" startedAt={0} usualMs={null} now={() => 5_000}><p data-rail="true">rail</p></AskEngineLiveLine>);
     expect(document.querySelector('[data-rail]')).toBeNull();

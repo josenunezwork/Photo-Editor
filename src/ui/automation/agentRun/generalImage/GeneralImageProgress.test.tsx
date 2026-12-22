@@ -272,6 +272,8 @@ describe('GeneralImageProgress', () => {
     const body = render(<ProgressLine variant="body" view={warned} worker={null} now={() => 1_000} onHold={vi.fn()} />);
     expect(body.container.querySelector('[data-general-image-rail]')).not.toBeNull();
     expect(body.container.querySelector('[data-general-image-deadline-warning]')).toBeNull();
+    // The row above the opened body already says the running sentence, so the rail does not say it again.
+    expect(body.container.querySelector('[data-general-image-rail-latest]')).toBeNull();
     body.unmount();
     // Nothing to warn about: the notices draw nothing at all.
     expect(render(<ProgressLine variant="notices" view={view({ deadlineAt: null })} worker={null} now={() => 1_000} />).container.innerHTML).toBe('');

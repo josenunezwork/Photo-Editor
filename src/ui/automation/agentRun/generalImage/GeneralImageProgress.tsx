@@ -134,10 +134,11 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
  * and the time it took on this page; the running step shows the working mark. There is no clock here: the canvas
  * pill carries the one running clock.
  */
-function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTaskView; paused: boolean }>) {
+function GeneralImageStepRail({ view, paused, body }: Readonly<{ view: GeneralImageTaskView; paused: boolean; body: boolean }>) {
   const track = generalImageStepTrack(view, Date.now());
   const journalLine = useLiveLine(view);
-  return <RailSteps track={track} paused={paused} journalLine={journalLine} />;
+  // In Ask's opened row the row above already says the running sentence; saying it again here would say it twice.
+  return <RailSteps track={track} paused={paused} journalLine={body ? null : journalLine} />;
 }
 
 /**
@@ -262,7 +263,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
-            : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
+            : <GeneralImageStepRail view={view} paused={stage === 'paused'} body={body} />}
           {stage === 'paused' && !holdPoint ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
         </div>
         {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">

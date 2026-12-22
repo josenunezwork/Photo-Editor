@@ -33,17 +33,25 @@ export function generalImageLiveLine(view: LiveLineView, now: number): GeneralIm
   }
   const elapsed = request ? now - request.startedAt : 0;
   const quietSeconds = request && elapsed >= GENERAL_IMAGE_QUIET_AFTER_MS ? Math.floor(elapsed / 1000) : null;
-  if (request) {
-    const replanning = request.kind === 'planner' && view.journal.some(entry => entry.taskId === view.taskId && entry.event === 'verdict');
-    // The rail shows the planner's first call as Reading until a part is named (generalImagePhotoWorkStep), so the
-    // sentence under it reads as well instead of saying "Working out the steps" under "Reading".
-    const firstRead = request.kind === 'planner' && !replanning && view.requirements?.length === 0;
-    const text = replanning ? COPY.replanning : firstRead ? COPY.readingRequest : (COPY.request as Partial<Record<string, string>>)[request.kind];
-    if (text) return { key: `request:${request.kind}:${String(request.startedAt)}`, text, quietSeconds };
-  }
+  const text = generalImageRequestSentence(view);
+  if (request && text) return { key: `request:${request.kind}:${String(request.startedAt)}`, text, quietSeconds };
   const stage = generalImageLiveStage(view);
   if (!stage) return null;
   return { key: request ? `request:${request.kind}:${String(request.startedAt)}` : `stage:${stage}`, text: GENERAL_IMAGE_PROGRESS_COPY.stage[stage], quietSeconds };
+}
+
+/**
+ * The running request's own sentence, never a journal event's: Ask's closed row says it, and that row is not re-rendered
+ * often enough to retire a 1.5 s event sentence on time. Null with no request, or a kind with no sentence of its own.
+ */
+export function generalImageRequestSentence(view: LiveLineView): string | null {
+  const request = view.activeRequest;
+  if (!request) return null;
+  const replanning = request.kind === 'planner' && view.journal.some(entry => entry.taskId === view.taskId && entry.event === 'verdict');
+  // The rail shows the planner's first call as Reading until a part is named (generalImagePhotoWorkStep), so the
+  // sentence under it reads as well instead of saying "Working out the steps" under "Reading".
+  const firstRead = request.kind === 'planner' && !replanning && view.requirements?.length === 0;
+  return (replanning ? COPY.replanning : firstRead ? COPY.readingRequest : (COPY.request as Partial<Record<string, string>>)[request.kind]) ?? null;
 }
 
 /**

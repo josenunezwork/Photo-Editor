@@ -107,7 +107,7 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     <p data-ask-live-words="true" title={line.text} onClick={canOpen ? toggle : undefined}
       className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-primary ${canOpen ? 'cursor-pointer' : ''}`}>
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
-      <span data-ask-live-sentence="true" className="min-w-0 truncate">{line.words}</span>
+      <span key={line.words} data-ask-live-sentence="true" className="min-w-0 truncate animate-fade-in motion-reduce:animate-none">{line.words}</span>
       {startedAt === null ? null : <span data-ask-live-time="true" aria-hidden="true" className="numeric shrink-0 whitespace-nowrap tabular-nums text-secondary">·&nbsp;{line.time}</span>}
       {/* The words' click opens the row; a press on Stop must only stop. */}
       {stop ? <span data-ask-live-stop="true" className="ml-auto shrink-0" onClick={event => event.stopPropagation()}>{stop}</span> : null}

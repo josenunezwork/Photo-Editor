@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageActiveRequest, GeneralImageActivityEvent, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
-import { generalImageLiveLine } from './generalImageLiveLine';
+import { generalImageLiveLine, generalImageRequestSentence } from './generalImageLiveLine';
 import { GENERAL_IMAGE_PROGRESS_COPY } from './generalImageSetupCopy';
 
 type Kind = GeneralImageActiveRequest['kind'];
@@ -48,6 +48,13 @@ describe('the rail sentence for the running step', () => {
     expect(generalImageLiveLine(running('planner', 1_000, { requirements: [{}] }), 2_000)?.text).toBe('Working out the steps');
     // A check that came back means the planner is revising, whatever the parts.
     expect(generalImageLiveLine(running('planner', 5_000, { requirements: [], journal: [entry(1, 'verdict', 4_000)] }), 9_000)?.text).toBe('Rethinking the steps');
+  });
+
+  it('gives Ask\u2019s row the running request\u2019s sentence only, never a fresh event\u2019s or a stage\u2019s', () => {
+    expect(generalImageRequestSentence(running('image-edit', 1_000, { journal: [entry(2, 'inspect', 1_500)] }))).toBe('Waiting for the image service');
+    expect(generalImageRequestSentence(running('planner', 5_000, { journal: [entry(1, 'verdict', 4_000)] }))).toBe('Rethinking the steps');
+    expect(generalImageRequestSentence(running('publish'))).toBeNull();
+    expect(generalImageRequestSentence(view({ journal: [entry(1, 'verdict', 1_000)] }))).toBeNull();
   });
 
   it('says the planner is rethinking once a check has come back', () => {
