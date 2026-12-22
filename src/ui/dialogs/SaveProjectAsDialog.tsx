@@ -12,7 +12,6 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import {
   DIALOG_SECTION_LABEL_CLASS,
   DialogChecklist,
-  DialogDetails,
   type DialogFact,
   type DialogTone,
 } from '@/ui/primitives/dialogParts';
@@ -124,9 +123,12 @@ export function SaveProjectAsDialog({
         }
       });
       if (!ownsSubmission()) return;
-      if (observation.outcome) {
+      const settled = observation.outcome === null || (observation.outcome.editorCompletion === 'complete'
+        && observation.outcome.delivery !== 'download-unconfirmed' && !observation.outcome.reason);
+      if (observation.outcome && !(complete && settled)) {
         setOutcome(observation.outcome);
       } else if (complete) {
+        // The save's own notice names the file and where it went; only an uncertain result stays here to be read.
         retiredRef.current = true;
         onOpenChange(false);
       } else {
@@ -145,7 +147,7 @@ export function SaveProjectAsDialog({
   };
 
   const outcomeNeedsAttention = outcome !== null
-    && (outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review');
+    && (outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review' || Boolean(outcome.reason));
   const tone: DialogTone = outcomeNeedsAttention || Boolean(copyReason)
     ? 'warn'
     : outcome !== null
@@ -158,41 +160,7 @@ export function SaveProjectAsDialog({
     ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
     : projectCopy
       ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote
-      : SAVE_PROJECT_AS_DIALOG_COPY.copyNote;
-
-  const preSaveFacts: DialogFact[] = copyReason
-    ? [
-      {
-        label: 'Editable project copy',
-        tone: 'success',
-        value: directDownloads ? 'Downloads' : 'Download',
-      },
-    ]
-    : projectCopy
-      ? [
-        {
-          label: 'Editable project copy',
-          tone: 'success',
-          value: directDownloads ? 'Downloads' : 'Download',
-        },
-        {
-          label: 'Photo in your project',
-          tone: 'success',
-          value: 'Unchanged',
-        },
-      ]
-      : [
-        {
-          label: 'Editable project copy',
-          tone: 'success',
-          value: directDownloads ? 'Downloads' : 'Download',
-        },
-        ...(replacesOpenedFile ? [{
-          label: 'Save stops updating opened file',
-          tone: 'warn' as const,
-          value: 'Separate copy',
-        }] : []),
-      ];
+      : replacesOpenedFile ? SAVE_PROJECT_AS_DIALOG_COPY.copyNote : SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote;
 
   const outcomeFacts: DialogFact[] = outcome ? [
     {
@@ -296,14 +264,7 @@ export function SaveProjectAsDialog({
           </div>
 
           {outcome === null ? (
-            <div className="space-y-2">
-              <DialogChecklist facts={preSaveFacts} label="What happens" />
-              <DialogDetails summary="Details">
-                <p className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
-                  {noteCopy}
-                </p>
-              </DialogDetails>
-            </div>
+            <p className="text-[12px] leading-5 text-secondary">{noteCopy}</p>
           ) : null}
 
           {saveError ? (

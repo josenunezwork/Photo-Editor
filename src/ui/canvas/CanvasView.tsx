@@ -3289,7 +3289,7 @@ export function CanvasView() {
 
   const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   const hubSection = useLibraryStore((state) => state.hubSection);
-  // A save to the linked Project clears the tab dot; the title's `*` follows the same rule.
+  // A save to the linked Project clears the tab dot; the title's dot follows the same rule.
   const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
   const libraryProjects = useLibraryStore((state) => state.projects);
   useEffect(() => {
