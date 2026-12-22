@@ -1,7 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { FolderOpen, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   HOT_FOLDER_DEFAULT_OUTPUT,
@@ -22,7 +22,7 @@ import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
-import { IconButton, Select } from '@/ui/primitives';
+import { IconButton, Select, Tooltip } from '@/ui/primitives';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -445,6 +445,9 @@ function HotFolderPanelBody({ folders, project, opener }: {
   // Opened from ⋯, the header button shows only while a watch is on (watching or paused), and says which.
   const headerShown = !opener || status.kind !== 'off';
 
+  const switchable = status.kind === 'watching' || (status.kind === 'paused' && (status.reason === undefined || status.reason === 'person'));
+  const switchLabel = status.kind === 'watching' ? COPY.pauseWatching : COPY.resumeWatching;
+
   return (
     <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
       {headerShown ? <Popover.Trigger asChild>
@@ -453,6 +456,13 @@ function HotFolderPanelBody({ folders, project, opener }: {
           {hotFolderLaunchLabel(status)}
         </button>
       </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}
+      {/* One button for both, so focus stays on it. A folder that stopped on a problem needs the panel, not a switch. */}
+      {switchable ? <Tooltip content={switchLabel} side="bottom">
+        <IconButton label={switchLabel} size="sm"
+          onClick={() => { const folder = runningHotFolder(project.id); void (status.kind === 'watching' ? folder?.pause() : folder?.start()); }}>
+          {status.kind === 'watching' ? <Pause aria-hidden="true" className="h-3.5 w-3.5" /> : <Play aria-hidden="true" className="h-3.5 w-3.5" />}
+        </IconButton>
+      </Tooltip> : null}
       <Popover.Portal>
         <Popover.Content
           align="end"

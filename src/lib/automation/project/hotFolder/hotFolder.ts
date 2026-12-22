@@ -558,6 +558,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (!running) return;
       running = false;
       pauseReason = 'person';
+      // Said at once: a pass still ending can take seconds, and the switch must not look dead meanwhile.
+      report();
       await stopWatching();
       await pass?.catch(() => undefined);
       report();

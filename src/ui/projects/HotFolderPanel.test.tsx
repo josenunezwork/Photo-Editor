@@ -361,6 +361,37 @@ describe('HotFolderPanel', () => {
   });
 });
 
+describe('HotFolderPanel one-click switch', () => {
+  const pause = vi.fn(async () => undefined);
+  const start = vi.fn(async () => undefined);
+  const show = (status: unknown) => {
+    localStorage.clear(); pause.mockClear(); start.mockClear();
+    fake.running = { config: runningConfig, status: () => status, start, pause };
+    render(<HotFolderPanel project={project} />);
+  };
+
+  it('pauses a watched folder from the header without opening the panel', async () => {
+    show({ kind: 'watching', ...counts });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.pauseWatching })); });
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('resumes one the person paused, and only on their click', async () => {
+    show({ kind: 'paused', reason: 'person', ...counts });
+    expect(start).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.resumeWatching })); });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['gone', 'too-many', 'no-output-folder', 'ledger-damaged', 'failed'] as const)('offers no switch for a folder that stopped on its own: %s', (reason) => {
+    show({ kind: 'paused', reason, ...counts });
+    expect(screen.queryByRole('button', { name: COPY.resumeWatching })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.pauseWatching })).toBeNull();
+  });
+});
+
 const events = async (type: 'autonomy-set' | 'run-started') => (await projectRecord().readEventsOfType(KEY, type)).rows;
 
 describe('HotFolderPanel tick', () => {

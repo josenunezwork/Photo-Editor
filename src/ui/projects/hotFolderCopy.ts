@@ -28,6 +28,9 @@ export const HOT_FOLDER_COPY = {
   start: 'Start Watching',
   pause: 'Pause',
   resume: 'Resume',
+  /** The one-click switch beside the header button; the popover's own buttons keep the short words. */
+  pauseWatching: 'Pause Watching',
+  resumeWatching: 'Resume Watching',
   stop: 'Stop Watching',
   /** Nothing is watching, but a folder from before is still remembered. */
   removeSaved: 'Remove Saved Folder',
