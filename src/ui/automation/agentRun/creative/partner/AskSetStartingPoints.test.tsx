@@ -235,7 +235,7 @@ describe('AskSetStartingPoints', () => {
   it('kept stage shows Export, Looks…, and Use the look on N new for newly added photos', () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const newWaiting: ProjectWaiting = {
-      label: '14 new photos without a saved look',
+      label: '14 new photos without a saved Look',
       destination: {
         kind: 'new-photos',
         methodId: 'm1',
