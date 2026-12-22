@@ -39,6 +39,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
+import { storedTextForDetails } from '@/ui/automation/jobs/storedRunReason';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
@@ -1386,7 +1387,7 @@ export function ProjectMethodNeedCheckGroups({
       : null;
     const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
     const storedReason = needCheckStoredReason(row, group);
-    const extraCardDetails = [...(cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : []), ...(storedReason === null ? [] : [storedReason])];
+    const extraCardDetails = [...(cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : []), ...(storedReason === null ? [] : [storedTextForDetails(storedReason)])];
 
     const maskFrame = inspectableMask ? (
       <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>

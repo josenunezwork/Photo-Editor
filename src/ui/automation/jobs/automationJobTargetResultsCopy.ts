@@ -47,7 +47,7 @@ export function automationJobTargetResultReason(row: AutomationJobTargetResult):
 /** The same reason on screen, in plain words. `stored` is the saved text when it has none, for Details. */
 export function automationJobTargetResultShownReason(row: AutomationJobTargetResult): { readonly text: string; readonly stored: string | null } {
   if (row.evidence !== 'matched' || row.reason === null) return { text: automationJobTargetResultReason(row), stored: null };
-  const reason = storedRunReason(row.reason, 'photo');
+  const reason = storedRunReason(row.reason, row.status === 'skipped' ? 'photo' : 'uncertain-photo');
   return { text: reason.text, stored: reason.known ? null : reason.stored };
 }
 

@@ -23,6 +23,7 @@ import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsCopy';
+import { STORED_TEXT_WITHHELD } from './storedRunReason';
 import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
 
 const requestJobControl = vi.fn<
@@ -146,6 +147,14 @@ it('does not give a stored exception as the reason a run failed, and keeps it cl
   const saved = screen.getByText(/RAW_PRIVATE_PATH 409/u);
   expect(saved.closest('details')?.open).toBe(false);
   expect(saved.closest('details')?.querySelector('summary')?.textContent).toBe('Details');
+});
+
+it('keeps a stored exception that names a personal folder off screen, Details included', async () => {
+  useAutomationJobsStore.setState({ jobs: [batch('failed', 'ENOENT /Users/ana/private-shop/a.png')] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  await screen.findByText(ACTIVITY_COPY.more);
+  expect(document.body.textContent).not.toContain('private-shop');
+  expect(screen.getByText(STORED_TEXT_WITHHELD).closest('details')?.open).toBe(false);
 });
 
 it('says in plain words why a run failed', async () => {

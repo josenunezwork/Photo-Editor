@@ -290,8 +290,10 @@ it('gives a skipped photo its reason in plain words, and an unnamed one a Detail
   render(<TargetResultsTable rows={[
     { ordinal: 0, name: 'A', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Project source was unavailable.' },
     { ordinal: 1, name: 'B', evidence: 'matched', status: 'uncertain', downloadRequestCount: 0, reason: 'EPIPE 32' },
+    { ordinal: 2, name: 'C', evidence: 'matched', status: 'uncertain', downloadRequestCount: 1, reason: 'Canvas actions are not ready.' },
   ]} />);
   expect(screen.getByText('This photo could not be opened. This photo was not changed. Open the project to check.')).toBeTruthy();
+  expect(screen.getByText('The editor was not ready. This photo may or may not be finished. Open the project to check.')).toBeTruthy();
   expect(screen.queryByText('Project source was unavailable.')).toBeNull();
   expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
   expect(screen.getByText('EPIPE 32').closest('details')?.open).toBe(false);

@@ -8,8 +8,12 @@
  * Pointer: a sentence about cancelling, sending or cost belongs in `AS_STORED`, which shows it word for word.
  */
 
-/** What the text was stored against: one photo, the whole run (or one step of it), or a note in its history. */
-export type StoredRunReasonSubject = 'photo' | 'run' | 'note';
+/**
+ * What the text was stored against: one skipped photo, a photo the ledger holds as uncertain, the whole run (or one
+ * step of it), or a note in its history. The coordinator stores any throw after `beginItem` as uncertain, with the same
+ * texts a skip can carry, because the text proves nothing there; so `uncertain-photo` never says "not changed".
+ */
+export type StoredRunReasonSubject = 'photo' | 'uncertain-photo' | 'run' | 'note';
 
 export interface StoredRunReason {
   /** False when no row names this text, so `text` is the neutral sentence. */
@@ -47,6 +51,7 @@ const NEXT_STEP: Record<Exclude<NextStep, null>, string> = {
 
 const UNKNOWN: Record<StoredRunReasonSubject, string> = {
   photo: 'Something stopped this photo. It may or may not be finished. Open the project to check.',
+  'uncertain-photo': 'Something stopped this photo. It may or may not be finished. Open the project to check.',
   run: 'Something stopped this run. Some photos may already be done. Open the project to check.',
   note: 'Something was noted about this run.',
 };
@@ -193,7 +198,7 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     'The selected project documents changed or are out of order after the automation run was queued.'],
     says: 'The project changed while this run was waiting.', photo: 'unchanged', run: 'none-this-time', next: 'run-again' },
   { stored: ['A saved recipe result changed. Review the project before continuing.', 'This project changed after the recipe saved its results.'],
-    says: 'The project changed after this run saved some results.', photo: 'unchanged', run: 'none-this-time', next: 'open-project' },
+    says: 'The project changed after this run saved some results.', photo: 'unsure', run: 'none-this-time', next: 'open-project' },
   // Not proven for the run: these can also surface once photos are under way.
   { stored: ['This look rollout job has an invalid durable plan.', 'This coordinator only runs project-batch jobs.',
     'This saved method run cannot be opened safely.', 'Resolved automation recipe is invalid: *',
@@ -223,7 +228,7 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
   { stored: ['Read permission was denied for "*".'],
     says: 'GIMPshop does not have permission to read “*”.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['The original file changed after this automation was reviewed and was skipped.'],
-    says: 'The original file changed after you checked this run, so it was skipped.',
+    says: 'The original file changed after you checked this run.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['This project has no documents to run a batch over.', 'Choose batch source images before running a batch.'],
     says: 'There were no photos to run on.', photo: 'unchanged', run: 'none-this-time', next: null },
@@ -249,13 +254,13 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     says: 'The saved steps no longer match what was checked.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['Adaptive Batch Treatment could not measure the active local layer.', 'Missing or invalid local measurement “*”.',
     'Adaptive postcondition “*” has no local observation.'],
-    says: 'This photo could not be measured, so the change was not made.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
+    says: 'This photo could not be measured.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['Adaptive Batch Treatment local mutation was rejected.', 'Adaptive Batch Treatment postcondition receipt is unavailable.',
     'Adaptive Batch Treatment after-state does not match the resolved opacity.',
     'Adaptive Batch Treatment after-state does not match the resolved visibility.',
     'Adaptive Batch Treatment postcondition failed.', 'Adaptive Batch Treatment produced no durable output.',
     '* failed to commit (*).'],
-    says: 'A step did not give the expected result, so it was dropped.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
+    says: 'A step did not give the expected result.', photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['* was refused: the target layer is locked, missing, or incompatible.'],
     says: 'A step needs a layer that is locked, missing or of another kind in this photo.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
@@ -264,7 +269,7 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
   { stored: ['* did not change the editor.', '* did not change the editor before export.',
     'Automation did not produce a changed document revision before export.',
     'This rollout target produced no changed document revision, so no Library version was installed.'],
-    says: 'The steps made no difference to this photo.', photo: 'unchanged', run: 'some-may-be-done', next: null },
+    says: 'A step made no difference to this photo.', photo: 'unchanged', run: 'some-may-be-done', next: null },
 
   // ── A look run over saved photos skipped one ──────────────────────────────
   // `unchanged`: executeProjectLookRolloutTargetV1 answers `skipped` only when nothing was installed, the
@@ -277,14 +282,14 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     says: 'The project changed while this run was waiting, so this photo was skipped.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['This photo changed while the rollout was working on it, so its result was not installed.'],
-    says: 'This photo changed while the run was working on it, so the result was dropped.',
+    says: 'This photo changed while the run was working on it.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['This rollout permission ended before this photo ran.',
     'This series approval ended or its reviewed evidence changed.'],
     says: 'The approval for this run ended before this photo’s turn.', photo: 'unchanged', run: 'some-may-be-done', next: 'run-again' },
   { stored: ['This photo is not a saved Library snapshot, so it was skipped.', 'This local editor cannot open a Library snapshot for exact editing.',
     'This rollout target could not be captured as an editable Library snapshot.'],
-    says: 'This photo has no editable copy saved in the project, so it was skipped.',
+    says: 'This photo has no editable copy saved in the project.',
     photo: 'unchanged', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['This photo already has the maximum number of saved versions, so it was skipped.'],
     says: 'This photo has no room for another saved version, so it was skipped. Delete one to include it next time.',
@@ -349,6 +354,7 @@ function sentence(row: PlainReason, subject: StoredRunReasonSubject, filled: rea
   const says = row.says.replace(/\*/gu, () => filled[part++] ?? '');
   // A note only says what was noted; the run's own reason carries the rest.
   if (subject === 'note') return says;
+  if (subject === 'uncertain-photo') return [says, PHOTO_CLAIM.unsure, NEXT_STEP['open-project']].join(' ');
   const claim = subject === 'photo' ? row.photo && PHOTO_CLAIM[row.photo] : row.run && RUN_CLAIM[row.run];
   return [says, claim, row.next && NEXT_STEP[row.next]].filter(Boolean).join(' ');
 }
@@ -369,12 +375,31 @@ function shortenedReason(stored: string, subject: StoredRunReasonSubject): strin
   const whole = storedRunReason(stored, subject);
   if (whole.known || !stored.endsWith('…')) return whole.text;
   const start = stored.slice(0, -1).trimEnd();
-  const candidates = ROWS.flatMap(({ texts, row }) => texts
-    .filter(text => !text.includes('*') && text.startsWith(start))
-    .map(text => row ? sentence(row, subject, []) : text));
+  const candidates = ROWS.flatMap(({ texts, row }) => texts.flatMap(text => {
+    // A text with a filled-in part cannot be named from its start, but it can make the start ambiguous.
+    const fixed = text.split('*')[0]!;
+    if (fixed !== text) return fixed && (fixed.startsWith(start) || start.startsWith(fixed)) ? [whole.text] : [];
+    return text.startsWith(start) ? [row ? sentence(row, subject, []) : text] : [];
+  }));
   return new Set(candidates).size === 1 ? candidates[0]! : whole.text;
 }
 
+/**
+ * True for text that names a folder on this computer. Details shows a withheld line instead: a raw exception can carry a
+ * path, and Activity has kept those off screen since it stopped printing exceptions. Keys, tokens and image data need no
+ * check here, since `assertTextSafe` in jobs/database.ts refuses to store them.
+ */
+export function storedTextNamesFolder(stored: string): boolean {
+  return /\bfile:\/\/|(?:^|[^\w.-])(?:Users|home|Volumes)[\\/]\S|~[\\/]|\b[a-z]:[\\/]\S|\\\\\w/iu.test(stored);
+}
+
+export const STORED_TEXT_WITHHELD = 'The saved text names a folder on this computer, so it is not shown here.';
+
+/** The saved text as Details may show it: exact, or withheld whole. Never an edited version of it. */
+export const storedTextForDetails = (stored: string): string => storedTextNamesFolder(stored) ? STORED_TEXT_WITHHELD : stored;
+
+/** projectMethodExecutor.ts adds the logo check's raw exception to its report in brackets. */
+const REPORT_LOGO_ERROR = /(Logos could not be checked for this run\.) \(.+\)$/u;
 const REPORT_REASONS = /^(Failed|Skipped reasons|Uncertain reasons): (.+)$/u;
 /** Written by projectBatchReport.ts in place of a reason, and already plain. */
 const REPORT_PLACEHOLDERS = new Set(['Reason unavailable', 'Failure reason unavailable', 'Additional reasons omitted.']);
@@ -383,8 +408,8 @@ const REPORT_PLACEHOLDERS = new Set(['Reason unavailable', 'Failure reason unava
 export function storedRunReportText(summary: string): string {
   return summary.split('\n').map(line => {
     const found = REPORT_REASONS.exec(line);
-    if (!found) return line;
-    const subject = found[1] === 'Failed' ? 'run' : 'photo';
+    if (!found) return line.replace(REPORT_LOGO_ERROR, '$1');
+    const subject = found[1] === 'Failed' ? 'run' : found[1] === 'Uncertain reasons' ? 'uncertain-photo' : 'photo';
     const reasons = subject === 'run' ? [found[2]!] : found[2]!.split(' | ');
     const shown = reasons.map(reason => REPORT_PLACEHOLDERS.has(reason) ? reason : shortenedReason(reason, subject));
     return `${found[1]}: ${[...new Set(shown)].join(' | ')}`;

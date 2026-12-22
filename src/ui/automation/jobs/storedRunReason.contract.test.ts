@@ -10,7 +10,7 @@ import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { RECIPE_SUBJECT_CUTOUT_COPY } from '@/ui/canvas/pixelOps/recipeSubjectCutoutCopy';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { AS_STORED, IN_PLAIN_WORDS, storedRunReason, storedRunReportText } from './storedRunReason';
+import { AS_STORED, IN_PLAIN_WORDS, STORED_TEXT_WITHHELD, storedRunReason, storedRunReportText, storedTextForDetails } from './storedRunReason';
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const JOBS = 'src/lib/automation/project/jobs';
@@ -86,9 +86,12 @@ const NOT_STORED: Readonly<Record<string, readonly string[]>> = {
     'Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable *.',
     'Skipped and uncertain reasons are unavailable *.',
   ],
-  'Answered to the page that asked, or kept in the logo record, which no screen shows.': [
-    'No earlier choice applies to photos held for *.', 'No shared logo was found for a look proved with a logo',
-    'Learned marks did not match the recorded set digest on resume', 'Do not know how to serialize a BigInt',
+  'Kept in the logo record, and in brackets in a report, where storedRunReportText leaves them out.': [
+    'No shared logo was found for a look proved with a logo', 'Learned marks did not match the recorded set digest on resume',
+  ],
+  'Answered to the page that asked, or caught where it is thrown.': [
+    'No earlier choice applies to photos held for *.',
+    'Do not know how to serialize a BigInt',
   ],
 };
 const EXEMPT = new Set(Object.values(NOT_STORED).flat());
@@ -157,14 +160,14 @@ describe('stored run reasons', () => {
     expect(reworded).toEqual([]);
     for (const text of AS_STORED.filter(entry => guarded.test(entry))) {
       const stored = text.replaceAll('*', 'x');
-      for (const subject of ['photo', 'run', 'note'] as const) expect(storedRunReason(stored, subject)).toEqual({ known: true, stored, text: stored });
+      for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) expect(storedRunReason(stored, subject)).toEqual({ known: true, stored, text: stored });
     }
     expect(AS_STORED.filter(entry => guarded.test(entry)).length).toBeGreaterThan(20);
   });
 
   it('writes the plain words without internal ones', () => {
     const internal = /\b(?:jobs?|lease|ledger|targets?|executor|checkpoint|coordinator|canary|rollout|snapshot|digest|envelope|durable|provenance|receipt|worker|recipe|batch|database|IndexedDB|materiali\w+|runtime|method|transaction|postcondition)\b/iu;
-    for (const row of IN_PLAIN_WORDS) for (const subject of ['photo', 'run', 'note'] as const) {
+    for (const row of IN_PLAIN_WORDS) for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) {
       const shown = storedRunReason(row.stored[0]!.replaceAll('*', '3'), subject);
       expect(shown.known).toBe(true);
       expect(shown.text).not.toMatch(internal);
@@ -191,6 +194,32 @@ describe('storedRunReason', () => {
     }
   });
 
+  it('never says an uncertain photo was left unchanged, whatever text the throw carried', () => {
+    for (const row of IN_PLAIN_WORDS) for (const text of row.stored) {
+      const shown = storedRunReason(text.replaceAll('*', '3'), 'uncertain-photo').text;
+      expect(shown).toContain('This photo may or may not be finished. Open the project to check.');
+      expect(shown).not.toMatch(/not changed|Run it again|dropped/u);
+    }
+    expect(storedRunReportText('Uncertain reasons: Canvas actions are …'))
+      .toBe('Uncertain reasons: The editor was not ready. This photo may or may not be finished. Open the project to check.');
+  });
+
+  it('does not name a cut reason that a text with a filled-in part could also start', () => {
+    expect(storedRunReportText('Skipped reasons: Could not re…')).toBe('Skipped reasons: Something stopped this photo. It may or may not be finished. Open the project to check.');
+  });
+
+  it('leaves the raw logo exception out of a report line', () => {
+    expect(storedRunReportText('2 photos prepared. Logos could not be checked for this run. (EPIPE (32))'))
+      .toBe('2 photos prepared. Logos could not be checked for this run.');
+  });
+
+  it('withholds saved text that names a folder on this computer, and shows any other text exactly', () => {
+    for (const text of ['ENOENT /Users/ana/shoes/a.png', 'open "/home/ana/a.png"', 'file:///x/a.js', 'C:\\Users\\ana\\a.png', '~/shop/a.png', '/Volumes/Shop/a.png'])
+      expect(storedTextForDetails(text)).toBe(STORED_TEXT_WITHHELD);
+    for (const text of ['EPIPE 32', 'Failed to fetch https://example.com/model.onnx', 'Project: Cups (p1)\nCompleted: 2026-12-22T10:00:00.000Z', 'at 1/2 and/or 3:4'])
+      expect(storedTextForDetails(text)).toBe(text);
+  });
+
   it('keeps the saved text of a reason it does not know', () => {
     const reason = storedRunReason('TypeError: x is undefined', 'run');
     expect(reason).toMatchObject({ known: false, stored: 'TypeError: x is undefined' });
@@ -207,7 +236,7 @@ describe('storedRunReason', () => {
       'Skipped reasons: Project source was unavailable. | This photo is not a saved Library snap…'].join('\n');
     const shown = storedRunReportText(report).split('\n');
     expect(shown.slice(0, 2)).toEqual(report.split('\n').slice(0, 2));
-    expect(shown[2]).toBe('Skipped reasons: This photo could not be opened. This photo was not changed. Open the project to check. | This photo has no editable copy saved in the project, so it was skipped. This photo was not changed. Open the project to check.');
+    expect(shown[2]).toBe('Skipped reasons: This photo could not be opened. This photo was not changed. Open the project to check. | This photo has no editable copy saved in the project. This photo was not changed. Open the project to check.');
     const cancelled = 'Cancelled outcome: 1 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.';
     expect(storedRunReportText(cancelled)).toBe(cancelled);
   });

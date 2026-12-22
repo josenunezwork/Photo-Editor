@@ -1,13 +1,13 @@
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 
-import { storedRunReason, type StoredRunReasonSubject } from './storedRunReason';
+import { storedRunReason, storedTextForDetails, type StoredRunReasonSubject } from './storedRunReason';
 
 export const STORED_REASON_DETAILS = 'Details';
 
-/** The saved text itself, one press away. */
+/** The saved text itself, one press away, unless it names a folder on this computer. */
 export function StoredReasonDetails({ stored }: { readonly stored: string }) {
   return <DialogDetails summary={STORED_REASON_DETAILS}>
-    <p className="whitespace-pre-wrap break-words text-secondary" data-stored-run-reason="true">{stored}</p>
+    <p className="whitespace-pre-wrap break-words text-secondary" data-stored-run-reason="true">{storedTextForDetails(stored)}</p>
   </DialogDetails>;
 }
 
