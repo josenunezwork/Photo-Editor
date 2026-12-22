@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderInput } from 'lucide-react';
+import { Images } from 'lucide-react';
 
 import { FIRST_RUN_COPY } from './firstRunCopy';
 
@@ -53,11 +53,11 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_70%,transparent)] p-6 motion-safe:animate-fade-in"
       data-hub-drop-overlay="true" role="status">
-      <div className="pointer-events-none absolute inset-3 rounded-lg border-2 border-dashed border-accent" aria-hidden="true" />
-      <div className="flex max-w-[420px] flex-col items-center rounded-lg bg-panel-raised px-8 py-6 text-center shadow-lg">
-        <FolderInput aria-hidden="true" className="h-7 w-7 text-accent" />
+      <div className="pointer-events-none absolute inset-3 rounded-panel border-2 border-dashed border-accent" aria-hidden="true" />
+      <div className="flex max-w-[420px] flex-col items-center rounded-panel bg-panel-raised px-8 py-6 text-center shadow-lg">
+        <Images aria-hidden="true" className="h-6 w-6 text-accent" />
         <p className="mt-3 text-[15px] font-semibold text-primary">{FIRST_RUN_COPY.dropTitle}</p>
-        <p className="mt-1 text-[12px] text-secondary">{FIRST_RUN_COPY.dropDetail}</p>
+        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
       </div>
     </div>
   );

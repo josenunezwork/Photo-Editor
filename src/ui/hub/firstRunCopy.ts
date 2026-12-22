@@ -15,6 +15,6 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesHint: 'Makes a small project from six product photos drawn on this device, so you can try it without your own.',
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
-  dropTitle: 'Drop photos to start a project',
+  dropTitle: 'Drop photos anywhere',
   dropDetail: 'Several photos or a folder become one project. One photo opens in the editor.',
 });
