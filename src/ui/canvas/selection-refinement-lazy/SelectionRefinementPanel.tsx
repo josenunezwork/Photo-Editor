@@ -33,7 +33,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const saveReasonId = useId();
   const currentRadius = view.radii[view.kind];
   const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, currentRadius);
-  // aria-disabled, not disabled: a pressed Preview Again turns itself off (busy) and must keep focus.
+  // aria-disabled, not disabled: a pressed Repeat turns itself off (busy) and must keep focus.
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
@@ -118,10 +118,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             if (!saveReason) workflow.save(view.token, view.decision);
           }}
         >{COPY.save}</button>
-        {view.ready ? (
+        {view.ready ? (<div className="flex shrink-0 items-center gap-1.5">
+          {/* One element for Apply and Repeat, so focus stays put while the panel moves between them. */}
           <button
             type="button"
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_ARIA_DISABLED} whitespace-nowrap`}
+            className={`${view.applied ? DIALOG_CANCEL_BUTTON_CLASS : `${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_ARIA_DISABLED}`} whitespace-nowrap`}
+            title={view.applied ? COPY.repeatHint : undefined}
             aria-disabled={applyReasonId ? 'true' : undefined}
             aria-describedby={applyReasonId ?? undefined}
             onClick={() => {
@@ -129,8 +131,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
               if (view.applied) { radiusInputRef.current?.blur(); workflow.change(view.token, view.kind); }
               else submit();
             }}
-          >{view.applied ? COPY.previewAgain : COPY.apply}</button>
-        ) : (
+          >{view.applied ? COPY.repeat : COPY.apply}</button>
+          {view.applied ? (
+            <button type="button" className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
+              onClick={() => workflow.close(view.token)}>{COPY.done}</button>
+          ) : null}
+        </div>) : (
           <button
             type="button"
             className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}

@@ -58,9 +58,9 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className={DIALOG_SECTION_LABEL_CLASS}>Edge area</span>
+        <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.edgeArea}</span>
         <span className="numeric text-[11px] text-muted">
-          {area ? dimensionText(area.w, area.h) : 'Entire edge'}
+          {area ? dimensionText(area.w, area.h) : COPY.entireEdge}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">

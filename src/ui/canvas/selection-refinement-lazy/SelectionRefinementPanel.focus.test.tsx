@@ -19,7 +19,7 @@ const BASE = {
 /** Mirrors the workflow: `change` publishes `preview: null, previewBusy: true, applied: false`. */
 function renderLive(initial: Partial<SelectionRefinementView>) {
   let setView = null as ((view: SelectionRefinementView) => void) | null;
-  const workflow = { change: vi.fn(), apply: vi.fn(), review: vi.fn(), save: vi.fn(), mode: vi.fn() };
+  const workflow = { change: vi.fn(), apply: vi.fn(), review: vi.fn(), save: vi.fn(), mode: vi.fn(), close: vi.fn() };
   function Host() {
     const [view, set] = useState<SelectionRefinementView>({ ...BASE, ...initial });
     setView = set;
@@ -29,10 +29,10 @@ function renderLive(initial: Partial<SelectionRefinementView>) {
   return { workflow, publish: (next: Partial<SelectionRefinementView>) => act(() => setView!({ ...BASE, ...initial, ...next })) };
 }
 
-it('Preview Again keeps focus while the new preview is prepared, and says why it is off', () => {
+it('Repeat keeps focus while the new preview is prepared, and says why it is off', () => {
   const { workflow, publish } = renderLive({ applied: true });
   workflow.change.mockImplementation(() => publish({ preview: null, previewBusy: true, applied: false }));
-  const again = screen.getByRole('button', { name: COPY.previewAgain }) as HTMLButtonElement;
+  const again = screen.getByRole('button', { name: COPY.repeat }) as HTMLButtonElement;
   again.focus();
   fireEvent.click(again);
   expect(workflow.change).toHaveBeenCalledTimes(1);
@@ -108,4 +108,14 @@ it('says a failed preview once and stays quiet while the preview is current', ()
   expect(screen.getByText(COPY.previewBusy)).toBeTruthy();
   publish({ preview: null, message: COPY.previewFailed });
   expect(screen.getAllByText(COPY.previewFailed)).toHaveLength(1);
+});
+
+it('after an apply, Done is the one primary action and closes the panel; Repeat is quiet', () => {
+  const { workflow, publish } = renderLive({ applied: true });
+  const primaries = screen.getAllByRole('button').filter((button) => button.className.split(' ').includes('bg-action'));
+  expect(primaries.map((button) => button.textContent)).toEqual([COPY.done]);
+  fireEvent.click(primaries[0]!);
+  expect(workflow.close).toHaveBeenCalledExactlyOnceWith(BASE.token);
+  publish({ applied: false });
+  expect(screen.queryByRole('button', { name: COPY.done })).toBeNull();
 });

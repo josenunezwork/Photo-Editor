@@ -81,9 +81,9 @@ describe('Refine Selection panel', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: COPY.radius }), { key: 'Enter' });
     expect(workflow.apply).not.toHaveBeenCalled();
   });
-  it('keeps Preview Again on after an apply at 0 px', () => {
+  it('keeps Repeat on after an apply at 0 px', () => {
     renderPanel('grow', 0, { applied: true });
-    expect(screen.getByRole('button', { name: COPY.previewAgain }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.repeat }).getAttribute('aria-disabled')).toBeNull();
   });
   it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
     renderPanel('shrink', 2);
