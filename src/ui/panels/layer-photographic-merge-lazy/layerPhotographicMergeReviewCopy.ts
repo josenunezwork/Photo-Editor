@@ -3,14 +3,14 @@ import { formatBytes } from '@/lib/document/documentStats';
 
 export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   title: 'Photographic Merge',
-  description: 'Combine the selected photos into one new layer.',
+  description: 'Combine the selected photos into one new layer. Line them up first.',
   behavior: 'Each layer is used with its mask, opacity, blend mode and effects. Other layers, groups and clipping are left out, so the result can look different from the canvas.',
   fidelity: 'Line the photos up first; this does not align them or remove movement. The result is an ordinary 8-bit image, not an HDR file.',
   complete: 'Every selected layer is listed, including ones hidden by filters or inside closed groups. Each one must be a visible photo layer.',
-  operation: 'Operation',
+  operation: 'Merge type',
   kinds: { 'exposure-fusion': 'Exposure Fusion', 'focus-stack': 'Focus Stack' },
-  purposes: { 'exposure-fusion': 'Blend an aligned exposure bracket using contrast, saturation and exposure quality.',
-    'focus-stack': 'Blend an aligned focus bracket using sharpness weights.' },
+  purposes: { 'exposure-fusion': 'For shots at different brightness. Keeps detail in the shadows and the highlights.',
+    'focus-stack': 'For shots focused at different distances. Keeps the sharpest part of each.' },
   members: (count: number) => 'Selected — ' + countNoun(count, 'layer'),
   order: (index: number) => 'Layer ' + index.toString() + ' (bottom to top)',
   identity: (id: string) => 'Layer ID: ' + id,

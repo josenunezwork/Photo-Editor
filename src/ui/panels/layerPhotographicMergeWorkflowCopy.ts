@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY = {
   launcher: 'Photographic Merge…',
-  tooltip: 'Review every selected layer for exposure fusion or focus stacking',
+  tooltip: 'Combine 2 to 8 selected photos for better exposure or sharper focus',
   unavailable: 'Open or create a document to review a photographic merge',
   loading: 'Loading photographic merge review…',
   loadFailed: 'The review could not load. Close it and open a fresh review when available.',
