@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a1e67235ab5eafce1c9438b7ed9d9ad8235460cf",
-  "editorRevision": "a1e67235ab5eafce1c9438b7ed9d9ad8235460cf",
+  "qualifiedBase": "00429b4703391a929f87c8d91a2d4953d2e2799b",
+  "editorRevision": "00429b4703391a929f87c8d91a2d4953d2e2799b",
   "files": [
     {
       "path": "index.html",
@@ -12351,8 +12351,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "e0cf6d708e6ec11e38d7d6051b8c18a43e0f9519192da9a597b9ab9f512d42ea",
-      "bytes": 171820
+      "sha256": "864d18c32c9fb11aba2e860a303d702d658de47b2f5ca6809395e4a68606dc68",
+      "bytes": 172380
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -12561,8 +12561,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/ActivityCard.tsx",
-      "sha256": "85b2196fe641c65df6c132e13c3352822b2e9f84f9c7b07cc47af8457b145237",
-      "bytes": 4035
+      "sha256": "924a5746dd59227ed731df0ad594702129388779c8ebdbfba9bc0508dc9c669f",
+      "bytes": 4211
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.tsx",
@@ -12571,8 +12571,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/AskActivityBridge.tsx",
-      "sha256": "d3eb7c17a69b26b09e353c2a983ef684f689e5cfebce7eaa658e054b6b80cde1",
-      "bytes": 4826
+      "sha256": "31dc7c235ce09ac3f101aad9c21604d7519f2f74a3c6e017ed7d82ebba5d40bb",
+      "bytes": 5265
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions.tsx",
@@ -12581,13 +12581,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts",
-      "sha256": "aff2de3794854303d0a375acb545852792c5507d058c5701b52d460ff3206918",
-      "bytes": 2844
+      "sha256": "c5dbe55534ce6fb9c2136b04301015b848af140f53aeb7b37ab22f344ba95d7d",
+      "bytes": 2873
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/activityProjection.ts",
-      "sha256": "03be4e09bdb542f5be2ff4cfb9f4a2b0cfe31546115f274ade720334291eeb23",
-      "bytes": 17235
+      "sha256": "d1912fa6d4dd82a9ca84c042b99963bedbaff2e44d6c2fbf72bb21544d7d6b88",
+      "bytes": 18171
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts",
@@ -12906,8 +12906,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
-      "sha256": "8b43a129d09b2e9d30f79ae2f6101d7dc25f4884d7128685328966f382a01fee",
-      "bytes": 18882
+      "sha256": "cbf3b4e5107476576ddfecaab283bf339870853b15e6c204e558c2c30e7f077d",
+      "bytes": 19169
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectEarlierChoices.ts",
@@ -13446,8 +13446,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "5869c182c71bcc1072d33bb8dc8a7a6d9b9c0d54b767e8e634d7636e531419b1",
-      "bytes": 214344
+      "sha256": "f8e1f77af114625a668b89df7f31f7da76cfe4a0c1f758a690b364237051f474",
+      "bytes": 215769
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -14036,8 +14036,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "41d27e8f6d4908126fac4638db0a0e1077627923d5e7ba236e27cc099849f7a9",
-      "bytes": 237202
+      "sha256": "e39ffae5e3313fa545c6d1d77a2f1e5dda2d1043655c506415fda89e8cb15091",
+      "bytes": 237926
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine.tsx",
@@ -14636,8 +14636,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts",
-      "sha256": "db27e18140501dd964821e2421b4994d86aa3f38ac3c446d4e8fedd8d57b8306",
-      "bytes": 1787
+      "sha256": "bf42a76604bc31f3bbfe39607e5d72a11c416f62b19559eedde0802583565ce2",
+      "bytes": 2441
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageWorkspaceTypes.ts",
