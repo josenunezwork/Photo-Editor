@@ -282,6 +282,11 @@ viewport, active layer, selection, saved selections, and dirty state. Switching 
 through PNG or `.gimpshop`, so source precision, hidden pixels, and the full undo timeline stay
 live from tab to tab.
 
+### Document Info
+
+**File ▸ Document Info…** shows the open document's size, resolution, layers and color profile, the image file it was
+opened from, and where it is saved. A document opened from a project photo also shows the camera and saved versions.
+
 ### Closing
 
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
@@ -839,6 +844,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
 - `revert`, `restore original` → Revert to Saved
+- `document info` → Document Info…
 - `sample` → Try Sample and the three guided tours
 
 ## What can go wrong

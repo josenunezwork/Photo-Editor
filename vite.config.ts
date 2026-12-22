@@ -1312,6 +1312,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
+  // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
+  // Info never pulls the project page's models in with it.
+  ...([
+    ['menu-rare-info-sheet', 'src/ui/dialogs/info/InfoSheet.tsx'],
+    ['menu-rare-info-sheet', 'src/ui/dialogs/info/infoSheetModel.ts'],
+    ['menu-rare-info-sheet', 'src/ui/dialogs/info/infoCopy.ts'],
+    ['menu-rare-photo-info', 'src/ui/dialogs/info/PhotoInfoDialog.tsx'],
+    ['menu-rare-photo-info', 'src/ui/dialogs/info/photoInfoModel.ts'],
+    ['menu-rare-document-info', 'src/ui/dialogs/info/DocumentInfoDialog.tsx'],
+    ['menu-rare-document-info', 'src/ui/dialogs/info/documentInfoModel.ts'],
+  ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
@@ -2044,7 +2055,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
     return 'project-automation-lazy/[name]-[hash].js';
   }
-  if (chunkName === 'menu-rare-dialogs') return 'menu-rare-lazy/[name]-[hash].js';
+  if (chunkName.startsWith('menu-rare-')) return 'menu-rare-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);

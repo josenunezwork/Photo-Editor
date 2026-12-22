@@ -18,7 +18,7 @@ import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
+import { PROJECT_GRID_COPY, projectLookStateWord, type ProjectGridHoldReason } from './projectGridCopy';
 import { ProjectHoldGlyph } from './projectHoldGlyphs';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
@@ -41,6 +41,7 @@ export interface ProjectGridTileHost {
   /** Renames the selection when the photo belongs to it, otherwise just this photo. */
   renameFromMenu: (photo: LibraryDocumentRef) => void;
   rename: (photo: LibraryDocumentRef) => void;
+  info: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
   /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
@@ -247,7 +248,7 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  */
 export function ProjectGridLookState({ state, reason, finished = false, word: shownWord, fixKind }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string; fixKind?: ProjectMethodFixKind }) {
   const settled = state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out') ? fixKind : null;
-  const word = shownWord ?? (settled ? PROJECT_GRID_COPY.settledStates[settled] : PROJECT_GRID_COPY.lookStates[state]);
+  const word = shownWord ?? projectLookStateWord(state, fixKind);
   const held = state === 'needs-check' && reason ? reason : null;
   // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
   const [sawDot] = useState(!held);
@@ -416,6 +417,7 @@ function ProjectGridTileView({
       onFlag={value => call(actions => actions.flagFromMenu(ref, value))}
       onRate={value => call(actions => actions.rateFromMenu(ref, value))}
       onRename={() => call(actions => actions.renameFromMenu(ref))}
+      onInfo={() => call(actions => actions.info(ref))}
       onRemove={() => call(actions => actions.removeFromMenu(ref, target.current))}>
     <div
       className={

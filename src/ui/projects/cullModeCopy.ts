@@ -112,6 +112,8 @@ export function cullUndoFailed(title: string): string {
 
 export const CULL_LOCK_ZOOM = 'Keep 100%';
 export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% when you move to another photo (L)';
+export const CULL_INFO = 'Photo Info';
+export const CULL_INFO_HINT = 'Photo Info (I)';
 export const CULL_COMPARE = 'Compare';
 export const CULL_COMPARE_HINT = 'Compare two photos (C)';
 /** The left photo stays put; the arrows change the one on the right. */

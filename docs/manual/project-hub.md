@@ -469,6 +469,10 @@ The tile's action row offers:
   remain unavailable here until their source is provided; they do not have an archive to download.
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
+- **Photo Info** (or **I** on the photo, and in its right-click menu) — the file's name, type, size and date, the
+  camera, where the photo is stored, its marks in the project and its saved versions, each with its own copy button.
+  It reads a linked file only when access is already granted. Location is never read or shown; the last line says
+  which exports leave it out and which copy the linked file unchanged.
 - **Versions (N)** — snapshot documents only; see *Version history*.
 - **Remove from project** — asks first: *"Remove “*photo*” from “*project*”? This can’t be undone. Photo files on your computer are not deleted."* A saved copy held only in the project is deleted with it.
 
@@ -708,6 +712,7 @@ Keys:
 | **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
 | **L** | Keep 100% between photos |
+| **I** | Photo Info |
 | **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without

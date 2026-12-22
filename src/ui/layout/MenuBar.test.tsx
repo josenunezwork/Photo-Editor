@@ -322,6 +322,9 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
   ),
 }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
+  DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
+}));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
@@ -2613,7 +2616,7 @@ describe('File and View task regrouping', () => {
       'Open Folder in Tabs…',
     ]);
     expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
+    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Close Document']);
     expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
     expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
     expect(fileSections[4]).toEqual([
@@ -2668,6 +2671,19 @@ describe('File and View task regrouping', () => {
     for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
       expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
     }
+  });
+});
+
+describe('Document Info', () => {
+  it('opens from the File menu, stays out of the agent catalog, and is off without a document', async () => {
+    const row = () => capturedMenu('File').find(item => item.commandId === 'editor.file.document-info');
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Poster'), hubOpen: false, showPanels: true, zenMode: false });
+    render(<MenuBar />);
+    expect(registeredCommands.current.some(command => command.id === 'editor.file.document-info')).toBe(false);
+    act(() => { row()!.onSelect!(); });
+    await waitFor(() => expect(document.querySelector('[data-info-sheet]')).not.toBeNull());
+    act(() => { useEditorStore.setState({ document: null }); });
+    expect(row()!.disabled).toBe(true);
   });
 });
 
