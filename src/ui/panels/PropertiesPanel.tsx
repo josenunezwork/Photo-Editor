@@ -24,6 +24,8 @@ import {
   ArrowUp,
   Bold,
   CaseUpper,
+  ClipboardCopy,
+  ClipboardPaste,
   Copy,
   ChevronDown,
   ChevronRight,
@@ -189,6 +191,9 @@ import { LayerStyleParamName, LayerStyleSliderControl } from './properties/Layer
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
+import { LAYER_STYLE_EDITOR_COPY } from './properties/layerStyleEditorCopy';
+import { LayerStyleAngleDial } from './properties/LayerStyleAngleDial';
+import { useLayerStyleCards } from './properties/useLayerStyleCards';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel } from './properties/saveLookCopy';
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
@@ -3285,6 +3290,9 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
   const styleCount = styles.length;
+  const styleCards = useLayerStyleCards(JSON.stringify([documentId, layer.id]), styles, styleSectionRef);
+  const copiedStyleCount = useEditorStore((state) => state.layerStyleClipboard?.length ?? 0);
+  const [copyNotice, setCopyNotice] = useState('');
   const saveStyleMeta = layerStylePresetSaveMeta(styleCount);
   const enabledStyleCount = styles.filter((style) => style.enabled).length;
   const layerStylesToggle = layerStyleStackToggleMeta(layer.name, styleCount, enabledStyleCount);
@@ -3367,6 +3375,33 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       <div className="flex items-center justify-between">
         <span className="text-[11px] text-secondary">Styles on this layer</span>
         <div className="flex items-center gap-1">
+          {copiedStyleCount > 0 ? (
+            <TooltipIconButton
+              className="h-6 w-6"
+              label={LAYER_STYLE_EDITOR_COPY.paste(copiedStyleCount)}
+              onClick={() => runEdit(() => useEditorStore.getState().pasteLayerStyles([layer.id]))}
+              side="bottom"
+              size="sm"
+              tooltip={LAYER_STYLE_EDITOR_COPY.pasteHelp(copiedStyleCount, styleCount > 0)}
+            >
+              <ClipboardPaste aria-hidden="true" className="h-3 w-3" />
+            </TooltipIconButton>
+          ) : null}
+          {styleCount > 0 ? (
+            <TooltipIconButton
+              className="h-6 w-6"
+              label={LAYER_STYLE_EDITOR_COPY.copy(styleCount)}
+              onClick={() => {
+                useEditorStore.getState().copyLayerStyles(layer.id);
+                setCopyNotice(LAYER_STYLE_EDITOR_COPY.copied(styleCount));
+              }}
+              side="bottom"
+              size="sm"
+              tooltip={LAYER_STYLE_EDITOR_COPY.copy(styleCount)}
+            >
+              <ClipboardCopy aria-hidden="true" className="h-3 w-3" />
+            </TooltipIconButton>
+          ) : null}
           <TooltipIconButton
             active={layerStylesToggle.active}
             className="h-6 w-6"
@@ -3491,6 +3526,259 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         </div>
       </div>
 
+      {styles.length === 0 ? (
+        <div className="rounded bg-inset px-3 py-4 text-center">
+          <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+          <div className="text-[12px] font-medium text-secondary">No layer styles yet</div>
+          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
+            Add a common finish, or use presets for full style stacks.
+          </div>
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
+              <button
+                className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                key={option.type}
+                onClick={() => runEdit(() => addLayerStyle(option.type))}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        styles.map((style, index) => {
+          const styleLabel = LAYER_STYLE_LABELS[style.type];
+          const sameTypeStyles = styles.filter((candidate) => candidate.type === style.type);
+          const sameTypePosition = sameTypeStyles.findIndex((candidate) => candidate.id === style.id) + 1;
+          const styleIdentity = sameTypeStyles.length > 1 ? styleLabel + ' ' + sameTypePosition.toString() : styleLabel;
+          const toggleStyleLabel = (style.enabled ? 'Hide ' : 'Show ') + styleIdentity;
+          const duplicateStyleLabel = 'Duplicate ' + styleIdentity;
+          const deleteStyleLabel = 'Delete ' + styleIdentity;
+          const moveStyleUpLabel = 'Move ' + styleIdentity + ' up';
+          const moveStyleDownLabel = 'Move ' + styleIdentity + ' down';
+          const resetStyleLabel = 'Reset ' + styleIdentity + ' to defaults';
+          const styleDefaults = layerStyleDefaultParams(style.type);
+          const styleAtDefault =
+            Object.keys(style.params).length === Object.keys(styleDefaults).length &&
+            Object.keys(styleDefaults).every((key) => style.params[key] === styleDefaults[key]);
+          const styleIds = styles.map((candidate) => candidate.id);
+          const moveStyleUp = stackMoveTarget(styleIds, index, 'up');
+          const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
+          const cardOpen = styleCards.isOpen(style.id);
+          const CardChevron = cardOpen ? ChevronDown : ChevronRight;
+
+          return (
+            <section
+              aria-label={styleIdentity + ' layer style'}
+              className={clsx(
+                'relative rounded bg-inset p-2 transition-opacity duration-150 ease-pro',
+                draggingStyleId === style.id && 'opacity-50',
+              )}
+              data-layer-style-card={style.id}
+              key={style.id}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setStyleDropIndicator({ styleId: style.id, position: effectRowDropPosition(event) });
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const sourceStyleId = event.dataTransfer.getData('application/x-gimpshop-layer-style') || draggingStyleId;
+                const position =
+                  styleDropIndicator?.styleId === style.id ? styleDropIndicator.position : effectRowDropPosition(event);
+
+                if (sourceStyleId) {
+                  runEdit(() => reorderLayerStyle(layer.id, sourceStyleId, style.id, position));
+                }
+
+                setDraggingStyleId(null);
+                setStyleDropIndicator(null);
+              }}
+            >
+              {styleDropIndicator?.styleId === style.id ? (
+                <span
+                  className={clsx(
+                    'pointer-events-none absolute left-1 right-1 h-px bg-accent',
+                    styleDropIndicator.position === 'above' ? 'top-0' : 'bottom-0',
+                  )}
+                />
+              ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <Tooltip content={'Drag ' + styleIdentity} side="top">
+                    <button
+                      aria-label={'Drag ' + styleIdentity}
+                      className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
+                      draggable
+                      onDragEnd={() => {
+                        setDraggingStyleId(null);
+                        setStyleDropIndicator(null);
+                      }}
+                      onDragStart={(event) => {
+                        setDraggingStyleId(style.id);
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('application/x-gimpshop-layer-style', style.id);
+                      }}
+                      type="button"
+                    >
+                      <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <button
+                    aria-expanded={cardOpen}
+                    aria-label={LAYER_STYLE_EDITOR_COPY.settings(styleIdentity)}
+                    className="focus-ring flex min-w-0 flex-1 items-center gap-1 rounded text-left"
+                    onClick={() => styleCards.toggle(style.id)}
+                    type="button"
+                  >
+                    <CardChevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+                    <span className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
+                      <span className="block truncate text-[12px] font-medium text-primary">{styleIdentity}</span>
+                      <span className="block truncate text-[11px] text-muted">{layerStyleMetaText(style)}</span>
+                    </span>
+                  </button>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Tooltip content={toggleStyleLabel} side="left">
+                    <button
+                      aria-label={toggleStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      onClick={() => runEdit(() => toggleLayerStyle(style.id))}
+                      type="button"
+                    >
+                      {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={deleteStyleLabel} side="left">
+                    <button
+                      aria-label={deleteStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      onClick={() => runEdit(() => deleteLayerStyle(style.id))}
+                      type="button"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+              {cardOpen ? <>
+              <div className="mt-1.5 space-y-1.5">
+                {STYLE_PARAM_SPECS[style.type].map((spec) => {
+                  const value = style.params[spec.name];
+                  const resetParam = () => {
+                    const initial = styleDefaults[spec.name];
+                    if (initial !== undefined) runEdit(() => setLayerStyleParam(style.id, spec.name, initial));
+                  };
+
+                  if (spec.kind === 'color') {
+                    const hex = typeof value === 'string' ? value : '#000000';
+                    return (
+                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
+                        <LayerStyleColorControl
+                          accessibleLabel={styleIdentity + ' ' + spec.label}
+                          admitEdit={admitEdit}
+                          key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
+                          onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                          param={spec.name}
+                          styleId={style.id}
+                          value={hex}
+                        />
+                      </div>
+                    );
+                  }
+
+                  if (spec.kind === 'choice') {
+                    return (
+                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
+                        <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                      </div>
+                    );
+                  }
+
+                  const numeric = typeof value === 'number' ? value : 0;
+                  const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
+                  return (
+                    <div className="flex items-center gap-2" key={JSON.stringify([documentId, layer.id, style.id, spec.name])}>
+                      <div className="min-w-0 flex-1">
+                        <LayerStyleSliderControl
+                          accessibleLabel={styleIdentity + ' ' + spec.label}
+                          admitEdit={admitEdit}
+                          defaultValue={numericDefault}
+                          onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                          spec={spec}
+                          styleId={style.id}
+                          value={numeric}
+                        />
+                      </div>
+                      {spec.name === 'angle' ? (
+                        <LayerStyleAngleDial admitEdit={admitEdit} onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                          param={spec.name} styleId={style.id} type={style.type} value={numeric} />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-1.5 flex items-center justify-end gap-1">
+                  <Tooltip content={moveStyleUpLabel} side="left">
+                    <button
+                      aria-label={moveStyleUpLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      disabled={!moveStyleUp}
+                      onClick={() => {
+                        if (moveStyleUp) {
+                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position));
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={moveStyleDownLabel} side="left">
+                    <button
+                      aria-label={moveStyleDownLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      disabled={!moveStyleDown}
+                      onClick={() => {
+                        if (moveStyleDown) {
+                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position));
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={resetStyleLabel} side="left">
+                    <button
+                      aria-label={resetStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      disabled={styleAtDefault}
+                      onClick={() => runEdit(() => resetLayerStyleParams(layer.id, style.id))}
+                      type="button"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={duplicateStyleLabel} side="left">
+                    <button
+                      aria-label={duplicateStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                      onClick={() => runEdit(() => duplicateLayerStyle(style.id))}
+                      type="button"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+              </div>
+              </> : null}
+            </section>
+          );
+        })
+      )}
+
       <SearchInput
         className="h-7"
         clearLabel="Clear layer styles preset search"
@@ -3580,238 +3868,9 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
           + Save styles
         </TooltipButton>
       </div>
-
-      {styles.length === 0 ? (
-        <div className="rounded bg-inset px-3 py-4 text-center">
-          <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">No layer styles yet</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-            Add a common finish, or use presets for full style stacks.
-          </div>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
-              <button
-                className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                key={option.type}
-                onClick={() => runEdit(() => addLayerStyle(option.type))}
-                type="button"
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        styles.map((style, index) => {
-          const styleLabel = LAYER_STYLE_LABELS[style.type];
-          const sameTypeStyles = styles.filter((candidate) => candidate.type === style.type);
-          const sameTypePosition = sameTypeStyles.findIndex((candidate) => candidate.id === style.id) + 1;
-          const styleIdentity = sameTypeStyles.length > 1 ? styleLabel + ' ' + sameTypePosition.toString() : styleLabel;
-          const toggleStyleLabel = (style.enabled ? 'Hide ' : 'Show ') + styleIdentity;
-          const duplicateStyleLabel = 'Duplicate ' + styleIdentity;
-          const deleteStyleLabel = 'Delete ' + styleIdentity;
-          const moveStyleUpLabel = 'Move ' + styleIdentity + ' up';
-          const moveStyleDownLabel = 'Move ' + styleIdentity + ' down';
-          const resetStyleLabel = 'Reset ' + styleIdentity + ' to defaults';
-          const styleDefaults = layerStyleDefaultParams(style.type);
-          const styleAtDefault =
-            Object.keys(style.params).length === Object.keys(styleDefaults).length &&
-            Object.keys(styleDefaults).every((key) => style.params[key] === styleDefaults[key]);
-          const styleIds = styles.map((candidate) => candidate.id);
-          const moveStyleUp = stackMoveTarget(styleIds, index, 'up');
-          const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
-
-          return (
-            <section
-              aria-label={styleIdentity + ' layer style'}
-              className={clsx(
-                'relative rounded bg-inset p-2 transition-opacity duration-150 ease-pro',
-                draggingStyleId === style.id && 'opacity-50',
-              )}
-              key={style.id}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setStyleDropIndicator({ styleId: style.id, position: effectRowDropPosition(event) });
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                const sourceStyleId = event.dataTransfer.getData('application/x-gimpshop-layer-style') || draggingStyleId;
-                const position =
-                  styleDropIndicator?.styleId === style.id ? styleDropIndicator.position : effectRowDropPosition(event);
-
-                if (sourceStyleId) {
-                  runEdit(() => reorderLayerStyle(layer.id, sourceStyleId, style.id, position));
-                }
-
-                setDraggingStyleId(null);
-                setStyleDropIndicator(null);
-              }}
-            >
-              {styleDropIndicator?.styleId === style.id ? (
-                <span
-                  className={clsx(
-                    'pointer-events-none absolute left-1 right-1 h-px bg-accent',
-                    styleDropIndicator.position === 'above' ? 'top-0' : 'bottom-0',
-                  )}
-                />
-              ) : null}
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1">
-                  <Tooltip content={'Drag ' + styleIdentity} side="top">
-                    <button
-                      aria-label={'Drag ' + styleIdentity}
-                      className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
-                      draggable
-                      onDragEnd={() => {
-                        setDraggingStyleId(null);
-                        setStyleDropIndicator(null);
-                      }}
-                      onDragStart={(event) => {
-                        setDraggingStyleId(style.id);
-                        event.dataTransfer.effectAllowed = 'move';
-                        event.dataTransfer.setData('application/x-gimpshop-layer-style', style.id);
-                      }}
-                      type="button"
-                    >
-                      <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                  <div className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
-                    <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
-                    <div className="truncate text-[11px] text-muted">{layerStyleMetaText(style)}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-1">
-                  <Tooltip content={moveStyleUpLabel} side="left">
-                    <button
-                      aria-label={moveStyleUpLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      disabled={!moveStyleUp}
-                      onClick={() => {
-                        if (moveStyleUp) {
-                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position));
-                        }
-                      }}
-                      type="button"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={moveStyleDownLabel} side="left">
-                    <button
-                      aria-label={moveStyleDownLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      disabled={!moveStyleDown}
-                      onClick={() => {
-                        if (moveStyleDown) {
-                          runEdit(() => reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position));
-                        }
-                      }}
-                      type="button"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={resetStyleLabel} side="left">
-                    <button
-                      aria-label={resetStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      disabled={styleAtDefault}
-                      onClick={() => runEdit(() => resetLayerStyleParams(layer.id, style.id))}
-                      type="button"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={toggleStyleLabel} side="left">
-                    <button
-                      aria-label={toggleStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => runEdit(() => toggleLayerStyle(style.id))}
-                      type="button"
-                    >
-                      {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={duplicateStyleLabel} side="left">
-                    <button
-                      aria-label={duplicateStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => runEdit(() => duplicateLayerStyle(style.id))}
-                      type="button"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={deleteStyleLabel} side="left">
-                    <button
-                      aria-label={deleteStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                      onClick={() => runEdit(() => deleteLayerStyle(style.id))}
-                      type="button"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                {STYLE_PARAM_SPECS[style.type].map((spec) => {
-                  const value = style.params[spec.name];
-                  const resetParam = () => {
-                    const initial = styleDefaults[spec.name];
-                    if (initial !== undefined) runEdit(() => setLayerStyleParam(style.id, spec.name, initial));
-                  };
-
-                  if (spec.kind === 'color') {
-                    const hex = typeof value === 'string' ? value : '#000000';
-                    return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
-                        <LayerStyleColorControl
-                          accessibleLabel={styleIdentity + ' ' + spec.label}
-                          admitEdit={admitEdit}
-                          key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
-                          onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
-                          param={spec.name}
-                          styleId={style.id}
-                          value={hex}
-                        />
-                      </div>
-                    );
-                  }
-
-                  if (spec.kind === 'choice') {
-                    return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
-                        <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
-                      </div>
-                    );
-                  }
-
-                  const numeric = typeof value === 'number' ? value : 0;
-                  const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
-                  return (
-                    <LayerStyleSliderControl
-                      accessibleLabel={styleIdentity + ' ' + spec.label}
-                      admitEdit={admitEdit}
-                      defaultValue={numericDefault}
-                      key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
-                      onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
-                      spec={spec}
-                      styleId={style.id}
-                      value={numeric}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })
-      )}
       </div>
       <p role="status" aria-live="polite" aria-atomic="true" className="px-3 text-[12px] text-secondary">{stylePreset.notice}</p>
+      <p role="status" aria-live="polite" className="sr-only">{copyNotice}</p>
       <LayerStylePresetWorkspace review={stylePreset.review} onNameChange={stylePreset.changeName} onSave={stylePreset.save}
         onRefresh={stylePreset.refresh} onClose={stylePreset.close} onShow={() => stylePreset.show(showSavedFX)}
         paramLabel={(type, name) => STYLE_PARAM_SPECS[type].find(spec => spec.name === name)?.label ?? name} />

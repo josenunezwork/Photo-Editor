@@ -138,6 +138,7 @@ import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
 import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
+import { revealLayerStyles } from './layerStyleReveal';
 import { useLayerStyleSelectionWorkflow } from './useLayerStyleSelectionWorkflow';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkflowCopy';
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
@@ -871,6 +872,13 @@ function contextMenuItems(
       disabled: maskEditDisabled,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : maskLockedReason,
     },
+    // One layer at a time: Style Selected Layers… adds to several.
+    ...(batchSelection ? [] : [
+      { label: 'Add Soft Shadow', action: 'style-add-soft-shadow' },
+      { label: 'Add Stroke', action: 'style-add-stroke' },
+      { label: layer.styles.every((style) => style.enabled) ? 'Hide Layer Styles' : 'Show Layer Styles', action: 'style-visibility',
+        disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
+    ]),
     { label: 'Copy Layer Style', action: 'style-copy', disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     { label: batchSelection ? 'Paste Layer Style to ' + selectedLayerCountLabel : 'Paste Layer Style', action: 'style-paste',
       disabled: !hasStyleClipboard, disabledReason: 'Copy a layer style first' },
@@ -1027,6 +1035,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'fill-layer-selection', 'crop-layer-canvas', 'crop-layer-selection', 'center-layer-canvas',
   'center-layer-selection', 'reset-layer-transform', 'rotate-layer-90-ccw', 'rotate-layer-90-cw',
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
+  'style-add-soft-shadow', 'style-add-stroke', 'style-visibility',
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
@@ -2291,6 +2300,9 @@ export function LayersPanel() {
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
+    if (action === 'style-add-soft-shadow') { maskState.applyLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
+    if (action === 'style-add-stroke') { maskState.addLayerStyle('stroke'); revealLayerStyles(layer.id); }
+    if (action === 'style-visibility') maskState.setLayerStylesEnabled(layer.id, !layer.styles.every((style) => style.enabled));
     if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
     // Paste and Clear follow the batch the row belongs to, like the menu labels say.
     if (action === 'style-paste') maskState.pasteLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
