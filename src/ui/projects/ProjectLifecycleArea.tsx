@@ -1,15 +1,17 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { foldSearchText } from '@/lib/library/searchFold';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
+import { Archive, FolderKanban, Search, Trash2, X } from 'lucide-react';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -108,6 +110,9 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
 /** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label; unselected hover changes ink only so only the current view is filled. */
 export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-elevated aria-[current=page]:text-primary aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:h-9';
 
+/** More rows than fit a 1280 by 720 window: from here a list gets its own search field. */
+const FIND_FROM_ROWS = 8;
+
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
   return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5" data-project-scope>
@@ -123,7 +128,17 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   // The one just archived or deleted is the one a person comes here for.
-  const shown = projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view));
+  const inView = useMemo(() => projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view)), [projects, view]);
+  const [find, setFind] = useState('');
+  const findField = useRef<HTMLInputElement>(null);
+  // A field on a handful of rows only adds noise; it stays while it narrows the list, even as rows leave.
+  const findOffered = inView.length > FIND_FROM_ROWS || (find !== '' && inView.length > 0);
+  const shown = useMemo(() => {
+    const words = foldSearchText(find).split(' ').filter(Boolean);
+    // A project the Hub's search led here shows whatever was typed before.
+    return words.length === 0 ? inView : inView.filter(project => project.id === searchHitId
+      || words.every(word => foldSearchText(project.name).includes(word)));
+  }, [find, inView, searchHitId]);
   // Every row's buttons share their words, so each is described by its project's name.
   const rowId = useId();
   const searchHit = useRef<HTMLLIElement>(null);
@@ -187,9 +202,31 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
-    {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
+    {inView.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
-    {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
+    {findOffered ? <div className="mt-4 flex items-center gap-3">
+      <label className="relative w-[240px]">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+        <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" aria-label={COPY.find(view)} autoComplete="off"
+          className="peer control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 placeholder-shown:pr-7 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover"
+          data-lifecycle-find={view} onChange={event => setFind(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            event.preventDefault();
+            if (find) setFind(''); else event.currentTarget.blur();
+          }}
+          placeholder={COPY.findPlaceholder} ref={findField} type="text" value={find} />
+        {find ? null : <FindFieldKeyCap />}
+      </label>
+      <p aria-atomic="true" aria-live="polite" className={shown.length < inView.length ? 'numeric text-[11px] text-secondary' : 'sr-only'} data-lifecycle-find-count>
+        {shown.length < inView.length ? COPY.findCount(shown.length, inView.length) : ''}</p>
+    </div> : null}
+    {inView.length > 0 && shown.length === 0 ? <div className="flex max-w-3xl flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-lifecycle-find-empty>
+      <p className="max-w-md break-words">{COPY.findEmpty(view, find.trim())}</p>
+      <button className={`${SECONDARY} mt-4`} onClick={() => { findField.current?.focus(); setFind(''); }} type="button">{COPY.findClear}</button>
+    </div> : shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
       icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3"

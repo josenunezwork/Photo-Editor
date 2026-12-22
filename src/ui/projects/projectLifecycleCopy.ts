@@ -21,6 +21,12 @@ export const PROJECT_LIFECYCLE_COPY = {
   permanentBody: (name: string) => `Permanently delete “${name}”, with its stored photos and saved versions? This cannot be undone. Original files on disk stay where they are.`,
   restoredNotice: (name: string) => `“${name}” is restored and back in Projects.`,
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
+  find: (view: 'archived' | 'deleted') => view === 'deleted' ? 'Find a recently deleted project' : 'Find an archived project',
+  findPlaceholder: 'Find a project…',
+  findCount: (shown: number, total: number) => `${shown.toString()} of ${total.toString()} shown`,
+  findEmpty: (view: 'archived' | 'deleted', words: string) => view === 'deleted'
+    ? `No recently deleted projects match “${words}”.` : `No archived projects match “${words}”.`,
+  findClear: 'Clear Search',
   failure: 'The project could not be updated. Try again.',
   photos: photoCount,
   archivedMeta: (count: number, when: string) => `${photoCount(count)} · Archived ${whenFragment(when)}`,
