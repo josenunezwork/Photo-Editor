@@ -151,16 +151,17 @@ describe('AskReferencePill route line and uses', () => {
     expect(screen.getByText('1200 × 800')).toBeTruthy();
   });
 
-  it('offers the three uses beside the pill only when asked, and a busy box refuses the tap', () => {
+  it('offers the three uses on their own row under the pill only when asked, and a busy box refuses the tap', () => {
     const onUse = vi.fn();
     const { rerender } = pill({ onUse, use: 'background' });
     const labels = Array.from(document.querySelectorAll('[data-ask-reference-use]')).map(button => button.textContent);
-    expect(labels).toEqual(['Match this look', 'Use as the background', 'Put this in the photo']);
+    expect(labels).toEqual(['For its look', 'As background', 'In the photo']);
+    expect(document.querySelector('[data-ask-reference-pill-row] [data-ask-reference-uses]')).toBeNull();
     expect(document.querySelector('[data-ask-reference-use="background"]')?.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByText('Put this in the photo'));
+    fireEvent.click(screen.getByText('In the photo'));
     expect(onUse).toHaveBeenCalledWith('insert');
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled onRemove={vi.fn()} onUse={onUse} />);
-    fireEvent.click(screen.getByText('Match this look'));
+    fireEvent.click(screen.getByText('For its look'));
     expect(onUse).toHaveBeenCalledTimes(1);
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled={false} onRemove={vi.fn()} />);
     expect(document.querySelector('[data-ask-reference-uses]')).toBeNull();
