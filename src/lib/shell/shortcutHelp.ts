@@ -107,6 +107,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Project Hub',
     rows: [
       { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
+      { action: 'Find a project or photo', shortcut: '/' },
       { action: 'Move between hub sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
       { action: 'Move through search results', shortcut: '↑ / ↓' },
@@ -322,7 +323,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      // A bare `/` opens Ask here too. The Hub refuses it, so only the editor's row carries it.
+      // A bare `/` opens Ask here too. In the Hub it goes to the search field, so only the editor's row carries it.
       return editorSections.map((section) => (
         section.title === 'General'
           ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
@@ -353,7 +354,9 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
       ];
     }
     case 'project':
-      return [...sectionTitled('Project photos'), ...sectionTitled('Cull'), ...sectionTitled('Project Hub'),
+      // On a project's page `/` finds a photo, so the Hub's own meaning for it is left out.
+      return [...sectionTitled('Project photos'), ...sectionTitled('Cull'),
+        ...sectionTitled('Project Hub').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');

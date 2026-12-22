@@ -226,6 +226,9 @@ once per stored tile, with project metadata included. A legacy record whose snap
 known sorts after measured projects rather than pretending it is zero bytes. While sorted by Last
 opened, Date created or Stored size, each card's line shows that value in place of when it was last edited.
 
+Press **/** on any Hub page to go to the search field; on a project's page it goes to that project's photo search instead,
+and in a long **Archived** or **Recently deleted** list to that list's own field.
+
 **Colour filter chips** render only the colours actually in use across your projects, after the
 status chips and a thin divider. Picking colours narrows the grid
 to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour

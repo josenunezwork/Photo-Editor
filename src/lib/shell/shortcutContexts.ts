@@ -12,6 +12,7 @@ export interface ShortcutHint {
 /** Keys on a photo tile in the project grid (`ProjectProductFamiliesGrid` `onTileKeyDown`, `ProjectGridTile`,
  * `useProjectGridUndo`, `resultBeforeKey`). */
 export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
+  { action: 'Find a photo', shortcut: '/' },
   { action: 'Move between photos', shortcut: 'Arrow keys' },
   { action: 'Jump to the first or last photo', shortcut: 'Home / End' },
   { action: 'Add photos to the selection while moving', shortcut: 'Shift+Arrows' },
