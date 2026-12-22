@@ -327,7 +327,7 @@ describe('the same words after Discard', () => {
   // something on an ordinary send end the wait, and words that only get an answer leave it.
   it.each([
     WORDS, 'make it warmer', 'Use the image engine to put it on a beach', 'make the glass look real', 'straighten the front of the building',
-    'What is the weather today?', 'do the same to the others', 'do the same to the next photo', 'same as the last photo', 'which photos are blurry?',
+    'What is the weather today?', 'do the same to the others', 'do the same to the next photo', 'copy the look from the last photo', 'which photos are blurry?',
   ])('holds "%s" exactly when an ordinary send would start nothing', async words => {
     await openAsk();
     type(words);
