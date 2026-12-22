@@ -10,7 +10,7 @@ export const ACTIVITY_COPY = {
   emptyPartial: 'Some earlier work couldn’t be read, so nothing is shown yet.',
   emptyUnavailable: 'Earlier work couldn’t be read on this device.',
   history: 'What Ask has done for your photos. Undo and History stay in the editor.',
-  attention: STATUS.needsYou, current: 'Working Now', parked: 'Set Aside', completed: 'Done',
+  attention: STATUS.needsYou, current: 'Running', parked: 'Not Finished', completed: 'Done',
   openReview: 'Review Results', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
   liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
   liveStopUnavailable: 'Nothing is left to stop in this series.',

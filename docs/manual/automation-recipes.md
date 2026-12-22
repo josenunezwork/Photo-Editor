@@ -731,7 +731,7 @@ With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
 
 ### Sections and summary
 
-Jobs are grouped into **Needs You**, **Running**, **Queued**, **Saved**, and **History**, and
+Jobs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
 a summary row counts *N running*, *N queued*, *N need you*.
 
 ### Controls on a job row
