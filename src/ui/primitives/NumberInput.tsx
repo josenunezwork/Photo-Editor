@@ -36,6 +36,11 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    * field that commits once when it loses focus; `DraftNumberInput` opts in.
    */
   scrub?: boolean;
+  /**
+   * Double-clicking the visible label resets the field, like an adjustment row's name. The label then rests muted and
+   * reads brighter while `edited`, so a glance shows which figures are off their default.
+   */
+  labelReset?: { readonly edited: boolean; readonly help: string; readonly onReset: () => void };
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   /** A quiet unit ("px", "%", "deg") printed inside the field's right edge. Not part of the value; never selected. */
@@ -64,6 +69,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   expression = false,
   inputRef,
   label,
+  labelReset,
   className,
   scrub = false,
   tooltip,
@@ -89,6 +95,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
+  const resets = disabled ? undefined : labelReset;
   // Two Inspector cells pass `label=""` because the row above already prints
   // the label. An empty span plus its gap still spent 40px of a 56px or 68px
   // grid track, which is what truncated the value the field exists to state.
@@ -98,8 +105,12 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // single-character labels in a column across a mixed X / Y / Deg row.
   const labelSpan = label ? (
     <span
-      className={clsx('min-w-[24px] shrink-0 whitespace-nowrap text-secondary', labelScrub && 'cursor-ew-resize touch-none select-none')}
+      className={clsx('min-w-[24px] shrink-0 whitespace-nowrap text-secondary', labelScrub && 'cursor-ew-resize touch-none select-none',
+        resets && (resets.edited ? '!text-primary' : '!text-muted'))}
+      data-edited={resets?.edited ? '' : undefined}
       data-scrub-label={labelScrub ? '' : undefined}
+      onDoubleClick={resets?.onReset}
+      title={resets?.help}
       {...labelScrub}
     >
       {label}

@@ -202,10 +202,14 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     }
   };
 
+  const labelReset = rest.labelReset;
+
   return (
     <NumberInput
       scrub
       {...rest}
+      // The reset replaces a half-typed figure, which would otherwise commit over it on blur.
+      labelReset={labelReset && { ...labelReset, onReset: () => { setDraft(null); labelReset.onReset(); } }}
       expression={math}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}

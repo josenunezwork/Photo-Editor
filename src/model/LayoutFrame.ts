@@ -39,7 +39,7 @@ export function normalizeLayoutFrames(value: readonly LayoutFrame[] | undefined,
     const contentWidth = Math.max(1, width - normalizedMargin.left - normalizedMargin.right);
     // Never emit negative columns: a gutter is bounded by the available
     // content width, not the full frame width.
-    const gutter = finite(frame.gutter, 0, 0, columns > 1 ? Math.max(0, Math.floor((contentWidth - columns) / (columns - 1))) : 0);
+    const gutter = finite(frame.gutter, 0, 0, maxLayoutGutter(columns, contentWidth));
     return [{
       id: frame.id,
       name: frame.name?.trim() || 'Layout frame',
@@ -54,6 +54,11 @@ export function normalizeLayoutFrames(value: readonly LayoutFrame[] | undefined,
       visible: frame.visible !== false,
     }];
   });
+}
+
+/** The widest gutter that still leaves every column a pixel. */
+export function maxLayoutGutter(columns: number, contentWidth: number): number {
+  return columns > 1 ? Math.max(0, Math.floor((contentWidth - columns) / (columns - 1))) : 0;
 }
 
 /** Translate frames into a cropped document, retaining their inset semantics. */
