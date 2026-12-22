@@ -1,29 +1,9 @@
 /**
  * Pure text builders for the small readouts drawn on the canvas overlay:
- * the Eyedropper sample panel, the Transform rotate angle and the ruler guide
+ * the Transform rotate angle and the ruler guide
  * position. CanvasView measures and paints them; this file only decides words.
  */
-import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { GuideOrientation } from '@/model/Guide';
-
-export function pickedColorTargetText(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'Foreground' : 'Background';
-}
-
-export function pickedColorSourceText(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'all layers' : 'this layer';
-}
-
-export function pickedColorSampleText(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? '1 px' : sampleSize.toString() + '×' + sampleSize.toString() + ' px';
-}
-
-/** "Foreground · this layer · 1 px" */
-export function pickedColorDetailText(readout: Pick<PickedColorReadout, 'target' | 'source' | 'sampleSize'>): string {
-  return pickedColorTargetText(readout.target)
-    + ' · ' + pickedColorSourceText(readout.source)
-    + ' · ' + pickedColorSampleText(readout.sampleSize);
-}
 
 /** Degrees in (-180, 180] with one decimal, from an angle in radians: "37.5°". */
 export function rotationAngleText(radians: number): string {

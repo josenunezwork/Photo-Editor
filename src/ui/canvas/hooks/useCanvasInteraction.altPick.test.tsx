@@ -167,6 +167,9 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
 
       expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
       expect(useEditorStore.getState().foregroundColor).toBe('#2288cc');
+      // The release records the pick, as it does for the Color Picker itself.
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
+      act(() => result.current.endPointer(makePointer('pointerup', 24, 18, { altKey: true, button: 0 })));
       expect(useEditorStore.getState().lastPickedColor?.hex).toBe('#2288cc');
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(bridge.applyCoverage).not.toHaveBeenCalled();
@@ -280,8 +283,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
     function splitCompositor() {
       const pixels = (x: number, w: number, h: number) => {
         const data = new Uint8Array(w * h * 4);
-        const rgba = x < 32 ? [0xff, 0, 0, 0xff] : [0, 0, 0xff, 0xff];
-        for (let i = 0; i < w * h; i += 1) data.set(rgba, i * 4);
+        for (let i = 0; i < w * h; i += 1) data.set(x + i % w < 32 ? [0xff, 0, 0, 0xff] : [0, 0, 0xff, 0xff], i * 4);
         return { width: w, height: h, data };
       };
       return {
@@ -289,7 +291,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         readCompositeRegionPixelsSrgbAsync: vi.fn((_doc: unknown, rect: { x: number; w: number; h: number }) => Promise.resolve(pixels(rect.x, rect.w, rect.h))),
       } as unknown as Compositor;
     }
-    async function drag(options: { altKey?: boolean; end: 'pointerup' | 'pointercancel'; escape?: boolean }) {
+    async function drag(options: { tool?: ToolId; altKey?: boolean; end: 'pointerup' | 'pointercancel'; escape?: boolean }) {
       const frames: FrameRequestCallback[] = [];
       vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
       vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
@@ -299,16 +301,16 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       };
       useEditorStore.setState({
-        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'scrub'), activeTool: 'picker', recentColors: [],
+        resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'scrub'), activeTool: options.tool ?? 'picker', recentColors: [],
         toolOptions: { ...useEditorStore.getState().toolOptions, pickerTarget: 'foreground' },
       });
       const { result, unmount } = renderHook(() => useHarness({ compositor: splitCompositor() }));
       const loupe = document.createElement('div');
       loupe.hidden = true;
-      loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-hex></span>';
+      loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-before></span><span data-picker-loupe-hex></span><span data-picker-loupe-rgb></span>';
       result.current.pickerLoupeRef.current = loupe;
       const altKey = options.altKey ?? false;
-      const target = altKey ? 'backgroundColor' : 'foregroundColor';
+      const target = altKey && !options.tool ? 'backgroundColor' : 'foregroundColor';
 
       const down = makePointer('pointerdown', 8, 8, { altKey });
       act(() => result.current.onPointerDown(down));
@@ -319,6 +321,11 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
       await runFrames();
       expect(loupe.hidden).toBe(false);
       expect(loupe.dataset.pickerLoupe).toBe('#0000ff');
+      expect(loupe.querySelector('[data-picker-loupe-rgb]')?.textContent).toBe('0, 0, 255');
+      expect(loupe.querySelector<HTMLElement>('[data-picker-loupe-swatch]')?.style.backgroundColor).toBe('rgb(0, 0, 255)');
+      // The lower half keeps the colour from before the press while the pick changes.
+      expect(loupe.querySelector<HTMLElement>('[data-picker-loupe-before]')?.style.backgroundColor)
+        .toBe(target === 'backgroundColor' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
       expect(useEditorStore.getState()[target]).toBe('#0000ff');
       expect(useEditorStore.getState().recentColors).toEqual([]);
       expect(useEditorStore.getState().lastPickedColor).toBeNull();
@@ -327,7 +334,7 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
         const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
         act(() => { window.dispatchEvent(escape); });
         expect(escape.defaultPrevented).toBe(true);
-        expect(useEditorStore.getState()[target]).toBe(altKey ? '#ffffff' : '#000000');
+        expect(useEditorStore.getState()[target]).toBe(target === 'backgroundColor' ? '#ffffff' : '#000000');
         expect(loupe.hidden).toBe(true);
       }
 
@@ -343,6 +350,23 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
       expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
       expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
       expect(useEditorStore.getState().lastPickedColor?.hex).toBe('#0000ff');
+    });
+
+    it('drags the temporary Eyedropper from a paint tool the same way', async () => {
+      await drag({ tool: 'brush', altKey: true, end: 'pointerup' });
+      expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
+      expect(useEditorStore.getState().recentColors).toEqual(['#0000ff']);
+    });
+
+    it('picks nothing from fully see-through pixels', () => {
+      const compositor = compositorStub([0x40, 0x50, 0x60, 0]).compositor;
+      useEditorStore.setState({ resourceBridge: bridgeRecorder(), document: createBlankDocument(64, 64, 'empty'), activeTool: 'picker' });
+      const { result, unmount } = renderHook(() => useHarness({ compositor }));
+      act(() => result.current.onPointerDown(makePointer('pointerdown', 8, 8)));
+      act(() => result.current.endPointer(makePointer('pointerup', 8, 8)));
+      expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+      expect(useEditorStore.getState().lastPickedColor).toBeNull();
+      unmount();
     });
 
     it('scrubs the background with Alt held', async () => {

@@ -1134,12 +1134,12 @@ describe('the Color Picker hover swatch', () => {
     expect(readCompositeRegionPixelsSrgbAsync).not.toHaveBeenCalled();
     await runFrames();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
-    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 11, y: 10, w: 1, h: 1 });
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 0, y: 0, w: 44, h: 43 });
     expect(loupe.hidden).toBe(false);
     expect(loupe.dataset.pickerLoupe).toBe('#336699');
     expect(loupe.querySelector('[data-picker-loupe-hex]')?.textContent).toBe('#336699');
 
-    // Moving on soon after: the swatch follows the pointer, and reads again only once it settles.
+    // Moving on soon after: the loupe redraws from the pixels it has, and reads again only once it settles.
     clock += 10;
     act(() => result.current.onPointerMove(hover(20, 20)));
     await runFrames();
@@ -1152,7 +1152,7 @@ describe('the Color Picker hover swatch', () => {
     await settle();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
 
-    // A read that lands after the pointer left its pixel is not shown; the next settle reads again.
+    // A read that lands after the pointer moved on shows the pixel under it now; the next settle reads again.
     hold = true;
     clock += 300;
     act(() => result.current.onPointerMove(hover(30, 30)));
@@ -1165,7 +1165,7 @@ describe('the Color Picker hover swatch', () => {
     expect(loupe.style.transform).not.toBe('');
     await settle();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
-    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 40, y: 40, w: 1, h: 1 });
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 8, y: 8, w: 56, h: 56 });
 
     // A press hides it, and off the photo it hides instead of showing a stale colour.
     act(() => result.current.onPointerMove(hover(40, 40, 1)));
@@ -1289,6 +1289,52 @@ describe('Magic Wand and Magnetic Lasso on locked layers and All Layers', () => 
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
     expect(showToast).not.toHaveBeenCalled();
 
+    unmount();
+  });
+
+  it('outlines what a Bucket Fill click would paint, inside the selection, and drops it for Alt', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const runFrames = () => act(async () => {
+      for (const callback of frames.splice(0)) callback(0);
+      for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+    });
+    const data = new Float32Array(64 * 64);
+    for (let y = 10; y < 30; y += 1) data.fill(1, y * 64 + 20, y * 64 + 50);
+    const selection = { id: 'box', width: 64, height: 64, data, bounds: { x: 20, y: 10, w: 30, h: 20 }, feather: 0 };
+    act(() => useEditorStore.getState().setDocument({ ...createBlankDocument(64, 64, 'bucket-preview'), selection }));
+    act(() => useEditorStore.getState().updateToolOptions({
+      bucketAntialias: false, bucketContiguous: true, bucketSampleMerged: false, bucketThreshold: 15, fillOpacity: 100,
+    }));
+    const pixels = splitHalvesBuffer();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgb: vi.fn(() => pixels) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast: vi.fn(), compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(24, 12)));
+    await runFrames();
+    // The bright half ends at 32; the selection starts at 20.
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 20, y: 10, w: 12, h: 20 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // A threshold that takes in both halves shows at once, with the pointer at rest.
+    act(() => useEditorStore.getState().updateToolOptions({ bucketThreshold: 255 }));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 20, y: 10, w: 30, h: 20 });
+
+    // Alt picks a colour instead, so nothing would be filled.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
+
+    // At 0% opacity a click paints nothing, so no outline promises otherwise.
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 0 }));
+    act(() => result.current.interaction.onPointerMove(hover(26, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 100 }));
     unmount();
   });
 

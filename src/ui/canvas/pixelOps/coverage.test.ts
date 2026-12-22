@@ -383,9 +383,11 @@ describe('pixel sampling and bounds helpers', () => {
     const averaged = samplePixels(pixels, 0.9, 0.1, 3);
     expect(averaged).not.toBeNull();
     if (!averaged) return;
-    expect(averaged.r).toBeCloseTo(555 / (4 * 255), 12);
-    expect(averaged.g).toBeCloseTo(580 / (4 * 255), 12);
-    expect(averaged.b).toBeCloseTo(605 / (4 * 255), 12);
+    // Each pixel counts by its alpha: 30, 130, 230 and 240.
+    const weighted = (...channel: number[]) => (channel[0]! * 30 + channel[1]! * 130 + channel[2]! * 230 + channel[3]! * 240) / 630 / 255;
+    expect(averaged.r).toBeCloseTo(weighted(0, 100, 200, 255), 12);
+    expect(averaged.g).toBeCloseTo(weighted(10, 110, 210, 250), 12);
+    expect(averaged.b).toBeCloseTo(weighted(20, 120, 220, 245), 12);
     expect(averaged.a).toBeCloseTo(630 / (4 * 255), 12);
 
     expect(samplePixels(pixels, 1.9, 1.9, 0)).toEqual({

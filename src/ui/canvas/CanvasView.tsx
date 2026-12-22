@@ -155,7 +155,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
-import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
+import { guidePositionText, hudPanelWidth, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -296,7 +296,8 @@ import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
-import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
+import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
+import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
@@ -4759,7 +4760,7 @@ export function CanvasView() {
           h: Math.min(document.height, rect.y + rect.h) - Math.max(0, rect.y),
         };
       } else {
-        const layer = activeRasterLayer(document);
+        const layer = pickerSampleLayer(document);
 
         if (!layer) {
           return;
@@ -4803,7 +4804,6 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.fillStyle = inkAlpha(canvasInk.ink, 0.12);
       context.strokeStyle = inkCasing(canvasInk, 0.9);
 
       if (footprintCorners) {
@@ -4814,7 +4814,6 @@ export function CanvasView() {
           context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
         }
         context.closePath();
-        context.fill();
         context.stroke();
         context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.stroke();
@@ -4822,14 +4821,17 @@ export function CanvasView() {
         const origin = toScreen({ x: rect.x, y: rect.y });
         const width = Math.max(5, rect.w * viewport.zoom);
         const height = Math.max(5, rect.h * viewport.zoom);
-        context.fillRect(origin.x, origin.y, width, height);
+        // Zoomed out, the smallest box still centres on the pixels it stands for.
+        origin.x -= (width - rect.w * viewport.zoom) / 2;
+        origin.y -= (height - rect.h * viewport.zoom) / 2;
         context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
         context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.strokeRect(origin.x, origin.y, width, height);
       }
     };
 
-    const drawPickedColorHud = () => {
+    // Where the last pick was taken. The loupe and Tool Options say which colour it was.
+    const drawLastPickMark = () => {
       if (!document || activeTool !== 'picker' || !lastPickedColor) {
         return;
       }
@@ -4839,17 +4841,6 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      const detailText = pickedColorDetailText(lastPickedColor);
-      // The panel fits its widest line: swatch (39 px) on the left, 10 px on the right.
-      context.font = '12px Inter, system-ui, sans-serif';
-      const hexWidth = context.measureText(lastPickedColor.hex).width;
-      context.font = '10px Inter, system-ui, sans-serif';
-      const detailWidth = context.measureText(detailText).width;
-      const panelWidth = hudPanelWidth([hexWidth, detailWidth], 49, canvasSize.width, 120);
-      const panelHeight = 39;
-      const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-      const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-
       context.setLineDash([]);
       context.lineWidth = 1;
       context.strokeStyle = inkCasing(canvasInk, 0.95);
@@ -4867,24 +4858,9 @@ export function CanvasView() {
       context.lineTo(anchor.x, anchor.y + 6);
       context.stroke();
       context.strokeRect(anchor.x - 3, anchor.y - 3, 6, 6);
-
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.98)';
-      context.fillRect(panelX, panelY, panelWidth, panelHeight);
-      context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-      context.fillStyle = lastPickedColor.hex;
-      context.fillRect(panelX + 7, panelY + 7, 24, 24);
-      context.strokeStyle = 'rgba(14,14,16,0.9)';
-      context.strokeRect(panelX + 6.5, panelY + 6.5, 25, 25);
-      context.font = '12px Inter, system-ui, sans-serif';
-      context.fillStyle = '#ececf0';
-      context.fillText(lastPickedColor.hex, panelX + 39, panelY + 16);
-      context.font = '10px Inter, system-ui, sans-serif';
-      context.fillStyle = '#a6a6b0';
-      context.fillText(detailText, panelX + 39, panelY + 30);
     };
 
-    // A one-line readout in the Eyedropper panel's style, offset from a screen point.
+    // A one-line readout, offset from a screen point.
     const drawHudPill = (text: string, anchor: { x: number; y: number }) => {
       context.font = '11px Inter, system-ui, sans-serif';
       const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
@@ -5174,7 +5150,7 @@ export function CanvasView() {
         }
       }
 
-      drawPickedColorHud();
+      drawLastPickMark();
 
       if (guideDraft && document) {
         drawHudPill(guidePositionText(guideDraft.orientation, guideDraft.position), toScreen(guideDraft.point));
@@ -12006,17 +11982,31 @@ export function CanvasView() {
       >
         {pressBlock?.reason}
       </div>
-      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
-          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
-          the pointer composites instead of repainting the canvas area. */}
+      {/* The Color Picker's loupe: magnified pixels inside a ring, the colour a click picks above
+          the one it replaces. `useCanvasInteraction` fills and places it outside React. A fixed box
+          on its own compositor layer: a new colour relayouts only the loupe, and following the
+          pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        aria-hidden="true"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-lg will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
       >
-        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
-        <span data-picker-loupe-hex="" />
+        <div className="relative h-[106px] w-[106px] shrink-0 overflow-hidden rounded-full">
+          <span className="absolute inset-x-0 top-0 h-1/2" data-picker-loupe-swatch="" />
+          <span className="absolute inset-x-0 bottom-0 h-1/2" data-picker-loupe-before="" />
+          <canvas
+            className="absolute left-[9px] top-[9px] h-[88px] w-[88px] rounded-full bg-panel"
+            data-picker-loupe-grid=""
+            height={PICKER_LOUPE_CANVAS_SIZE}
+            width={PICKER_LOUPE_CANVAS_SIZE}
+          />
+        </div>
+        <div className="flex flex-col items-center">
+          <span className="font-medium" data-picker-loupe-hex="" />
+          <span className="text-secondary" data-picker-loupe-rgb="" />
+        </div>
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div

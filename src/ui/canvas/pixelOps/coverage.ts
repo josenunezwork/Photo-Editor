@@ -337,6 +337,10 @@ export function fillSelectionRegion(
   };
 }
 
+/**
+ * The average colour of the sample box. Each pixel counts by its own alpha, so
+ * the empty pixels beside a cut-out edge do not darken the colour picked there.
+ */
 export function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampleSize: number): RgbaColor | null {
   const centerX = Math.floor(x);
   const centerY = Math.floor(y);
@@ -363,10 +367,11 @@ export function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampl
       }
 
       const offset = (sampleY * pixels.width + sampleX) * 4;
-      r += pixels.data[offset] ?? 0;
-      g += pixels.data[offset + 1] ?? 0;
-      b += pixels.data[offset + 2] ?? 0;
-      a += pixels.data[offset + 3] ?? 255;
+      const alpha = pixels.data[offset + 3] ?? 255;
+      r += (pixels.data[offset] ?? 0) * alpha;
+      g += (pixels.data[offset + 1] ?? 0) * alpha;
+      b += (pixels.data[offset + 2] ?? 0) * alpha;
+      a += alpha;
       count += 1;
     }
   }
@@ -374,11 +379,12 @@ export function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampl
   if (count === 0) {
     return null;
   }
+  const weight = Math.max(a, 1);
 
   return {
-    r: r / count / 255,
-    g: g / count / 255,
-    b: b / count / 255,
+    r: r / weight / 255,
+    g: g / weight / 255,
+    b: b / weight / 255,
     a: a / count / 255,
   };
 }
