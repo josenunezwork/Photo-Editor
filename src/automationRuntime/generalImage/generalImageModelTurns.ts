@@ -60,6 +60,10 @@ export class ModelAdmissionError extends Error {
   }
 }
 
+/** The worker checks the sandbox pause before it books or calls anything, and says these two kinds on a turn only there. */
+const refusedByPause = (error: unknown): boolean => error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable'
+  && error.receipt === null && (error.problem?.kind === 'sandbox-recovering' || error.problem?.kind === 'sandbox-down');
+
 export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number, ports: ModelTurnPorts<RequestToken>) {
   let modelAllowance = 0;
   let modelReserved = 0;
@@ -205,13 +209,13 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       const stalled = !reconciling && stall?.signal.aborted === true && !taskSignal.aborted;
       if (stallTimer !== null) clearTimeout(stallTimer);
       if (
-        error instanceof GeneralImageUnsentModelRequestError
+        (error instanceof GeneralImageUnsentModelRequestError || refusedByPause(error))
         && ports.live(run)
         && ports.view().assignmentId === reservation.assignmentId
         && ports.view().taskId === request.taskId
       ) {
         refundModelCall(request, reservation);
-        throw error;
+        if (error instanceof GeneralImageUnsentModelRequestError) throw error;
       }
       if (
         error instanceof GeneralImageAllowanceMismatchError

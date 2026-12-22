@@ -44,6 +44,10 @@ const MAX_SANDBOX_RECOVERY_COOLDOWN_MS = 300_000;
 /** After a clean listing, how long an interrupted create may still land before the second listing decides. */
 export const SANDBOX_LATE_CREATE_MS = CLI_TIMEOUT;
 const MAX_SANDBOX_RECOVERY_SWEEPS = 3;
+/** A person who sends after a failed check starts the next one at once, but not more often than this. */
+const SANDBOX_CHECK_INTERVAL_MS = 10_000;
+/** How long that send waits to learn whether Docker is back. */
+const SANDBOX_CHECK_ANSWER_MS = 3_000;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 // A warm container serves later requests of the same task, so each frame clears its scratch
@@ -258,6 +262,10 @@ export class GeneralImageDockerRunner {
   /** Quarantines and failed checks since the last proved cleanup; each doubles the next wait. */
   private recoveryAttempts = 0;
   private recoveryFailed = false;
+  private lastRecoveryEnd = 0;
+  /** Settles once the running check knows whether Docker, the image and removal work. */
+  private recoveryAnswer: Promise<void> = Promise.resolve();
+  private answerRecovery: () => void = () => undefined;
   private legacyImage = false;
   private heavyMemoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
   private daemonMemoryBytes = 0;
@@ -313,7 +321,7 @@ export class GeneralImageDockerRunner {
     this.spawn = options.spawn ?? ((command, args) => nodeSpawn(command, [...args], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null', LANG: 'C' } }));
   }
   async available(): Promise<boolean> {
-    if (this.quarantined) return false;
+    if (this.quarantined) { await this.checkOnRequest(); return !this.quarantined && this.resolvedImage !== null; }
     const initialization = this.initialization ??= this.initialize();
     try {
       await initialization;
@@ -327,7 +335,7 @@ export class GeneralImageDockerRunner {
     const qualification = this.pythonToolQualification;
     return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
-  /** Null while the sandbox is usable; `recovering` until a check has failed, then `blocked`. Checks continue in both. */
+  /** Null while usable; `blocked` from a failed check until Docker, the image and removal work again; else `recovering`. */
   quarantineState(): 'recovering' | 'blocked' | null {
     return !this.quarantined ? null : this.recoveryFailed ? 'blocked' : 'recovering';
   }
@@ -342,15 +350,30 @@ export class GeneralImageDockerRunner {
   private scheduleRecovery(): void {
     if (!this.quarantined || this.recoveryTimer || this.recovery || this.drained) return;
     const wait = Math.min(MAX_SANDBOX_RECOVERY_COOLDOWN_MS, SANDBOX_RECOVERY_COOLDOWN_MS * 2 ** Math.min(this.recoveryAttempts++, 8));
-    this.recoveryTimer = setTimeout(() => {
-      this.recoveryTimer = null;
-      const attempt = this.recover().catch(() => { this.recoveryFailed = true; }).finally(() => {
-        this.recovery = null;
-        this.scheduleRecovery();
-      });
-      this.recovery = attempt;
-    }, wait);
+    this.recoveryTimer = setTimeout(() => this.startRecovery(), wait);
     this.recoveryTimer.unref();
+  }
+
+  private startRecovery(): void {
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    this.recoveryAnswer = new Promise(resolve => { this.answerRecovery = resolve; });
+    this.recovery = this.recover().catch(() => { this.recoveryFailed = true; }).finally(() => {
+      this.recovery = null;
+      this.lastRecoveryEnd = Date.now();
+      this.answerRecovery();
+      this.scheduleRecovery();
+    });
+  }
+
+  /** After a failed check the person was told to start Docker and send again, so that send must look at once. */
+  private async checkOnRequest(): Promise<void> {
+    if (!this.recoveryFailed || this.drained) return;
+    if (!this.recovery && Date.now() - this.lastRecoveryEnd >= SANDBOX_CHECK_INTERVAL_MS) this.startRecovery();
+    if (!this.recovery) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.recoveryAnswer, new Promise<void>(resolve => { timer = setTimeout(resolve, SANDBOX_CHECK_ANSWER_MS); })]);
+    clearTimeout(timer);
   }
 
   /**
@@ -370,7 +393,12 @@ export class GeneralImageDockerRunner {
     // New work is refused while quarantined, so this set only shrinks. Its jobs end at their own deadlines.
     await Promise.all([...this.jobs.values()].map(job => job.settled));
     proceed();
+    await this.readMachine(proceed);
+    proceed();
     await this.removeLabelled(this.ownLabel, proceed);
+    proceed();
+    this.recoveryFailed = false;
+    this.answerRecovery();
     for (let sweep = 0; sweep < MAX_SANDBOX_RECOVERY_SWEEPS; sweep++) {
       await this.lateCreateWindow();
       proceed();
@@ -441,11 +469,19 @@ export class GeneralImageDockerRunner {
 
   private async initialize(): Promise<void> {
     const since = this.standbyGeneration;
-    const machine = await this.readMachine();
-    // The one sweep that removes containers this runner did not create: a crashed engine's leftovers. It is safe only
-    // here, because the CLI holds its fixed listening port before initialization and this runner has started nothing.
-    await this.removeLabelled(this.label);
-    this.onReconciled?.();
+    // A runner used again after a drain may read the machine, but the namespace may be another engine's by now.
+    const sweeps = !this.drained;
+    const proceed = () => { if (sweeps && this.drained) throw new Error('The runner is shutting down.'); };
+    const machine = await this.readMachine(proceed);
+    proceed();
+    if (sweeps) {
+      // The one sweep that removes containers this runner did not create: a crashed engine's leftovers. It is safe only
+      // here: the CLI holds its fixed listening port before initialization and until a drain has waited for the command in
+      // flight, and this runner has started nothing.
+      await this.removeLabelled(this.label, proceed);
+      proceed();
+      this.onReconciled?.();
+    }
     this.adoptMachine(machine);
     // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
     this.replenishStandby(since);
@@ -1040,6 +1076,8 @@ export class GeneralImageDockerRunner {
       ]);
       const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
       await this.recovery;
+      // The caller frees the port next, so a start-up command already sent must have ended; the rest are not sent.
+      await this.initialization?.catch(() => undefined);
       if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
     } finally {
       this.draining--;

@@ -14,6 +14,10 @@ After an empty second listing it reads the machine again: the daemon's limits, t
 does work open. A failed command, a missing image, a container that stays, or new containers in three sweeps keeps the
 refusal, and the check repeats.
 
+After a failed check the person is told to start Docker and send again, so that send looks at once instead of waiting for
+the clock: at most one check per 10 s, and the answer waits at most 3 s for it. When Docker, the image and removal work
+again, the same answer already says `sandbox-recovering`, and work opens about 10 s later.
+
 Two rules decide which containers a runner may remove. At start, before the engine serves anything or creates a container,
 one sweep removes everything in its own namespace: that is how a crashed engine's leftovers go (ADR 0264), and it is
 unchanged. In recovery and shutdown a runner removes only containers it created, matched by an id label of its own,
@@ -21,12 +25,16 @@ because another engine may own the namespace by then. Recovery likewise returns 
 
 A runner that has begun to drain never recovers again: a check in progress stops at its next await, and none is scheduled.
 The engine keeps its listening port until the drain has settled, and a replacement sweeps only once it holds that port.
+A drain that begins during start-up waits for the start-up command already sent (10 s at most) and lets no other follow,
+so an engine stopped while Docker is slow cannot sweep its replacement's containers. A runner used again after a drain, as
+the qualification script does, reads the machine if it must but never sweeps.
 
 A `create` landing after the window leaves a container that was never started. Its id was never read, so the runner
 cannot start it; the next recovery or start removes it.
 
 The service stays open while a runner that recovers by itself holds the failure: other requests, status and Stop on
-other tasks work. A new task is refused before any model call or reservation; a task already running goes on. Stop on the
+other tasks work. A new task is refused before any model call or reservation, and the page releases what it
+had booked for that turn; any other refusal keeps its booking. A task already running goes on. Stop on the
 task with the unproved container still answers with an error, and shutdown still reports it. Status says
 `sandbox-recovering` until a check has failed, then `sandbox-down`, whose words ask for Docker.
 A SAM child that cannot be proved gone still closes the engine.

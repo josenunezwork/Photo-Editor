@@ -86,3 +86,26 @@ describe('critic turn stall limit', () => {
     expect(turns.invalidReceipt).toBe(true);
   });
 });
+
+describe('a turn the worker did not admit', () => {
+  const refuse = (error: GeneralImageModelTurnError) => setup(async () => { throw error; });
+  const settle = (turns: ReturnType<typeof setup>['turns']) => turns.propose(1, review('planner')).then(() => null, (error: unknown) => error);
+
+  it.each(['sandbox-recovering', 'sandbox-down'] as const)('releases the booking when a %s pause refused it before any model call', async kind => {
+    const { turns, view } = refuse(new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, { kind, checked: true }));
+    expect(await settle(turns)).toMatchObject({ reason: 'provider-unavailable', problem: { kind } });
+    expect(view).toMatchObject({ modelCalls: 0, modelCostMicros: 0 });
+    expect(turns.reserved).toBe(0);
+  });
+
+  it.each([
+    ['no reason given', new GeneralImageModelTurnError('model-provider-unavailable')],
+    ['a planner problem', new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, { kind: 'cli-missing', checked: true })],
+    ['a refusal by the model', new GeneralImageModelTurnError('provider-refused', null, null, null, undefined, { kind: 'sandbox-down', checked: true })],
+  ])('keeps the booking when it is not certain that nothing was sent: %s', async (_name, error) => {
+    const { turns, view } = refuse(error);
+    await settle(turns);
+    expect(view.modelCalls).toBe(1);
+    expect(turns.reserved).toBeGreaterThan(0);
+  });
+});

@@ -225,8 +225,8 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await expect(live).resolves.toMatchObject({ kind: 'candidate' });
   });
 
-  // One late container makes the check run every kind of command: list, remove, prove, list again, daemon, image.
-  it.each([1, 2, 3, 4, 5, 6])('stops at once when shutdown begins during command %i of a check', async step => {
+  // One late container makes the check run every kind of command: daemon, image, list, remove, prove, list again, daemon, image.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('stops at once when shutdown begins during command %i of a check', async step => {
     const fake = daemon(); const onRecovered = vi.fn();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onRecovered });
     await stallOneCreate(fake, runner);
@@ -260,6 +260,50 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await expect(runner.available()).resolves.toBe(true);
   });
 
+  it('checks again when the person sends after Docker is back, and says so in the same answer', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await stallOneCreate(fake, runner);
+    fake.state.down = true;
+    // The second check fails 190 s in, so the next one by the clock is 240 s away.
+    await pass(200_000);
+    expect(runner.quarantineState()).toBe('blocked');
+    fake.state.down = false;
+    await expect(runner.available()).resolves.toBe(false);
+    expect(runner.quarantineState()).toBe('recovering');
+    await pass(11_000);
+    await expect(runner.available()).resolves.toBe(true);
+  });
+
+  it('does not let repeated sends hammer a Docker that is down', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await stallOneCreate(fake, runner);
+    fake.state.down = true;
+    await pass(100_000);
+    const before = fake.total();
+    for (let send = 0; send < 50; send++) { await expect(runner.available()).resolves.toBe(false); await pass(200); }
+    expect(runner.quarantineState()).toBe('blocked');
+    expect(fake.total() - before).toBeGreaterThan(0);
+    expect(fake.total() - before).toBeLessThanOrEqual(2);
+  });
+
+  it('answers a send within a few seconds when Docker hangs during that check', async () => {
+    const fake = daemon();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await stallOneCreate(fake, runner);
+    fake.state.down = true;
+    await pass(100_000);
+    fake.state.holdCall = fake.total() + 1;
+    let answer: boolean | null = null;
+    void runner.available().then(value => { answer = value; });
+    await pass(1);
+    expect(fake.state.heldCall).not.toBeNull();
+    await pass(4_000);
+    expect(answer).toBe(false);
+    expect(runner.quarantineState()).toBe('blocked');
+  });
+
   it('keeps every pause short when slow steps repeat but each check succeeds', async () => {
     const fake = daemon();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
@@ -274,6 +318,56 @@ describe('sandbox recovery after an uncertain cleanup', () => {
       waits.push(seconds);
     }
     expect(Math.max(...waits)).toBeLessThanOrEqual(120);
+  });
+});
+
+describe('shutdown during start-up', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const leftover = 'f'.repeat(64);
+  const crashed = (fake: ReturnType<typeof daemon>) => fake.containers.set(leftover, { name: 'crashed', memory: 1, command: [], labels: ['gimpshop.general-image-worker=1'] });
+
+  // The start-up check with one crashed container: daemon, image, list, remove, prove.
+  it.each([1, 2, 3, 4, 5])('waits for start-up command %i, then sends no other', async step => {
+    const fake = daemon(); crashed(fake); fake.state.holdCall = step; const onReconciled = vi.fn();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true, onReconciled });
+    const ready = runner.available();
+    await pass(1);
+    expect(fake.state.heldCall).not.toBeNull();
+    let drained = false;
+    const drain = runner.drain().then(() => { drained = true; });
+    await pass(1_000);
+    // The service frees the port once this settles, so a command already sent must have ended first.
+    expect(drained).toBe(false);
+    fake.state.heldCall!();
+    await drain;
+    await expect(ready).resolves.toBe(false);
+    await pass(400_000);
+    expect(fake.total()).toBe(step);
+    expect(onReconciled).not.toHaveBeenCalled();
+  });
+
+  it('still ends when Docker never answers', async () => {
+    const fake = daemon(); fake.state.holdCall = 1;
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const ready = runner.available();
+    await pass(1);
+    let drained = false;
+    void runner.drain().then(() => { drained = true; });
+    await pass(9_000);
+    expect(drained).toBe(false);
+    await pass(1_100);
+    expect(drained).toBe(true);
+    await expect(ready).resolves.toBe(false);
+    expect(fake.total()).toBe(1);
+  });
+
+  it('never sweeps the namespace once it has shut down, even if it is used again', async () => {
+    const fake = daemon(); crashed(fake);
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await runner.drain();
+    await expect(run(runner)).resolves.toMatchObject({ kind: 'candidate' });
+    expect([...fake.containers.keys()]).toEqual([leftover]);
   });
 });
 
