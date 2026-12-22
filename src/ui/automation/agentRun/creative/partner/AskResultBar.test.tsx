@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { ASK_COPY } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
 import { ASK_RESULT_BEFORE_HOLD_MS, AskResultBar, type AskResultBarProps } from './AskResultBar';
 import { ASK_RESULT_BAR_COPY } from './askResultBarCopy';
@@ -300,5 +300,20 @@ describe('the newest part × hands focus to the request box', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(remove());
     box.remove();
+  });
+});
+
+describe('a Keep that is off says why', () => {
+  const tip = async (keep: Partial<AskDraftBarProps['keep']>) => {
+    render(<AskDraftBar {...deviceProps({ keep: { ...deviceProps().keep, ...keep } })} />);
+    const button = bar(workspace).querySelector<HTMLElement>('[data-ask-keep="bar"]')!;
+    await act(async () => { button.focus(); });
+    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
+  };
+
+  it('gives the check’s own reason while it runs, and the keys once Keep is ready', async () => {
+    expect(await tip({ canKeep: false, checking: true, reason: ASK_REFUSAL_COPY['proof-unavailable'] })).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
+    cleanup();
+    expect(await tip({})).toContain(ASK_COPY.keep);
   });
 });

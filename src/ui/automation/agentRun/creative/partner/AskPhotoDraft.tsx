@@ -467,7 +467,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
         // While a Keep settles there is nothing to inspect at 1:1.
         inspect: spotlight && !keep.pending ? <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} /> : null }}
       discard={{ disabled: discardDisabled, onDiscard: () => { markAskDraftBarDiscarded(section); onDiscard(); } }}
-      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
+      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, reason: keep.reason, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
         onInteractionChange: onKeepInteractionChange }}
       above={aboveContent} checkLine={lineEnd ? { text: '', end: lineEnd } : null} />
   </AskResultAmountContext.Provider>, host);
