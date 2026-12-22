@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import type { ReactNode } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -30,6 +31,9 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BA
 
 afterEach(() => cleanup());
 
+/** Rows MenuBar pushes straight to the palette, so the registry never sees them. */
+const PALETTE_ONLY_TITLES = ['Browse Effect Presets'];
+
 it('resolves every alias and exact phrase key to a command registered by the live menus', () => {
   registered.clear();
   const original = useEditorStore.getState();
@@ -40,12 +44,18 @@ it('resolves every alias and exact phrase key to a command registered by the liv
       document: { ...doc, layers: doc.layers.map(layer => ({ ...layer, visible: enabled, locked: enabled, hasMask: true, maskEnabled: enabled })) },
       experienceMode: enabled ? 'pro' : 'essentials', hubOpen: false,
       showRulers: enabled, showPixelGrid: enabled, showPanels: enabled, showPerfHud: enabled,
+      showGuides: enabled, snapToGuides: enabled,
       compareEffectsEnabled: enabled,
       collapsedPanels: Object.fromEntries(Object.keys(original.collapsedPanels).map(key => [key, !enabled])) as typeof original.collapsedPanels,
     }));
     rerender(<MenuBar />);
   }
   act(() => useEditorStore.setState(original));
+  const menuBarSource = readFileSync('src/ui/layout/MenuBar.tsx', 'utf8');
+  for (const title of PALETTE_ONLY_TITLES) {
+    expect(menuBarSource).toContain(`title: '${title}'`);
+    registered.add(title.toLowerCase());
+  }
   expect(Object.keys(COMMAND_ALIASES).filter(title => !registered.has(title))).toEqual([]);
   expect(Object.keys(COMMAND_PHRASES).filter(title => !registered.has(title))).toEqual([]);
 });
