@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { SECONDARY } from './projectButtonStyles';
 import type { SampleTourHintView } from './sampleTourSteps';
@@ -29,7 +30,7 @@ export function SampleTourHint({ hint, onReview, onStart, onDismiss }: {
         ? <button className={SECONDARY} onClick={onStart} type="button">{SAMPLE_TOUR_COPY.ownAction}</button>
         : onReview ? <button className={SECONDARY} onClick={event => onReview(event.currentTarget)} type="button">{SAMPLE_TOUR_COPY.reviewAction}</button> : null}
       <Tooltip content={SAMPLE_TOUR_COPY.dismiss} side="top">
-        <button aria-label={SAMPLE_TOUR_COPY.dismiss} className="focus-ring ml-auto grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        <button aria-label={SAMPLE_TOUR_COPY.dismiss} className={`${BUTTON_ICON} ml-auto`}
           data-sample-tour-dismiss="true" onClick={onDismiss} type="button"><X aria-hidden="true" className="size-3.5" /></button>
       </Tooltip>
     </div>

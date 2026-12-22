@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "335cea2815553cbbd96c5ec488db7cbebd89293d",
-  "editorRevision": "335cea2815553cbbd96c5ec488db7cbebd89293d",
+  "qualifiedBase": "e15e580b23b59e7677794188d4ff483253642319",
+  "editorRevision": "e15e580b23b59e7677794188d4ff483253642319",
   "files": [
     {
       "path": "index.html",
@@ -20706,8 +20706,8 @@
     },
     {
       "path": "src/ui/projects/SampleTourHint.tsx",
-      "sha256": "db31e6580b9bdf10b47767d094dbac257f4550f760bb8f5c6dcbf06ffb0f3997",
-      "bytes": 1973
+      "sha256": "9cc52222a2ba53672757c48494121220a2a4cfe2117f879e454ba7c03bc18be6",
+      "bytes": 1905
     },
     {
       "path": "src/ui/projects/SavedLookThumbnail.tsx",
