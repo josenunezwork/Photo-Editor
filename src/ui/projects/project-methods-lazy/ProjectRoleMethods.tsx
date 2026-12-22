@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select, Tooltip } from '@/ui/primitives';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
@@ -283,9 +284,8 @@ function RunResult({ summary }: { summary: string }) {
 /** A run in progress: a slim bar under the counted line (which is what assistive tech reads) and what closing does. */
 function RunProgress({ done, total }: { done: number; total: number }) {
   return <div className="grid gap-1.5">
-    <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-control-fill" data-run-progress="">
-      <span className="block h-full origin-left bg-accent transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
-        style={{ transform: `scaleX(${total > 0 ? Math.min(1, done / total) : 0})` }} />
+    <span aria-hidden="true" className="block h-1 overflow-hidden rounded-full bg-control-track" data-run-progress="">
+      <ProgressFill percent={total > 0 ? (done / total) * 100 : 0} />
     </span>
     <p className="text-[12px] text-secondary">{RUN_COPY.whileRunning}</p>
   </div>;

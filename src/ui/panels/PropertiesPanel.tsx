@@ -3129,7 +3129,7 @@ function LookPresetButton({
   const controlClassName = clsx(
     LOOK_CELL_BUTTON_CLASS,
     'leading-7 [@media(pointer:coarse)]:leading-[44px]',
-    refusal !== null && 'cursor-not-allowed opacity-40',
+    refusal !== null && 'cursor-default !text-[color:var(--button-disabled-text)]',
   );
 
   if (refusal !== null) {

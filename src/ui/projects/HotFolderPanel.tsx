@@ -634,7 +634,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
               <>
                 {saved && grant?.id === saved.grantId ? (
                   <p className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
-                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    <TriangleAlert aria-hidden="true" className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warn" />
                     <span>{COPY.notWatched(saved.grantName)}</span>
                   </p>
                 ) : (

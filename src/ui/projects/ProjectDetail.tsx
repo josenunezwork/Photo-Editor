@@ -25,6 +25,7 @@ import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogu
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
 import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -3578,7 +3579,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <button
                 aria-label={refusedProjectControlName('Photo Info', working ? PROJECT_BUSY_REFUSAL : null)}
                 aria-disabled={working || undefined}
-                className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                className={BUTTON_ICON_SMALL}
                 data-project-doc-info={ref.id}
                 onClick={() => { if (!working) grid.openInfo(ref); }}
                 type="button"

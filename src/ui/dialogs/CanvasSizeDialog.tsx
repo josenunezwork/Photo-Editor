@@ -286,8 +286,8 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
             <button
               aria-label={'Anchor ' + label}
               aria-pressed={selected}
-              className={`focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 ${
-                selected ? 'bg-action text-on-action' : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary'}`}
+              className={`btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 ${
+                selected ? 'btn-solid bg-action text-on-action' : 'btn-ghost bg-transparent text-muted hover:bg-button-fill hover:text-primary'}`}
               onClick={() => onChange(value)}
               onKeyDown={(event) => move(index, event)}
               ref={(node) => { cells.current[index] = node; }}

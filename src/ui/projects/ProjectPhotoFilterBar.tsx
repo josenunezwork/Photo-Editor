@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
@@ -50,7 +51,7 @@ const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 const SEARCH_CLASS = TEXT_FIELD_CLASS.panel + ' pl-8 pr-2';
 
 /** A filter that is on: the pressed quick chip's look, with the × that ends it. */
-const ACTIVE_CHIP = 'focus-ring mo-press inline-flex h-6 max-w-[260px] items-center gap-1 whitespace-nowrap rounded-full bg-accent-surface pl-2.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+const ACTIVE_CHIP = `${BUTTON_CHIP} max-w-[260px]`;
 
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'
@@ -227,7 +228,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             else titleInputRef.current?.focus();
             onChange(filter.clear);
           }} title={COPY.clearOne(filter.label)} type="button">
-          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-secondary" />
         </button>)}
       </div> : null}
     </div>
