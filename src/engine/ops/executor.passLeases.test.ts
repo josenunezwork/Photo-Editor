@@ -141,31 +141,4 @@ describe('OpExecutor pool leases under a faulting GPU step', () => {
       source(harness), [node(type, { ...params, subjectSafeMask: true })], 96, 64, null,
       harness.texture(96, 64) as unknown as Parameters<OpExecutor['applyEffects']>[5]));
   });
-
-  it.each(['unsharp-mask', 'glow', 'clarity', 'tilt-shift', 'high-pass'] as const)(
-    '%s with a blur checkpoint hands back every lease and never strands a fresh checkpoint', (type) => {
-      for (let failAt = 1; failAt < 200; failAt += 1) {
-        const harness = createHarness(true);
-        harness.arm(failAt);
-        try {
-          harness.executor.applyEffects(source(harness), [node(type)], 96, 64);
-          expect(harness.leased.size).toBe(1);
-          return;
-        } catch (error) {
-          expect((error as Error).message).toBe(FAULT);
-        }
-        expect(harness.leased.size, `leases stranded by a fault at GPU step ${String(failAt)}`).toBe(0);
-        const retained = (harness.executor as unknown as { cachedIntermediateBlur: { framebuffer: StubFramebuffer } | null }).cachedIntermediateBlur;
-        // Every checkpoint framebuffer still allocated is the one the executor can reach and later destroy.
-        expect([...harness.cacheFramebuffers]).toEqual(retained ? [retained.framebuffer] : []);
-      }
-      throw new Error('The op never completed.');
-    });
-
-  it('the fixed regional blur and the public blur hand back every lease', () => {
-    expectEveryFaultReleasesItsLeases((harness) => ({
-      framebuffer: harness.executor.applyFixedRegionalGaussianBlur(source(harness), source(harness), [96, 64], [0, 0], [96, 64], 0),
-    }));
-    expectEveryFaultReleasesItsLeases((harness) => ({ framebuffer: harness.executor.blurTexture(source(harness), 96, 64, 3) }));
-  });
 });

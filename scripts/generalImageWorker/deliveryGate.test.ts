@@ -4,9 +4,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import {
+  GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version,
+  GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2,
+  GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults,
+  type GeneralImageDeliveryGatePrepareResult,
+  type GeneralImageDeliveryGateEvaluateResult,
+  GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS,
+} from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache, deliveryGateStatus } from './deliveryGate';
+import {
+  buildGeneralImagePixelLockSummary,
+  compositeWithInwardMaskLock,
+  verifyCandidatePixelLock,
+} from '@/lib/automation/generalImage/pixelLock';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { filterRepeatedPaneBank, type SamBankAcceptedBox } from './samBankRegularity';
 
 const width = 64, height = 64, signal = new AbortController().signal;
 const square = (size = 24, x = 16, y = 16) => {
@@ -433,4 +447,238 @@ describe('framed identity checks', () => {
       candidate: encodeGeneralImagePixels(output.width, output.height, moved)!, targetAlpha8Base64: null, frame: aligned,
     }))).toMatchObject({ pass: true, failures: [] });
   });
+});
+
+describe('deliveryGate.faceHand', () => {
+  const width = 64, height = 64, signal = new AbortController().signal;
+  const rect = (x: number, y: number, w: number, h = w) => {
+    const out = new Uint8Array(width * height);
+    for (let row = y; row < y + h; row++) out.fill(255, row * width + x, row * width + x + w);
+    return out;
+  };
+  const sam = (bytes: Uint8Array, score = 0.94): Sam31Mask => ({ alpha8Base64: Buffer.from(bytes).toString('base64'), score, scoreKind: 'detector-confidence' });
+  const frame = (support: Uint8Array | null = null) => {
+    const bytes = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) bytes.set([...(support && support[i] ? [20, 180, 40] : [200, 40, 30]), 255], i * 4);
+    return encodeGeneralImagePixels(width, height, bytes)!;
+  };
+  const response = (input: Sam31TextRequest, masks: readonly Sam31Mask[]): Sam31Response => ({
+    version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width, height, modelId: SAM31_MODEL_ID,
+    checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+  });
+  /** SAM answers keyed by the prompt text; a 'face'/'hand' key answers both the bare and the "human ..." prompt. */
+  async function run(answers: Record<string, readonly Sam31Mask[]>, edit: Uint8Array) {
+    const segmentTextBatch = vi.fn(async (inputs: readonly Sam31TextRequest[]) => inputs.map(input =>
+      response(input, answers[input.text.replace(/^human /, '')] ?? [])));
+    const cache = new GeneralImageDeliveryGateCache({ segmenter: { segment: vi.fn(), segmentTextBatch } });
+    const prepared = await cache.prepare({ version, taskId: 'task', source: frame(), productPrompts: ['cable'], layerProgram: true }, signal);
+    const result = cache.evaluate({
+      version, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256,
+      candidate: frame(edit), targetAlpha8Base64: Buffer.from(edit).toString('base64'),
+    }) as GeneralImageDeliveryGateEvaluateResult;
+    return { prepared, result };
+  }
+  const dial = rect(44, 44, 12);
+  const persons = (prepared: { instances: readonly { kind: string }[] }) => prepared.instances.filter(instance => instance.kind === 'person');
+
+  describe('delivery gate face and hand anchoring', () => {
+    it('asks for a human face and a human hand, not a bare face or hand', () => {
+      expect([...GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS]).toEqual(['person', 'human face', 'human hand']);
+    });
+    it('does not hold a watch dial that SAM calls a face when no person is found (negative control)', async () => {
+      const { prepared, result } = await run({ face: [sam(dial)] }, dial);
+      expect(persons(prepared)).toEqual([]);
+      expect(result).toMatchObject({ pass: true, failures: [] });
+    });
+    it('does not hold a clock hand or badge that SAM calls a hand or face when no person is found (negative control)', async () => {
+      const clockHand = rect(40, 10, 4, 14);
+      const { prepared, result } = await run({ hand: [sam(clockHand)], face: [sam(rect(10, 44, 10))] }, clockHand);
+      expect(persons(prepared)).toEqual([]);
+      expect(result).toMatchObject({ pass: true });
+    });
+    it('drops a face-like dial away from a detected person but keeps the person', async () => {
+      const { prepared } = await run({ person: [sam(rect(4, 4, 24, 40))], face: [sam(dial)] }, dial);
+      expect(persons(prepared)).toHaveLength(1);
+    });
+    it('still protects a face on a detected person (positive control)', async () => {
+      const face = rect(10, 8, 10);
+      const { prepared, result } = await run({ person: [sam(rect(4, 4, 24, 40))], face: [sam(face)] }, face);
+      expect(persons(prepared)).toHaveLength(2);
+      expect(result).toMatchObject({ pass: false, failures: ['person-identity'] });
+    });
+    it('still protects a hand on a detected person (positive control)', async () => {
+      const hand = rect(8, 30, 8);
+      const { prepared, result } = await run({ person: [sam(rect(4, 4, 24, 40))], hand: [sam(hand)] }, hand);
+      expect(persons(prepared)).toHaveLength(2);
+      expect(result).toMatchObject({ pass: false, failures: ['person-identity'] });
+    });
+    it('still protects a large close-up face when SAM finds no person (portrait fallback)', async () => {
+      const face = rect(12, 8, 40, 48);
+      const { result } = await run({ face: [sam(face)] }, face);
+      expect(result).toMatchObject({ pass: false, failures: ['person-identity'] });
+    });
+  });
+});
+
+describe('personOverlapLock', () => {
+const WIDTH = 1380;
+const HEIGHT = 698;
+
+/** Recorded 47 closed locker panes from `warehouse-lockers-composite.webp` (1380 x 698). */
+const RECORDED_CLOSED_PANES: readonly Readonly<{ x: number; y: number; width: number; height: number }>[] = [
+  { x: 0, y: 142, width: 43, height: 107 }, { x: 0, y: 286, width: 43, height: 108 },
+  { x: 0, y: 429, width: 43, height: 112 }, { x: 0, y: 573, width: 43, height: 115 },
+  { x: 79, y: 142, width: 48, height: 103 }, { x: 79, y: 281, width: 48, height: 106 },
+  { x: 79, y: 420, width: 48, height: 109 }, { x: 79, y: 558, width: 48, height: 113 },
+  { x: 161, y: 141, width: 47, height: 101 }, { x: 161, y: 276, width: 47, height: 102 },
+  { x: 161, y: 410, width: 47, height: 106 }, { x: 161, y: 545, width: 47, height: 109 },
+  { x: 242, y: 141, width: 46, height: 97 }, { x: 242, y: 271, width: 46, height: 99 },
+  { x: 242, y: 401, width: 46, height: 103 }, { x: 242, y: 531, width: 46, height: 106 },
+  { x: 320, y: 140, width: 44, height: 95 }, { x: 320, y: 266, width: 44, height: 97 },
+  { x: 320, y: 392, width: 44, height: 100 }, { x: 320, y: 518, width: 44, height: 103 },
+  { x: 395, y: 140, width: 43, height: 91 }, { x: 395, y: 261, width: 43, height: 94 },
+  { x: 395, y: 383, width: 43, height: 97 }, { x: 395, y: 505, width: 43, height: 100 },
+  // Col 6 (Row 0 open cubby omitted)
+  { x: 469, y: 257, width: 41, height: 91 }, { x: 469, y: 375, width: 41, height: 94 },
+  { x: 469, y: 493, width: 41, height: 96 },
+  { x: 534, y: 132, width: 40, height: 93 }, { x: 537, y: 253, width: 40, height: 88 },
+  { x: 537, y: 367, width: 40, height: 91 }, { x: 537, y: 482, width: 40, height: 93 },
+  { x: 603, y: 139, width: 40, height: 83 }, { x: 603, y: 249, width: 40, height: 86 },
+  { x: 603, y: 360, width: 40, height: 88 }, { x: 603, y: 470, width: 40, height: 91 },
+  { x: 668, y: 138, width: 37, height: 82 }, { x: 668, y: 245, width: 37, height: 83 },
+  { x: 668, y: 352, width: 37, height: 86 }, { x: 668, y: 460, width: 37, height: 87 },
+  { x: 731, y: 138, width: 36, height: 79 }, { x: 731, y: 241, width: 36, height: 81 },
+  { x: 731, y: 345, width: 36, height: 83 }, { x: 731, y: 449, width: 36, height: 85 },
+  // Col 11 (Rows 1-2 touch the left worker's khaki sleeve)
+  { x: 791, y: 138, width: 35, height: 76 }, { x: 791, y: 237, width: 35, height: 79 },
+  { x: 791, y: 338, width: 35, height: 81 }, { x: 791, y: 439, width: 35, height: 82 },
+];
+
+/** Recorded left worker's sleeve + torso silhouette overlapping Col 11 Rows 1-2 (`x = 793..844, y = 216..388`). */
+const WORKER_SLEEVE_RECT = { x: 793, y: 216, width: 120, height: 172 };
+
+function fillAlpha(mask: Uint8Array, rect: Readonly<{ x: number; y: number; width: number; height: number }>): void {
+  for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+    const row = y * WIDTH;
+    for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+      mask[row + x] = 255;
+    }
+  }
+}
+
+describe('person overlap exclusion on recorded locker-bank geometry', () => {
+  it('excludes the overlapping worker sleeve from the editable region by construction so every person pixel stays bit-identical', () => {
+    const unionAlpha = new Uint8Array(WIDTH * HEIGHT);
+    const boxes: SamBankAcceptedBox[] = RECORDED_CLOSED_PANES.map((bbox, index) => {
+      fillAlpha(unionAlpha, bbox);
+      return { score: 0.905 - index * 0.001, bbox, area: bbox.width * bbox.height };
+    });
+
+    const personMask = new Uint8Array(WIDTH * HEIGHT);
+    fillAlpha(personMask, WORKER_SLEEVE_RECT);
+
+    // Before person subtraction, Col 11 Rows 1-2 directly overlap the worker's khaki sleeve.
+    let rawOverlap = 0;
+    for (let i = 0; i < unionAlpha.length; i += 1) {
+      if (unionAlpha[i]! > 0 && personMask[i]! > 0) rawOverlap += 1;
+    }
+    expect(rawOverlap).toBeGreaterThan(2_000);
+
+    // Build source photo with steel doors, dark panes, open doorless cubby at Col 6 Row 0, and light khaki sleeve.
+    const sourceRgba = new Uint8Array(WIDTH * HEIGHT * 4);
+    for (let y = 0; y < HEIGHT; y += 1) {
+      for (let x = 0; x < WIDTH; x += 1) {
+        const i = y * WIDTH + x;
+        const off = i * 4;
+        const inOpenCubby = x >= 453 && x < 518 && y >= 120 && y < 239;
+        if (personMask[i]! > 0) {
+          sourceRgba[off] = 185; sourceRgba[off + 1] = 178; sourceRgba[off + 2] = 152; sourceRgba[off + 3] = 255;
+        } else if (inOpenCubby) {
+          sourceRgba[off] = 8; sourceRgba[off + 1] = 7; sourceRgba[off + 2] = 7; sourceRgba[off + 3] = 255;
+        } else if (unionAlpha[i]! > 0) {
+          sourceRgba[off] = 48; sourceRgba[off + 1] = 52; sourceRgba[off + 2] = 56; sourceRgba[off + 3] = 255;
+        } else {
+          sourceRgba[off] = 72; sourceRgba[off + 1] = 71; sourceRgba[off + 2] = 68; sourceRgba[off + 3] = 255;
+        }
+      }
+    }
+
+    const filtered = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: WIDTH,
+      height: HEIGHT,
+      sourceRgba,
+      personMasks: [personMask],
+      personDilatePx: 2,
+    });
+
+    expect(filtered.applied).toBe(true);
+    expect(filtered.keptPanes).toHaveLength(47);
+
+    // Zero overlap with the person mask by construction.
+    let postOverlap = 0;
+    for (let i = 0; i < filtered.alpha.length; i += 1) {
+      if (filtered.alpha[i]! > 0 && personMask[i]! > 0) postOverlap += 1;
+    }
+    expect(postOverlap).toBe(0);
+
+    // Simulate a model candidate that edits every pane AND darkens the worker's sleeve by 29/255.
+    const rawCandidate = new Uint8Array(sourceRgba);
+    for (let i = 0; i < WIDTH * HEIGHT; i += 1) {
+      const off = i * 4;
+      if (personMask[i]! > 0) {
+        rawCandidate[off] = 185 - 29;
+        rawCandidate[off + 1] = 178 - 29;
+        rawCandidate[off + 2] = 152 - 29;
+      } else if (unionAlpha[i]! > 0) {
+        rawCandidate[off] = 88;
+        rawCandidate[off + 1] = 94;
+        rawCandidate[off + 2] = 102;
+      }
+    }
+
+    // Without person exclusion, compositing through raw unionAlpha WOULD alter sleeve pixels!
+    const withoutPersonExclusion = compositeWithInwardMaskLock(sourceRgba, rawCandidate, unionAlpha, WIDTH, HEIGHT);
+    let sleeveChangedWithoutExclusion = 0;
+    for (let i = 0; i < personMask.length; i += 1) {
+      if (personMask[i]! === 0) continue;
+      const off = i * 4;
+      if (
+        withoutPersonExclusion.pixels[off] !== sourceRgba[off]
+        || withoutPersonExclusion.pixels[off + 1] !== sourceRgba[off + 1]
+        || withoutPersonExclusion.pixels[off + 2] !== sourceRgba[off + 2]
+      ) {
+        sleeveChangedWithoutExclusion += 1;
+      }
+    }
+    expect(sleeveChangedWithoutExclusion).toBeGreaterThan(2_000);
+
+    // With person exclusion by construction, every pixel of the person mask is bit-identical (0/255).
+    const locked = compositeWithInwardMaskLock(sourceRgba, rawCandidate, filtered.alpha, WIDTH, HEIGHT);
+    expect(locked.outsideFeatherMaxDelta).toBe(0);
+    expect(() => verifyCandidatePixelLock(sourceRgba, locked.pixels, locked.featherWeights)).not.toThrow();
+
+    let personChanged = 0;
+    let personMaxDelta = 0;
+    for (let i = 0; i < personMask.length; i += 1) {
+      if (personMask[i]! === 0) continue;
+      const off = i * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const d = Math.abs(locked.pixels[off + c]! - sourceRgba[off + c]!);
+        if (d > 0) personChanged += 1;
+        if (d > personMaxDelta) personMaxDelta = d;
+      }
+    }
+    expect(personChanged).toBe(0);
+    expect(personMaxDelta).toBe(0);
+
+    const summary = buildGeneralImagePixelLockSummary(sourceRgba, locked.pixels, filtered.alpha, WIDTH, HEIGHT);
+    expect(summary).toMatchObject({
+      outsideAreaMaxDelta: 0,
+      outsideAreaChangedPixels: 0,
+      summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+    });
+  });
+});
 });

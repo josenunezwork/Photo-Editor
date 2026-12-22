@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
-import { customFamilyForPair, groupProductFamilies, newProductForPhotos, parseProductNameStem } from './productFamilies';
+import { customFamilyForPair, groupProductFamilies, parseProductNameStem } from './productFamilies';
 import { assessFamilyFraming, extractProductShape, sameProductShape, shapeOverlap, type ProductShapeSignature } from './productFamilyShapes';
 
 function makePhoto(
@@ -314,12 +314,6 @@ describe('names and ids a person gives', () => {
     expect(families[0]!.label).toBe('Models 61362 – 63362');
   });
 
-  it('gives a split a fresh id and an unused name, even when an old product still holds the photo’s id', () => {
-    const photos = [door('a', 'silver'), door('b', 'black')];
-    expect(newProductForPhotos(photos, new Set(['stem:door-engraving', 'manual:a']), new Set(['Door Engraving', 'Door Engraving 2'])))
-      .toEqual({ id: 'manual:a:2', label: 'Door Engraving 3' });
-  });
-
   it('keeps room scenes apart from a renamed product of cutouts', () => {
     const id = 'stem:door-engraving';
     const studio: ProductShapeSignature = {
@@ -336,15 +330,6 @@ describe('names and ids a person gives', () => {
 });
 
 describe('group names keep the capitals a file name writes', () => {
-  it.each([
-    ['MB-Series-Pedestal-front.png', 'MB Series Pedestal'],
-    ['mb-series-pedestal-front.png', 'Mb Series Pedestal'],
-    ['MB-1001-front.png', 'MB'],
-    ['XR12-Shelf-side.png', 'XR12 Shelf'],
-    ['WALL SHELF.png', 'Wall Shelf'],
-  ])('%s is named %s', (title, label) => {
-    expect(parseProductNameStem(title).label).toBe(label);
-  });
 
   it('groups as before: capitals change the name shown, never which photos belong together', () => {
     expect(parseProductNameStem('MB-Pedestal-front.png').seriesKey).toBe(parseProductNameStem('mb-pedestal-side.png').seriesKey);

@@ -9,7 +9,7 @@ import * as nodePath from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { DESKTOP_CHANNELS } from '../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_CHANNELS, type DesktopAccountCli } from '../../src/lib/platform/host/desktopBridgeContract';
 import {
   configureEngine,
   DEFAULT_PREFERENCES,
@@ -20,6 +20,8 @@ import {
   prepareBundledStart,
   readPreferences,
   type EngineSetupDeps,
+  choosePlanner,
+  createSandboxControl,
 } from './engineSetup';
 import { bundledEngineEntry, createEngineSupervisor, type ForkedChildLike, type ForkOptionsLike } from './engineSupervisor';
 
@@ -349,4 +351,261 @@ describe('bundled start', () => {
     const log = readFileSync(nodePath.join(userData, 'logs', 'engine.log'), 'utf8');
     expect(log).not.toContain(FAKE_OPENAI);
   });
+});
+
+describe('engineSetup.plannerauto', () => {
+  // The automatic planner pick needs a confirmed sign-in (u-plannerauto): an installed CLI is picked by itself only
+  // when its own offline status says signed in; otherwise only the person's saved choice is used. The reply carries
+  // `planner.saved` so the UI can tell a saved choice from an automatic one.
+
+
+
+
+  const HOME = '/Users/dev';
+  const OFF = { openai: false, gemini: false } as const;
+  const CLAUDE = '/opt/homebrew/bin/claude';
+  const CODEX = '/opt/homebrew/bin/codex';
+  const AGY = '/opt/homebrew/bin/agy';
+
+  let userData: string;
+  let executables: Set<string>;
+  let files: Map<string, string>;
+  let signedIn: Partial<Record<DesktopAccountCli['id'], DesktopAccountCli['signedIn']>>;
+  let readerCalls: number;
+
+  function deps(overrides: Partial<EngineSetupDeps> = {}): EngineSetupDeps {
+    return {
+      home: HOME,
+      userDataPath: userData,
+      exists: path => files.has(path),
+      isDirectory: async () => false,
+      isExecutable: async path => executables.has(path),
+      readText: path => files.get(path) ?? null,
+      writeAtomic: async (path, text) => { files.set(path, text); },
+      exec: async () => { throw new Error('no tools'); },
+      keys: { list: async () => [], get: async () => null },
+      cliSignIns: async () => {
+        readerCalls += 1;
+        return { clis: (['claude', 'codex', 'gemini', 'agy'] as const).map(id => ({ id, installed: true, signedIn: signedIn[id] ?? 'unknown' })) };
+      },
+      baseEnv: { HOME },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    userData = mkdtempSync(nodePath.join(tmpdir(), 'engine-plannerauto-'));
+    executables = new Set();
+    files = new Map();
+    signedIn = {};
+    readerCalls = 0;
+  });
+
+  afterEach(() => { rmSync(userData, { recursive: true, force: true }); });
+
+  describe('choosePlanner', () => {
+    const all = ['claude-cli', 'codex-cli', 'agy-cli', 'openai'] as const;
+    it('picks by itself only a CLI whose sign-in is confirmed, in the order claude, codex, agy', () => {
+      expect(choosePlanner(null, all, OFF, new Set())).toBeNull();
+      expect(choosePlanner(null, all, OFF, new Set(['codex-cli']))).toBe('codex-cli');
+      expect(choosePlanner(null, all, OFF, new Set(['codex-cli', 'claude-cli']))).toBe('claude-cli');
+      expect(choosePlanner(null, ['codex-cli'], OFF, new Set(['claude-cli']))).toBeNull();
+    });
+
+    it('keeps the saved choice whatever its sign-in, and never picks a key provider by itself', () => {
+      expect(choosePlanner('agy-cli', all, OFF, new Set())).toBe('agy-cli');
+      expect(choosePlanner('openai', all, { openai: true, gemini: false }, new Set())).toBe('openai');
+      expect(choosePlanner('openai', all, OFF, new Set(['codex-cli']))).toBe('codex-cli');
+      expect(choosePlanner(null, all, { openai: true, gemini: true }, new Set(['openai' as never]))).toBeNull();
+    });
+  });
+
+  describe('engineSetup automatic pick', () => {
+    it('installed claude with an unconfirmed sign-in is not chosen', async () => {
+      executables.add(CLAUDE);
+      for (const state of ['no', 'unknown'] as const) {
+        signedIn = { claude: state };
+        const reply = (await engineSetup(deps())).reply;
+        expect(reply.planner).toEqual({ chosen: null, choices: ['claude-cli'], saved: null });
+      }
+    });
+
+    it('a confirmed sign-in is chosen, skipping an earlier unconfirmed one', async () => {
+      executables.add(CLAUDE);
+      executables.add(CODEX);
+      signedIn = { claude: 'no', codex: 'yes' };
+      const detail = await engineSetup(deps());
+      expect(detail.reply.planner).toEqual({ chosen: 'codex-cli', choices: ['claude-cli', 'codex-cli'], saved: null });
+      expect(detail.plannerExecutable).toBe(CODEX);
+    });
+
+    it('agy has no offline status, so it is never picked by itself; saved, it is used', async () => {
+      executables.add(AGY);
+      expect((await engineSetup(deps())).reply.planner.chosen).toBeNull();
+      expect(await configureEngine(deps(), { planner: 'agy-cli' })).toBe('saved');
+      expect((await engineSetup(deps())).reply.planner).toEqual({ chosen: 'agy-cli', choices: ['agy-cli'], saved: 'agy-cli' });
+    });
+
+    it('a saved choice is kept while its sign-in is no, and the sign-in reader is not asked', async () => {
+      executables.add(CLAUDE);
+      executables.add(CODEX);
+      signedIn = { claude: 'no', codex: 'yes' };
+      files.set(nodePath.join(userData, ENGINE_PREFERENCES_FILE), JSON.stringify({ planner: 'claude-cli', keyUse: OFF }));
+      const reply = (await engineSetup(deps())).reply;
+      expect(reply.planner).toEqual({ chosen: 'claude-cli', choices: ['claude-cli', 'codex-cli'], saved: 'claude-cli' });
+      expect(readerCalls).toBe(0);
+    });
+
+    it('a saved choice no longer installed is reported as saved; chosen falls back to a confirmed one', async () => {
+      executables.add(CLAUDE);
+      signedIn = { claude: 'yes' };
+      files.set(nodePath.join(userData, ENGINE_PREFERENCES_FILE), JSON.stringify({ planner: 'agy-cli', keyUse: OFF }));
+      const reply = (await engineSetup(deps())).reply;
+      expect(reply.planner).toEqual({ chosen: 'claude-cli', choices: ['claude-cli'], saved: 'agy-cli' });
+      expect(DESKTOP_CHANNELS['engine.setup'].response(reply)).toEqual(reply);
+    });
+
+    it('no reader, or a reader that fails: nothing is picked by itself and setup still answers', async () => {
+      executables.add(CLAUDE);
+      signedIn = { claude: 'yes' };
+      expect((await engineSetup(deps({ cliSignIns: undefined }))).reply.planner.chosen).toBeNull();
+      const failing = deps({ cliSignIns: async () => { throw new Error('sandbox-exec missing'); } });
+      expect((await engineSetup(failing)).reply.planner.chosen).toBeNull();
+      expect(await prepareBundledStart(failing)).toBeNull();
+    });
+  });
+});
+
+describe('engineSetupReview1', () => {
+const HOME = '/Users/dev';
+const UD = '/Users/dev/ud';
+function make(over: Partial<EngineSetupDeps> = {}) {
+  const files = new Map<string, string>();
+  const calls: string[] = [];
+  const deps: EngineSetupDeps = {
+    home: HOME, userDataPath: UD, resourcesPath: '/res',
+    exists: () => false,
+    isDirectory: async () => false,
+    isExecutable: async () => false,
+    readText: path => files.get(path) ?? null,
+    writeAtomic: async (path, text) => { files.set(path, text); },
+    exec: async (file, args) => { calls.push([file, ...args].join(' ')); return ''; },
+    keys: { list: async () => ['openai'], get: async () => 'sk-fake-0123456789' },
+    baseEnv: { HOME },
+    ...over,
+  };
+  return { deps, files, calls };
+}
+
+describe('engineSetup review round 1', () => {
+  it('a key switch the person turned off stays off when a planner pick was still probing', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { deps, files } = make({ isExecutable: async (path) => { await gate; return path.endsWith('/claude'); } });
+    files.set(`${UD}/${ENGINE_PREFERENCES_FILE}`, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
+    const pick = configureEngine(deps, { planner: 'claude-cli' }); // slow: probes first
+    const off = await configureEngine(deps, { keyUse: { provider: 'openai', allowed: false } });
+    expect(off).toBe('saved');
+    expect(readPreferences(deps).keyUse.openai).toBe(false);
+    release();
+    expect(await pick).toBe('saved');
+    expect(readPreferences(deps).keyUse.openai).toBe(false);
+    const prepared = await prepareBundledStart(deps);
+    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it('does not stop at quit a colima that was already running (docker CLI not in the fixed folders)', async () => {
+    // The person's colima profile is up; its socket exists; docker lives elsewhere (e.g. ~/.docker/bin), so no probe runs.
+    const { deps, calls } = make({
+      exists: path => path === `${HOME}/.colima/default/docker.sock`,
+      isDirectory: async path => path === `${HOME}/.colima/default`,
+      isExecutable: async path => path === '/opt/homebrew/bin/colima',
+    });
+    const control = createSandboxControl(deps);
+    await control.start(); // `colima start` on a running profile exits 0
+    await control.stopIfStarted();
+    expect(calls.filter(call => call.includes(' stop'))).toEqual([]);
+  });
+
+  it('does not stop at quit a colima that was running when the 5 s probe did not answer', async () => {
+    const sock = `${HOME}/.colima/default/docker.sock`;
+    const { deps, calls } = make({
+      exists: path => path === sock,
+      isDirectory: async path => path === `${HOME}/.colima/default`,
+      isExecutable: async path => path === '/opt/homebrew/bin/colima' || path === '/opt/homebrew/bin/docker',
+    });
+    const exec: EngineSetupDeps['exec'] = async (file, args) => { calls.push([file, ...args].join(' ')); if (file.endsWith('/docker')) throw new Error('timeout'); return ''; };
+    const control = createSandboxControl({ ...deps, exec });
+    await control.start();
+    await control.stopIfStarted();
+    expect(calls.filter(call => call.includes('colima stop'))).toEqual([]);
+  });
+});
+});
+
+describe('engineSetupReview2', () => {
+const HOME = '/Users/dev';
+const UD = '/Users/dev/ud';
+const PREFS = `${UD}/${ENGINE_PREFERENCES_FILE}`;
+function make(over: Partial<EngineSetupDeps> = {}) {
+  const files = new Map<string, string>();
+  const calls: string[] = [];
+  const deps: EngineSetupDeps = {
+    home: HOME, userDataPath: UD, resourcesPath: '/res',
+    exists: () => false,
+    isDirectory: async () => false,
+    isExecutable: async () => false,
+    readText: path => files.get(path) ?? null,
+    writeAtomic: async (path, text) => { await new Promise(r => setTimeout(r, 3)); files.set(path, text); },
+    exec: async (file, args) => { calls.push([file, ...args].join(' ')); return ''; },
+    keys: { list: async () => ['openai', 'gemini'], get: async () => 'sk-fake-0123456789' },
+    baseEnv: { HOME, OPENAI_API_KEY: 'sk-env-leak' },
+    ...over,
+  };
+  return { deps, files, calls };
+}
+
+describe('review 2', () => {
+  it('many interleaved configures: every switch and the pick survive', async () => {
+    const { deps, files } = make({ isExecutable: async path => path.endsWith('/claude') });
+    files.set(PREFS, JSON.stringify({ planner: null, keyUse: { openai: true, gemini: false } }));
+    const results = await Promise.all([
+      configureEngine(deps, { planner: 'claude-cli' }),
+      configureEngine(deps, { keyUse: { provider: 'openai', allowed: false } }),
+      configureEngine(deps, { planner: 'claude-cli', keyUse: { provider: 'gemini', allowed: true } }),
+      configureEngine(deps, { keyUse: { provider: 'gemini', allowed: false } }),
+      configureEngine(deps, { planner: 'claude-cli' }),
+    ]);
+    expect(results).toEqual(['saved', 'saved', 'saved', 'saved', 'saved']);
+    const prefs = readPreferences(deps);
+    expect(prefs.keyUse.openai).toBe(false);
+    expect(prefs.planner).toBe('claude-cli');
+    const prepared = await prepareBundledStart(deps);
+    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it('does not stop at quit a running colima profile that has no docker.sock (containerd runtime)', async () => {
+    // Profile dir exists, no docker.sock; `colima status` exits 0 = the person's colima is running.
+    const { deps, calls } = make({
+      isDirectory: async path => path === `${HOME}/.colima/default`,
+      isExecutable: async path => path === '/opt/homebrew/bin/colima',
+    });
+    const control = createSandboxControl(deps);
+    await control.start(); // `colima start` on a running profile exits 0
+    await control.stopIfStarted();
+    expect(calls.filter(call => call.includes(' stop'))).toEqual([]); // RED
+  });
+
+  it('containerd-runtime colima already up (containerd.sock only) is not stopped at quit', async () => {
+    const { deps, calls } = make({
+      exists: path => path === `${HOME}/.colima/default/containerd.sock`,
+      isDirectory: async path => path === `${HOME}/.colima/default`,
+      isExecutable: async path => path === '/opt/homebrew/bin/colima',
+    });
+    const control = createSandboxControl(deps);
+    await control.start();
+    await control.stopIfStarted();
+    expect(calls.filter(call => call.includes(' stop'))).toEqual([]);
+  });
+});
 });

@@ -53,7 +53,7 @@ import type { ResidentCheckpointTargets } from './incrementalResourceCheckpoint'
 //   4. Snapshots and Geometry — Checked single-layer and document-wide capture and restoration.
 //   5. Release and Restore Helpers — Resource retirement, allocation accounting, and texture restoration.
 //   6. Snapshot Validation — Byte budgets, format checks, and pixel encoding helpers.
-// Search for "── N." to jump. Readers that parse this file as text: ResourceManager.agentDocumentGeometryPreparation.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Resource Types and Paging ─────────────────────────────────────────────

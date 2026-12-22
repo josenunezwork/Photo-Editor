@@ -455,10 +455,10 @@ ff15e7f8:eslint.config.js:29:      'coverage/**',
 ff15e7f8:experiments/cp10/tile-proof-feasibility.mjs:64:    if (Object.keys(expected).some(key => input[key] !== expected[key])) return this.fail('coverage');
 ff15e7f8:src/engine/ops/executor.ts:1574:    program.setUniform('uCoverage', Math.min(1, Math.max(0.05, numberParam(node, 'coverage', 0.5))));
 ff15e7f8:src/engine/ops/registry.ts:751:      { name: 'coverage', label: 'Coverage', kind: 'slider', min: 0.1, max: 1, step: 0.01, defaultValue: 0.5 },
-ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:33:export type CreativePartnerStreamFailureV1 = 'coverage' | 'carrier' | 'native-values' | 'protected-mismatch' | 'blend-mismatch' | 'stale' | 'cancelled' | 'released';
-ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:92:        if (!tile || !isExactDataRecord(value) || Object.keys(value).length !== 6 || !creativePartnerTileMatchesV1(value.tile, tile)) return fail('coverage');
-ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:139:        return coverage.accept(tile) || fail('coverage');
-ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:143:      if (!current() || !coverage.complete() || examinedChannels !== region.width * region.height * 4) { if (!failure && !finished) fail('coverage'); return null; }
+ff15e7f8:streamedPreservation.ts:33:export type CreativePartnerStreamFailureV1 = 'coverage' | 'carrier' | 'native-values' | 'protected-mismatch' | 'blend-mismatch' | 'stale' | 'cancelled' | 'released';
+ff15e7f8:streamedPreservation.ts:92:        if (!tile || !isExactDataRecord(value) || Object.keys(value).length !== 6 || !creativePartnerTileMatchesV1(value.tile, tile)) return fail('coverage');
+ff15e7f8:streamedPreservation.ts:139:        return coverage.accept(tile) || fail('coverage');
+ff15e7f8:streamedPreservation.ts:143:      if (!current() || !coverage.complete() || examinedChannels !== region.width * region.height * 4) { if (!failure && !finished) fail('coverage'); return null; }
 ff15e7f8:src/lib/automation/spatial/spatialCleanup.test.ts:30:    await expect(createSpatialCleanupMaskDescriptorV1(new Uint8Array(4), 2, 2)).rejects.toThrow('coverage');
 ff15e7f8:src/lib/automation/spatial/spatialCleanup.test.ts:32:    await expect(createSpatialCleanupMaskDescriptorV1(new Uint8Array([255, 255, 255, 0]), 2, 2)).rejects.toThrow('coverage');
 ff15e7f8:src/lib/automation/spatial/spatialCleanup.ts:144:  const object = strictObject(value, ['kind', 'width', 'height', 'byteLength', 'sha256', 'bounds', 'selectedPixelCount', 'coverage']);
@@ -481,7 +481,7 @@ ff15e7f8:src/ui/canvas/hooks/useDrawableTarget.test.ts:5:import type { DrawableT
 ff15e7f8:src/ui/canvas/hooks/useDrawableTarget.ts:7:import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 ff15e7f8:src/ui/canvas/overlay/overlayPainters.tsx:29:import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 ff15e7f8:src/ui/canvas/pixelOps/coverage.test.ts:17:} from './coverage';
-ff15e7f8:src/ui/canvas/pixelOps/pickerSample.test.ts:3:import { samplePixels } from './coverage';
+ff15e7f8:pickerSample.test.ts:3:import { samplePixels } from './coverage';
 ff15e7f8:src/ui/canvas/snapshot/exportRegions.ts:19:import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
 ff15e7f8:supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs:1435:      { name: "coverage", label: "Coverage", kind: "slider", min: 0.1, max: 1, step: 0.01, defaultValue: 0.5 },
 ff15e7f8:vitest.config.ts:55:      reportsDirectory: './coverage',

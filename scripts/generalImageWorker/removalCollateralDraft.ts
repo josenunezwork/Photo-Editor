@@ -21,7 +21,7 @@
  * is its median source ratios, so the blurred rim does not hide a saturated cup. Frames over 1.6 MP are measured on the
  * zone's bounding box averaged down to 1.6 MP (about 0.5 s at 12 MP).
  *
- * Known limits (pinned by tests in removalCollateralDraft.test.ts): a neighbour that differs from its surround only in
+ * Known limits (pinned by tests in collateralGate.test.ts): a neighbour that differs from its surround only in
  * brightness (a grey cup on a grey counter, a white cup on linen) or whose colour ratios sit within 0.2 of the surround's
  * (terracotta on oak), or a dark one (a black bowl), is not protected; a near-black cast shadow of the target lifted where
  * it touches a kept neighbour reads as that neighbour's contact strip and is refused; a strong sun stripe (+80 or more)

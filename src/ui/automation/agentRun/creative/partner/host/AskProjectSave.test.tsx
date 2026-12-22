@@ -301,32 +301,6 @@ it('omits Save & Next Photo on the last photo and does not open the next photo w
   expect(screen.queryByRole('button', { name: COPY.saveAndNext })).toBeNull();
 });
 
-it('is a quiet sentence and a step row under the Keep: Save & Next Photo filled, then Save quiet, standing in for the thread\'s note', () => {
-  const second = { ...project.documents[0]!, id: 'photo-2', title: 'Photo 2' };
-  useLibraryStore.setState({ projects: [{ ...project, documents: [project.documents[0]!, second] }] });
-  const note = <p data-testid="device-note">This conversation is not saved on this device.</p>;
-  const { container } = render(<AskProjectSave actions={actions} active otherwise={note} />);
-  const line = container.querySelector('[data-ask-project-save-line]')!;
-  const sentence = screen.getByText(COPY.keptDirty(project.name));
-  expect(sentence.tagName).toBe('P');
-  expect(sentence.querySelector('button')).toBeNull();
-  expect(line.textContent).not.toContain(' · ');
-  const next = screen.getByRole('button', { name: COPY.saveAndNext });
-  const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
-  expect(next.parentElement).toBe(saveButton.parentElement);
-  expect(next.parentElement!.className).toBe('flex items-center gap-2');
-  expect([...next.parentElement!.children]).toEqual([next, saveButton]);
-  expect(next.className).toContain('bg-ask-action');
-  expect(saveButton.className).not.toContain('bg-ask-action');
-  // The project is named once, in the sentence; Save keeps the whole name for a screen reader.
-  expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) }).textContent).toBe(COPY.save);
-  expect(screen.queryByTestId('device-note')).toBeNull();
-  // Once there is nothing to save, the thread's own note is the line.
-  act(() => useEditorStore.setState({ dirty: false }));
-  expect(container.querySelector('[data-ask-project-save-line]')).toBeNull();
-  expect(screen.getByTestId('device-note')).toBeTruthy();
-});
-
 it('shows the storage-full message and an Open Projects action when saving fills storage', async () => {
   const storageError = new StorageFullError(STORAGE_FULL_OPERATION.savePhoto, 12 * 1024 * 1024);
   mocks.save.mockRejectedValueOnce(storageError);

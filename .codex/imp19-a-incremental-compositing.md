@@ -278,7 +278,7 @@ already carries the rect), `PLAN.md`, `CHANGELOG.md`,
 ## Acceptance (this round's posture)
 `npm run typecheck` MUST be clean from your worktree before the final commit. You MAY run
 scoped vitest on **your own new test files only** (e.g. `npx vitest run
-src/engine/compositeDirtyRegion.test.ts src/engine/ops/opSpatialClass.test.ts
+src/engine/compositeDirtyRegion.test.ts opSpatialClass.test.ts
 src/engine/Compositor.incrementalComposite.test.ts`). Do NOT run the full suite, Playwright,
 builds, or dev servers; never `npm install`. No command-surface change → `automation:manifest`
 / `agent-kit` regeneration is expected to be a provable no-op (skip it and record the proof).

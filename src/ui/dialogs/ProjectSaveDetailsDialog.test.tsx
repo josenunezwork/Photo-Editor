@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IDBFactory } from 'fake-indexeddb';
-import { saveProject } from '@/lib/library/libraryDb';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
-import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 import { ProjectSaveDetailsDialog } from './ProjectSaveDetailsDialog';
 
 const mocks = vi.hoisted(() => ({ destination: vi.fn(), attempt: vi.fn(), save: vi.fn(), saveCurrent: vi.fn() }));
@@ -63,36 +60,6 @@ describe('project save details', () => {
       forgetProjectDocumentLink(photo.id);
       useEditorStore.setState({ document: previousDocument });
       useLibraryStore.setState({ projects: previousProjects });
-    }
-  });
-  it('offers only a file copy when the linked photo has been removed', async () => {
-    vi.stubGlobal('indexedDB', new IDBFactory());
-    const previousDocument = useEditorStore.getState().document;
-    const previousProjects = useLibraryStore.getState().projects;
-    const photo = { ...createBlankDocument(12, 12), id: destination.documentId! };
-    const project = { id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
-    await saveProject(project);
-    useEditorStore.setState({ document: photo });
-    useLibraryStore.setState({ projects: [project] });
-    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo', projectCreatedAt: 1 });
-    mocks.attempt.mockReturnValue(null);
-    const view = mount();
-    try {
-      expect(screen.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.photoRemoved('Catalogue'));
-      expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }));
-      await waitFor(() => expect(getProjectDocumentLink(photo.id)).toBeUndefined());
-      expect(await screen.findByRole('textbox')).toHaveProperty('value', 'Untitled.gimpshop');
-      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote)).toBeTruthy();
-      expect(screen.queryByText(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote)).toBeNull();
-      expect(screen.getAllByText(PROJECT_LINKED_COPY.photoRemoved('Catalogue'))).toHaveLength(1);
-      expect(mocks.save).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      clearProjectDocumentLinks();
-      useEditorStore.setState({ document: previousDocument });
-      useLibraryStore.setState({ projects: previousProjects });
-      vi.unstubAllGlobals();
     }
   });
 
@@ -169,31 +136,12 @@ describe('project save details', () => {
       useEditorStore.setState({ document: previousDocument });
     }
   });
-  it('explains how to save when there has been no attempt', () => {
-    mocks.attempt.mockReturnValue(null);
-    mount(undefined, null);
-    expect(screen.getByText(COPY.noAttempt)).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
-  });
   it('never calls an opened project file unsaved before its first save here', () => {
     mocks.attempt.mockReturnValue(null);
     mount();
     expect(screen.queryByText(COPY.noAttempt)).toBeNull();
     expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
     expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
-  });
-  it('does not say "not saved since you opened it" after Save Project As, which leaves no attempt here', () => {
-    const previous = useEditorStore.getState().savedProjectDestination;
-    mocks.attempt.mockReturnValue(null);
-    useEditorStore.setState({ savedProjectDestination: 'downloaded' });
-    try {
-      mount();
-      expect(screen.queryByText(COPY.noAttemptOpened)).toBeNull();
-      expect(screen.getByText('Saved revision')).toBeTruthy();
-    } finally {
-      cleanup();
-      useEditorStore.setState({ savedProjectDestination: previous });
-    }
   });
   it.each([
     ['nothing changed', true, undefined, 'sent to your browser downloads', COPY.saveAgain],

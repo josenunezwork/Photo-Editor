@@ -235,7 +235,7 @@ declaration (and its now-orphaned private helpers per the cascade rule):
 | 22 | `src/lib/automation/spatial/approvedMaskAuthority.ts:141` | `revokeApprovedMaskCapabilityV2` |
 | 23 | `src/lib/automation/spatial/spatialCleanup.ts:223` | `fingerprintSpatialCleanupOperationV1` |
 | 24 | `src/lib/automation/spatial/spatialMaskStore.ts:24` | `SPATIAL_MASK_HASH_DIMENSION_ENDIANNESS` |
-| 25 | `src/lib/automation/spatial/spatialRegions.ts:114` | `assertRegionRefSourceCurrent` |
+| 25 | `spatialRegions.ts:114` | `assertRegionRefSourceCurrent` |
 | 26 | `src/lib/generatedReferences/database.ts:50` | `GENERATED_REFERENCE_MAX_UNKEPT_BYTES` |
 | 27 | `src/lib/imagePyramid.ts:30` | `PYRAMID_KERNEL` |
 | 28 | `src/lib/security/cspPolicy.ts:70` | `CSP_DIRECTIVES` |

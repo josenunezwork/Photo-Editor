@@ -66,7 +66,7 @@ type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => v
 //   4. Product Changes             — Saving, undoing, moving, pairing and naming products; dropping photos.
 //   5. Tiles                       — Tile keys, one photo’s tile and its menu.
 //   6. Rows and Groups             — The rows of a group and the rendered grid.
-// Search for "── N." to jump. Readers that parse this file as text: `productFamilyCopy.test.ts`.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Inputs and Tile Helpers ───────────────────────────────────────────────────────────────────

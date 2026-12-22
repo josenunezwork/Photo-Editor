@@ -18,7 +18,6 @@ export const FLOW_READY = 3;
  * The request typed into Ask for the single fix the offer needs. It names the image engine, which is Ask's own
  * route for "the person asked for the engine" (`isExplicitImageEngineRequest`): plain words such as "Make the photo a
  * little warmer." are drafted on the device, and a device Keep is not the engine fix the group offer repeats.
- * askRoute.test.ts checks each routing rule Ask applies before that one, and the stand-in's answer to it.
  */
 export const FLOW_REQUEST = 'Use the image engine to make the photo a little warmer.';
 const DEFAULT_TIMEOUT_MINUTES = 30;

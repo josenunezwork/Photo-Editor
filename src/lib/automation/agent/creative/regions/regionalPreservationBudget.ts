@@ -23,7 +23,7 @@ export const CREATIVE_STREAMED_SOURCE_PIXELS_V1 = 24_000_000;
  * `CREATIVE_PARTNER_PROOF_WORKING_BYTES_V1`. That pool ceiling is therefore a provable upper bound on
  * the path's working set, and it is what the streamed term charges. The value is restated here rather
  * than imported because `resourceAdmission.ts` already imports `CREATIVE_MAX_PROOF_BYTES_V1` from this
- * module; `regionalPreservationBudget.test.ts` pins the two to the same number so they cannot drift.
+ * module; change the two together.
  */
 const CREATIVE_STREAMED_WORKING_BYTES_V1 = 128 * 1024 * 1024;
 

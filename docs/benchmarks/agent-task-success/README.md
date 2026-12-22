@@ -82,7 +82,7 @@ task instead of pretending stored receipts can be rescored for visual quality.
 ## Deterministic-lexicon baseline row (AX30)
 
 `scoreboard.v1.json` in this directory holds the first committed measurement: one `runsPerTask: 1`
-row for `agent-local-planner-v1`, derived by `src/lib/automation/benchmark/benchmarkBaselineRow.ts`
+row for `agent-local-planner-v1`, derived by `benchmarkBaselineRow.ts`
 from one execution of every V1 task through the real production executors, and pinned byte-identical
 to that execution by `benchmarkBaselineRow.test.ts`. This is the deterministic lexicon baseline
 only. Browser capture, report tooling, provider rows, and later-stage work remain outside this row.
@@ -99,3 +99,5 @@ record an honest absence, not a near-pass. The pretest asserts byte-identity of 
 artifact — the `docs/generated/*` stability pattern — and asserts no pass rate, passing task count,
 verdict distribution, or score threshold. When the deterministic planner legitimately changes, the
 artifact is regenerated deliberately, with an explicit note in the commit message, never silently.
+
+The harness source (`lib/automation/benchmark`) was removed on 2026-12-22 because nothing but its own tests used it; the results here are kept as history.
