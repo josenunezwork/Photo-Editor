@@ -6,6 +6,7 @@ import {
   appendNotificationHistory,
   conditionNotificationPolicy,
   retireNotificationCondition,
+  notificationsAfterClear,
   notificationsForDocument,
   notificationAgeLabel,
   notificationAutoDismissDelay,
@@ -76,6 +77,13 @@ describe('appendNotificationHistory', () => {
   it('normalizes invalid limits to one item', () => {
     expect(appendNotificationHistory([notice(1)], notice(2), 0)).toEqual([notice(2)]);
   });
+});
+
+it('clears everything except a condition that still holds', () => {
+  const standing: EditorNotification = { ...notice(1), ...conditionNotificationPolicy('a', 'autosave-protection'), tone: 'error' };
+  const ended: EditorNotification = { ...standing, id: 2 };
+  const timed = notice(3);
+  expect(notificationsAfterClear([standing, ended, timed], [standing, timed])).toEqual([standing]);
 });
 
 describe('notificationAgeLabel', () => {

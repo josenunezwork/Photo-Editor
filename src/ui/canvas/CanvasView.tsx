@@ -268,7 +268,7 @@ import {
   appendActiveNotification,
   conditionNotificationPolicy,
   operationNotificationPolicy,
-  notificationWasUndone,
+  notificationsAfterClear, notificationWasUndone,
   retireNotificationCondition,
   appendNotificationHistory,
   snapshotNotificationDetails,
@@ -5625,7 +5625,7 @@ export function CanvasView() {
     if (tone === 'error') {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
-    if (!notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
+    if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
       setToasts((current) => appendActiveNotification(current, notification));
     }
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
@@ -5822,9 +5822,10 @@ export function CanvasView() {
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
-    setNotificationHistory([]);
-    setToasts([]);
-  }, []);
+    // Clear empties the record, not the facts: a warning whose condition still holds is never raised twice.
+    setNotificationHistory((current) => notificationsAfterClear(current, toasts));
+    setToasts((current) => notificationsAfterClear(current, toasts));
+  }, [toasts]);
 
   const openNewDocumentSetup = useCallback(() => {
     const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
