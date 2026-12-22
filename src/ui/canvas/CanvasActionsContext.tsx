@@ -36,6 +36,7 @@ import type {
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
@@ -436,7 +437,12 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
   trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
-  scaleImage: (request: SizeRequest) => void;
+  /** Turns the whole image clockwise by any angle; the canvas grows to hold it. */
+  turnCanvas?: (degrees: number) => void;
+  /** Grows the canvas to hold all of every visible layer. */
+  revealAll?: () => void;
+  /** `dpi` sets the print resolution too, and alone when the size is the photo's own. */
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Applies a reviewed, document-space alpha8 mask without replacing the live selection. */
@@ -593,6 +599,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   runReviewedMultiLayerMerge: LayerPhotographicMergeActions['runReviewedMultiLayerMerge'];
   flattenImage: () => void;
   mergeDown: () => void;
+  mergeLayers: (kind: LayerMergeSetKind) => void;
   showToast: ShowNotification;
   fitToWindow: () => void;
   actualSize: () => void;

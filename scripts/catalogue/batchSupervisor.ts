@@ -290,7 +290,11 @@ export class PersistentPhotoWorker<Work, Result> {
     if (process.platform === 'win32') child.kill('SIGKILL');
     else {
       try { process.kill(-child.pid, 'SIGKILL'); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+      catch (error) {
+        // The group is this user's own, so macOS answers EPERM only when all that is left of it has exited and Node has
+        // not yet been told: nothing to kill, and 'exit' is on its way.
+        if (!['ESRCH', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      }
     }
     await closed;
   }

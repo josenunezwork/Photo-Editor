@@ -2,7 +2,8 @@ import { useId, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-import { PANEL_DOCK_PANEL_LABELS, panelDockBadgeShowsLabel } from '@/lib/shell/panelDock';
+import { PANEL_DOCK_PANEL_LABELS } from '@/lib/shell/panelDock';
+import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDockView';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 import { Tooltip } from './Tooltip';

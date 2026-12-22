@@ -23,11 +23,11 @@ import type {
 } from './recoveryResourceWorkerProtocol';
 import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey, type PixelRect, type TileDocumentRecord } from './tileStore';
 import {
-  autosaveProtectionSnapshot,
   autosaveUnprotectedTabsSnapshot,
   reportAutosaveOutcome,
   resetAutosaveProtection, autosaveProtectionForTab,
 } from './autosaveStatus';
+import { autosaveProtectionSnapshot } from './autosaveProtection';
 
 import {
   captureRecoveryCheckpointWitness,

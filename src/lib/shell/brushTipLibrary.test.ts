@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BRUSH_TIP_LIBRARY_STORAGE_KEY, decodeStoredBrushTip, loadBrushTipLibrary, persistBrushTipLibrary, type BrushTipStorage, type StoredBrushTip } from './brushTipLibrary';
+import { BRUSH_TIP_LIBRARY_STORAGE_KEY, loadBrushTipLibrary, persistBrushTipLibrary, type BrushTipStorage, type StoredBrushTip } from './brushTipLibrary';
+import { decodeStoredBrushTip } from './brushTipImages';
 
 const tip = (id = 'custom:one'): StoredBrushTip => ({ id, name: 'One', width: 32, height: 16, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' });
 function memoryStorage(): BrushTipStorage & { values: Map<string, string> } {

@@ -201,6 +201,9 @@ per-channel filter.
 | Spread | Randomly displace each pixel within a radius to scatter and roughen detail. | Amount X (5 px), Amount Y (5 px) |
 | Film Grain | Layer realistic grain with size, intensity, and monochrome controls. | Intensity (0.15), Size (1), Monochrome (on) |
 
+**Film Grain** used to repeat its pattern every few pixels, which showed as faint vertical lines. A newly
+added Film Grain does not. Grain already stored in a document, look or recipe keeps its older pattern.
+
 Procedural operations — **Film Grain**, **Clouds**, **Glitch**, **Spread**, and anything that
 exposes a Seed parameter — get a fresh random seed each time you add a new instance, so two grain
 nodes do not produce identical patterns. Look presets pin their seeds instead, so a preview and its
@@ -217,7 +220,7 @@ applied result match exactly.
 | Operation | What it does | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−0.5), Midpoint (0.5), Roundness (0.5), Feather (0.4) |
-| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (135°), Elevation (45°), Depth (2) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Light angle (135°), Light height (45°), Depth (2) |
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (1.5, 0.1…6) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (8), Strength (0.7), Threshold (0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (8 px), Angle (45°) |
@@ -228,8 +231,8 @@ applied result match exactly.
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (3, 2…8) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (0.7), Position Y (0.3), Intensity (1), Size (1), Color (#fff0cc) |
 | Light Leak | Wash the frame with an angled analog color leak. | Angle (45°), Intensity (1), Coverage (0.5), Color (#ff7a3c) |
-| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (8), Detail (6), Amount (1), Low Color (#10131c), High Color (#e8eefc) |
-| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0.5), Block Size (24), RGB Shift (8) |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (8), Detail (6), Amount (1), Low color (#10131c), High color (#e8eefc) |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0.5), Block size (24), RGB shift (8) |
 
 #### Distort (9) — Filter ▸ Distort
 
@@ -239,16 +242,16 @@ applied result match exactly.
 | Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (0.5, −1…1), Radius (0.6) |
-| Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main (0), Edge (0), Zoom (0), each −1…1 |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (each −100…100), Red Fringe, Blue Fringe (each −10…10) |
+| Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Curvature (0), Edge curvature (0), Zoom (0), each −1…1 |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (each −100…100), Red fringe, Blue fringe (each −10…10) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
-| Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (6 px), Mode (Radial / Linear), Angle (0°) |
+| Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (6 px), Mode (Radial / Linear), Angle (0°, Linear only) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (6, 3…24), Angle (0°) |
 
 **Lens Distortion vs Lens Correction.** They are deliberately different operations. *Lens
 Distortion* is the creative one with three normalized −1…1 knobs. *Lens Correction* is the faithful
-GEGL port: pixel-space remap, a movable optical center (X/Y Shift), vignette correction (Brighten),
-and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), using GEGL's own ranges.
+GEGL port: pixel-space remap, a movable optical center (X / Y shift), vignette correction (Brighten),
+and per-channel chromatic-aberration correction (Red fringe / Blue fringe), using GEGL's own ranges.
 
 ## Part 2 — Photo actions
 
@@ -276,15 +279,15 @@ Practical consequences:
   commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
   from image** reads the composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
-  layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
-  carrying a live text or vector sidecar, so photo actions *are* enabled on them. Among the photo
+  layer is a group, an adjustment layer, or is locked, and on a text, shape or smart object layer, whose
+  pixels are redrawn from its source; the row says why. The Filter menu works on all of these. Among the photo
   actions, **Match Color to Layer Below** additionally requires a raster layer below it in the same
   parent, **Content-Aware Fill** additionally requires a selection, and **Extract palette** only
   requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults (or what you last applied this session), a
-  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). Applying at the defaults produces exactly the result
+  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). `Enter` applies, from a slider too. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.

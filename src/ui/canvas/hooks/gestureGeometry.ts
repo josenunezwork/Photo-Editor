@@ -10,7 +10,7 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
-import { layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
@@ -226,11 +226,15 @@ export function moveTargetVisibleBounds(document: EditorDocument, offsets: Recor
   const shown = moved.filter((layer) => layer.visible);
   return unionBox((shown.length > 0 ? shown : moved).map(layerContentBounds));
 }
+/** The artwork boxes of every visible pixel layer a drag leaves behind. */
+export function stillLayerBoxes(document: EditorDocument, moves: (layerId: string) => boolean): ContentBox[] {
+  return document.layers
+    .filter((layer) => layer.type === 'raster' && !moves(layer.id) && layerHasVisibleAncestry(document, layer))
+    .map(layerContentBounds);
+}
 /** The lines a Move drag can land on: the canvas and every visible pixel layer the drag leaves behind. */
 export function moveSnapLines(document: EditorDocument, offsets: Record<string, LocalPoint>): SnapLine[] {
-  return layerSnapLines(document, document.layers
-    .filter((layer) => layer.type === 'raster' && !offsets[layer.id] && layerHasVisibleAncestry(document, layer))
-    .map(layerContentBounds));
+  return layerSnapLines(document, stillLayerBoxes(document, (id) => Boolean(offsets[id])));
 }
 /**
  * The outlines the Move tool draws, one per layer or group named. A pixel layer

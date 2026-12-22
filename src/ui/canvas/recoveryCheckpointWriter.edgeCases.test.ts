@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import {
   autosaveProtectionForTab,
-  autosaveProtectionSnapshot,
   resetAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
 import { holdRecoveryCopy, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { loadRecoverySession } from '@/lib/platform/sessionRecovery';
+import { autosaveProtectionSnapshot } from '@/lib/platform/autosaveProtection';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';

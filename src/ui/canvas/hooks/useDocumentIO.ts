@@ -19,16 +19,12 @@ import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
-import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
-import { stageReplaceContents } from './replaceContentsStage';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
@@ -75,7 +71,7 @@ import {
   warmEditorEntry,
 } from '@/lib/shell/hubOpenTransition';
 import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
-import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
@@ -91,22 +87,8 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { PROJECT_SAVE_WAITING_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, PROJECT_SAVE_CLOSE_REASON, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
-import {
-  canAddDocumentTab as hasDocumentTabCapacity,
-  createEmptyDocumentTab,
-  documentTabLimitMessage,
-  documentTabSessionCapacityError,
-  documentTabTitle,
-  estimateDocumentSessionBytes,
-  estimateDocumentRetainedBytes,
-  documentTabsMemoryBytes,
-  MAX_DOCUMENT_TABS,
-  MAX_DOCUMENT_TABS_SESSION_BYTES,
-  nextDocumentTabIdAfterClose,
-  type DocumentTabSession,
-  type SmartObjectContentsEdit,
-} from '@/lib/document/documentTabs';
+import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { canAddDocumentTab as hasDocumentTabCapacity, createEmptyDocumentTab, documentTabLimitMessage, documentTabSessionCapacityError, documentTabTitle, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TABS_SESSION_BYTES, nextDocumentTabIdAfterClose, type DocumentTabSession, type SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 // Only the synchronous file-kind sniffing and naming is static. The GIMPshop
 // and OpenRaster archive readers/writers are ~12 kB gzip of fflate-driven
 // codec that no boot path needs, so each open/save/export call site loads its
@@ -140,7 +122,7 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
-import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import type {
@@ -650,12 +632,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // A tab whose file was emptied already has a savepoint for this document, one that no longer counts.
       if (!document || (hasRecoverySavepoint(tab.id, document) && !recoveryCopyIsHeld(tab.id)) || !readProjectCollectionSave(document, projects)) continue;
       // A Library snapshot stores no named selections: while the tab has any,
-      // the checkpoint stays (and keeps being written) as their only copy.
+      // the checkpoint stays (and keeps being written) as their only copy. So it does for 16-bit values: a project
+      // version holds 8.
+      const storesDepth = document.bitDepth !== 16;
       noteRecoverySavepoint(tab.id, document, {
         storesSavedSelections: false,
-        stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
+        stillSaved: () => storesDepth && readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
-      if (!savedSelections?.length) releaseRecoveryCopy(tab.id, 'file-lost');
+      if (storesDepth && !savedSelections?.length) releaseRecoveryCopy(tab.id, 'file-lost');
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
@@ -798,6 +782,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                   compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
                 }
               : undefined,
+            uploadDeepToLayer: compositor.caps.colorBufferFloat
+              ? (layerId, pixels) => { compositor.uploadDeepPixelsToLayer(layerId, pixels); }
+              : undefined,
           },
         ));
         const extraNotes = await openedNotes;
@@ -837,7 +824,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               if (!documentStillPresent) {
                 return;
               }
-              liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
+              if (full.deepPixels) liveCompositor.uploadDeepPixelsToLayer(full.layerId, full.deepPixels);
+              else liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
               dirtyRef.current = true;
             } finally {
               full.close();
@@ -1016,6 +1004,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
@@ -1109,6 +1098,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const createdResourceIds = new Set<string>();
+      let unusableDepthLayers = 0;
 
       try {
         if (!tabTransitionRef.current) {
@@ -1119,8 +1109,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           createdResourceIds.add(loadedLayer.layer.id);
           compositor.resources.createLayerSourceTexture(loadedLayer.layer);
 
+          // Decoded one layer at a time, here, so a many-layer file never holds every layer's 16-bit copy at once.
           if (loadedLayer.bitmap) {
             compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+            const deep = readProjectLayerDepth(project, layerAssets.get(runtimeProject.sourceLayerIdByRuntimeId.get(loadedLayer.layer.id) ?? ''),
+              () => compositor.readLayerPixelsSrgb(loadedLayer.layer), () => { unusableDepthLayers += 1; });
+            if (deep) compositor.uploadDeepPixelsToLayer(loadedLayer.layer.id, deep);
           } else {
             compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
           }
@@ -1156,6 +1150,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
+          if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
+          else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1166,7 +1162,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, noteOpened],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -2602,15 +2598,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
     const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
     let copy: File | null = null;
+    let reducedLayers = 0;
     await runAsNewDocumentTab(name, async (transitionToken) => {
       await openProject(copy!, { dirty: true, savedProjectName: null, recordRecent: false, announce: false, transitionToken });
+      if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.duplicateReduced(reducedLayers), 'info');
     }, {
       allowSessionByteCeiling: true,
       // Read before the new tab exists: opening it pages the source's pixels out of the renderer.
       beforePending: async (_token, source) => {
         if (source.tabId !== tabId) throw new Error('The active tab changed before it could be duplicated.');
         acquireTabBusy();
-        copy = await captureDocumentCopy(compositor, tabId, name);
+        copy = await captureDocumentCopy(compositor, tabId, name, (layers) => { reducedLayers = layers; });
       },
       onFailure: () => showToast(DOCUMENT_TAB_MENU_COPY.duplicateFailed(tab.title), 'error'),
     });
@@ -3339,6 +3337,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     readonly savedSelections: ReturnType<ReturnType<typeof useEditorStore.getState>['savedSelectionsForDocument']>;
     readonly stored: Awaited<ReturnType<typeof settleMissingMasks>>;
     readonly archive: Uint8Array;
+    readonly reducedLayers: number;
   } | null>(null);
 
   const liveTabIsDirty = useCallback((tabId: string): boolean => (activeDocumentTabIdRef.current === tabId
@@ -3590,6 +3589,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       readySaveRef.current = null;
       const reused = !writableHandle && ready?.document === currentDocument && ready.savedSelections === savingSavedSelections ? ready : null;
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const { deepSaveOptions } = await import('./documentDepth');
+      let reducedLayers = reused?.reducedLayers ?? 0;
       const stored = reused?.stored
         ?? await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
@@ -3601,6 +3602,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
+        ...deepSaveOptions(compositor, stored.document, (layerIds) => { reducedLayers = layerIds.length; }),
       });
       archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
@@ -3643,7 +3645,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // the next Save opens the dialog at once. If even that fresh click is
           // refused, or the dialog cannot open at all, the download still works.
           if (!reused && isFsAccessGestureRefusal(error)) {
-            keepReadySave({ tabId: savingTabId, document: currentDocument, savedSelections: savingSavedSelections, stored, archive });
+            keepReadySave({ tabId: savingTabId, document: currentDocument, savedSelections: savingSavedSelections, stored, archive, reducedLayers });
             const documentId = currentDocument.id;
             savesWaitingRef.current.add(documentId);
             refusalReason = projectSaveReadyReason(fileName);
@@ -3700,7 +3702,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // replaced lands either before this line, and the save is not called saved, or after the tab is bound to
         // the file, and the report finds it.
         if (fileWrite.lost) return refuse(projectSaveOvertakenReason(fileName, liveTabIsDirty(savingTabId)), 'error');
-        if (stored.unreadable.length === 0 && recoveryCopyIsHeld(savingTabId, 'file-lost')) dropHeldCopies([savingTabId], 'file-lost');
+        // A mask that could not be read, or 16-bit values the file had no room for, are only in the open document and its
+        // recovery copy: the tab stays unsaved and the copy stays.
+        if (stored.unreadable.length === 0 && reducedLayers === 0 && recoveryCopyIsHeld(savingTabId, 'file-lost')) dropHeldCopies([savingTabId], 'file-lost');
         // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
         if (!separateCopy) recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
         if (!idle) return refuse(projectSaveTabChangedReason(fileName, destination));
@@ -3748,8 +3752,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
       const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
-      // A mask that could not be read is missing from the file, so the tab stays unsaved and its recovery copy stays.
-      const savedWhole = stored.unreadable.length === 0;
+      const savedWhole = stored.unreadable.length === 0 && reducedLayers === 0;
 
       if (savedExactDocument) {
         const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, savepoint, savedWhole);
@@ -3790,7 +3793,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
-          refusalReason = savedWithoutMasksReason(stored);
+          if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.savedReduced(fileName, reducedLayers), 'info');
+          refusalReason = [savedWithoutMasksReason(stored), reducedLayers > 0 ? DOCUMENT_DEPTH_COPY.savedReduced(fileName, reducedLayers) : undefined].filter(Boolean).join(' ') || undefined;
           editorComplete = true;
           return true;
         } else {
@@ -5056,155 +5060,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
     };
     assertOwner();
+    const [{ openImageFile, probePlacedImageSourceSize }, { executeReplaceContents }] = await Promise.all([import('@/lib/image/open'), import('./replaceContentsRun')]);
     await refuseCameraRaw(file);
-    const nextSource = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
+    const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
     assertOwner();
-    const provenance = await createRasterSourceProvenance(file, 'place');
-    assertOwner();
-    const afterLayer: Layer = {
-      ...target,
-      sourceProvenance: provenance,
-      sourceSize: { w: nextSource.width, h: nextSource.height },
-    };
-    const after: EditorDocument = {
-      ...currentDocument,
-      layers: currentDocument.layers.map((layer) => layer === target ? afterLayer : layer),
-    };
-    const oldArea = originalSize.w * originalSize.h;
-    const newArea = nextSource.width * nextSource.height;
-    const optimized = !target.hasMask && originalSize.w === nextSource.width && originalSize.h === nextSource.height
-      && nextSource.source?.width === nextSource.width && nextSource.source?.height === nextSource.height;
-    const reservation = replacementMemoryReservation(originalSize.w, originalSize.h, nextSource.width, nextSource.height, optimized, file.size);
-    const retainedBytes = reservation.retained;
-    const workingBytes = reservation.initial;
-    const tabs = useDocumentTabsStore.getState();
-    const admission = admitPredictedDocumentByteGrowth({
-      beforeDocument: currentDocument,
-      predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after) + workingBytes
-        + documentTabsMemoryBytes(tabs.tabs, tabs.activeTabId ?? undefined),
-      historyBytes: initial.history.estimatedMemoryBytes,
-      additionalCommandHistoryBytes: retainedBytes,
-    });
-    if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
-    if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
-      || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
-      || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
-      || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
-      throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
-    }
-    const opened = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place'));
-    let beforeSnapshot: LayerResourceSnapshot | null = null;
-    let afterSnapshot: LayerResourceSnapshot | null = null;
-    try {
-      assertOwner();
-      beforeSnapshot = compositor.captureLayerResourceSnapshot(target.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-      if (!beforeSnapshot || beforeSnapshot.id !== target.id || beforeSnapshot.source.width !== originalSize.w
-        || beforeSnapshot.source.height !== originalSize.h || Boolean(beforeSnapshot.mask) !== target.hasMask) {
-        throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
-      }
-      assertOwner();
-      afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner);
-      assertOwner();
-      const captureReplayOwner = () => {
-        const runtime = compositorRef.current;
-        return {
-          state: new WeakRef(useEditorStore.getState()),
-          runtime: runtime ? new WeakRef(runtime) : null,
-          restoreMethod: runtime?.restoreLayerResourceSnapshotChecked,
-          compareMethod: runtime?.layerResourceSnapshotMatchesChecked,
-        };
-      };
-      type ReplayOwner = ReturnType<typeof captureReplayOwner>;
-      let redoOwner: ReplayOwner | null = null;
-      let undoOwner: ReplayOwner | null = null;
-      const restore = (snapshot: LayerResourceSnapshot | null, expectedLayer: Layer, owner: ReplayOwner | null): void => {
-        if (!snapshot) throw new Error(REPLACE_CONTENTS_COPY.historyRetired);
-        if (!owner) throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
-        const state = owner.state.deref();
-        const runtime = owner.runtime?.deref();
-        const restoreMethod = owner.restoreMethod;
-        const compareMethod = owner.compareMethod;
-        const bridge = state?.resourceBridge;
-        const current = useEditorStore.getState();
-        if (!state || !runtime || !bridge || !restoreMethod || !compareMethod || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod
-          || compositorRef.current !== runtime || current.document !== state.document
-          || current.history !== state.history || current.documentReplacementEpoch !== state.documentReplacementEpoch
-          || current.resourceBridge !== bridge || current.activeLayerId !== state.activeLayerId
-          || current.selectedLayerIds !== state.selectedLayerIds || current.activeEditTarget !== state.activeEditTarget
-          || !state.document || state.document.id !== currentDocument.id
-          || findLayerById(state.document.layers, target.id) !== expectedLayer) {
-          throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
-        }
-        // Reserve both restore directions plus the model and cursor readback checks.
-        const replayTabs = useDocumentTabsStore.getState();
-        const replayAdmission = admitPredictedDocumentByteGrowth({
-          beforeDocument: state.document,
-          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(state.document) + reservation.replay
-            + documentTabsMemoryBytes(replayTabs.tabs, replayTabs.activeTabId ?? undefined),
-          historyBytes: state.history.estimatedMemoryBytes,
-          additionalCommandHistoryBytes: 0,
-        });
-        if (!replayAdmission.admitted) throw new Error(replayAdmission.refusal.message);
-        const assertReplayOwner = () => {
-          const latest = useEditorStore.getState();
-          if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
-            || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== bridge
-            || latest.activeLayerId !== state.activeLayerId || latest.selectedLayerIds !== state.selectedLayerIds
-            || latest.activeEditTarget !== state.activeEditTarget || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod)
-            throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
-        };
-        assertReplayOwner();
-        restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        assertReplayOwner();
-      };
-      const verify = (snapshot: LayerResourceSnapshot | null): void => {
-        const runtime = compositorRef.current;
-        const state = useEditorStore.getState();
-        if (!runtime || !snapshot || !state.resourceBridge || runtime.layerResourceSnapshotMatchesChecked !== methods.compare) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
-        const compare = runtime.layerResourceSnapshotMatchesChecked;
-        const matches = compare.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        const latest = useEditorStore.getState();
-        if (compositorRef.current !== runtime || runtime.layerResourceSnapshotMatchesChecked !== compare
-          || latest.document !== state.document || latest.history !== state.history
-          || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== state.resourceBridge
-          || !matches) {
-          throw new Error(REPLACE_CONTENTS_COPY.historyVerifyFailed);
-        }
-      };
-      let installed = false;
-      let witness: DocumentCommitWitness | null;
-      try {
-        compositor.restoreLayerResourceSnapshotChecked(afterSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        installed = true;
-        assertOwner(false);
-        witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
-          'Replace contents', currentDocument, after,
-          () => { redoOwner = captureReplayOwner(); restore(afterSnapshot, target, redoOwner); },
-          () => { undoOwner = captureReplayOwner(); restore(beforeSnapshot, afterLayer, undoOwner); },
-          undefined, retainedBytes,
-          {
-            onRetire: () => { beforeSnapshot = null; afterSnapshot = null; redoOwner = null; undoOwner = null; },
-            resourceReplayRecovery: {
-              compensateRedo: () => restore(beforeSnapshot, target, redoOwner),
-              compensateUndo: () => restore(afterSnapshot, afterLayer, undoOwner),
-              verifyPublishedRedo: () => verify(afterSnapshot),
-              verifyPublishedUndo: () => verify(beforeSnapshot),
-            },
-          },
-        );
-        if (!witness) throw new Error(REPLACE_CONTENTS_COPY.publicationFailed);
-      } catch (error) {
-        if (installed && beforeSnapshot) {
-          let ownerIsCurrent = false;
-          try { assertOwner(false); ownerIsCurrent = true; } catch { /* A replacement owner must not receive old pixels. */ }
-          if (ownerIsCurrent) compositor.restoreLayerResourceSnapshotChecked(beforeSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        }
-        throw error;
-      }
-      showDocumentEditSuccess(showToast, target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), witness);
-    } finally {
-      if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
-    }
+    await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast });
   }, [compositorRef, isPhotoshopFileCandidate, showToast]);
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {

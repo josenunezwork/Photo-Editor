@@ -24,20 +24,8 @@ function formatHexForDisplay(hex: string): string | null {
   return normalizeHexColor(hex)?.toUpperCase() ?? null;
 }
 
-function displayColor(hex: string, role: 'foreground' | 'background'): string {
+export function displayColor(hex: string, role: 'foreground' | 'background'): string {
   return formatHexForDisplay(hex) ?? 'invalid ' + role + ' color';
-}
-
-function contrastRatingDescription(rating: ColorContrastRating): string {
-  if (rating === 'AAA') {
-    return 'passes WCAG AAA for normal text';
-  }
-
-  if (rating === 'AA') {
-    return 'passes WCAG AA for normal text';
-  }
-
-  return 'below AA contrast for normal text';
 }
 
 function relativeLuminance(hex: string): number | null {
@@ -130,24 +118,6 @@ export function readableBackgroundSuggestionMeta(foregroundHex: string): Readabl
     ratioText: best.summary.ratioText,
     tooltip:
       'Use ' + best.color + ' as the background behind ' + foreground + ' (' + best.summary.ratioText + ', ' + best.summary.rating + ').',
-  };
-}
-
-export function colorContrastReadoutMeta(
-  foregroundHex: string,
-  backgroundHex: string,
-  ratioText: string,
-  rating: ColorContrastRating,
-): ColorContrastControlMeta {
-  const foreground = displayColor(foregroundHex, 'foreground');
-  const background = displayColor(backgroundHex, 'background');
-  const description = contrastRatingDescription(rating);
-
-  return {
-    ariaLabel: 'Foreground ' + foreground + ' on background ' + background + ' contrast ' + ratioText + ', ' + rating,
-    tooltip:
-      'FG ' + foreground + ' / BG ' + background + ': contrast ' + ratioText + ' - ' + description +
-      '. AA starts at 4.5:1; AAA starts at 7:1.',
   };
 }
 

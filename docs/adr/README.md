@@ -337,6 +337,9 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0328 | [the other batch commands continue by themselves too](0328-the-other-batch-commands-continue-by-themselves-too.md) |
 | 0329 | [A brand kit holds a logo and two fonts](0329-a-brand-kit-holds-a-logo-and-two-fonts.md) |
 | 0330 | [Draft ADR: project templates keep references, and the Projects list keeps its view](0330-draft-adr-project-templates-keep-references-and-the-projects.md) |
+| 0340 | [Showing or hiding a layer is not a History step](0340-showing-or-hiding-a-layer-is-not-a-history-step.md) |
+| 0341 | [Free Transform stores a perspective only when it bends the layer](0341-free-transform-stores-a-perspective-only-when-it-bends.md) |
+| 0342 | [A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy](0342-a-16-bit-photo-stays-16-bit-in-the-project-file.md) |
 | 0343 | [A project knows its destinations, and what each one has](0343-a-project-knows-its-destinations-and-what-each-one-has.md) |
 | 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
 | 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |

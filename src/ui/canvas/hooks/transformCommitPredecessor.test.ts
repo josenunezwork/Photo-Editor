@@ -40,7 +40,7 @@ describe('preview-publishing drag commit wiring', () => {
   });
 
   it('commits the quad drag from the claimed final preview', () => {
-    const commit = source.slice(source.indexOf('const commitQuadTransform'), source.indexOf('const commitRotation'));
+    const commit = source.slice(source.indexOf('const commitQuadTransform'), source.indexOf('const commitSetTransform'));
     expect(commit.indexOf('const after = claimDragPreviewForCommit(draft.before)'))
       .toBeLessThan(commit.indexOf('const unchanged ='));
     expect(commit).toContain('if (after && !unchanged)');
@@ -48,12 +48,11 @@ describe('preview-publishing drag commit wiring', () => {
     expect(commit).not.toContain('draft.corners');
   });
 
-  it('commits the rotation drag from the claimed final preview', () => {
-    const commit = source.slice(source.indexOf('const commitRotation'), source.indexOf('const startGuideDrag'));
-    expect(commit).toContain('const after = claimDragPreviewForCommit(draft.before)');
-    expect(commit).toContain('Math.abs(afterLayer.rotation - beforeLayer.rotation)');
-    expect(commit).toContain("commitDocumentChange('Free transform', draft.before, after)");
-    expect(commit).not.toContain('draft.rotation');
+  it('commits a set drag only when its last preview is still the live document', () => {
+    const commit = source.slice(source.indexOf('const commitSetTransform'), source.indexOf('const commitActiveTransform'));
+    expect(commit).toContain('const claimed = claimDragPreviewForCommit(draft.before)');
+    expect(commit).toContain('const map = claimed &&');
+    expect(commit).not.toContain('draft.corners');
   });
 
   it('commits the move drag from the claimed final preview', () => {

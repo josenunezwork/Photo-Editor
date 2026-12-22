@@ -1,4 +1,6 @@
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createId } from '@/model/Layer';
 import type { AgentAssignmentRecordV1 } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 import type { ProjectSeriesPreparationInputV1 } from '@/lib/automation/agent/project/projectSeriesAdaptation';
 import { digestCreativeSeriesManifestV1, parseCreativeSeriesIntentV1, parseCreativeSeriesManifestV1, parseCreativeSeriesAcceptanceV1 } from '@/lib/automation/agent/creative/creativeSeriesManifest';
@@ -151,16 +153,16 @@ export async function loadCreativeSeriesRemainingV1(
   jobId: string,
   isAccountBoundBackup: (projectId: string) => boolean,
 ): Promise<CreativeSeriesContinuationInputV1 | null> {
-  const [jobs, library, assignments, ids] = await Promise.all([
-    import('./database'), import('@/lib/library/libraryDb'), import('@/lib/automation/agent/delegation/agentAssignmentStore'), import('@/model/Layer'),
+  const [jobs, assignments] = await Promise.all([
+    import('./database'), import('@/lib/automation/agent/delegation/agentAssignmentStore'),
   ]);
   return createCreativeSeriesContinuationLoaderV1(jobId, {
-    createId: () => ids.createId('series-remaining'),
+    createId: () => createId('series-remaining'),
     isAccountBoundBackup,
     read: async id => {
       const [loaded, listed] = await Promise.all([jobs.automationJobsDatabase.load(id), jobs.automationJobsDatabase.listItems(id)]);
       const scope = loaded.job?.plan.projectLookRollout;
-      const [project, assignmentList] = await Promise.all([scope ? library.loadProjectStrict(scope.projectId) : Promise.resolve(null), assignments.listAgentAssignmentsV1()]);
+      const [project, assignmentList] = await Promise.all([scope ? loadProjectStrict(scope.projectId) : Promise.resolve(null), assignments.listAgentAssignmentsV1()]);
       return { job: loaded.job ?? null, items: listed.items, corruptCount: listed.corruptCount, project,
         assignment: assignmentList.status === 'ready' ? assignmentList.assignments.find(value => value.id === scope?.assignmentId) ?? null : null };
     },

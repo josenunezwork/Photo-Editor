@@ -3,7 +3,9 @@ import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOri
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document } from '@/model/Document';
 import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { create } from 'zustand';
+import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 
 /**
  * In-memory linkage from a live editor {@link Document} back to the project
@@ -41,6 +43,15 @@ export const detachedProjectPhotos = new Map<string, ProjectDocumentLink & { pro
 export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null }>(() => ({
   epoch: 0, fileCopyRequest: null,
 }));
+const toldOf8BitSave = new Set<string>();
+
+/** Says, on the first project save of each open 16-bit photo, that the project's copy holds 8: the save itself looks complete. */
+export function tellOf8BitProjectSave(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
+  if (document.bitDepth !== 16 || !showToast || toldOf8BitSave.has(document.id)) return;
+  toldOf8BitSave.add(document.id);
+  showToast(PROJECT_LINKED_COPY.savedIn8Bit, 'info');
+}
+
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
 let observingLocalWrites = false;
 

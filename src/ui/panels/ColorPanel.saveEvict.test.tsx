@@ -5,7 +5,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
+import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
+import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedPaletteCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider, type CanvasActions, useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';

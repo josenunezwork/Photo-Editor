@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
-import { automationBatchReportMarkdown, runAutomationRecipeWhileExclusive, type AutomationRuntime } from './runtime';
+import { runAutomationRecipeWhileExclusive, type AutomationRuntime } from './runtime';
+import { automationBatchReportMarkdown } from './automationRunReports';
 import { validateAutomationRecipe } from './recipeValidation';
 const recipe = BUILT_IN_AUTOMATION_RECIPES.find(entry => entry.id === 'product-cleanup-white-bg')!;
 function fixture() {

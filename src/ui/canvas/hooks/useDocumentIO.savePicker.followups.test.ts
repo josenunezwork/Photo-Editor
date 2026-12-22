@@ -3,7 +3,8 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { appendActiveNotification, notificationAutoDismissDelay, type EditorNotification, type NotificationPolicy } from '@/lib/platform/notifications';
+import { appendActiveNotification, type EditorNotification, type NotificationPolicy } from '@/lib/platform/notifications';
+import { notificationAutoDismissDelay } from '@/lib/platform/notificationTiming';
 import { recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
@@ -149,6 +150,16 @@ describe('Save to Projects after the document’s file was emptied', () => {
     useEditorStore.setState({ savedSelections: { [useEditorStore.getState().document!.id]: [{ id: 's', name: 'Sky', data: new Uint8Array(64) } as unknown as SavedSelection] } });
     saveToProjects();
     expect(recoveryCopyIsHeld('source')).toBe(true);
+  });
+
+  it('keeps the copy of a 16-bit photo, since a project version holds 8 bits', async () => {
+    await emptiedFile();
+    const document = { ...createBlankDocument(8, 8, 'Deep'), bitDepth: 16 as const };
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    const cleanup = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint');
+    saveToProjects();
+    expect(recoveryCopyIsHeld('source')).toBe(true);
+    for (const [, , admit] of cleanup.mock.calls) expect(admit!()).toBe(false);
   });
 });
 

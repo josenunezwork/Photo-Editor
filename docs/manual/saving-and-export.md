@@ -107,6 +107,23 @@ downloads before making another copy. An uncertain request says the download may
 its reason visible and asks you to review the editor. Starting another copy requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
 
+### 16-bit photos
+
+A 16-bit PNG that carries no color profile, and a 16-bit TIFF, open with their 16 bits per channel, and a `.gimpshop` file
+keeps them: **Save Project**, **Save Project As…**, **Duplicate** and recovery copies hold every layer's own values beside
+the 8-bit pixels. The file is about five times larger than the 8-bit one. An 8-bit photo is saved as before.
+
+- Merging layers, Ask, some filters and saving to a project work in 8 bits. The editor says so when the photo opens, and
+  again at a photo's first save to a project.
+- A 16-bit PNG with a color profile, a floating-point (HDR) TIFF, a photo over about 67 megapixels, a photo opened
+  smaller to fit the device, and an image placed as a layer still come in at 8 bits. The editor says so then.
+- When the file would pass the 512 MB a project file may be, the largest layers are saved in 8 bits and a notice says how
+  many. The open photo still has 16 bits and stays
+  marked unsaved, so export a **16-bit TIFF** to keep them.
+- If a layer's 16-bit values are damaged, or do not match the 8-bit pixels beside them, that layer opens in 8 bits and a
+  notice says so.
+- An editor from before 17 December 2026 cannot open a file that holds 16-bit layers and says so.
+
 ### How do I go back to the last saved version?
 
 Choose **File ▸ Revert to Saved**, or type `revert` in **Search Commands**. A photo opened from a project goes back to the

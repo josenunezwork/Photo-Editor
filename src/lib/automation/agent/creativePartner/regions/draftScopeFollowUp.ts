@@ -7,7 +7,8 @@ import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
-import { isStudioLightBackground, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import type { CreativeAssignmentStageRequestV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1,
