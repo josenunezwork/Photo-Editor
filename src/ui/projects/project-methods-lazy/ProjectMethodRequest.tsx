@@ -320,7 +320,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
     onUseOnDevice();
   };
   // The suggested description is a placeholder, never text the look is built from or the engine is sent.
-  const typedRequest = settings.request === COPY.requestDefault ? '' : settings.request;
+  const typedRequest = settings.request === COPY.requestDefault || settings.request === COPY.requestDefaultEarlier ? '' : settings.request;
   // Only words typed here are read: a saved look's stored description is not a request to change it.
   const [typedHere, setTypedHere] = useState(false);
   const typedWords = typedHere ? typedRequest.trim() : '';

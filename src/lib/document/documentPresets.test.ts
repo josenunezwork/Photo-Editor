@@ -18,16 +18,16 @@ describe('document presets', () => {
   it('gives each preset the resolution its size is meant for', () => {
     expect(DOCUMENT_SIZE_PRESETS.map((preset) => [preset.label, preset.dpi])).toEqual([
       ['HD', 72],
-      ['Print', 300],
+      ['Letter', 300],
       ['Square', 72],
     ]);
   });
 
   it('matches the resolution too when one is given', () => {
-    const printPreset = { label: 'Print', width: 2550, height: 3300, dpi: 300 };
-    expect(presetMatchesSize(printPreset, 2550, 3300, 300)).toBe(true);
-    expect(presetMatchesSize(printPreset, 2550, 3300, 72)).toBe(false);
-    expect(presetMatchesSize(printPreset, 2550, 3300)).toBe(true);
+    const letterPreset = { label: 'Letter', width: 2550, height: 3300, dpi: 300 };
+    expect(presetMatchesSize(letterPreset, 2550, 3300, 300)).toBe(true);
+    expect(presetMatchesSize(letterPreset, 2550, 3300, 72)).toBe(false);
+    expect(presetMatchesSize(letterPreset, 2550, 3300)).toBe(true);
   });
 
   it('summarizes a new transparent document setup', () => {

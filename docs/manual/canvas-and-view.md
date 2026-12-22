@@ -18,7 +18,7 @@ Everything described in this chapter runs in your browser. Nothing on this page 
 ## What is on screen
 
 The canvas region stacks several independent surfaces. Knowing which is which explains a lot of the
-behaviour later in this chapter.
+behavior later in this chapter.
 
 | Surface | What it is | Reaches exported pixels? |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ to sentences like *Open a document to zoom in*.
 ### The zoom readout
 
 Wheel-zooming, stepping the zoom, typing a zoom, using the Zoom tool, or clicking **Actual size**
-briefly shows a large percentage badge near the top-centre of the canvas. It disappears on its own after about
+briefly shows a large percentage badge near the top-center of the canvas. It disappears on its own after about
 0.7 seconds and is purely informational.
 
 The view bar carries the live zoom permanently; the status bar does not repeat it.
@@ -130,11 +130,11 @@ The view bar carries the live zoom permanently; the status bar does not repeat i
 | Gesture | Notes |
 | --- | --- |
 | Hold **Space** and drag | Works from almost any tool. The cursor becomes a grab hand. |
-| Middle-mouse drag | Same behaviour, no keyboard needed |
+| Middle-mouse drag | Same behavior, no keyboard needed |
 | Hand tool (**H**) and drag | Dedicated tool; its status hint reads *Drag to pan; Space pans from most tools; double-click the Hand tool to fit.* |
 | Two-finger touch drag | Pans while pinching |
-| Navigator minimap: click or drag (Pro) | Recentres the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recentres on the nearest document edge rather than panning off the document |
-| Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recentres on the whole document |
+| Navigator minimap: click or drag (Pro) | Recenters the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recenters on the nearest document edge rather than panning off the document |
+| Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recenters on the whole document |
 
 Space-panning is suppressed while a text field has focus and while the Ask surface owns the
 keyboard, so typing a space in a note or a goal never yanks the canvas.
@@ -147,8 +147,8 @@ There is no scroll-to-pan: the wheel is always zoom.
 
 | Command | Shortcut | What it frames |
 | --- | --- | --- |
-| **View ▸ Fit on Screen** | **Cmd/Ctrl+0** | The whole document, centred, with a 56 px margin on each side |
-| **View ▸ Actual Size** | **Cmd/Ctrl+1** | 100% zoom, document centred in the viewport |
+| **View ▸ Fit on Screen** | **Cmd/Ctrl+0** | The whole document, centered, with a 56 px margin on each side |
+| **View ▸ Actual Size** | **Cmd/Ctrl+1** | 100% zoom, document centered in the viewport |
 | **View ▸ Fit Selection** | — | The active selection's bounds, with a 32 px margin |
 | **View ▸ Fit Active Layer** | — | The active layer's bounds, with a 32 px margin |
 
@@ -221,8 +221,8 @@ With no photo open the panel reads *A small map of the photo appears here. Drag 
 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
-the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace remembered view** deliberately replaces the destination; **Forget View** clears it.
+the center of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
+center. **Replace remembered view** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires
@@ -243,7 +243,7 @@ summary.*; if the clipboard write fails it reports *Could not copy Navigator vie
 ruler. Rulers are off until you turn them on.
 
 - Rulers are measured in **image pixels** from the document origin. There is no unit setting.
-- Tick spacing adapts to zoom: the major step is chosen so labelled ticks stay at least 72 screen
+- Tick spacing adapts to zoom: the major step is chosen so labeled ticks stay at least 72 screen
   pixels apart, with four minor subdivisions between them. A label prints as a whole number whenever
   the value is a whole number, or is 100 or above; any other value is shown to at most two decimals
   (`0.25`), with trailing zeros trimmed.
@@ -327,7 +327,7 @@ available if the optional guide workspace cannot load.
 
 - A **dragged guide** snaps to the canvas edges and center, and to the edges and center of every visible raster
   layer. The label names what it caught, such as *x 800 px · Canvas center*.
-- Snapping also applies while **moving a raster layer**. The layer's **left/top edge, centre, and
+- Snapping also applies while **moving a raster layer**. The layer's **left/top edge, center, and
   right/bottom edge** are all snap targets, and the nearest guide within **6 screen pixels** wins.
 - For a rotated layer the *displayed* axis-aligned bounds are snapped, while the translation is
   applied in the layer's own unrotated space.
@@ -409,7 +409,7 @@ move 1%; Shift moves 10%; double-click resets.*
 
 Its value text is spoken as, for example, *50% Before, 50% After*.
 
-The left side is labelled **Before** and the right **After**, but each label appears only if
+The left side is labeled **Before** and the right **After**, but each label appears only if
 its side is wide enough (roughly 72 px), so pushing the divider to an edge
 hides the label on the squeezed side rather than overlapping it. During a `\` peek the label reads
 **Before**; during a `Shift+\` peek it also names the adjustment left out, as in *Before · without Levels*.
@@ -435,7 +435,7 @@ The status bar mirrors the state as **Before 50% · After**, or as **Before** du
   held `\` cannot get stuck.
 - Escape ordering, when several inspection modes are stacked: **effect Solo** first, then the
   **Before/After comparison**, then **Mask View**, then **Zen mode**.
-- Opening or creating a document turns the comparison off and re-centres the split at 50%.
+- Opening or creating a document turns the comparison off and re-centers the split at 50%.
 
 ---
 
@@ -469,7 +469,7 @@ is open.
 | Close the editor | The **×** button (*Close annotation editor*), or **Escape** from the pin or the text area |
 | Delete | The **Delete** button in the editor, or **Delete** / **Backspace** on a focused pin |
 
-The note body is a resizable text area labelled *Annotation text* with the placeholder *Add a note
+The note body is a resizable text area labeled *Annotation text* with the placeholder *Add a note
 for review*. Each pin's accessible name is *Annotation: \<text\>. Press Enter to edit, arrow keys to
 move, or Delete to remove.* — an untitled note reads *Empty note*.
 
@@ -520,7 +520,7 @@ Esc to exit* — and an **Exit Zen Mode** button sits at the top-right. **F** or
 **Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Search Commands in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
-**The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
+**The renderer error card.** If the rendering engine hits a fatal error, a centered alert explains it
 and offers **Reload**. The render loop halts rather than looping on a broken context.
 
 ---
@@ -583,7 +583,7 @@ resize, image scale, flip, and 90° rotation. Annotations are not part of those 
 the coordinate it was placed at. Coordinates are clamped into the image when a note is placed, moved,
 or loaded from a project file, but not when the document's geometry changes underneath it.
 
-**"Before and After is greyed out."** The disabled reason says which case you are in: *Open or create
+**"Before and After is grayed out."** The disabled reason says which case you are in: *Open or create
 a document before comparing effects*, or *Add or enable an effect, layer style, or adjustment layer
 to compare*. A document with only paint, crops, and transforms has nothing for the comparison to
 bypass.
@@ -606,12 +606,12 @@ open. Click the canvas first.
 refused; the app reports *Could not copy Navigator view summary.* and changes nothing.
 
 **"The canvas went blank and there is a Reload button."** The WebGL2 renderer reported a fatal
-error. The message is shown verbatim in a centred alert with a **Reload** button; rendering stays
+error. The message is shown verbatim in a centered alert with a **Reload** button; rendering stays
 halted until you reload rather than retrying into a broken context.
 
 **"Nothing on the canvas responds during a long operation."** Long CPU filters and document
 operations — Content-Aware Scale's seam carving, Content-Aware Fill, Dehaze, Equalize, and similar —
-show a centred busy indicator; pointer sessions in progress are abandoned safely rather than
+show a centered busy indicator; pointer sessions in progress are abandoned safely rather than
 half-applied.
 
 ---

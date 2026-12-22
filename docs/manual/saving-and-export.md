@@ -34,7 +34,7 @@ reached disk, so the app names the destination in its success message.
 Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
 Export Layered File** sits in the File menu in Pro and stays searchable in **Search Commands**
 (`Cmd/Ctrl+K`) in Essentials.
-Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
+Nothing else in this chapter is Pro-only except where explicitly labeled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
@@ -66,7 +66,7 @@ If no clear subject is found, the dialog says **Could not find the subject on th
 Choose **Try Cutout Again**, use **Magic Wand** or **Select → Color Range…** in the editor to
 prepare your own cutout, or explicitly choose **Continue Without Background Removal**. That last
 choice retains the background and labels the result **Kept background**; it is not a successful
-white-background cutout. A kept-background download is labelled **With Background** and is
+white-background cutout. A kept-background download is labeled **With Background** and is
 separate from passing marketplace outputs. Cancel if none of those results is suitable.
 
 Rendered shadows require the optional local image worker; otherwise choose **No shadow**.
@@ -130,7 +130,7 @@ stop ordinary Save from updating the original file even if a later editor step f
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
 dialog opens automatically.
 
-File names are sanitised: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
+File names are sanitized: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
 runs of whitespace collapse to a single space, an empty name becomes `Untitled`, and the
 `.gimpshop` extension is enforced (a name that already ends in `.gimpshop`, even repeated, is not
 doubled).
@@ -138,7 +138,7 @@ doubled).
 After an in-place save the app shows **Saved to <file name> · on disk**. After a download it shows
 **Sent <file name> to your browser downloads — check that it arrived; the browser owns the copy.**
 Either path marks the unchanged captured tab as saved and clears its automatic recovery snapshot. A
-download has no completion signal, so the app cannot tell a saved file from one you cancelled in the
+download has no completion signal, so the app cannot tell a saved file from one you canceled in the
 browser's own Save dialog — which is why the notice asks you to check. If the tab changed during
 encoding or save publication, feedback names the observed delivery and asks you to review the editor
 before saving again. A delivery receipt does not turn an incomplete save into permission to close
@@ -162,7 +162,7 @@ Save binds that exact record list to the document it archives. Opening installs 
 set with the clean document; a capacity refusal preserves the existing session instead of dropping
 some stored selections. Session recovery and Library snapshots do not carry these named records.
 
-Every layer's complete record travels with it: type, blend mode, opacity, visibility, lock, colour
+Every layer's complete record travels with it: type, blend mode, opacity, visibility, lock, color
 label, offset and size, rotation, perspective quad, clipping, the non-destructive effect stack,
 layer styles, text content, vector content, and adjustment-node parameters. This is the only format
 in the app that round-trips all of that.
@@ -324,7 +324,7 @@ Changing scope or the document does not reuse dimensions from a different captur
 ### Output
 
 - **File name** — free text; the name it downloads as is shown once, in the footer beside the
-  export button. The same sanitisation as project names applies, and the extension always
+  export button. The same sanitization as project names applies, and the extension always
   matches the chosen format. JPEG writes `.jpg`; TIFF writes `.tif`.
 - **Format** — **PNG**, **JPEG**, **WebP**, **AVIF**, **TIFF**, **BMP**, **PDF**. AVIF appears only
   if the browser actually encodes it: the app encodes a 1×1 test image and inspects the result,
@@ -368,7 +368,7 @@ New dialog visits and ordinary primary-format changes clear companions. Applying
 restores its recorded companions; older presets use only their primary format. During a run,
 the format choices stay fixed; per-file settings remain in Export details for recovery.
 
-### 16-bit TIFF (deep colour)
+### 16-bit TIFF (deep color)
 
 **Bit depth ▸ 16-bit** is offered only when the device's WebGL2 provides the float compositing
 pipeline. Where it does not, the option is disabled with the reason *"This device cannot export at 16-bit color. Choose 8-bit to export here."* It is never silently downgraded to an
@@ -388,7 +388,7 @@ invalid, switch to 8-bit to repair it before saving the preset. Applying a prese
 
 Per [ADR 0017](../adr/0017-color-managed-output.md), the working pipeline is float16, so a 16-bit
 container captures everything the pipeline holds — roughly 11–12 effective bits after sRGB
-encoding. It is strictly better than 8-bit and immune to 8-bit readback quantisation. It is not
+encoding. It is strictly better than 8-bit and immune to 8-bit readback quantization. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
 ### Limit each exported file
@@ -428,7 +428,7 @@ selection, so exporting one row from a larger queue preserves the reviewed suffi
   is queued, so **Add Size** beside the counter is how you fill the remaining slots: it queues the
   next free size in the ladder and selects it, ready for the Scale, Width and Height fields. Its
   tooltip says why it is unavailable — *The export queue is full* at eight sizes, *16-bit TIFF locks
-  the size queue* in deep colour.
+  the size queue* in deep color.
 - Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable
   **suffix** field (up to 32 characters). With more than one size, a blank suffix falls back to a
   suggested one — `-0.5x`, `-1x`, `-2x`, `-3x`.
@@ -506,7 +506,7 @@ not promise it will survive closing the browser.
 
 **Refresh Presets** rereads the inventory; **Retry Reading** appears when storage could not be
 confirmed. Both preserve your current export settings, queue and session-only setups. Stored and
-session-only entries are labelled separately. If they share a name, choose which to apply and
+session-only entries are labeled separately. If they share a name, choose which to apply and
 review any replacement before saving. Unreadable or unsupported stored contents are preserved.
 
 Save, Replace and Delete reread storage before writing, retaining unrelated presets found by that
@@ -586,7 +586,7 @@ limit does not bound those preview resources.
 ## What each format preserves and loses
 
 All raster export paths write the flattened, visible composite of the selected scope. Layers, masks,
-effects, text, and vector geometry are rasterised. None of these formats can be reopened as an
+effects, text, and vector geometry are rasterized. None of these formats can be reopened as an
 editable project.
 
 | Format | Alpha | Compression | Metadata | Embedded profile | Density |
@@ -597,7 +597,7 @@ editable project.
 | AVIF | Yes | Lossy (quality) | No | No | No |
 | TIFF 8-bit | Yes (unassociated) | Lossless (PackBits) | Yes (XMP + values) | Yes — sRGB | `XResolution` / `YResolution` |
 | TIFF 16-bit | Yes (unassociated) | Lossless (PackBits) | Yes | Yes — sRGB | Yes |
-| BMP | No — 24-bit, always flattened | Uncompressed | No | No | pels-per-metre |
+| BMP | No — 24-bit, always flattened | Uncompressed | No | No | pels-per-meter |
 | PDF | Yes, when the matte is transparent | Lossless (Flate) or JPEG | Yes (info dictionary) | Yes — sRGB | Page size |
 
 Format notes:
@@ -623,7 +623,7 @@ Format notes:
   is stricter still, matching the declared MIME type *and* the container signature: the JPEG that a
   PDF export embeds, and every agent-reviewed export before it may be downloaded.
 
-### Colour at the output boundary
+### Color at the output boundary
 
 The output boundary is sRGB. An embedded source profile from the file you opened was already applied
 once, by the browser, at decode time; after that the profile describes pixels that no longer exist
@@ -634,7 +634,7 @@ in that space. So:
 - The **source** profile is never embedded in a raster export. It is retained as provenance and
   round-tripped only by `.gimpshop`.
 - Untagged documents are treated as sRGB and export exactly like sRGB documents.
-- No conversion into another colour space happens at export. There is no CMM, no soft-proofing, and
+- No conversion into another color space happens at export. There is no CMM, no soft-proofing, and
   no CMYK output.
 - AVIF ships untagged. A full-size project PNG with an Automatic background can also keep
   its original bytes when the source PNG has no profile or other ancillary metadata.
@@ -740,7 +740,7 @@ and position are written without the transform), the document selection, and the
 (*"The source ICC profile cannot be written in PSD exports and was omitted."*). Blend modes with no faithful PSD equivalent
 export as Normal, with a warning naming the mode.
 
-Enabled drop/inner shadows, outer/inner glows, bevel, stroke, colour overlay and gradient overlay
+Enabled drop/inner shadows, outer/inner glows, bevel, stroke, color overlay and gradient overlay
 are written as Photoshop layer effects. Their blend modes are written as Normal to match this
 editor’s compositing, with a warning about Photoshop’s different defaults. Extra outer-glow,
 inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
@@ -835,7 +835,7 @@ Ask does not save or export the current photo. Choose an export command yourself
 
 The app maintains a single pixel-output boundary shared by export, flatten, clipboard copy, history
 thumbnails, agent previews, and Library snapshots. That boundary receives compositor readback only —
-there is no presentation surface available to rasterise. Consequently the following are **never** in
+there is no presentation surface available to rasterize. Consequently the following are **never** in
 an exported, flattened, copied, or snapshotted image:
 
 - **Canvas annotations.** They are pinned to document coordinates and stored as `.gimpshop` metadata;
@@ -871,7 +871,7 @@ pixels."** — Scope preconditions. The dialog normally prevents these by disabl
 and falling back to Whole image with a visible notice.
 
 **"This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here."** — Deep
-colour is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
+color is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
 
 **"16-bit TIFF exports use the photo's original size."** — A scaled 16-bit export was requested.
 The dialog normally locks the queue to prevent this.

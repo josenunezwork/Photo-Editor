@@ -5,6 +5,7 @@ import { clearProjectAskFixNote, projectAskFixHeadKey, rememberProjectAskFixNote
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askSpark';
@@ -341,7 +342,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
             const letter = CATALOGUE_CHECK_SHIFT_KEYS[kind === 'original' ? 'original-group' : 'left-out-group'].toUpperCase();
             return <button type="button" aria-keyshortcuts={`Shift+${letter}`} className={GROUP_ACTION} data-catalogue-check-group-action={kind} key={kind}
               onClick={() => decideGroup(kind)}>
-              <kbd aria-hidden="true" className={KBD}>⇧{letter}</kbd>
+              <kbd aria-hidden="true" className={KBD}>{shortcutGlyphLabel(`Shift+${letter}`)}</kbd>
               <span className="truncate">{kind === 'original' ? COPY.groupOriginal(groupMembers) : COPY.groupLeftOut(groupMembers)}</span>
             </button>;
           })}

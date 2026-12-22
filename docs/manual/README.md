@@ -34,7 +34,7 @@ If you would rather describe a change than find the control for it, read
 **[Ask](ask.md)** next — it is the plain-language surface, and everything it does is reviewable
 before it touches your document.
 
-For shell-driven product folders, see **[Prepare a shop catalogue](catalogue.md)** for listing
+For shell-driven product folders, see **[Prepare a shop catalog](catalogue.md)** for listing
 continuity, staged results, exception records and selective retries.
 
 Then read whichever of **[Layers, groups, and masks](layers.md)**,
@@ -55,8 +55,8 @@ matches what you are actually trying to do. Keep
 | [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, project review, Ask and web export | Anyone who wants the shortest safe route to a result |
 | [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
 | [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | Search Commands in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
-| [accessibility.md](accessibility.md) | Full keyboard operation of the editor and Ask, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
-| [preferences-and-shell.md](preferences-and-shell.md) | The **Preferences** dialog (workspace experience, appearance, workspace toggles and Reset Workspace, foreground/background colours), the Essentials contextual action bar, the **Editor handoff pack** and what is inside it, and the notification centre behind the bell | Anyone tuning the app, or reporting a bug |
+| [accessibility.md](accessibility.md) | Full keyboard operation of the editor and Ask, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behavior, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
+| [preferences-and-shell.md](preferences-and-shell.md) | The **Preferences** dialog (workspace experience, appearance, workspace toggles and Reset Workspace, foreground/background colors), the Essentials contextual action bar, the **Editor handoff pack** and what is inside it, and the notification center behind the bell | Anyone tuning the app, or reporting a bug |
 | [hosted-access.md](hosted-access.md) | **Hosted builds only.** Email sign-in and the security check, the free-seat pool and the admission lease, **Free capacity reached** and Pro checkout, the account button, billing returns, sign-out with or without erasing local data, account deletion, and every gate error | Anyone using a deployment that asks them to sign in — and anyone checking what a hosted build sends |
 
 ### Editing
@@ -71,14 +71,14 @@ matches what you are actually trying to do. Keep
 | [painting.md](painting.md) | Every pointer-driven pixel tool — Brush, Pencil, Eraser, Bucket, Gradient, Clone, Healing, Smudge, Blur/Sharpen, Dodge/Burn, Sponge, Liquify — plus tool options, brush tips, and symmetry | Retouchers and illustrators |
 | [text-and-vector.md](text-and-vector.md) | Editable type, the font browser and installed-font loading, Type Styles, positioning and fitting, text-to-selection, the Pen and Shape tools, and rasterizing | Anyone setting type or drawing shapes |
 
-### Looks and colour
+### Looks and color
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 62-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or colour work |
+| [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 62-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or color work |
 | [filters.md](filters.md) | The same 61 effects from the Filter-menu side, plus the 25 **photo actions**: 23 destructive whole-layer operations, selection-bounded Content-Aware Fill, and read-only Extract Palette; their working-resolution caps; and how to tell similar-sounding entries apart | Anyone reaching for a filter |
 | [presets-and-looks.md](presets-and-looks.md) | The 24 built-in look presets and how auditioning works, the four Auto corrections, the 11 FX presets, Type Style presets, and saving/managing your own | Anyone who wants a starting point rather than a slider |
-| [color-management.md](color-management.md) | Foreground/background colour, the Color Picker and saved picks, contrast checking, palettes, the document's colour settings, embedded ICC profiles, the Scopes panel, and the histogram | Colour-critical work; print and web delivery |
+| [color-management.md](color-management.md) | Foreground/background color, the Color Picker and saved picks, contrast checking, palettes, the document's color settings, embedded ICC profiles, the Scopes panel, and the histogram | Color-critical work; print and web delivery |
 
 ### Output and recovery
 
@@ -92,17 +92,17 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [ask.md](ask.md) | **Ask** — verified example phrases, quick fixes, moods, finishing touches, photo-aware Enhance, named colour ranges, split toning, subject/background limits, automatic opening, draft Strength and Before, Discard, Keep and Undo, keyboard recall, tool handoffs, sharing and optional project workflows | Anyone who wants to describe an edit in words |
+| [ask.md](ask.md) | **Ask** — verified example phrases, quick fixes, moods, finishing touches, photo-aware Enhance, named color ranges, split toning, subject/background limits, automatic opening, draft Strength and Before, Discard, Keep and Undo, keyboard recall, tool handoffs, sharing and optional project workflows | Anyone who wants to describe an edit in words |
 | [general-image-editing.md](general-image-editing.md) | Optional local image engine workflow, protected areas, saved methods, collections, and replay checks | Users connecting the optional local image engine from Ask |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
 | [automations.md](automations.md) | Running a recorded automation JSON file on a folder of photos from the command line | Anyone repeating a saved edit across a folder |
 | [saved-look-cli.md](saved-look-cli.md) | Creating and running `.look.json` saved looks from the command line, SKU packaging, review archives, reusable brand marks, and margin-mark approval | Command-line batch operators |
-| [catalogue.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogues | Catalogue operators preparing listing folders |
-| [catalogue-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
+| [catalog.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogs | Catalog operators preparing listing folders |
+| [catalog-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
 | [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
 | [ai-and-automation.md](ai-and-automation.md) | Historical reference for the retired AI & Automation treatment screens and their approval and privacy safeguards | Readers tracing earlier project workflows |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
-| [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the colour it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
+| [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the color it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
 
 ---
 

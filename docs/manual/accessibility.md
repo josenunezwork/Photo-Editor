@@ -8,7 +8,7 @@ another. This chapter is the consolidated version: how far the keyboard actually
 screen reader is actually told, what reduced motion actually changes, where focus goes, and — stated
 plainly, with the app's own numbers — where all of that currently stops.
 
-Every claim below was checked against the shipped source. Where a control's behaviour could not be
+Every claim below was checked against the shipped source. Where a control's behavior could not be
 verified from the code, it is not described. Where a known defect exists, it is named in
 [Known gaps](#known-gaps) rather than smoothed over.
 
@@ -39,7 +39,7 @@ default). You can also find Preferences in **Search Commands** before opening
 a document. **System** follows `prefers-color-scheme` live when the OS preference changes. The choice
 is applied to the document root before React renders, so there is no flash of the wrong palette on boot, and it
 also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
-chrome colour.
+chrome color.
 
 ### Accent and action contrast
 
@@ -98,7 +98,7 @@ usable way to move around it:
 | Tab list — open documents | **Open document tabs** |
 | Region — the notification history panel | **Recent notifications** |
 
-Ask and the editor retain their labelled controls and landmarks.
+Ask and the editor retain their labeled controls and landmarks.
 
 ### The tool palette is one Tab stop
 
@@ -172,7 +172,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
   on narrow screens, and reference feedback uses the existing polite status.
 - Recovery's **Delete…** asks you to confirm the exact copies for the checked rows, or every
   offered row when none is checked. Cancel receives initial focus; leaving returns to the originating control when
-  available, otherwise the list of copies. Cancelling preserves the checked selection.
+  available, otherwise the list of copies. Canceling preserves the checked selection.
 
 ### The Layers panel is a treegrid
 
@@ -268,7 +268,7 @@ Inventory updates preserve result identity; a disappearing result requires a del
 - **Use Settings From…** labels source positions and presents **Current / Source / Result** values
   with individual Reuse checkboxes. Composition and an unfinished search own Escape before dialog
   dismissal. Oversized composed text remains intact, with shortening/text-Undo guidance. Overall
-  effect opacity is distinct from a transferable parameter labelled Strength.
+  effect opacity is distinct from a transferable parameter labeled Strength.
 - **Saved Sources** groups three labeled filter controls. **Project Source Counts** is a disclosure;
   its metadata counts remain independent of the shown grid. Filter changes cancel a pending tile
   focus handoff and preserve hidden selections.
@@ -348,7 +348,7 @@ Stated plainly, because guessing wastes time:
   Dodge/Burn, Sponge, and Liquify have no keyboard stroke gesture. Their *options* are fully
   keyboard-adjustable; the stroke is not.
 - **Freehand drawing and marquee drag gestures are pointer-only.** For a positioned rectangle or
-  ellipse, use **Exact size…** (Exact Size Selection) in the Marquee options: its labelled numeric fields,
+  ellipse, use **Exact size…** (Exact Size Selection) in the Marquee options: its labeled numeric fields,
   combine mode, feather and explicit Apply are keyboard-reachable. Select All, Invert, Color Range,
   numeric feather/grow/shrink/border dialogs and saved selections provide other keyboard paths.
   Browser accessibility acceptance for the new shape review remains pending.
@@ -356,7 +356,7 @@ Stated plainly, because guessing wastes time:
   Enter, and Canvas Size / Image Size are numeric dialogs.
 - **There is no shortcut rebinding surface.** The published map is the whole map.
 - **Double-click resets** (ScrubValue defaults, both dock separators, the Before/After divider
-  recentre) have no keyboard equivalent.
+  recenter) have no keyboard equivalent.
 
 ---
 
@@ -415,7 +415,7 @@ service-worker update banner announces that a new version is ready politely, wit
 **Reload** button beside it. While an automation runs an isolated variant, a polite status says
 *Working on your image. Editing is temporarily unavailable.*
 
-### Colour and contrast readouts
+### Color and contrast readouts
 
 The Color panel carries a contrast readout for the current foreground/background pair. Its
 accessible name is a full sentence — *Foreground #RRGGBB on background #RRGGBB contrast 4.6:1, AA* —
@@ -431,15 +431,15 @@ open a named **Review Saved Palette** dialog with Cancel as its initial focus. A
 recalculation. The proposed palette and displaced colors have visible HEX values. Last pick and
 saved picks offer separately reachable **Copy HEX** and **Save to Palette…** controls.
 
-This is a tool for judging *your image's* colours. It says nothing about the app's own chrome.
+This is a tool for judging *your image's* colors. It says nothing about the app's own chrome.
 
 ### Focus rings, including high contrast
 
 Focus is drawn with an inset ring plus an outer halo rather than a plain outline, so it survives an
-ancestor's `overflow: hidden`. The ring uses the derived accent-hover colour, which is contrast-floored
+ancestor's `overflow: hidden`. The ring uses the derived accent-hover color, which is contrast-floored
 as described above. Destructive controls get a separate variant — a bright inset ring that stays
 legible on the destructive-action fill, with a danger-tinted halo — because a blue ring on a red
-button is both a colour clash and low contrast. Fields and segmented controls have a dedicated,
+button is both a color clash and low contrast. Fields and segmented controls have a dedicated,
 high-visibility boundary role, separate from ordinary panel dividers.
 
 Under **Windows High Contrast / forced colors**, CSS shadows are suppressed by the OS, so all three
@@ -490,7 +490,7 @@ toggles and workspace rows reach the floor, and Export Image's Add-size and quic
 grow to 36 px beside the dialog's 44 px actions.
 
 **Controls that a hover would reveal are not hidden from a finger.** The Remove badge on a saved
-colour, a layer row's actions, a project card's menu and the cull ratings are all drawn at full
+color, a layer row's actions, a project card's menu and the cull ratings are all drawn at full
 opacity on a coarse-pointer device, and appear on keyboard focus, rather than waiting for a hover a
 touch screen cannot give.
 
@@ -512,12 +512,12 @@ settled result summary, names the group when a filter chip narrows the list, and
 title when the results empty. It waits for a pause in typing, so a search reports once rather than
 once per keystroke. Pinning and unpinning a command is still silent.
 
-**State colours: both halves of this gap are now closed.** Two separate defects used to live here, and
+**State colors: both halves of this gap are now closed.** Two separate defects used to live here, and
 this entry is kept rather than deleted so the history is legible.
 
 The first was tinted state backgrounds and borders that *did not render at all* — Tailwind 3 cannot
-apply an opacity modifier to a bare `var(--token)` colour, so a class like `bg-danger/10` emitted no
-CSS and the element fell back to plain grey chrome. That is fixed: those sites use named surface
+apply an opacity modifier to a bare `var(--token)` color, so a class like `bg-danger/10` emitted no
+CSS and the element fell back to plain gray chrome. That is fixed: those sites use named surface
 tokens (`danger-surface`, `warn-surface`, `accent-surface`), and **rule 5** of
 `scripts/check-ui-contract.ts` derives its ban list from `tailwind.config.js`, so the dead form cannot
 return.
@@ -525,18 +525,18 @@ return.
 The second was status words set in fixed Tailwind palette hues — legible on the dark theme, very low
 contrast on the light one. Those now use the theme-aware semantic tokens, whose contrast is measured
 per theme in `src/theme/tokens.css` (`--warn` measures 6.17:1 on the light panel and 7.01:1 on the
-dark). **Rule 6** of the same gate bans fixed palette colours in theme-aware surfaces outright. The
+dark). **Rule 6** of the same gate bans fixed palette colors in theme-aware surfaces outright. The
 one deliberate exception is a fixed foreground over a fixed `bg-black/…` scrim — a rating overlay on a
 thumbnail — which is theme-independent by construction.
 
 Both themes are now equally safe on these surfaces. The underlying design principle has not changed:
-**state is always written in words in the body copy as well as carried in colour**, so no meaning
+**state is always written in words in the body copy as well as carried in color**, so no meaning
 depends on hue alone.
 
 **A wider contrast exposure remains, and it is not this one.** `AGENTS.md` records `--accent` at
 4.09 / 3.67 / 3.35 and `--danger` at 4.00 / 3.59 / 3.28 against panel / raised / hover. Both clear the
 3:1 floor for borders, icons, and UI components (SC 1.4.11) but fall below the 4.5:1 floor for body
-text (SC 1.4.3), and both are still used as text colour in a number of places. Where a state matters,
+text (SC 1.4.3), and both are still used as text color in a number of places. Where a state matters,
 read the words rather than the hue.
 
 **The manual cannot tell you about screen-reader software differences.** Everything above describes
@@ -588,16 +588,16 @@ is keyboard-contained by design and blocks editing until you choose one of its t
 
 - **There is no shortcut rebinding.** Chords are derived from the platform at load time; the published
   map is the whole map.
-- **There is no in-app motion, text-size, or contrast override.** Reduced motion and colour scheme come
+- **There is no in-app motion, text-size, or contrast override.** Reduced motion and color scheme come
   from the OS; text size comes from browser zoom. One surface is explicitly built for high browser
   zoom at narrow widths — the **Automation Recovery Required** dialog — and the Project Hub is
   explicitly built to work at narrow widths with its rail kept keyboard-reachable. The editor at
   large has not been verified at extreme zoom and no claim is made about it here.
 - **Nothing on this page is a WCAG conformance claim.** Specific criteria are cited where a specific
-  behaviour was measured. The gaps section names the failures that are known.
+  behavior was measured. The gaps section names the failures that are known.
 
 Related reading: [Shortcuts and Search Commands](shortcuts-and-command-palette.md) ·
 [Overview and first run](overview.md) · [The Project Hub](project-hub.md) ·
 [Ask](ask.md) · [Canvas and view](canvas-and-view.md) ·
 [Layers, groups, and masks](layers.md) ·
-[Colour management](color-management.md) · [Capability Matrix](../CAPABILITY_MATRIX.md)
+[Color management](color-management.md) · [Capability Matrix](../CAPABILITY_MATRIX.md)

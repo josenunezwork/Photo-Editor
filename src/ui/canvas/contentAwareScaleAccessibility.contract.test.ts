@@ -34,7 +34,7 @@ describe('Content-Aware Scale cancellation accessibility contract', () => {
   });
 
   it('uses complete terminal copy that says stale work was cancelled and leaves no partial result claim', () => {
-    expect(contentAwareScaleStaleMessage).toBe('The photo changed, so Content-Aware Scale was cancelled. Try again.');
+    expect(contentAwareScaleStaleMessage).toBe('The photo changed, so Content-Aware Scale was canceled. Try again.');
     expect(contentAwareScaleSuccessMessage(12, 8)).toBe('Content-Aware Scale resized the image to 12 × 8 px.');
   });
 });

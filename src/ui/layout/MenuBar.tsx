@@ -4942,7 +4942,7 @@ export function MenuBar() {
         <SeparateSuspense>
           <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
-            actionLabel="Create Document"
+            actionLabel="Create Canvas"
             fill={fill}
             height={newHeight}
             includeDpi

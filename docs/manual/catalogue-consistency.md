@@ -1,7 +1,7 @@
-# Compare and normalize a product catalogue locally
+# Compare and normalize a product catalog locally
 
 Use this optional correction route when a batch calls for a consistency report or Fix candidates.
-For a catalogue release, follow [Prepare then Method](catalogue.md).
+For a catalog release, follow [Prepare then Method](catalogue.md).
 
 Default grouping follows [ADR 0155](../adr/0155-catalogue-tone-within-product-groups.md).
 SKU file names such as `ABC123_1.jpg` and `ABC123_2.jpg` take precedence, followed by the
@@ -9,7 +9,7 @@ relative parent folder. Other files at the input root are measured individually.
 The commands leave originals untouched and run offline. Ordinary 8-bit sRGB PNG and JPEG files
 use the Node decoder. CMYK JPEGs with an embedded ICC profile use local Python 3 with
 Pillow and LittleCMS, with all image data passed in memory over pipes. RGB LUT-based
-ICC profiles and 16-bit PNGs use the installed local Chromium colour-managed decoder.
+ICC profiles and 16-bit PNGs use the installed local Chromium color-managed decoder.
 Create a fresh consistency report before fixing CMYK photos previously measured with Chromium.
 
 ```sh
@@ -81,7 +81,7 @@ background across a set. `marketplace:batch` already implements source decoding,
 plain-background separation, linear-light resampling, marketplace quality checks and contact
 sheets. `catalogue:tone` already applies explicit local tone policies with editable projects.
 
-This extension reuses the marketplace decoder, local plain-background cutout, centred layout
+This extension reuses the marketplace decoder, local plain-background cutout, centered layout
 and linear-light resampler. It adds **source** measurements per product, inferred bounded tone
 matching and an independent second command for corrections. Its outputs are flattened PNG
 outputs with operation records; use `catalogue:tone` when an editable tone project is needed.
@@ -97,24 +97,24 @@ measurement details. It uses no external fonts, images or scripts.
 
 | Measurement | Units / reference | Flag threshold |
 | --- | --- | --- |
-| Background colour | Median border sRGB triplet, nominal target `[255,255,255]` | Any channel differs by more than 3 |
+| Background color | Median border sRGB triplet, nominal target `[255,255,255]` | Any channel differs by more than 3 |
 | Background evenness | RMS channel deviation from border median, over sampled matte-defined exterior; border-only when separation is uncertain | More than 4 sRGB code values |
 | Subject size / margins | Bounding box at alpha ≥ 128; fill is maximum relative side; margins are left, top, right, bottom fractions | Fill differs by more than 0.04 from `1 − 2 × margin` |
-| Subject position | Bounding-box centre as fractions of image width/height | Either axis differs from 0.5 by more than 0.025 |
+| Subject position | Bounding-box center as fractions of image width/height | Either axis differs from 0.5 by more than 0.025 |
 | Aspect ratio | Oriented width / height | Relative difference from target exceeds 1% |
 | Pixel size | Oriented width and height; megapixels also retained | Any difference from target |
 | White balance against set | `log2(Rlinear/Glinear)`, `log2(Blinear/Glinear)` of a pale near-neutral border, compared with per-product medians; neutral cast also compares with `[0,0]` | Any difference exceeds 0.04 stops |
 | Exposure against set | `log2` median unclipped subject linear luminance, after reference-based neutralization, compared with the comparable product median | More than 0.2 EV |
 
 The report samples at most about 65,536 image positions on a deterministic regular grid for
-colour/exposure statistics; cutout and bounds use the full source grid. Full-frame exposure is
+color/exposure statistics; cutout and bounds use the full source grid. Full-frame exposure is
 recorded separately when subject bounds are unavailable; it is never matched to a subject-only
 median. Set targets are medians of available measured values. `sets.images` counts subject-exposure
 measurements; `sets.frameImages` counts full-frame measurements. A reference must
-have a plain border, all channels ≥ 160 and a channel range ≤ 30. Product colour is never used
-as a grey card. Source alpha has no inferred neutral reference. Unavailable white balance,
+have a plain border, all channels ≥ 160 and a channel range ≤ 30. Product color is never used
+as a gray card. Source alpha has no inferred neutral reference. Unavailable white balance,
 exposure or subject measurements are explicit flags, not zero-valued passes. Transparent inputs
-have no background samples; the border triplet in that case is unused storage colour.
+have no background samples; the border triplet in that case is unused storage color.
 
 When a set is grouped by folder alone, subject exposure matching requires either an unclipped
 neutral reference or a subject exposure measurement from a photo without a clipped white backdrop.
@@ -142,22 +142,22 @@ be separate from the input directory. Files are written exclusively into new pat
 For a usable source alpha or single-component plain-background cutout, the fix:
 
 1. Matches a measured pale background cast to the product-set median with recorded linear RGB
-   gains, preserving mean reference luminance. A coloured or absent reference leaves white balance unchanged.
+   gains, preserving mean reference luminance. A colored or absent reference leaves white balance unchanged.
 2. Matches subject exposure towards the product median with a maximum ±0.5 EV change. It needs
    two measured images. The requested and applied EV and clipped-channel count are recorded.
-3. Fits and centres the cutout in the exact target aspect/size with the target minimum margin,
+3. Fits and centers the cutout in the exact target aspect/size with the target minimum margin,
    then composites onto exact white using the shipped linear-light Lanczos-3 resampler, the filter
    **Export Image** uses.
-4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
+4. Encodes deterministic PNGs, decodes them and measures their color/exposure. Post-fix geometry
    uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
 
 Each correction is independent. Exact background replacement (`cutout`) runs only when source alpha
-is supplied or a single-component shadow-free plain-background cutout has at least 95% colour-line
+is supplied or a single-component shadow-free plain-background cutout has at least 95% color-line
 edge confidence and 90% sharp outer-boundary contrast. When exact replacement is withheld on an
 already-plain pale studio sweep (including smooth lighting gradients, contact shadows, multi-piece
 products, chains and reflective rims), `plain-background` mode fits a smooth low-frequency
 background illumination field, flattens the unshadowed background to exact white in linear light
-while preserving contact shadows and original product edges, and centres non-bleeding subjects at
+while preserving contact shadows and original product edges, and centers non-bleeding subjects at
 the target margin. Subjects touching the source border retain full-frame placement on the normalized
 white background so edges are never severed in mid-air. When a non-pale plain background cannot be
 normalized, a usable subject box still permits a crop (`bounds-and-tone`) while preserving original
@@ -169,11 +169,11 @@ no background removal or inferred subject crop. Full-frame exposure uses only ot
 measurements in that product set, needs two comparable images and is bounded to ±0.25 EV;
 subject exposure remains bounded to ±0.5 EV. On a partial plain-background correction, exposure
 leaves pixels within 12 sRGB channel values of the measured backdrop unchanged and smoothly
-reaches its full strength at distance 48. This avoids turning retained white backgrounds grey
+reaches its full strength at distance 48. This avoids turning retained white backgrounds gray
 without trusting their exact edges; the thresholds and smoothstep interpolation are recorded.
 Partial corrections also roll exposure strength off smoothly for neutral highlights between
 0.75 and 1 in the minimum linear RGB channel, including frames without a plain backdrop.
-Pure white stays white; saturated colours retain the requested exposure. The curve is recorded
+Pure white stays white; saturated colors retain the requested exposure. The curve is recorded
 and numerical exposure matching can remain incomplete. Without a neutral reference, white balance is
 unchanged. An uncertain cutout alone never withholds all output. Empty source alpha and decode
 failures do skip output, with exact reasons.
@@ -183,7 +183,7 @@ recovery. Sharp nonrectangular holes matching the border can be removed, while r
 labels and ambiguous detail stay protected.
 The heuristic can still misidentify products, shadows, holes or reflections. A uniform border is
 not semantic evidence of a correct cutout. Exposure varies legitimately with view, product contents
-and composition; a measured match is a proposal, not proof of faithful colour. Inspect the
+and composition; a measured match is a proposal, not proof of faithful color. Inspect the
 before/after sheet and full-size edges, detail and clipping before using outputs.
 
 `manifest.json` (`catalogue-consistency-fix-v1`) binds the input report hash and each source/output
@@ -228,7 +228,7 @@ and the manifest retains each withheld correction. Review the images before publ
 
 ## Repeated translucent text
 
-Run the text mode on an explicitly labelled set of local product photos.
+Run the text mode on an explicitly labeled set of local product photos.
 
 ```sh
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay \
@@ -248,11 +248,11 @@ The fit uses products with varied underlying tones to estimate ink and knockout
 shadow in gamma-encoded sRGB. It writes native PNG candidates
 in `images/`, copies originals byte-for-byte on abstention, and records input
 and output digests, fit evidence and each decision in `shared-overlay.json`.
-The 16-bit coverage PNGs, colour and physical parameters in `estimates/` and
+The 16-bit coverage PNGs, color and physical parameters in `estimates/` and
 the receipt define the reusable estimate. Inspect lettering edges, flat panels,
 dark cavities and product print at 1:1 before using candidates. JPEG chroma
 blur can leave readable outlines even when the physical inversion removes the
-ink colour.
+ink color.
 
 ### Repeated text as engine grounding
 
@@ -266,7 +266,7 @@ npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay \
   --cohort-mask-engine LOCAL_WORKER_IMAGE
 ```
 
-The catalogue records registration confidence, fitted luma and chroma spread, and a
+The catalog records registration confidence, fitted luma and chroma spread, and a
 native PNG containing binary ink and shadow support and a soft matte. A trusted mask
 limits both the working draft and the full-size write. Each photo first gets the
 ordinary engine result. The cohort-grounded competition runs if that result fails
@@ -289,7 +289,7 @@ What is sent for one photo:
 - A fixed instruction.
 
 The model is `gemini-nano-banana-3`. The crop is never more than half of the photo, and
-no file name or catalogue text is sent. Only pixels inside the artwork's permission are written back.
+no file name or catalog text is sent. Only pixels inside the artwork's permission are written back.
 
 Some photos cannot take that crop: a photo under 512 px a side, one with transparent
 pixels, one where another object touches the artwork or the artwork has a separate

@@ -1,7 +1,7 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { COLOR_RANGES, type ColorRange } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
-import { askDraftPercent } from './askDraftBarCopy';
+import { signedPercentText } from '@/lib/shell/copyFormat';
 import { ASK_DRAFT_PARTS_COPY as COPY } from './askDraftPartsCopy';
 import { askOperationChangesNothing } from './useAskKeep';
 
@@ -26,7 +26,7 @@ function scopeKey(scope: CreativeAssignmentScopeV1): string {
 
 function namedPercent(label: string, permille: number): string {
   const percent = Math.round(permille / 10);
-  return percent === 0 ? label : COPY.withAmount(label, askDraftPercent(percent));
+  return percent === 0 ? label : COPY.withAmount(label, signedPercentText(percent));
 }
 
 function capitalise(text: string): string {

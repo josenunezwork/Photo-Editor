@@ -33,7 +33,7 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 Three ways, all equivalent:
 
 - **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
-- The launcher in the top bar. On wide windows it is a box labelled **Search Commands**, with the
+- The launcher in the top bar. On wide windows it is a box labeled **Search Commands**, with the
   shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Search Commands…**
@@ -93,10 +93,10 @@ the selected tab. A refused switch keeps the finder and your search available.
 Type anything. Letters match when they run together or start words, so `nl` finds *New Layer* and
 `expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
 alias). Several words may come in any order and may name the menu or the tool: `blur gaussian`,
-`filter blur`, `text tool` and `invert selection` all find their command. *Colour*, *grey* and
-*centre* work as well as the American spellings the commands use. Scoring rewards, in rough order of
+`filter blur`, `text tool` and `invert selection` all find their command. *Color*, *gray* and
+*center* work as well as the American spellings the commands use. Scoring rewards, in rough order of
 weight: a match at the very start of the label, a match at the start of a word, whole words, and runs
-of consecutive characters; it penalises large gaps and mildly prefers shorter labels.
+of consecutive characters; it penalizes large gaps and mildly prefers shorter labels.
 
 Each command is matched against three things, in this order of preference:
 
@@ -127,7 +127,7 @@ selection has to be made first.
 
 ### Everyday words, drafts and tool commands
 
-Try “too dark”, “less yellow”, “pink tint”, “richer colours”, “lift the shadows” or “noir with
+Try “too dark”, “less yellow”, “pink tint”, “richer colors”, “lift the shadows” or “noir with
 vignette”. A supported on-device request offers a **Draft** row: choose it to open the draft in
 Ask, then decide with **Keep**. An exact command match can appear before that draft. Some
 requests instead offer **Continue in Ask…**, with no chip; that route fills Ask's
@@ -135,7 +135,7 @@ composer for you to send. Existing unsent words or pending work are preserved.
 
 For a direct tool, try “rotate left”, “crop to square”, “crop 16:9”, “remove the background” or
 “marketplace images”. Ask and Search Commands share these everyday tool aliases. Crop presets
-open a centred frame for review and **Apply crop**; they do not crop immediately. Commands that
+open a centered frame for review and **Apply crop**; they do not crop immediately. Commands that
 change the photo immediately carry **Applies**. Check that distinction before choosing a row.
 Use [Ask](ask.md) for the supported phrases and [Crop presets](transform-and-crop.md#crop-presets-from-ask-or-search-commands)
 for all ratios.
@@ -303,7 +303,7 @@ Color Balance), and several words match in any order.
 With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
 another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
 
-Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
+Chords are labeled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive
 technology gets both forms, so a screen reader announces primary chords with either modifier.
 
@@ -353,7 +353,7 @@ Project Hub's under **Project Hub**.
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
 Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a
-temporary Eyedropper to sample the foreground colour without changing tools, mutating pixels, or
+temporary Eyedropper to sample the foreground color without changing tools, mutating pixels, or
 writing History.
 
 Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
@@ -549,7 +549,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
-adjustment) are held, not toggled — release to return. While peeking, the photo is labelled *Before*. The peek is also cleared if the window loses focus or the tab is hidden, so a
+adjustment) are held, not toggled — release to return. While peeking, the photo is labeled *Before*. The peek is also cleared if the window loses focus or the tab is hidden, so a
 chord that steals focus cannot strand you in it.
 
 ### Project, Quick Look, Checking, and Review contexts
@@ -631,7 +631,7 @@ lists it under **Canvas and Pointer**.
 ## Chords that look like collisions but are not
 
 Several letters mean one thing bare and something else with the command modifier. This is
-intentional and worth memorising:
+intentional and worth memorizing:
 
 | Bare | With Cmd/Ctrl |
 | --- | --- |
@@ -716,7 +716,7 @@ Some keys belong to whatever you have focused rather than to the app.
   moving a layer or a guide to turn off snapping.*
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
-  double-clicking recentres it at 50%.
+  double-clicking recenters it at 50%.
 - **The on-canvas text editor**: **Esc** cancels the edit, **Cmd/Ctrl+Enter** commits it.
 - **History rows**: focusing a row with Tab scrubs that past state onto the canvas as a preview.
   Moving focus away restores the live canvas; nothing is committed. See the history chapter.
@@ -736,7 +736,7 @@ Focus is in an editable control, a dialog, a menu, or a listbox, or it is inside
 You were outside a text field. Single-letter tool shortcuts are live any time focus is not in an
 editable control — this is why Ask declares a keymap boundary around itself.
 
-**The command I searched for is greyed out.**
+**The command I searched for is grayed out.**
 Read the reason on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
 the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not

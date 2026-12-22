@@ -31,7 +31,7 @@ export const MIN_RUNS_TO_TIGHTEN_SCENE = MIN_RUNS_TO_RELAX;
 
 const BACKDROP_PHRASE: Readonly<Record<PhotoSceneBackdrop, string>> = {
   'plain-light': 'a light plain backdrop', 'plain-dark': 'a dark plain backdrop',
-  'plain-colour': 'a coloured plain backdrop', textured: 'a textured backdrop',
+  'plain-colour': 'a colored plain backdrop', textured: 'a textured backdrop',
 };
 const LIGHTING_PHRASE: Readonly<Record<PhotoSceneLighting, string>> = {
   even: '', gradient: ' with uneven light', dim: ' in dim light', bright: ' in bright light',

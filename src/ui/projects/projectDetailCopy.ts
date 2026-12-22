@@ -4,6 +4,7 @@ import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
@@ -233,7 +234,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select',
   selectPhotos: 'Select Photos',
-  selectTooltip: '⌘-click to add · ⇧-click for a range',
+  selectTooltip: `${shortcutGestureLabel(shortcutDisplayLabel('Cmd+click'))} to add · ${shortcutGestureLabel('Shift+click')} for a range`,
   finish: 'Done',
   /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
   finishTooltip: 'Stop ticking. Your selection stays.',

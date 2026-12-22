@@ -370,7 +370,7 @@ export function planProofSheetPages(
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
-    throw new DOMException('Proof sheet cancelled.', 'AbortError');
+    throw new DOMException('Proof sheet canceled.', 'AbortError');
   }
 }
 

@@ -55,9 +55,9 @@ gradient), and a stroke (`#rrggbb`, alpha, width in source pixels, on/off, plus 
 caps, joins, miter limit, and an optional dash pattern). Shapes paint in array order — index
 0 first, so later shapes sit on top. Fill uses the nonzero winding rule.
 
-Every one of those style fields beyond the original colour/alpha/width is **optional**. New vector
+Every one of those style fields beyond the original color/alpha/width is **optional**. New vector
 shapes start with a solid fill and the stroke disabled. When a legacy or partial record enables a
-stroke without the newer fields, it normalizes to centred, solid, round-capped, and round-joined.
+stroke without the newer fields, it normalizes to centered, solid, round-capped, and round-joined.
 A document saved before those fields existed therefore opens with its earlier rendering semantics.
 
 **Gradients are mixed in linear light.** The editor's working space is linear sRGB, and the
@@ -168,12 +168,12 @@ rounded `x, y` position and a copy button (**Copy text layer content**).
 
 Controls, in order:
 
-- **Content** — a text area labelled *Text layer content*. It edits a local draft; the draft
+- **Content** — a text area labeled *Text layer content*. It edits a local draft; the draft
   is written on blur. **Esc** while focused abandons the draft. Selecting a different layer
   also discards an uncommitted draft rather than carrying it across.
 - **Place text** — one row of four icon buttons, each named by its tooltip and accessible name:
   *Center text in canvas*, *Fit text to canvas*, *Fit text to canvas width*, *Text to selection*.
-  Below it, the labelled **Rasterize text layer** button with its one-sentence warning. All except
+  Below it, the labeled **Rasterize text layer** button with its one-sentence warning. All except
   *Text to selection* are disabled on a locked layer, with the tooltip naming the reason (for
   example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
@@ -194,7 +194,7 @@ Controls, in order:
 - **Type styles** — a collapsible disclosure; see below.
 - **Developer handoff** — a collapsible disclosure; see below.
 
-Two behaviours are easy to trip over and are worth stating plainly:
+Two behaviors are easy to trip over and are worth stating plainly:
 
 - Setting **Weight** to 600 or more turns the **Bold** toggle on; setting it below 600 turns
   it off. Toggling **Bold** by hand sets weight 700 or 400 respectively.
@@ -260,7 +260,7 @@ so a missing first choice never makes text disappear. They are grouped as:
 - **Monospace** — Mono (the JetBrains Mono stack), System Monospace, Courier New
 - **Display** — Display (the Impact stack), Arial Black
 
-Three of those rows are labelled for their role rather than their family: the Georgia,
+Three of those rows are labeled for their role rather than their family: the Georgia,
 JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
 they do in the Text tool's four-entry font list.
 
@@ -298,7 +298,7 @@ Permission is per-browser and per-origin; GIMPshop Web stores no font list of it
 
 ### Searching and keyboard use
 
-The search box is labelled *Search font families* with the placeholder *Search fonts,
+The search box is labeled *Search font families* with the placeholder *Search fonts,
 styles, or groups…*, and a counter shows `visible/total`. Matching is diacritic-insensitive
 and every whitespace-separated token must match somewhere in the family name, label, group
 id, group label, source, style names, PostScript/full-name aliases, or the words `installed`,
@@ -333,7 +333,7 @@ Six built-in styles ship with the app:
 ### Applying one
 
 - **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
-  This is one History step labelled `Apply <style> text style`.
+  This is one History step labeled `Apply <style> text style`.
 - **To the next layer you create**: use the **Style** dropdown (**Type style preset**) after Tracking in the
   Text tool options bar. It groups **Current** (`None`, meaning "manual"), **Built-in**,
   and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
@@ -463,7 +463,7 @@ menu, and the last Adjust quick action) drops the text sidecar and keeps the pix
 layer keeps its id, its type, and everything else about it.
 
 - It refuses a locked layer (*Unlock the active text layer first*) and any layer with no text.
-- It is one History step labelled **Rasterize text layer**. Undo restores the editable text
+- It is one History step labeled **Rasterize text layer**. Undo restores the editable text
   exactly; Redo removes it again.
 - It is classified **destructive** in the semantic command catalog, so automation must obtain
   confirmation before running it.
@@ -567,7 +567,7 @@ anchors become live:
 - **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
   keep their shape, and a readout shows its position on the photo.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
-  and keeps its own length — the standard smooth-point behaviour.
+  and keeps its own length — the standard smooth-point behavior.
 - **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
   rest of that drag, leaving a corner that still has curvature on each side.
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
@@ -613,7 +613,7 @@ live anchor list, which scrolls to the anchor you pick on the canvas. Select an 
 use its four 1 px nudge controls or the canvas arrow keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
 anchor. Its smooth/corner and Delete controls remain available without a canvas pointer hit.
 
-- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighbouring anchors (one
+- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighboring anchors (one
   third of each adjacent segment, the conventional choice); smooth → corner drops both
   handles. One History step, *Convert anchor*.
 - **Delete anchor** — one History step, *Delete anchor*. The delete refuses rather than leave
@@ -648,16 +648,16 @@ Always:
 
 - **To selection** and **Rasterize** buttons.
 
-Turning **Gradient** on seeds a two-stop ramp from the fill colour fading to black; both ends
+Turning **Gradient** on seeds a two-stop ramp from the fill color fading to black; both ends
 are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
 the declared solid fallback, used if the gradient cannot be built, and turning the gradient
 back off restores it untouched.
 
 **Stroke align** changes real geometry, not just appearance. An inside-aligned stroke of
-width *w* is exactly a centred stroke of width *2w* clipped to the shape's interior, and an
+width *w* is exactly a centered stroke of width *2w* clipped to the shape's interior, and an
 outside-aligned one is that same double-width stroke with the interior removed — both exact
 rather than approximated. A path with no interior (a line, an open pen path) has nothing to
-be aligned against, so it is measured and drawn centred at its authored width instead of
+be aligned against, so it is measured and drawn centered at its authored width instead of
 silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
@@ -728,7 +728,7 @@ its persisted pixels and simply stops being live-editable. Nothing is half-under
 geometry the author never drew.
 
 **PSD import** reconstructs supported character runs as editable text, including
-family, size, colour, weight, italic, stretch, and tracking. Positioning and font
+family, size, color, weight, italic, stretch, and tracking. Positioning and font
 substitution remain approximate, and the imported raster preview remains the
 visual reference until the text changes.
 

@@ -97,7 +97,7 @@ function contentKey(parts: readonly Uint8Array[], dims: readonly number[]): stri
 
 const FAULT_WORDS: Readonly<Record<GraphicPrintRetryKind, string>> = Object.freeze({
   size: 'its size or outline differed',
-  colour: 'its colours differed',
+  colour: 'its colors differed',
   shape: 'shapes or letters were missing or changed',
 });
 
@@ -112,7 +112,7 @@ export function graphicPrintNote(outcome: GraphicPrintOutcome): string | null {
   switch (outcome.kind) {
     case 'not-offered': return null;
     case 'surface-too-close':
-      return 'The graphic’s colour is too close to this surface for the image model to print it faithfully, so nothing was sent and the on-device placement is shown.';
+      return 'The graphic’s color is too close to this surface for the image model to print it faithfully, so nothing was sent and the on-device placement is shown.';
     case 'unavailable':
       if (outcome.charged > 0) return 'The image model’s print could not be used here, so the on-device placement is shown. One paid reply was charged and discarded.';
       return outcome.calls === 0 || outcome.rejections.some(reason => reason.includes(GRAPHIC_PRINT_NOT_SENT)) ? null

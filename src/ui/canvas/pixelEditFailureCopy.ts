@@ -10,7 +10,7 @@ export const PIXEL_EDIT_FAILURE_COPY = {
   busy: 'Another edit is still running. Wait for it to finish, then try again.',
   unreadable: 'This layer could not be read. Your photo is unchanged. Try again.',
   failed: 'This edit could not be applied. Your photo is unchanged. Try again.',
-  cancelled: 'The edit was cancelled. Your photo is unchanged.',
+  cancelled: 'The edit was canceled. Your photo is unchanged.',
   unconfirmed: 'Could not confirm this edit. Check the photo and History before trying again.',
 } as const;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { askDraftBarTightPercents, askDraftPercent, askDraftState } from './askDraftBarCopy';
+import { signedPercentText } from '@/lib/shell/copyFormat';
+import { askDraftBarTightPercents, askDraftState } from './askDraftBarCopy';
 
 const whole = { kind: 'whole-photo' } as const;
 function graph(operations: readonly Record<string, unknown>[], regions: readonly unknown[] = []): CreativeAssignmentGraphV1 {
@@ -31,8 +32,8 @@ describe('the draft bar names the draft by what is on the photo', () => {
   });
 
   it('writes per-cents without a space', () => {
-    expect(askDraftPercent(33)).toBe('+33%');
-    expect(askDraftPercent(-12)).toBe('−12%');
+    expect(signedPercentText(33)).toBe('+33%');
+    expect(signedPercentText(-12)).toBe('−12%');
     expect(askDraftBarTightPercents('Warmer, +26 %; more contrast +20 %')).toBe('Warmer, +26%; more contrast +20%');
   });
 });

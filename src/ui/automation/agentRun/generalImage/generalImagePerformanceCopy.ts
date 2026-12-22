@@ -10,7 +10,7 @@ export const GENERAL_IMAGE_PERFORMANCE_COPY = Object.freeze({
   stagesMeaning: 'Recorded activity entries for this request; only recent activity may be kept. These are events, not call counts, execution times or evidence of parallel work.',
   activityTask: (step: number) => `Request ${String(step)}`,
   activityMeaning: 'A finished request or completed review does not by itself mean the result was accepted or kept.',
-  workCountsMeaning: 'Inspection counts are admitted close-up requests, not distinct image views delivered to the model: one can supply several views, and repeated views may be deduplicated. Model-call counts include admitted calls that fail or are cancelled; they do not establish completed reviews or billed charges.',
+  workCountsMeaning: 'Inspection counts are admitted close-up requests, not distinct image views delivered to the model: one can supply several views, and repeated views may be deduplicated. Model-call counts include admitted calls that fail or are canceled; they do not establish completed reviews or billed charges.',
   /** The closed row that holds each long explanation beside the numbers it explains. */
   aboutNumbers: 'About these numbers',
   noStages: 'No activity stage entries recorded yet.',

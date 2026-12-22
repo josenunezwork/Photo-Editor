@@ -689,8 +689,8 @@ export function automationJobCancelCopy(
       return {
         title: 'Cancel Paused Run?',
         body: isProjectBatch
-          ? `The photos that are left will not start. This saved run will be terminally cancelled. ${browserDownloadCaveat}`
-          : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
+          ? `The photos that are left will not start. This saved run will be terminally canceled. ${browserDownloadCaveat}`
+          : `This saved run will be terminally canceled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
         confirmLabel: 'Cancel Run',
       };

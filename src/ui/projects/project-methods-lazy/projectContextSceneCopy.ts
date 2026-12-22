@@ -11,7 +11,7 @@ export const SCENE_LINE_REASONS: ReadonlySet<ContextHoldReason> = new Set<Contex
 
 export const PROJECT_CONTEXT_SCENE_COPY = {
   textured: 'The backdrop here is patterned, which makes the outline hard to find. A plain backdrop usually avoids this.',
-  plainColour: 'The product is close in colour to its backdrop.',
+  plainColour: 'The product is close in color to its backdrop.',
   plainLight: 'The product is close in tone to its light backdrop.',
   plainDark: 'The product is close in tone to its dark backdrop.',
   dim: 'The photo is dark, which makes the outline hard to find.',

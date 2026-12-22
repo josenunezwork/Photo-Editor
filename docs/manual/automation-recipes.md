@@ -68,7 +68,7 @@ as RGB 245 on white) outside the product or an approved mark crop; inspect resul
 | --- | --- |
 | 0 | The job finished and prepared at least one result. Read results for any photos that need a check. |
 | 1 | CLI usage or infrastructure error. |
-| 2 | The job paused, was interrupted, failed, was cancelled or finished without preparing any results. |
+| 2 | The job paused, was interrupted, failed, was canceled or finished without preparing any results. |
 | 3 | The run was refused before queueing, for example because the look came from an earlier editor version, the selection exceeded 256 photos or none could be read. |
 | 124 | The wait timed out. |
 | 130 | Ctrl+C stopped the wait. |
@@ -674,7 +674,7 @@ Open a saved project from Project Hub and choose **Project options ▸ Apply Rec
 sets the starting photos. With no selection, the dialog lists the whole project:
 
 1. **Steps**: your own saved steps, newest first, then the built-in ones, with every step listed below.
-2. **Fill In**: one labelled field per value the steps ask for; required ones are marked with `*`.
+2. **Fill In**: one labeled field per value the steps ask for; required ones are marked with `*`.
 3. **Photos**: untick any photo to leave it out. A photo that can't be opened here is unticked and says why.
    When the steps export, a line says how many files each photo also downloads.
 
@@ -746,7 +746,7 @@ History is longer than a few rows; Escape clears it, and a second Escape closes 
 | **Open Project** / **Review Results** | The project is available | Opens the project; **Review Results** appears for a look |
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | Clears this warning only; status, results, and artifacts do not change. |
-| **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
+| **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was canceled | Copies or downloads the bounded report |
 | **Download Results CSV** | Project-batch jobs | One line per photo; reads **Preparing Results…** while it builds |
 | **Review Results** | Ordinary project-batch jobs, including those with no processed photos | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
@@ -755,7 +755,7 @@ Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert reta
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
 and Cancel keeps its independent checkpoint behavior, including while another control or read is
-pending. Its retained result distinguishes a recorded request, a returned cancelled record and a
+pending. Its retained result distinguishes a recorded request, a returned canceled record and a
 request recorded after the job already finished. None proves which request caused the saved state.
 
 If a control’s result is unconfirmed, **Check Saved State** performs one explicit local read and
@@ -951,7 +951,7 @@ A creative brief is the shortest path from "what the client asked for" to a vali
 inside the **Developer & Agent Integrations** disclosure, takes a brief object and plans it into a
 **job sheet** — one task-pack job per deliverable.
 
-Recognised fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
+Recognized fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
 `headline`, `headlines`, `thumbnailTitle`, `proofLabel`, `accent` (6-digit hex), `outputDir`, and
 `deliverables`.
 
@@ -974,7 +974,7 @@ Buttons:
 After planning, a summary line reads for example `4 jobs / 4 bundles / 1 warning`, and the planned
 sheet appears in a read-only textarea.
 
-Two behaviours worth knowing:
+Two behaviors worth knowing:
 
 - The social job uses at most the first three headlines. A longer list plans anyway and warns:
   *Social Launch Variants uses the first 3 headlines; split extra headlines into another brief.*
@@ -996,7 +996,7 @@ names it. Validation failures list up to three errors inline, each naming the ex
 example `steps[2].export.format must be png, jpeg, or webp.` or
 `parameters[0].id must use letters, numbers, dots, underscores, or dashes and start with a letter.`
 
-Saving normalises the id to lowercase with safe characters, and appends `-2`, `-3`, … if that id is
+Saving normalizes the id to lowercase with safe characters, and appends `-2`, `-3`, … if that id is
 already taken, so importing the same recipe twice never overwrites the first copy. Recipes are
 stored under the browser local-storage key `gimpshop:customAutomationRecipes`; anything unparseable
 there is dropped on load rather than breaking the panel. Custom recipes appear beside the built-ins
@@ -1126,7 +1126,7 @@ Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
 **Edit ▸ Share Details ▸ Copy AI Prompt** (Search Commands: **Copy LLM Automation Prompt**) is the
-same artefact as the panel's **Copy AI Prompt**. In Search Commands these match on
+same artifact as the panel's **Copy AI Prompt**. In Search Commands these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown
@@ -1154,7 +1154,7 @@ letters, numbers, underscores, or hyphens.
 
 ## AI Edit: deterministic local mock only
 
-The **AI Edit** card is labelled *Deterministic local image-edit automation*, and its verification
+The **AI Edit** card is labeled *Deterministic local image-edit automation*, and its verification
 row reads **Provider: External only**. There is no browser provider transport and no field that
 accepts a key.
 

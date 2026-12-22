@@ -239,9 +239,9 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
     expect([...firstPainted.data.slice(paintedInsideIdx, paintedInsideIdx + 3)]).toEqual([255, 255, 255]);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
-    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5 %
+    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5%
     const paintedOutsideIdx = (100 * firstPainted.width + 140) * 4;
-    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
+    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25% dim
 
     // Removing the chip detaches the selection from Ask without writing History
     fireEvent.click(document.querySelector('[data-ask-area-chip] button')!);

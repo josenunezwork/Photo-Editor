@@ -15,7 +15,7 @@ processed on your GPU, and written back out as ordinary browser downloads.
 A document is the unit the editor works on. It holds:
 
 - a **name**, a pixel **width** and **height**, and a **dpi** (authoring density);
-- **colour settings** and, when the source file carried one, the **embedded ICC profile** bytes;
+- **color settings** and, when the source file carried one, the **embedded ICC profile** bytes;
 - **guides** and **annotations** (document-space pinned notes);
 - an ordered **layer** list with groups, plus the **active layer**;
 - the current **selection**;
@@ -38,11 +38,11 @@ warning (see "Opening flat images").
   another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
 - a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
-- a **Create Document** button.
+- a **Create Canvas** button.
 
 A line under the title sums up the size, DPI and fill.
 
-Foreground and Background fills use the current colour swatches at the moment you press Create.
+Foreground and Background fills use the current color swatches at the moment you press Create.
 
 ### Canvas presets
 
@@ -51,10 +51,10 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 | Preset | Size | DPI |
 | --- | --- | --- |
 | HD | 1920 × 1080 | 72 |
-| Print | 2550 × 3300 (US Letter) | 300 |
+| Letter | 2550 × 3300 (US Letter) | 300 |
 | Square | 2048 × 2048 | 72 |
 
-The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
+The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces these cards sit under **Without a project**, behind the **More ways to start**
 disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
@@ -162,7 +162,7 @@ open" when none is.
 
 ### Place as Layer
 
-**File ▸ Place as Layer…** inserts an image above the active layer, centred, in the current
+**File ▸ Place as Layer…** inserts an image above the active layer, centered, in the current
 document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
@@ -197,7 +197,7 @@ The tab strip sits above the canvas. Its parts, left to right: a **Projects** re
 (tooltip **Back to Projects**, or **Back to “<project>”** for a photo opened from a project), the tab
 list, **Open Documents**, and the **+** new-tab button.
 
-Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
+Each tab shows a dot and the document title. The dot turns accent-colored when that document has
 unsaved changes. It tracks the exact opened or saved state: undoing back to that state clears the
 unsaved mark, and redoing marks it unsaved again (including when older steps have been trimmed or
 coalesced). A project photo saved only to a file keeps its mark until its project has the edits.
@@ -267,7 +267,7 @@ A switch confirms with `Switched to <title>`.
 
 The strip announces when an operation is busy. After a switch or close started from the strip,
 focus follows the document that actually remains active once the operation settles. A refused
-switch or cancelled close keeps the original active tab; moving focus elsewhere while waiting
+switch or canceled close keeps the original active tab; moving focus elsewhere while waiting
 preserves that choice. Retained-memory information remains a separate readout.
 
 An interrupted strip action can retain its intended document and the native reason beside the tabs.
@@ -406,11 +406,11 @@ understands fails with a clear message rather than opening with silently dropped
 | `profiles/source.icc` | The embedded source ICC profile, when one exists |
 
 The manifest carries document id, name, width, height, dpi, guides, annotations (omitted entirely
-when there are none), active layer, revision, selection metadata, saved selections, colour settings,
+when there are none), active layer, revision, selection metadata, saved selections, color settings,
 and the saved viewport (zoom and pan). Each layer entry carries everything the model holds: type,
 visibility, lock, opacity, blend mode, offset, rotation, optional perspective quad, source and
 composited size, mask flags, the non-destructive effect stack, layer styles, text content, vector
-content, parent id, clipping flag, adjustment scope, collapse state, colour label, and — for a
+content, parent id, clipping flag, adjustment scope, collapse state, color label, and — for a
 raster built from a user-supplied file — its source provenance record (original name, type, byte
 size, and fingerprint), which is what the provenance inspector reads.
 
@@ -511,13 +511,13 @@ Open a `.psd` or `.psb` like any other document. Decoding uses the `ag-psd` libr
 | Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
 | Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
 | Blend If | partial | partial | One channel selector round-trips; a file carrying a gray band *and* per-channel bands reports the extra bands as lossy |
-| Colour profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
+| Color profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
 | PSB (Large Document Format) | partial | none | Imports under the same size and memory limits as PSD; export always writes PSD |
-| CMYK and unsupported colour modes | partial | none | 8-bit CMYK imports as one flattened layer with approximate colours; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error |
+| CMYK and unsupported color modes | partial | none | 8-bit CMYK imports as one flattened layer with approximate colors; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error |
 
 Import warnings you may see summarized in the `Opened <file> · …` toast include ignored linked or
 embedded smart-object file references (no PSD path is ever dereferenced), flattened artboard
-metadata, colour-mode conversion, precision conversion, the assumed sRGB profile, omitted group
+metadata, color-mode conversion, precision conversion, the assumed sRGB profile, omitted group
 masks, secondary masks, non-editable vector masks, and — when no editable raster layers were
 available — a single flattened composite layer.
 
@@ -539,9 +539,9 @@ retained only as rendered pixels. Unsupported text without a rendered preview
 rejects the import and asks for a PSD re-saved with that preview.
 
 **Layer effects** are rebuilt as ordinary, editable **Layer Styles** rather than discarded. Drop
-shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, colour overlay, and gradient
+shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, color overlay, and gradient
 overlay all come across, several instances of one effect come across as several styles, and they
-arrive in Photoshop's own paint order — a layer with a stroke over a colour overlay still stacks
+arrive in Photoshop's own paint order — a layer with a stroke over a color overlay still stacks
 that way here. Angles are converted, not copied: this editor and Photoshop measure shadow and bevel
 angles differently, so a shadow that falls to the lower right in Photoshop falls to the lower right
 here even though the number in the Angle field differs. Sizes and distances given in inches or
@@ -555,15 +555,15 @@ in the import summary rather than approximated:
   fixed operator, so an effect whose blend mode was changed can look different.
 - **Contours, spread/choke, noise, jitter, technique, and bevel soften/altitude.**
 - **Gradients** keep their first and last stop only, and only the linear style.
-- **Strokes** filled with a gradient or pattern import as their solid colour.
-- **Colours stored as CMYK, HSB, Lab, or Grayscale** keep the style's default colour: those carry
-  ambiguous ranges in a PSD, and a wrong colour is worse than a stated one.
+- **Strokes** filled with a gradient or pattern import as their solid color.
+- **Colors stored as CMYK, HSB, Lab, or Grayscale** keep the style's default color: those carry
+  ambiguous ranges in a PSD, and a wrong color is worse than a stated one.
 
 Limits and refusals:
 
 - Over the size ceiling: `This Photoshop file is larger than the 512 MB import limit. The original is
   unchanged. Open a smaller copy.`
-- A file whose header or colour mode cannot be read is refused with the reason.
+- A file whose header or color mode cannot be read is refused with the reason.
 
 ### Exporting
 
@@ -692,12 +692,12 @@ for live recovery controls and historical-report limits.
 | WebP | yes | no | |
 | AVIF | yes | no | Only offered when the browser can encode it |
 | TIFF | yes | yes | PackBits (lossless run-length) by default; 8-bit or 16-bit; density in tags 282/283/296 |
-| BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-metre |
+| BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-meter |
 | PDF | yes | yes | One page; page size derives from the document dpi; translucent pixels get an 8-bit DeviceGray `/SMask`; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
 
 Encoded TIFF (tag 34675), PDF (`/ICCBased`), PNG (`iCCP`), JPEG (`APP2`), and WebP (`ICCP`) embed a
 generated sRGB ICC v2.1 profile by default so every reader interprets the converted sRGB pixels
-consistently. AVIF ships untagged. See [Saving, exporting, and delivery](saving-and-export.md#colour-at-the-output-boundary).
+consistently. AVIF ships untagged. See [Saving, exporting, and delivery](saving-and-export.md#color-at-the-output-boundary).
 
 The document's **dpi** is what fixes physical size. Scaling resamples the pixel grid without
 touching the density, so a 2550 × 3300 px document at 300 dpi exported at 50% becomes
@@ -793,7 +793,7 @@ cannot prove historical pixel identity that was never recorded. Unrelated malfor
 prevent a valid selected recovery copy from being restored.
 
 To remove only unwanted recovery copies, check them and choose **Delete…**. Either scope shows the
-names and supported subset before confirmation. Cancelling an all-offered review
+names and supported subset before confirmation. Canceling an all-offered review
 preserves your checked selection. Legacy archives and older tiled recovery copies without an exact
 saved identity remain restorable, but this review cannot delete them. Restoration does not guarantee
 their deletion. The result distinguishes deleted recovery copies, changed or
@@ -870,7 +870,7 @@ succeeded; some GPU or storage cleanup did not. The tab is gone and the target d
 downloaded, but the tab is no longer the document that was captured, so the save is not credited.
 Save again from the document you meant.
 
-**"This device cannot export at 16-bit color." / "16-bit TIFF exports use the photo's original size."** — Deep-colour export fails closed instead of
+**"This device cannot export at 16-bit color." / "16-bit TIFF exports use the photo's original size."** — Deep-color export fails closed instead of
 quietly degrading to 8-bit or resampling.
 
 **"`<FORMAT>` export does not carry copyright metadata."** — You asked a WebP, AVIF, or BMP export to
@@ -893,5 +893,5 @@ in your download folder before treating an export as delivered.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
 - `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
 - `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
-- `docs/adr/0017-color-managed-output.md` — the colour-managed output policy behind sRGB tagging and
+- `docs/adr/0017-color-managed-output.md` — the color-managed output policy behind sRGB tagging and
   16-bit TIFF.

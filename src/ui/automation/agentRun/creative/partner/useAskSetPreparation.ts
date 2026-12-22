@@ -1166,7 +1166,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         markPreparing(false);
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
-          reply(COPY.replyNeedsEngine, false);
+          reply(COPY.replyNeedsEngine(unkeptTargetCount), false);
         }
         return;
       }

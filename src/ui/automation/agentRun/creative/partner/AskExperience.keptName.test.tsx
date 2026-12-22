@@ -47,9 +47,9 @@ function keepFor(view: () => CreativeAssignmentViewV1) {
 
 describe('the kept line names the change this Keep made', () => {
   it('a draft built on an earlier Keep is named by its own change, never by the kept one still in its graph', async () => {
-    let view = await draftOf([warm], 'Warmer, +23 %', 10);
+    let view = await draftOf([warm], 'Warmer, +23%', 10);
     const onKeep = keepFor(() => view);
-    let messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23 %', replyDrafted: true, unkept: true }];
+    let messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23%', replyDrafted: true, unkept: true }];
     const props = (keptUndo: AskExperienceProps['keptUndo'] = null): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
       onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep, presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
       onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, photo: ports(), keptUndo });
@@ -62,8 +62,8 @@ describe('the kept line names the change this Keep made', () => {
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer +23%');
     // The next request drafts on top of the kept graph: the warming is still in it, the new change is contrast.
-    messages = [...messages, { id: 'm2', role: 'user', text: 'Increase contrast', requestOrdinal: 2, reply: 'More contrast, +10 %', replyDrafted: true, unkept: true }];
-    view = await draftOf([warm, contrast], 'More contrast, +10 %', 20);
+    messages = [...messages, { id: 'm2', role: 'user', text: 'Increase contrast', requestOrdinal: 2, reply: 'More contrast, +10%', replyDrafted: true, unkept: true }];
+    view = await draftOf([warm, contrast], 'More contrast, +10%', 20);
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
     view = committed(view);
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
@@ -71,8 +71,8 @@ describe('the kept line names the change this Keep made', () => {
   });
 
   it('a Keep that Keep again put back, made by another route than this Keep, still has a name on its kept line', async () => {
-    let view = await draftOf([warm], 'Warmer, +23 %', 10);
-    const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23 %', replyDrafted: true }];
+    let view = await draftOf([warm], 'Warmer, +23%', 10);
+    const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23%', replyDrafted: true }];
     const props = (keptUndo: AskExperienceProps['keptUndo'] = null): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
       onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep: vi.fn(), presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
       onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, photo: ports(), keptUndo });

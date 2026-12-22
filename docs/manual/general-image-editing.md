@@ -48,7 +48,7 @@ where it goes. The graphic is placed on this device. If you also tick the attach
 service, the service is asked to print it onto the surface, and the print replaces the on-device placement only
 when it matches your graphic. A print that does not match is discarded and asked for once more; both tries are
 charged. The paid line then reads **Up to 2 tries** with the most both can hold, before you send. Without the
-tick nothing about the graphic is sent or charged. A graphic too close in colour to its surface, and a photo
+tick nothing about the graphic is sent or charged. A graphic too close in color to its surface, and a photo
 larger than about 2.8 megapixels, keep the on-device placement at no cost.
 
 After the first request, **Send** or a starting point can reuse the kept choices. Requests
@@ -71,7 +71,7 @@ Each new result appears over the photo. **Checking whether this draft can be kep
 a required photo check is still running. **Keep** becomes available once the browser's
 integrity checks and any required local-worker check pass. The model may still be reviewing the draft then. Keep stops that review and any further work for the result.
 If model review finishes first, a **Checked:** line gives its advice, including any concern.
-Detected regions appear as labelled outlines over the captured photo.
+Detected regions appear as labeled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
@@ -86,7 +86,7 @@ Enter on it) to see your own photo; **Compare** adds a divider that starts at th
 with the arrow keys. The panel gives one short result sentence, drawn from the review or the edit summary;
 it retains any uncertainty or visual limitation. Read the full review in **Details** and judge
 what is on the photo. The photo bar offers **Keep**, **Try Again** and **Discard**.
-**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Colour Is Off**,
+**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Color Is Off**,
 **Too Strong**, **Too Subtle** and **Changed Too Much**. Choosing one sends that correction;
 you can also write your own and choose **Try This Correction**. **Discard** stops
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is

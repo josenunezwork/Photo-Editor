@@ -134,13 +134,13 @@ export class MultiLayerMergeWorkerHost {
     if (input.identity.generation !== this.#generation) {
       return Promise.resolve({
         kind: 'cancelled',
-        reason: 'The multi-layer merge was cancelled.',
+        reason: 'The multi-layer merge was canceled.',
       });
     }
     if (signal?.aborted) {
       return Promise.resolve({
         kind: 'cancelled',
-        reason: 'The multi-layer merge was cancelled.',
+        reason: 'The multi-layer merge was canceled.',
       });
     }
     if (
@@ -193,7 +193,7 @@ export class MultiLayerMergeWorkerHost {
     return new Promise<MultiLayerMergeWorkerOutcome>((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending('Could not merge the selected layers.'); };
-      const onAbort = (): void => { this.cancel('The multi-layer merge was cancelled.'); };
+      const onAbort = (): void => { this.cancel('The multi-layer merge was canceled.'); };
 
       const pending: PendingMergeJob = {
         identity: input.identity,
@@ -242,7 +242,7 @@ export class MultiLayerMergeWorkerHost {
 
   /** View teardown: terminates the worker and invalidates pending identities. */
   dispose(): void {
-    this.cancel('The multi-layer merge was cancelled because the editor view closed.');
+    this.cancel('The multi-layer merge was canceled because the editor view closed.');
   }
 
   #ensureWorker(): Worker | null {

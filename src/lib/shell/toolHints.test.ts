@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TOOL_IDS, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
@@ -104,7 +105,7 @@ describe('toolHintText', () => {
     expect(hint).toContain('Enter closes');
     expect(hint).toContain('Backspace');
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon', hasSelection: true })).toBe(
-      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels. ' + SHORTCUTS.selectNone + ' deselects.',
+      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels. ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.',
     );
   });
 
@@ -112,7 +113,7 @@ describe('toolHintText', () => {
     expect(toolTooltipMeta('wand', rasterContext).hint).toBe(WAND_TOOL_HINT);
     expect(WAND_TOOL_HINT).toMatch(/^Click to select similar pixels; hover to preview/);
     expect(toolHintStatusMeta('wand', { ...rasterContext, hasSelection: true }).label)
-      .toBe(WAND_TOOL_HINT + ' ' + SHORTCUTS.selectNone + ' deselects.');
+      .toBe(WAND_TOOL_HINT + ' ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.');
   });
 
   it('explains clone source setup before painting', () => {
@@ -172,7 +173,7 @@ describe('toolHintText', () => {
 
   it('adds a clear-selection hint when a selection exists', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to select; Esc cancels. Cmd+D deselects.',
+      'Drag to select; Esc cancels. ⌘D deselects.',
     );
   });
 
@@ -269,7 +270,7 @@ describe('toolHintText in quick mask', () => {
       expect(toolHintText(tool, quickMaskContext), tool).not.toContain('paint pixels');
     }
 
-    expect(QUICK_MASK_PAINT_HINT).toContain(SHORTCUTS.quickMask);
+    expect(QUICK_MASK_PAINT_HINT).toContain(shortcutGlyphLabel(SHORTCUTS.quickMask));
   });
 
   // A rerouted stroke writes the mask, not a layer, so it needs no unlocked
@@ -286,7 +287,7 @@ describe('toolHintText in quick mask', () => {
     }
 
     expect(QUICK_MASK_REFUSED_TOOL_IDS.size).toBe(9);
-    expect(QUICK_MASK_REFUSAL_HINT).toContain(SHORTCUTS.quickMask);
+    expect(QUICK_MASK_REFUSAL_HINT).toContain(shortcutGlyphLabel(SHORTCUTS.quickMask));
   });
 
   // This set is a copy: a pure hint module cannot import the canvas hook that
@@ -368,9 +369,9 @@ describe('toolTooltipMeta', () => {
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to select; Esc cancels. Cmd+D deselects.',
-      label: 'Drag to select; Esc cancels. Cmd+D deselects.',
-      tooltip: 'Drag to select; Esc cancels. Cmd+D deselects.',
+      ariaLabel: 'Tool hint: Drag to select; Esc cancels. ⌘D deselects.',
+      label: 'Drag to select; Esc cancels. ⌘D deselects.',
+      tooltip: 'Drag to select; Esc cancels. ⌘D deselects.',
     });
   });
 });

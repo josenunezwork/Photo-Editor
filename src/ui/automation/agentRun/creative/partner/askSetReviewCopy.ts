@@ -238,7 +238,9 @@ export const ASK_SET_REVIEW_COPY = {
   sendToEngine: 'Send to Image Engine',
   sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
-  replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
+  /** Said once, in the conversation; the review's own status is the count below. */
+  replyNeedsEngine: (count: number) => `${count === 1 ? 'This photo needs' : 'These photos need'} the image engine. Review the options in the set.`,
+  waitingForEngine: (count: number) => `${count} waiting for the image engine`,
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
   noDraft: 'No draft was made.',
   noReusableEdit: ASK_DOCUMENT_COPY.noEditToRepeat,

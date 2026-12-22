@@ -52,7 +52,7 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   cropped: 'Cropped',
   straightened: 'Straightened',
   extendedSquare: 'Extended to 1:1',
-  centred: 'Centred',
+  centred: 'Centered',
   floorShadow: 'Floor shadow',
   removedMark: 'Removed mark',
   pixelated: 'Pixelated',

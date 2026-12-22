@@ -7,7 +7,7 @@ export const REGION_REVIEW_COPY = Object.freeze({
   reviewing: 'The marked area will receive your next correction. The rest of this view stays unchanged for that correction.',
   accepting: 'Checking this area against the displayed photo…',
   accepted: 'This area is ready for your correction.',
-  cancelled: 'Area review cancelled. Your words are still here.',
+  cancelled: 'Area review canceled. Your words are still here.',
   stale: 'The photo or preview changed. Mark an area on the current view.',
   unavailable: 'This area could not be prepared. Return to the photo and start a fresh review.',
   capacity: 'This draft already has every reviewed area it can hold. Nothing was removed.',

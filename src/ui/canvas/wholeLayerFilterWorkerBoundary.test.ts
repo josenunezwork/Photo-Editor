@@ -105,7 +105,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // core for a second on a result that can never be applied, and it is what bumps the generation
     // so an A→B→A switch back to a structurally identical document cannot revive the old reply.
     const canvas = await canvasSource();
-    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');");
+    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was canceled.');");
     expect(effect, 'the document-invalidation abort must exist').toBeGreaterThan(-1);
     expect(canvas.slice(effect, effect + 200)).toContain('}, [document]);');
   });

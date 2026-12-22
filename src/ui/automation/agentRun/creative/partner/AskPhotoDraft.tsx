@@ -4,10 +4,11 @@ import { ZoomIn } from 'lucide-react';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { signedPercentText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
-import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
+import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './askBeforePlayers';
 import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded, type AskDraftBarSettleBox } from './askDraftBarMotion';
 import { askDraftParts } from './askDraftParts';
@@ -82,7 +83,7 @@ export function askKeepHistoryName(name: string): Readonly<{ label: string; full
  */
 export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined): string {
   const state = askDraftState(graph, name);
-  return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(state.percent))
+  return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, signedPercentText(state.percent))
     : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
 }
 
@@ -323,7 +324,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
   // ("+23%") and the name is the change alone ("Warmer"). Without that slider the name carries its own value.
   const amountNamed = draftParts.length <= 1 && state !== null && statePercent !== null && hasAmount && look === null;
   const displayName = amountNamed ? state.label
-    : state && statePercent !== null ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(statePercent))
+    : state && statePercent !== null ? ASK_DRAFT_BAR_COPY.stateName(state.label, signedPercentText(statePercent))
       : askDraftBarTightPercents(stripResultBarTrailingPeriod(name));
   const host = useCanvasArea();
   const [section, setSection] = useState<HTMLElement | null>(null);
@@ -460,7 +461,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
     {outsidePreservedVerified ? <span data-ask-zero-outside-badge="true" title={PIXEL_LOCK_COPY.zeroOutsideSentence} className="text-primary">{ASK_COPY.zeroOutsideBadge}</span> : null}
   </> : null;
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
-  return createPortal(<AskResultAmountContext.Provider value={amountNamed ? askDraftPercent(statePercent) : null}>
+  return createPortal(<AskResultAmountContext.Provider value={amountNamed ? signedPercentText(statePercent) : null}>
     <AskResultBar rootRef={sectionRef} label={ASK_COPY.draftBar} name={displayName} status={status}
       rootProps={{ 'data-ask-draft-bar': 'true', 'data-automation-workspace-host': 'true' }}
       className="absolute z-[9] -translate-x-1/2"

@@ -10,7 +10,7 @@ import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelS
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
-import { SHORTCUTS } from './shortcutLabels';
+import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';
 
 export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
@@ -259,7 +259,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush hardness',
     defaultValue: 80,
     label: 'Hardness',
-    tooltip: 'How crisp the edge is (' + SHORTCUTS.brushHardnessDown + ' and ' + SHORTCUTS.brushHardnessUp + ')',
+    tooltip: 'How crisp the edge is (' + shortcutGlyphLabel(SHORTCUTS.brushHardnessDown) + ' and ' + shortcutGlyphLabel(SHORTCUTS.brushHardnessUp) + ')',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',

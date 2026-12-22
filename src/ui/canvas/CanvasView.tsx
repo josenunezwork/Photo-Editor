@@ -1080,10 +1080,10 @@ function isLocalBlobDownloadActivation(event: Event): boolean {
  * authority so a stopped queued operation cannot begin mutating later.
  */
 function assertCanvasMutationActive(options?: CanvasMutationOptions): void {
-  if (options?.signal?.aborted) throw new Error('Canvas mutation was cancelled before it began.');
+  if (options?.signal?.aborted) throw new Error('Canvas mutation was canceled before it began.');
   options?.assertActive?.();
   options?.mutationAuthority?.assertActive();
-  if (options?.signal?.aborted) throw new Error('Canvas mutation was cancelled before it began.');
+  if (options?.signal?.aborted) throw new Error('Canvas mutation was canceled before it began.');
 }
 
 // ── 7. Canvas coordinator ────────────────────────────────────────────────────
@@ -7652,7 +7652,7 @@ export function CanvasView() {
    */
   useEffect(() => {
     const host = wholeLayerWorkerHostRef.current;
-    if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');
+    if (host?.busy) host.cancel('The active document changed, so the filter was canceled.');
     contentAwareScaleOperationRef.current?.abort();
   }, [document]);
 
@@ -7720,7 +7720,7 @@ export function CanvasView() {
         }
 
         pending.settled = true;
-        pending.reject(new Error('Canvas work was cancelled because the editor view closed.'));
+        pending.reject(new Error('Canvas work was canceled because the editor view closed.'));
       }
 
       pendingHeavyWork.clear();
@@ -7861,7 +7861,7 @@ export function CanvasView() {
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
         // The editor stayed usable while the worker ran, so the same fence decides again before anything is written.
         if (filled.kind !== 'ok' || !readLiveLayer()) {
-          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was cancelled.`;
+          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was canceled.`;
           showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
           return;
         }
@@ -8623,7 +8623,7 @@ export function CanvasView() {
         label,
         reject: () => {
           readbackAbort.abort();
-          workerHost.cancel('The filter was cancelled because the editor view closed.');
+          workerHost.cancel('The filter was canceled because the editor view closed.');
         },
         resolve: () => { /* settled by this function's own control flow */ },
         secondFrame: null as number | null,
@@ -8635,7 +8635,7 @@ export function CanvasView() {
       setCancellableBusyWork({
         cancel: () => {
           readbackAbort.abort();
-          workerHost.cancel('The filter was cancelled.');
+          workerHost.cancel('The filter was canceled.');
         },
         label,
         owner: busyEntry,
@@ -8712,7 +8712,7 @@ export function CanvasView() {
           // 'info', not 'error': the operator asked for this, exactly as with the worker's own
           // `kind: 'cancelled'` outcome. `noOpReason` is deliberately not reused — it is surfaced
           // as an error, and an honoured Cancel is not a failure.
-          const reason = 'The filter was cancelled.';
+          const reason = 'The filter was canceled.';
           showToast(reason, 'info');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -8791,7 +8791,7 @@ export function CanvasView() {
           const mutationDocument = mutationState.document;
           const mutationLayer = activeRasterLayer(mutationDocument);
           if (workerHost.generation !== identity.generation) {
-            const reason = 'The filter was cancelled.';
+            const reason = 'The filter was canceled.';
             showToast(reason, 'info');
             return canvasActionNoOp(reason, revisionBefore);
           }
@@ -9030,7 +9030,7 @@ export function CanvasView() {
       }
     }
     if (!reference) {
-      const reason = 'No raster layer below to match colour from.';
+      const reason = 'No raster layer below to match color from.';
       showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -9103,7 +9103,7 @@ export function CanvasView() {
       label,
       reject: () => {
         readbackAbort.abort();
-        workerHost.cancel('Match color was cancelled because the editor view closed.');
+        workerHost.cancel('Match color was canceled because the editor view closed.');
       },
       resolve: () => { /* settled by this function's own control flow */ },
       secondFrame: null as number | null,
@@ -9115,7 +9115,7 @@ export function CanvasView() {
     setCancellableBusyWork({
       cancel: () => {
         readbackAbort.abort();
-        workerHost.cancel('Match color was cancelled.');
+        workerHost.cancel('Match color was canceled.');
       },
       label,
       owner: busyEntry,
@@ -9173,7 +9173,7 @@ export function CanvasView() {
       });
 
       if (cancelledBeforeAdmission) {
-        const reason = 'Match color was cancelled.';
+        const reason = 'Match color was canceled.';
         showToast(reason, 'info');
         return canvasActionNoOp(reason, revisionBefore);
       }
@@ -9229,7 +9229,7 @@ export function CanvasView() {
         const mutationDocument = mutationState.document;
         const mutationLayer = activeRasterLayer(mutationDocument);
         if (workerHost.generation !== identity.generation) {
-          const reason = 'Match color was cancelled.';
+          const reason = 'Match color was canceled.';
           showToast(reason, 'info');
           return canvasActionNoOp(reason, revisionBefore);
         }
@@ -9309,7 +9309,7 @@ export function CanvasView() {
         try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
 
         dirtyRef.current = true;
-        showDocumentEditSuccess(showToast, `Matched colour to ${referenceLayer.name}`, commitWitness);
+        showDocumentEditSuccess(showToast, `Matched color to ${referenceLayer.name}`, commitWitness);
         return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
       } finally {
         if (preparedUpload && !historyOwnsSnapshots) {

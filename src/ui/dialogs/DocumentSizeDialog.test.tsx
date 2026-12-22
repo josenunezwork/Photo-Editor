@@ -30,7 +30,7 @@ function renderNewDocument(overrides: {
   render(
     <TooltipProvider>
       <DocumentSizeDialog
-        actionLabel="Create Document"
+        actionLabel="Create Canvas"
         dpi={overrides.dpi ?? 72}
         fill={overrides.fill ?? 'transparent'}
         height={overrides.height ?? 1000}
@@ -60,7 +60,7 @@ describe('DocumentSizeDialog dialog language', () => {
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
     expect(screen.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeTruthy();
 
-    const action = screen.getByRole('button', { name: 'Create Document' }) as HTMLButtonElement;
+    const action = screen.getByRole('button', { name: 'Create Canvas' }) as HTMLButtonElement;
     expect(action.parentElement?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
     expect(action.form).not.toBeNull();
 
@@ -72,25 +72,25 @@ describe('DocumentSizeDialog dialog language', () => {
   it('renders preset cards at 12px+ with clear pressed state and applies chosen preset size', () => {
     const { onHeightChange, onWidthChange } = renderNewDocument();
 
-    const printCard = screen.getByRole('button', { name: /Print/u });
-    expect(printCard.getAttribute('aria-pressed')).toBe('false');
-    expect(printCard.className).toContain('bg-control-fill');
-    expect(printCard.innerHTML).toContain('text-[12px]');
-    expect(printCard.innerHTML).not.toContain('text-[10px]');
+    const letterCard = screen.getByRole('button', { name: /Letter/u });
+    expect(letterCard.getAttribute('aria-pressed')).toBe('false');
+    expect(letterCard.className).toContain('bg-control-fill');
+    expect(letterCard.innerHTML).toContain('text-[12px]');
+    expect(letterCard.innerHTML).not.toContain('text-[10px]');
     // The tile draws the page: Letter is upright, HD lies flat.
     const shape = (card: HTMLElement) => card.querySelector<HTMLElement>('[style]')!.style;
-    expect([shape(printCard).width, shape(printCard).height]).toEqual(['12.4px', '16px']);
+    expect([shape(letterCard).width, shape(letterCard).height]).toEqual(['12.4px', '16px']);
     expect([shape(screen.getByRole('button', { name: /HD/u })).width, shape(screen.getByRole('button', { name: /HD/u })).height]).toEqual(['16px', '9px']);
 
-    fireEvent.click(printCard);
+    fireEvent.click(letterCard);
     expect(onWidthChange).toHaveBeenCalledWith(2550);
     expect(onHeightChange).toHaveBeenCalledWith(3300);
     cleanup();
 
     renderNewDocument({ dpi: 300, height: 3300, width: 2550 });
-    const activePrint = screen.getByRole('button', { name: /Print/u });
-    expect(activePrint.getAttribute('aria-pressed')).toBe('true');
-    expect(activePrint.className).toContain('bg-accent-surface');
+    const activeLetter = screen.getByRole('button', { name: /Letter/u });
+    expect(activeLetter.getAttribute('aria-pressed')).toBe('true');
+    expect(activeLetter.className).toContain('bg-accent-surface');
     expect(screen.getByText('Prints at 8.5 × 11 in')).toBeTruthy();
   });
 
@@ -98,7 +98,7 @@ describe('DocumentSizeDialog dialog language', () => {
     const setDpi = vi.fn();
     renderNewDocument({ setDpi });
 
-    fireEvent.click(screen.getByRole('button', { name: /Print/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Letter/u }));
     expect(setDpi).toHaveBeenLastCalledWith(300);
     fireEvent.click(screen.getByRole('button', { name: /HD/u }));
     expect(setDpi).toHaveBeenLastCalledWith(72);
@@ -108,7 +108,7 @@ describe('DocumentSizeDialog dialog language', () => {
 
     // The Print card is the chosen one only at its own resolution.
     renderNewDocument({ dpi: 72, height: 3300, width: 2550 });
-    expect(screen.getByRole('button', { name: /Print/u }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: /Letter/u }).getAttribute('aria-pressed')).toBe('false');
   });
 
   it('turns the canvas on its side in one press, and has nothing to swap on a square', () => {
@@ -148,7 +148,7 @@ describe('DocumentSizeDialog dialog language', () => {
     const setDpi = vi.fn();
     renderNewDocument({ includeDpi: false, setDpi });
 
-    fireEvent.click(screen.getByRole('button', { name: /Print/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Letter/u }));
     expect(setDpi).not.toHaveBeenCalled();
   });
 });

@@ -2540,7 +2540,7 @@ describe('a layer-program draft', () => {
     expect(document.querySelectorAll('[data-general-image-rail-step]')).toHaveLength(4);
     expect(document.querySelector('[data-general-image-try="flagged"]')).not.toBeNull();
     expect(document.querySelector('[data-general-image-try="drafting"]')).not.toBeNull();
-    expect(document.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a thin coloured edge where fill met the table');
+    expect(document.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a thin colored edge where fill met the table');
     expect(panelText).not.toContain(LAYER_PROGRAM_COPY.verdictLook);
     expect(panelText).not.toMatch(/crop-2|inpainting|\d+\s?s so far/i);
     expect(document.querySelector('[data-general-image-doubt-repair-button]')).toBeNull();

@@ -1,4 +1,4 @@
-# Prepare a shop catalogue from local listings
+# Prepare a shop catalog from local listings
 
 `catalogue:prepare` takes listing facts, local images and one presentation policy, then prepares
 staged output images, a listing manifest and an exception ledger. It runs unattended on the
@@ -42,7 +42,7 @@ on the command line prints usage and exits 0.
 
 Use a flat folder of PNG, JPEG, WebP or HEIC/HEIF originals and an existing private output parent outside that
 folder. Prepare reads PNG and JPEG; WebP, HEIC (and `.jpe`) originals go straight to Method, which decodes
-them (HEIC with the editor's own decoder, upright, colour profile converted to sRGB). Other entries are not
+them (HEIC with the editor's own decoder, upright, color profile converted to sRGB). Other entries are not
 processed but are listed under `skipped` in the dry-run plan and in `report.json`: TIFF, AVIF and other photo formats (`unsupported-format`) and subfolders
 (`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
 `not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
@@ -110,7 +110,7 @@ Run from this checkout with its npm dependencies installed. `automation:agent-pr
 the agent tools (Codex, agy, Node); pass `-- --pipelines` to also inspect local batch runtime
 capabilities (isolated `python3 -I` with NumPy/SciPy, Playwright Chromium binary, configured
 `engine.json` local model paths, and the local IS-Net weights cache) without launching a browser
-or making network calls. The catalogue's own stage requirements (Chromium with WebGL2,
+or making network calls. The catalog's own stage requirements (Chromium with WebGL2,
 NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
@@ -213,7 +213,7 @@ For a different presentation, use its approved settings with a remove-logo Look.
 keep policy. A passing retry with a verified logo releases only at native size, in the same
 corner and inset, with unchanged ink. A verified logo that fails those checks is held as
 `logo-kept-not-native`. A passing retry with no verified mark uses the ordinary keep result.
-Explicit keep Looks retain their existing behaviour. The JSON list is limited to 1 MB and
+Explicit keep Looks retain their existing behavior. The JSON list is limited to 1 MB and
 contains paths relative to `--in`. Use regular original files. For larger sets, use disjoint
 source lists and separate Method output directories. When running `method run` by hand with
 `--sources` on a subset, add `--witness-sources` (same forms as `--sources`; it must include every
@@ -258,9 +258,9 @@ img-101.png | source long edge 1100 px needs more than 1.25x to fill 1600 px | K
 ```
 
 Read the table by row. Photo is the file name; Why lists what differs from the set median (backdrop
-colour, each margin, ground line, shadow style, strength, direction or edge softness) or that the
+color, each margin, ground line, shadow style, strength, direction or edge softness) or that the
 source is too small for the target canvas; $0 unlock is the local change that would fix it (re-frame,
-recolour the backdrop, match the shadow, keep native size or use a smaller canvas). A smaller canvas
+recolor the backdrop, match the shadow, keep native size or use a smaller canvas). A smaller canvas
 is offered only when the source can fill it within the 1.25x enlargement limit; a source below that
 for the smallest (1000 px) canvas is told it needs a cleaner original. Photos that match the set do
 not appear. A source is listed as too small only when its long edge times 1.25 falls short of the canvas, so a
@@ -431,21 +431,21 @@ a field-specific error. Every field below is required except `stages` and `shado
 }
 ```
 
-- `background` accepts `#ffffff` on all stages and any 6-digit `#rrggbb` colour when
+- `background` accepts `#ffffff` on all stages and any 6-digit `#rrggbb` color when
   `stages.separation` is `"editor"`. `shadow` is optional (`"keep"`, `"rebuild"`, or `"none"`,
   default `"keep"`), controlling whether the original soft studio contact shadow is preserved or
-  synthesized subtly on the policy background. Centred framing (`"centre"`) is the shipped rule.
+  synthesized subtly on the policy background. Centered framing (`"centre"`) is the shipped rule.
 - `margin` is the per-side margin on the subject's longest axis of the intermediate square:
   fill = `1 - 2 × margin`. It is between 0 and 0.475. Differently shaped products do not receive
   equal margins on all four sides. Rectangular targets contain that square, adding white padding.
 - Supply 1–32 named sizes, each up to 4000 px per side and 8 MP. The longest-side square master
   must also fit graphics pack's 16 MP source limit. Names are unique ignoring case.
-  Images run independently so a catalogue can exceed the inner tools' directory-entry limits.
-  No catalogue-wide 200-image ceiling is imposed. Inner memory/work limits still apply to an image.
+  Images run independently so a catalog can exceed the inner tools' directory-entry limits.
+  No catalog-wide 200-image ceiling is imposed. Inner memory/work limits still apply to an image.
 - Format is `png` or `jpeg`; quality is an integer from 1 to 100 (ignored for lossless PNG).
   Graphics prepare/pack produces exact-size PNG masters; after optional marking, the shipped
   marketplace JPEG encoder produces 4:4:4 JPEGs at the requested quality. This lossy final step
-  is decoded to check dimensions, but post-JPEG colour and halo quality remain unchecked.
+  is decoded to check dimensions, but post-JPEG color and halo quality remain unchecked.
 - Set `mark` to `null` for no mark. A supplied mark is relative to the spec file, has visible
   transparency and must fit each target at native size. Anchors are `top-left`, `top-right`,
   `bottom-left`, `bottom-right`; inset is integer pixels and opacity is 1–100 percent.
@@ -475,8 +475,8 @@ The shipped separation is the marketplace CPU border/alpha heuristic. It can pre
 miss holes; it is not semantic product recognition. When no plain-background matte or qualified
 local model is available, it retains the full photograph with a failed segmentation check
 rather than cutting a product down to a high-contrast label. This preserves the source background;
-85% frame fill then does not establish 85% subject fill. The `none` tone stage preserves colour rather
-than claiming measured colour normalization. Enlargement can occur in marketplace layout and is
+85% frame fill then does not establish 85% subject fill. The `none` tone stage preserves color rather
+than claiming measured color normalization. Enlargement can occur in marketplace layout and is
 reported by its QC; include `enlargement` in blocking rules when that needs review. Graphics pack
 does not upscale its already prepared master.
 
@@ -501,7 +501,7 @@ The output directory must be separate from the assets, listings, spec and mark. 
 | `exceptions.json` | Image/listing identity, stage, reason, blocking status and available evidence for every failure or non-pass QC finding |
 | `summary.md` | Counts, retained per-stage wall times, grouped exception reasons, consistency findings and unchecked claims |
 | `summary.json` | Per-image status, retained wall time, output paths, reasons and recovery steps; checkpointed after each completed image |
-| `consistency.json` | Shipped set-summary background checks, fill/centre/groundline spreads and outliers across marketplace output images |
+| `consistency.json` | Shipped set-summary background checks, fill/center/groundline spreads and outliers across marketplace output images |
 | `preflight.json` | The environment table for this invocation |
 | `candidates/<input-and-spec-hash>/<attempt>/…` | Named final output images, separate from original sources and proof files |
 | `stages/<image-id>/attempt-000001/…` | Original snapshots, intermediate reports, size/mark proofs and a final row record |
@@ -516,13 +516,13 @@ sets `status: "held"` and `approvedForRelease: false` with the check name and me
 
 Consistency is measured before marking and JPEG encoding, over the matte-defined background.
 Clutter inside that matte can pass the background check. Badges, watermarks, title/picture mismatch,
-missing parts, product-colour fidelity, post-mark quality and semantic correctness are explicitly
+missing parts, product-color fidelity, post-mark quality and semantic correctness are explicitly
 unchecked. Inspect output photos and the retained proof pages before using them in a shop.
 
 ## Failure, resume and selective correction
 
 **Exit convention:** `--on-error report-and-continue` exits **0 even when image exceptions exist**.
-Read the manifest and exceptions rather than treating exit 0 as an approved catalogue. Corrupt,
+Read the manifest and exceptions rather than treating exit 0 as an approved catalog. Corrupt,
 unsupported or missing images, stage failures and QC findings become rows while later images
 continue. Usage, invalid JSON/schema, unavailable environment/backend, output isolation/ownership,
 locked output, disk-full and filesystem-permission errors exit **2**. Fatal filesystem errors stop
@@ -563,7 +563,7 @@ A writer lock prevents simultaneous work in one output directory. Each run claim
 `<pid>-<id>` in the output's `.batch-locks/` folder; a later run removes a claim whose process has
 stopped, so after Ctrl-C or a crash rerunning the same command resumes without manual cleanup. A
 claim whose process is still running refuses the new run. Older outputs may hold a legacy
-`catalogue.lock`, which is honoured the same way. Do not edit saved
+`catalogue.lock`, which is honored the same way. Do not edit saved
 output bytes in place: if their digest differs, resume creates a fresh attempt and retains the
 damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
 Concurrent shards must use distinct output roots; there is no automatic shard-merging command.

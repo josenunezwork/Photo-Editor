@@ -1,3 +1,5 @@
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 export const cropActionStripCopy = {
   custom: 'Custom',
   customWidth: 'Custom aspect width',
@@ -31,7 +33,7 @@ export const cropActionStripCopy = {
   heightField: 'Height',
   /** A typed number the box cannot hold: "Width must be 1 px or more." The crop is left as it was. */
   belowMinimum: (field: string, minimum: number) => `${field} must be ${minimum} px or more.`,
-  liveHint: 'Arrows move the box 1 px, Shift+arrows 10 px · Enter applies · Esc cancels',
+  liveHint: `Arrows move the box 1 px, ${shortcutGlyphLabel('Shift+Arrows')} 10 px · Enter applies · Esc cancels`,
   analysing: 'Looking for a horizon…',
   apply: 'Apply crop',
   applyText: 'Apply',

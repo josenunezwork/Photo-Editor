@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -140,6 +141,7 @@ export const ASK_COPY = Object.freeze({
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Try the unfinished part again. This result stays here.',
+  /** Read by screen readers, so the key is spelled out; the Send tooltip shows the glyph. */
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
   /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
@@ -294,7 +296,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'Cancelled. Your request is saved.',
+  cancelled: 'Canceled. Your request is saved.',
   busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
@@ -423,7 +425,7 @@ export function askCharacterCount(length: number, limit: number): string {
 
 /** The send button's tooltip carries the keyboard hint, so the composer needs no hint line of its own. */
 export function askSendTooltip(keyTitle: string): string {
-  return `${keyTitle}. ${ASK_COPY.shortcut}`;
+  return `${keyTitle}. ${shortcutGlyphLabel('Shift+Enter')} for a new line`;
 }
 
 /**

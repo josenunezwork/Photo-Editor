@@ -67,17 +67,12 @@ export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefine
   return { label: percent > 0 ? words.more : words.less, percent };
 }
 
-/** A signed per-cent with no space before the sign's number or the per-cent sign: "+33%", "−12%". */
-export function askDraftPercent(percent: number): string {
-  return `${percent > 0 ? '+' : percent < 0 ? '−' : ''}${String(Math.abs(percent))}%`;
-}
-
 /** A look as a short label: "Brighter, +0.35 EV." reads "Brighter", since the amount is what the slider beside it changes. */
 export function askLookLabel(description: string): string {
   return description.trim().replace(/\.$/u, '').replace(/\s*\(“[^)]*”\)$/u, '').replace(/,\s*[+−-]?\d[\d.,]*\s*(?:%|EV)$/u, '');
 }
 
-/** The bar's per-cents carry no space ("Warmer, +26 %" reads "Warmer, +26%"). */
+/** A name written elsewhere (an engine, or a reply saved by an earlier version) may say "+26 %"; the bar reads "+26%". */
 export function askDraftBarTightPercents(name: string): string {
   return name.replace(/(\d)\s+%/gu, '$1%');
 }

@@ -25,7 +25,7 @@ async function drafted(overrides: Partial<CreativeAssignmentViewV1> = {}): Promi
     ...checked.currentDraft!,
     graph: { ...checked.currentDraft!.graph, operations: checked.currentDraft!.graph.operations.slice(0, 1) },
   };
-  return { ...checked, currentDraft: singleDraft, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
+  return { ...checked, currentDraft: singleDraft, reply: { kind: 'draft', text: 'Warmer, +48%', parts: [{ quality: 'warmth', direction: 'more' }] },
     strength: { percent: 100 }, actions: { ...checked.actions, 'set-strength': { enabled: true } }, ...overrides };
 }
 function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
@@ -49,7 +49,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 A2 item 1: strength on the bar', () => {
-  it('sits in the seat as the slider alone, readable as "Strength, 100 %", and Page Up sends the coordinator’s set-strength', async () => {
+  it('sits in the seat as the slider alone, readable as "Strength, 100%", and Page Up sends the coordinator’s set-strength', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props(view, { onInput })} />);
@@ -85,7 +85,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(strengthInputs(onInput)).toEqual([105, 100, 125, 100, 200, 0]);
   });
 
-  it('at 0 % the bar says there is nothing to keep, and Keep explains itself', async () => {
+  it('at 0% the bar says there is nothing to keep, and Keep explains itself', async () => {
     const view = await drafted({ reply: { kind: 'draft', text: 'Back to your photo.', parts: [] }, strength: { percent: 0 } });
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
@@ -164,7 +164,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const rendered = render(<AskExperience {...props(await drafted())} />);
     expect(within(bar()).getByTitle('Warmer, +48%')).not.toBeNull();
     const reply = document.querySelector('[data-ask-reply="true"]')!;
-    expect(reply.textContent).toBe('Warmer, +48 %.');
+    expect(reply.textContent).toBe('Warmer, +48%.');
     expect(screen.queryByText('Here’s a draft.')).toBeNull();
 
     const withPeriod = await drafted({ reply: { kind: 'draft', text: 'Made the background white.', parts: [] } });
@@ -271,7 +271,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const view = await drafted();
     const earlierKept: readonly AskMessage[] = [
       { id: 'm0', role: 'user', text: 'blur this', requestOrdinal: 1, reply: 'Blurred, 18 px.', replyDrafted: true, unkept: false },
-      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48 %', replyDrafted: true, unkept: true },
+      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48%', replyDrafted: true, unkept: true },
     ];
     const rendered = render(<AskExperience {...props(view, { messages: earlierKept })} />);
     expect(bar().querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, +48%');
