@@ -1,0 +1,41 @@
+import { isRepeatLastSetRequest, readSetSubsetRequest, type AskSetSubset } from '@/lib/automation/agent/creativePartner/setPlainWords';
+import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import type { AskMessage } from './askPresentationTypes';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
+
+/**
+ * Words on a project page that need more than themselves to read: the project's own earlier request ("do the same as
+ * last time") or a measurement of its photos ("brighten the dark ones"). Both are taken only where this device then
+ * serves the whole request; `request` is null for a repeat with nothing to repeat.
+ */
+export type AskProjectSetWords =
+  | { readonly kind: 'repeat'; readonly request: AskSetCompiledIntent | null }
+  | { readonly kind: 'looks'; readonly looks: AskSetSubset; readonly request: AskSetCompiledIntent };
+
+export function readAskProjectSetWords(text: string, messages: readonly AskMessage[], availableSetCount: number): AskProjectSetWords | null {
+  const read = (words: string) => {
+    const request = readAskSetRequest(words, { hasOpenDocument: false, availableSetCount });
+    return request && request.engineStepWords === null && !request.reuseCurrentLook
+      && !(request.directAdjustmentWords && setWordsReshapePhotos(request.directAdjustmentWords)) ? request : null;
+  };
+  if (isRepeatLastSetRequest(text)) {
+    for (const message of [...messages].reverse()) {
+      // A change to drafts already made ("a bit warmer") is not the request those drafts came from.
+      if (message.role !== 'user' || !message.reply || message.discarded || ASK_SET_REVIEW_COPY.isAdjustedTiles(message.reply)) continue;
+      if (borrowsItsWords(message.text)) continue;
+      const request = read(message.text);
+      // "The selected ones" were last time's; this time it is the photos the scope line names.
+      if (request) return { kind: 'repeat', request: request.scope === 'selection' ? { ...request, scope: 'auto' } : request };
+    }
+    return { kind: 'repeat', request: null };
+  }
+  const subset = readSetSubsetRequest(text);
+  const request = subset ? read(subset.words) : null;
+  return subset && request ? { kind: 'looks', looks: subset.subset, request: { ...request, originalText: text, scope: 'selection' } } : null;
+}
+
+/** A turn that only asked for a repeat, or for photos by their look, holds no words of its own to repeat. */
+function borrowsItsWords(text: string): boolean {
+  return isRepeatLastSetRequest(text) || readSetSubsetRequest(text) !== null;
+}

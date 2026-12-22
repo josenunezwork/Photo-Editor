@@ -68,6 +68,14 @@ import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/a
 import { approvedImageServiceDisplayName } from '@/ui/automation/agentRun/generalImage/generalImageDisplayNames';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { fitAskStarters, readAskProjectWants } from '@/ui/automation/agentRun/creative/partner/askStarterFit';
+import { readAskProjectSetWords, type AskProjectSetWords } from '@/ui/automation/agentRun/creative/partner/askSetProjectWords';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { resolveAskSetTargets, reviewedPhotoIds } from '@/ui/automation/agentRun/creative/partner/askSetTargets';
+import { readAskSetBindingFacts } from '@/ui/automation/agentRun/creative/partner/scope/askScopeFacts';
+import { askSetGridSnapshot } from '@/ui/projects/askSetGridBridge';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import type { AskSetSubset } from '@/lib/automation/agent/creativePartner/setPlainWords';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
@@ -2175,7 +2183,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
-    if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text)) return true;
+    if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text) || projectSetWords(text)) return true;
     const set = detectAvailableAskSetContext();
     const intent = set.availableCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: set.availableCount }) : null;
     if (intent && !intent.engineStepWords) return true;
@@ -2280,6 +2288,25 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     changeDraft({ text: '', context: null });
     return true;
   };
+  // A set with drafts takes words as changes to them; one that made none, or whose drafts are all kept, takes a new request.
+  const setTakesWords = () => askSet.view.open && (askSet.preparing || askSet.view.onGrid !== true || (askSetGridSnapshot().results?.drafts ?? 0) > 0);
+  const projectSetWords = (text: string): AskProjectSetWords | null => projectWorkspace?.thread && currentDocumentId === null && !setTakesWords()
+    ? readAskProjectSetWords(text, messages, Math.max(1, availableSet.availableCount, detectAvailableAskSetContext().availableCount)) : null;
+  /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
+  const startSetOnPhotosThatLook = (looks: AskSetSubset, intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => {
+    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    if (!photosProject) { reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
+    const turn = conversation.generation;
+    reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
+    void import('@/ui/projects/projectTriageActions').then(module => module.photosThatLook(photosProject.id, looks, photos.map(photo => photo.id))).then(found => {
+      if (!mounted.current) return;
+      if (conversation.generation !== turn) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
+      if (found.ids.length === 0) { reply(PHOTO_TRIAGE_COPY.answer(looks, [], found.measured)!, false); return; }
+      askSet.forgetScope();
+      selectProjectReviewPhotos(photosProject.id, found.ids);
+      void askSet.startSetDraft(intent, reply);
+    }).catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
+  };
   /** Ask's own input: a request carries how the person asked, which only the recorded turn reads. */
   // Ask announces a pick's mark (`onInputMeta`) just before the submit or steer it belongs to; it is read once here.
   const announcedMeta = useRef<AskInputMeta | null>(null);
@@ -2297,8 +2324,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (triage) {
         const projectId = projectForTriage();
         if (!projectId) { setFailure(PHOTO_TRIAGE_COPY.noProject); return; }
-        changeDraft({ text: '', context: null });
+        // The question stays in the thread with its answer; the page shows the photos themselves.
+        const answer = recordSetSubmission(input.text);
+        answer(ASK_SET_REVIEW_COPY.measuringLooks, false);
         void import('@/ui/projects/projectTriageActions').then(module => module.reviewProjectPhotos(projectId, triage))
+          .then(line => { if (mounted.current) answer(line ?? ASK_SET_REVIEW_COPY.measuringEnded, false); })
           .catch(() => { if (mounted.current) setFailure(PHOTO_TRIAGE_COPY.failed); });
         return;
       }
@@ -2306,6 +2336,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
+      const projectWords = projectSetWords(input.text);
+      if (projectWords) {
+        const reply = recordSetSubmission(input.text);
+        if (!projectWords.request) { reply(ASK_SET_REVIEW_COPY.nothingToRepeat, false); return { code: 'accepted' as const }; }
+        const intent = projectWords.request;
+        if (projectWords.kind === 'repeat') void askSet.startSetDraft(intent, reply);
+        else startSetOnPhotosThatLook(projectWords.looks, intent, reply);
+        return { code: 'accepted' as const };
+      }
       const reuse = askPhotoReuseRequest(input.text);
       if (askSet.view.open && reuse === 'others') {
         recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replyRepeatSet, false);
@@ -2382,7 +2421,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             hasOpenDocument: false,
             availableSetCount: Math.max(1, effectiveSetCount),
           });
-          if (fallbackCompiled) {
+          // Without the image engine these words can only fail, and starting them would drop the drafts on the grid. A crop
+          // is refused by the set itself, which says so and keeps them.
+          const wouldOnlyDropDrafts = !generalImageTasksAvailable && fallbackCompiled?.engineStepWords && !setWordsReshapePhotos(fallbackCompiled.engineStepWords) && (askSetGridSnapshot().results?.drafts ?? 0) > 0;
+          if (fallbackCompiled && !wouldOnlyDropDrafts) {
             void askSet.startSetDraft(fallbackCompiled, recordSetSubmission(input.text));
           } else {
             recordSetSubmission(input.text)(ASK_SET_REVIEW_COPY.replySetNotUnderstood, false);
@@ -2800,6 +2842,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
       || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
+    if (projectSetWords(text)) return null;
     const reuse = askPhotoReuseRequest(text);
     if (reuse === 'all' || reuse === 'others' || reuse === 'next') return null;
     const reference = readCreativeAssignmentEarlierReferenceV1(text);
@@ -2836,6 +2879,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   /** The box's words as the set request Send would start, or null: `askInput`'s earlier branches come first here too. */
   const setRequestFor = (text: string): AskSetCompiledIntent | null => {
+    const projectWords = text.trim() ? projectSetWords(text) : null;
+    if (projectWords) return projectWords.request;
     if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
       || (projectWorkspace && askProjectExportRequest(text) !== null)
       || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
@@ -2843,7 +2888,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
     return count > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }) : null;
   };
+  const scopeProject = currentDocumentId === null ? currentAskProject() : null;
+  const listedPhotos = useProjectTriageStore(() => scopeProject ? reviewedPhotoIds(scopeProject).length : 0);
   const setRequest = setRequestFor(draft.text);
+  const draftSetWords = draft.text.trim() ? projectSetWords(draft.text) : null;
   const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
   // Beside an open photo the box is about that photo, so the line shows only once the words name a set.
   const setScopeShown = !generalImageOpen && (askSet.sample !== null || !setPanelOpen && (setRequest !== null || availableSet.availableCount > 0));
@@ -3243,13 +3291,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} changesDrafts={setOnGrid && !startsNewAskSet(setRequest)}
+          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} changesDrafts={setOnGrid && !startsNewAskSet(setRequest)}
             sample={startsNewAskSet(setRequest) ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
             onTryOne={() => {
               const request = setRequestFor(draft.text);
               if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text), true);
             }} onFinishSample={askSet.finishSample} /></Suspense> : null,
-          setPlaceholder: setOnGrid ? ASK_COMPOSER_COPY.placeholderDrafts : undefined,
+          setPlaceholder: setOnGrid ? ASK_COMPOSER_COPY.placeholderDrafts : listedPhotos > 0 ? ASK_COMPOSER_COPY.placeholderListed(listedPhotos) : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
