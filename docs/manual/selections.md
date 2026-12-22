@@ -225,9 +225,9 @@ as `feather N px`, and what a stored selection carries when you save it.
 All three are disabled without an open document. The shortcuts are ignored while a text field has
 focus.
 
-Invert is a literal per-pixel inversion, with no special case for the empty state. Inverting when
-nothing is selected produces an *empty* selection, not a full one; inverting a full **Select All**
-produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
+Inverting when nothing is selected selects the whole photo. Otherwise Invert is a literal per-pixel
+inversion, so inverting a full **Select All** produces an empty selection. See
+[What can go wrong](#what-can-go-wrong).
 
 ### Feather…, Grow…, Shrink…, Border…
 
@@ -611,8 +611,7 @@ matched no pixels at that reference color and tolerance.").
 
 ## What can go wrong
 
-**"I inverted and now nothing paints."** Invert is a literal `1 − value` with no empty-state special
-case. Inverting when nothing is selected, or inverting a full **Select All**, leaves an *empty*
+**"I inverted and now nothing paints."** Inverting a full **Select All** leaves an *empty*
 selection: every pixel at 0. The status bar reads "No selection" because the bounds are empty, but
 paint strokes are still being multiplied by zero, so nothing appears. Press **Cmd/Ctrl+D**
 (**Select ▸ None**) to clear the mask completely and restore unrestricted editing.

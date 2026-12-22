@@ -318,3 +318,19 @@ describe('multi-step selection workflow with Undo/Redo', () => {
     }
   });
 });
+
+describe('Invert with nothing selected', () => {
+  it('selects the whole photo in one step, Undo returns to no selection, and a partial selection still inverts', () => {
+    useEditorStore.getState().invertSelection();
+    const selection = useEditorStore.getState().document!.selection!;
+    expect(selection.bounds).toEqual({ x: 0, y: 0, w: 32, h: 24 });
+    expect(selection.data.every((value) => value === 1)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Invert selection']);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+
+    useEditorStore.getState().applySelection(rectSelection(0, 0, 32, 10), 'replace', 'Marquee select');
+    useEditorStore.getState().invertSelection();
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 0, y: 10, w: 32, h: 14 });
+  });
+});

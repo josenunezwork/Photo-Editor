@@ -5688,7 +5688,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      get().setSelectionDirect(invertSelectionMask(document.selection, document.width, document.height), 'Invert selection');
+      // As in GIMP, the opposite of "nothing selected" is the whole photo; the mask helper returns an empty mask, which blocks editing.
+      get().setSelectionDirect(document.selection
+        ? invertSelectionMask(document.selection, document.width, document.height)
+        : createFullSelection(document.width, document.height), 'Invert selection');
     },
     featherActiveSelection: (radius) => {
       const selection = get().document?.selection;
