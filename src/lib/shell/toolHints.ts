@@ -141,15 +141,15 @@ export const QUICK_MASK_LAYER_EDIT_REFUSAL =
 
 /**
  * Direct Selection's precondition, the same sentence the Inspector's vector
- * gates use. It is a hint rather than a toast, so it takes no trailing period.
+ * gates use. Like every hint it ends with one period.
  */
-export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first';
+export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first.';
 
 /** The Gradient target requirement, shared by the persistent hint and refusal toast. */
-export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked raster layer or its mask before using Gradient';
-export const GRADIENT_TARGET_REQUIRED_TOAST = GRADIENT_TARGET_REQUIRED_HINT + '.';
+export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked pixel layer or its mask before using Gradient.';
+export const GRADIENT_TARGET_REQUIRED_TOAST = GRADIENT_TARGET_REQUIRED_HINT;
 
-export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview. The options bar sets the mode.';
+export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.';
 
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
@@ -234,7 +234,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (toolHasFamily(activeTool, 'basic-paint')) {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to paint.';
+      return 'Select an unlocked pixel layer to paint.';
     }
 
     return 'Drag to paint ' + targetName(context) + '; Shift-click draws a line, Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
@@ -249,7 +249,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (activeTool === 'clone') {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to clone.';
+      return 'Select an unlocked pixel layer to clone.';
     }
 
     return cloneSourceRoutesHint(platform) + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
@@ -257,7 +257,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (activeTool === 'heal') {
     if (!canEditRasterLayer(context) || context.editingMask) {
-      return 'Select an unlocked raster layer to heal.';
+      return 'Select an unlocked pixel layer to heal.';
     }
 
     return healToolHint(platform);
@@ -265,7 +265,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (activeTool === 'liquify') {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to liquify.';
+      return 'Select an unlocked pixel layer to liquify.';
     }
 
     return 'Drag to warp pixels; choose Push, Grow, Shrink, or Twirl and adjust size and strength.';
@@ -273,15 +273,15 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
 
   if (activeTool === 'move') {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to move it';
+      return 'Select an unlocked pixel layer to move it.';
     }
 
-    return 'Drag, or nudge with arrows (Shift: 10 px)';
+    return 'Drag, or nudge with arrows (Shift: 10 px).';
   }
 
   if (activeTool === 'transform') {
     if (!canEditRasterLayer(context)) {
-      return 'Select an unlocked raster layer to transform.';
+      return 'Select an unlocked pixel layer to transform.';
     }
 
     return transformToolHint(context.transformMode, platform);
@@ -303,7 +303,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to select, Esc cancels; modes are in the options bar.' + selectionClearHint(context);
+    return 'Drag to select; Esc cancels.' + selectionClearHint(context);
   }
 
   if (activeTool === 'crop') {
@@ -311,7 +311,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'bucket') {
-    return 'Click to fill a similar region; threshold and sampling live in the options bar.';
+    return 'Click to fill a similar area.';
   }
 
   if (activeTool === 'gradient') {
@@ -323,7 +323,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'text') {
-    return 'Click to place text';
+    return 'Click to place text.';
   }
 
   if (activeTool === 'shape') {
@@ -342,7 +342,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return DIRECT_SELECT_LAYER_REQUIRED_HINT;
     }
 
-    return 'Drag anchors or handles; ' + alt + '-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
+    return 'Drag anchors or handles; ' + alt + '-drag breaks a tangent, Arrows nudge (Shift: 10 px).';
   }
 
   if (activeTool === 'picker') {
@@ -350,11 +350,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'zoom') {
-    return 'Click to zoom in, ' + alt + '-click to zoom out, drag to frame an area; Esc cancels.';
+    return 'Click to zoom in, ' + alt + '-click out, drag to frame; double-click the Zoom tool for 100%.';
   }
 
   if (activeTool === 'hand') {
-    return 'Drag to pan the canvas; Space temporarily pans from most tools.';
+    return 'Drag to pan; Space pans from most tools; double-click the Hand tool to fit.';
   }
 
   return 'Choose a tool or command to continue editing.';

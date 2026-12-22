@@ -362,7 +362,7 @@ Bucket Fill (`Shift+G`) is a click, not a drag. It fills with the **foreground c
 **Opac** (fill opacity). When the target is a mask, the fill value is the foreground color's
 luminance, so a white foreground reveals and a black foreground hides.
 
-Tool hint: *"Click to fill a similar region; threshold and sampling live in the options bar."*
+Tool hint: *"Click to fill a similar area."*
 
 **Options:**
 

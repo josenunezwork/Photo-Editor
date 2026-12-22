@@ -38,7 +38,7 @@ describe('toolHintText', () => {
 
   it('guides paint tools toward unlocked raster targets', () => {
     expect(toolHintText('brush', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toBe(
-      'Select an unlocked raster layer to paint.',
+      'Select an unlocked pixel layer to paint.',
     );
     const maskHint = toolHintText('eraser', { ...rasterContext, editingMask: true });
     expect(maskHint).toContain('paint mask');
@@ -63,17 +63,17 @@ describe('toolHintText', () => {
   // Marquee and freehand lasso drags cancel on Esc; wand is a single click, not a cancellable drag.
   it('states Esc cancellation on marquee and freehand lasso, but leaves wand free of an Esc claim', () => {
     expect(toolHintText('marquee', rasterContext)).toBe(
-      'Drag to select, Esc cancels; modes are in the options bar.',
+      'Drag to select; Esc cancels.',
     );
     expect(toolHintText('marquee', rasterContext)).toContain('Esc cancels');
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'freehand' })).toBe(
-      'Drag to select, Esc cancels; modes are in the options bar.',
+      'Drag to select; Esc cancels.',
     );
     expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'ring-assist' })).toBe(
-      'Drag to select, Esc cancels; modes are in the options bar.',
+      'Drag to select; Esc cancels.',
     );
     expect(toolHintText('lasso', rasterContext)).toBe(
-      'Drag to select, Esc cancels; modes are in the options bar.',
+      'Drag to select; Esc cancels.',
     );
     expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
   });
@@ -111,7 +111,7 @@ describe('toolHintText', () => {
   });
 
   it('refuses Healing Brush while editing a mask', () => {
-    expect(toolHintText('heal', { ...rasterContext, editingMask: true })).toBe('Select an unlocked raster layer to heal.');
+    expect(toolHintText('heal', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to heal.');
   });
 
   it('describes continuous healing and automatic Spot Heal', () => {
@@ -127,17 +127,17 @@ describe('toolHintText', () => {
   });
 
   it('keeps the text tool hint to one clause', () => {
-    expect(toolHintText('text', rasterContext)).toBe('Click to place text');
+    expect(toolHintText('text', rasterContext)).toBe('Click to place text.');
   });
 
   it('summarizes move and transform gestures for editable raster layers', () => {
-    expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px)');
+    expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px).');
     expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
   });
 
   it('adds a clear-selection hint when a selection exists', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      'Drag to select; Esc cancels. Cmd+D deselects.',
     );
   });
 
@@ -161,13 +161,13 @@ describe('toolHintText', () => {
   // The sentence belongs to the Inspector's vector gates; this pins that the
   // copy here is the same one rather than a second wording of it.
   it('reuses the shipped vector precondition sentence', () => {
-    expect(DIRECT_SELECT_LAYER_REQUIRED_HINT).toBe(vectorPathToSelectionDisabledReason(null));
+    expect(DIRECT_SELECT_LAYER_REQUIRED_HINT).toBe(vectorPathToSelectionDisabledReason(null) + '.');
   });
 
   it('covers navigation tools with visible viewport behavior', () => {
-    expect(toolHintText('zoom', rasterContext, 'MacIntel')).toBe('Click to zoom in, Option-click to zoom out, drag to frame an area; Esc cancels.');
-    expect(toolHintText('zoom', rasterContext, 'Win32')).toBe('Click to zoom in, Alt-click to zoom out, drag to frame an area; Esc cancels.');
-    expect(toolHintText('hand', rasterContext)).toBe('Drag to pan the canvas; Space temporarily pans from most tools.');
+    expect(toolHintText('zoom', rasterContext, 'MacIntel')).toBe('Click to zoom in, Option-click out, drag to frame; double-click the Zoom tool for 100%.');
+    expect(toolHintText('zoom', rasterContext, 'Win32')).toBe('Click to zoom in, Alt-click out, drag to frame; double-click the Zoom tool for 100%.');
+    expect(toolHintText('hand', rasterContext)).toBe('Drag to pan; Space pans from most tools; double-click the Hand tool to fit.');
   });
 });
 
@@ -197,6 +197,9 @@ describe('idle hints fit the status line', () => {
           const label = tool + ' / ' + name + ' / ' + platform + ': ' + hint;
 
           expect(hint.length, label).toBeLessThanOrEqual(100);
+          expect(hint, label).toMatch(/[^.]\.$|\)\.$|%\.$/);
+          expect(hint, label).not.toMatch(/\.\.$/);
+          expect(hint, label).not.toMatch(/Shift = |raster layer|options bar/);
           expect(hint, label).not.toMatch(/Escape/);
           expect(hint, label).not.toMatch(/Pinch/i);
           expect(hint, label).not.toMatch(platform === 'MacIntel' ? /\bAlt\b/ : /\bOption\b/);
@@ -319,7 +322,7 @@ describe('toolTooltipMeta', () => {
 
   it('updates toolbar guidance from the current edit context', () => {
     expect(toolTooltipMeta('brush', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toMatchObject({
-      hint: 'Select an unlocked raster layer to paint.',
+      hint: 'Select an unlocked pixel layer to paint.',
     });
   });
 });
@@ -327,9 +330,9 @@ describe('toolTooltipMeta', () => {
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
-      label: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
-      tooltip: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      ariaLabel: 'Tool hint: Drag to select; Esc cancels. Cmd+D deselects.',
+      label: 'Drag to select; Esc cancels. Cmd+D deselects.',
+      tooltip: 'Drag to select; Esc cancels. Cmd+D deselects.',
     });
   });
 });
