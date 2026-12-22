@@ -821,8 +821,8 @@ Automatic cleanup after restore uses the offered modern identity, including on r
 delete a replacement autosave. Older offers without that identity skip automatic deletion, even
 when restoration succeeds.
 
-Recovery is a safety net, not a save. The number of copies is limited only by free browser storage. It normally clears when you save that tab's project or close its tab, and it
-never leaves your device. If cleanup fails, the completed save or close still stands and a warning
+Recovery is a safety net, not a save. The number of copies is limited only by free browser storage.
+It normally clears when you save that tab's project or close its tab, and it never leaves your device. If cleanup fails, the completed save or close still stands and a warning
 explains that a recovery copy remains. Retry is offered only when the editor can identify that exact
 recovery copy; older recovery copies without this identity stay stored and available to restore in the
 recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not

@@ -405,8 +405,10 @@ project's header.
   **Start Watching** again. Originals are never changed; results you keep are saved in a folder inside the watched one,
   which you make first. Photos stay on this device. A tick lets the look run by itself when photos arrive: it makes
   drafts only, and nothing is kept, sent or paid for without you.
-- **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. A run starts only while the
-  app is open; **Run when the app next opens if missed** covers the rest. It makes drafts only. **Cancel Run** removes it.
+- **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. You tick a box that lets the
+  run start by itself; without it, nothing can be scheduled. It makes drafts only, and nothing is kept, sent or paid
+  for without you. A run starts only while the app is open; **Run when the app next opens if missed** covers the rest.
+  **Cancel Run** removes it.
 
 ## Adding files to a project
 
