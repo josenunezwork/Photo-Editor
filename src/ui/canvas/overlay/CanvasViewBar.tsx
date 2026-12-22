@@ -10,7 +10,7 @@ import {
   canvasHudZoomInputMeta,
 } from '@/lib/shell/canvasHud';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
-import { formatZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -160,8 +160,11 @@ const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coars
  */
 const VIEW_BAR_NOTICE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
 
-/** Plain-word copy for the hold-to-peek state, built from the published shortcut constant. */
+/** The bar's own copy: the zoom limits, and the hold-to-peek state built from the published shortcut constant. */
 const CANVAS_VIEW_BAR_COPY = {
+  /** The camera's limits: the step button that can go no further says so instead of doing nothing. */
+  smallestZoom: `Smallest zoom (${ZOOM_PERCENT_MIN.toString()}%)`,
+  largestZoom: `Largest zoom (${ZOOM_PERCENT_MAX.toString()}%)`,
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
@@ -208,13 +211,15 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     zoomOut: () => stepViewportZoom('out'),
   });
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
+  const atSmallestZoom = hasDocument && zoom <= VIEWPORT_ZOOM_MIN;
+  const atLargestZoom = hasDocument && zoom >= VIEWPORT_ZOOM_MAX;
   const zoomOutMeta = {
     label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
     label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const fitMeta = {
     label: canvasHudZoomActionLabel('fit', hasDocument),
@@ -259,7 +264,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
-      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
+      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument || atSmallestZoom} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
       <Tooltip content={zoomInputMeta.tooltip} side="bottom">
         <div
           aria-disabled={!hasDocument || undefined}
@@ -292,7 +297,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           </span>
         </div>
       </Tooltip>
-      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
+      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
       {/*
