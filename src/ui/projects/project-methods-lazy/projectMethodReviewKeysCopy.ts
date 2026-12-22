@@ -3,7 +3,7 @@ import { REVIEW_INSPECTOR_SHORTCUT_HINTS, REVIEW_PHOTO_SHORTCUT_HINTS, type Shor
 const keyRows = (hints: readonly ShortcutHint[]): readonly (readonly [string, string])[] => hints.map(hint => [hint.shortcut, hint.action] as const);
 
 export const PROJECT_METHOD_REVIEW_KEYS_COPY = {
-  readyKeys: 'J and K move · Enter opens · H holds · X fixes',
+  readyKeys: 'J and K move · Enter opens · H sets aside · X fixes',
   sheetLabel: 'Keyboard shortcuts',
   sheetTip: 'Keyboard shortcuts (?)',
   sheetPhotos: 'Photos',

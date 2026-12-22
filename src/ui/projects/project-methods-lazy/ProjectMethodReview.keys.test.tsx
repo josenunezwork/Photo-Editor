@@ -163,7 +163,7 @@ it('states the Ready shortcuts beside the section', async () => {
   const hint = within(ready).getByText(KEYS_COPY.readyKeys);
   expect(ready.getAttribute('aria-describedby')).toBe(hint.id);
   // Only keys Review binds, in words: no arrows (unbound) and no "J/K", which some fonts draw as an arrow.
-  expect(KEYS_COPY.readyKeys).toBe('J and K move · Enter opens · H holds · X fixes');
+  expect(KEYS_COPY.readyKeys).toBe('J and K move · Enter opens · H sets aside · X fixes');
 });
 it('keeps one card of a section in the Tab order however many cards there are', async () => {
   const states: State[] = [...Array.from({ length: 30 }, () => 'ready' as const), 'kept', 'kept', 'undone', 'undone', 'check', 'check'];
