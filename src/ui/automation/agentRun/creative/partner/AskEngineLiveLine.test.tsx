@@ -6,6 +6,8 @@ import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_PROGRESS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { resetGeneralImageStepTracks } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 
+import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from '@/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine';
+
 import { AskEngineLiveLine, AskEngineTaskLiveLine } from './AskEngineLiveLine';
 import { ASK_LIVE_LINE_COPY as COPY } from './askLiveLineCopy';
 
@@ -40,6 +42,18 @@ describe('AskEngineLiveLine', () => {
     expect(document.querySelector('[data-ask-live-sentence]')!.className).toContain('truncate');
   });
 
+  it('fades a new sentence in when the words change, and keeps the same one still while only the clock ticks', () => {
+    const shown = render(<AskEngineLiveLine phase="painting" doing="Waiting for the image service" startedAt={0} usualMs={120_000} now={() => 42_000} />);
+    const first = document.querySelector('[data-ask-live-sentence]')!;
+    expect(first.className).toContain('animate-fade-in');
+    expect(first.className).toContain('motion-reduce:animate-none');
+    shown.rerender(<AskEngineLiveLine phase="painting" doing="Waiting for the image service" startedAt={0} usualMs={120_000} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')).toBe(first);
+    shown.rerender(<AskEngineLiveLine phase="checking" doing="Comparing it with your request" startedAt={0} usualMs={120_000} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')).not.toBe(first);
+    expect(document.querySelector('[data-ask-live-sentence]')!.textContent).toBe('Comparing it with your request');
+  });
+
   it('keeps the rail hidden until the row is opened, and hides it again', () => {
     render(<AskEngineLiveLine phase="planning" startedAt={0} usualMs={null} now={() => 5_000}><p data-rail="true">rail</p></AskEngineLiveLine>);
     expect(document.querySelector('[data-rail]')).toBeNull();
@@ -52,6 +66,31 @@ describe('AskEngineLiveLine', () => {
     // The words open and close it for a pointer too.
     fireEvent.click(document.querySelector('[data-ask-live-words]')!);
     expect(document.querySelector('[data-rail]')).toBeNull();
+  });
+
+  it('draws the running step as a pill, hollow when paused, and says Steps with a chevron that turns when open', () => {
+    const dot = (status: string) => document.querySelector<HTMLElement>(`[data-ask-live-dot="${status}"]`)!;
+    const shown = render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000}><p>rail</p></AskEngineLiveLine>);
+    expect(dot('live').className).toContain('w-3.5');
+    expect(dot('live').className).toContain('bg-ask');
+    expect(dot('live').className).toContain('transition-[width,background-color]');
+    expect(dot('live').className).toContain('duration-[var(--mo-enter)]');
+    expect(dot('done').className).toContain('w-1.5');
+    expect(dot('todo').className).toContain('w-1.5');
+    const opener = document.querySelector<HTMLElement>('[data-ask-live-dots]')!;
+    // The visible word does not change the button's name.
+    expect(opener.getAttribute('aria-label')).toBe(`${COPY.stepOf(COPY.step.painting, 3, 4)}. ${COPY.showSteps}`);
+    expect(opener.textContent).toBe(COPY.steps);
+    const chevron = opener.querySelector('svg')!;
+    expect(chevron.getAttribute('width')).toBe('12');
+    expect(chevron.getAttribute('class')).not.toContain('rotate-90');
+    fireEvent.click(opener);
+    expect(opener.querySelector('svg')!.getAttribute('class')).toContain('rotate-90');
+    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000} paused><p>rail</p></AskEngineLiveLine>);
+    expect(dot('live').className).toContain('w-3.5');
+    expect(dot('live').className).toContain('border-[var(--text-secondary)]');
+    expect(dot('live').className).toContain('bg-transparent');
+    expect(dot('live').className).not.toContain('bg-[var(--text-secondary)]');
   });
 
   it('ticks from elapsed alone, to late, to the keep-working sentence said once', () => {
@@ -121,9 +160,63 @@ describe('AskEngineTaskLiveLine', () => {
     expect(document.querySelector('[data-ask-live-stop]')).toBeNull();
   });
 
+  it('leaves a fading copy where the row stood when work ends, instead of blinking out', () => {
+    const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+    const animate = Element.prototype.animate as typeof Element.prototype.animate | undefined;
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body });
+    const frames: Keyframe[][] = [];
+    Element.prototype.animate = function (keyframes: Keyframe[]) {
+      frames.push(keyframes);
+      return { addEventListener: () => undefined, cancel: () => undefined } as unknown as Animation;
+    } as typeof Element.prototype.animate;
+    try {
+      const shown = render(<div><AskEngineTaskLiveLine view={view()} worker={null} now={() => 43_000} /></div>);
+      expect(document.querySelector('[inert]')).toBeNull();
+      shown.rerender(<div><AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} /></div>);
+      expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
+      const ghost = document.querySelector<HTMLElement>('[inert]')!;
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost.textContent).toContain(COPY.doing.reading);
+      expect(frames.at(-1)!.at(-1)!.opacity).toBe(0);
+    } finally {
+      if (offsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offsetParent);
+      if (animate) Element.prototype.animate = animate; else delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+
   it('draws nothing once the task is no longer working', () => {
     render(<AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} />);
     expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
+  });
+});
+
+describe('the moment after Keep', () => {
+  it('has one name in the row, the steps and on the photo; the bar keeps its own Keeping\u2026', async () => {
+    const { GENERAL_IMAGE_CANVAS_RESULT_COPY } = await import('@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy');
+    const { ASK_DRAFT_BAR_COPY } = await import('./askDraftBarCopy');
+    expect(COPY.finishing).toBe('Keeping at full size');
+    expect(GENERAL_IMAGE_PROGRESS_COPY.stage.saving).toBe('Keeping at full size');
+    expect(GENERAL_IMAGE_CANVAS_RESULT_COPY.keepingOnPhoto).toBe('Keeping at full size');
+    expect(Object.values(ASK_DRAFT_BAR_COPY)).toContain('Keeping…');
+    render(<AskEngineTaskLiveLine view={view({ phase: 'publishing', activeRequest: null })} worker={null} now={() => 43_000} />);
+    expect(document.querySelector('[data-ask-live-sentence]')!.textContent).toBe('Keeping at full size');
+  });
+});
+
+describe('the small lines under the engine row', () => {
+  it('share one size and one left edge, in the order stand-in, keep working, route', () => {
+    const source = createGeneralImageThreadLiveLineSource();
+    source.write({ view: view({ activeRequest: { kind: 'experiment', startedAt: 0 }, phase: 'experimenting', startedAt: 0 }), worker: null, standIn: true, now: () => 700_000, routeLine: 'Runs on this device' });
+    render(<GeneralImageThreadLiveLine source={source} />);
+    const lines = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-live-stand-in], [data-ask-live-keep-working], [data-ask-turn-route]'));
+    expect(lines.map(line => line.hasAttribute('data-ask-live-stand-in') ? 'stand-in' : line.hasAttribute('data-ask-live-keep-working') ? 'keep-working' : 'route'))
+      .toEqual(['stand-in', 'keep-working', 'route']);
+    for (const line of lines) expect(line.className).toMatch(/(^| )text-\[11px\] leading-4 text-secondary/u);
+    expect(lines[0]!.className).toContain('pl-5');
+    expect(lines[1]!.className).toContain('pl-5');
+    // The route line sits outside the row, so its edge is the row's px-1 plus pl-5.
+    expect(lines[2]!.className).toContain('pl-6');
+    expect(lines[2]!.className).not.toContain('px-1');
   });
 });
 

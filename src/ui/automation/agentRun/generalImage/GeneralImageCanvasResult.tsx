@@ -38,6 +38,7 @@ import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnerg
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
+import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -381,6 +382,9 @@ const percent = (value: string) => Number.parseFloat(value) / 100;
  * The working treatment, emerging partial previews, latest draft and reported regions stay over the source photo
  * while the panel owns the working controls. This layer changes no document pixels or History.
  */
+/** What the photo pill last said and where it stood, held for its fade-out after the wait ends. */
+type PillSnapshot = Readonly<{ step: GeneralImagePhotoWorkStep | null; label: string; trailing: string | null; behind: boolean; centre: number; top: number; edge: string }>;
+
 export function GeneralImageCanvasProgress({
   step,
   photoStep = null,
@@ -501,6 +505,9 @@ export function GeneralImageCanvasProgress({
       </div>
     </div>,
   } : null;
+  // Every step has a pill label (COPY.photoStep), so the pill shows exactly while the wait does.
+  const pillPresence = usePresence(showWait, MOTION_MS.exit);
+  const lastPill = useRef<PillSnapshot | null>(null);
   if (!presented || !photoFrame || !host || !openDocument) return null;
   const hostW = host.clientWidth;
   const hostH = host.clientHeight;
@@ -522,6 +529,11 @@ export function GeneralImageCanvasProgress({
   const pillLabel = behindDraft
     ? draftNumber !== null ? COPY.attemptLabel(draftNumber) : COPY.photoStepRefining
     : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;
+  // The pill stays one exit beat after the wait ends, fading out with its last words and place, so the end of a run
+  // does not blink while the light beside it fades.
+  const pillNow = showWait && pillLabel ? { step: photoStep, label: pillLabel, trailing: behindDraft ? clock : timingLabel, behind: behindDraft, centre: pillPlace.centre, top: pillPlace.top, edge: pillPlace.edge } : null;
+  if (pillNow) lastPill.current = pillNow;
+  const pill = pillNow ?? (pillPresence.mounted ? lastPill.current : null);
   const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
     ? generalImageAreaRegionFrame(bounds, areaPreview.areaEdit)
     : scaledPhoto !== null
@@ -576,13 +588,14 @@ export function GeneralImageCanvasProgress({
     {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} data-general-image-pill-avoid="true" className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
-    {showWait && pillLabel ? <div ref={pillRef} data-general-image-photo-pill={photoStep} data-general-image-photo-pill-edge={pillPlace.edge} data-general-image-photo-pill-behind={behindDraft ? 'draft' : undefined}
-      className="floating-material pointer-events-none absolute flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
-      style={{ left: pillPlace.centre, top: pillPlace.top, transform: 'translateX(-50%)' }}>
+    {pill ? <div ref={pillRef} data-general-image-photo-pill={pill.step ?? undefined} data-general-image-photo-pill-edge={pill.edge} data-general-image-photo-pill-behind={pill.behind ? 'draft' : undefined}
+      className={`floating-material pointer-events-none absolute flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none ${pillNow ? '' : 'opacity-0'}`}
+      // A floor width with the clock pinned right keeps both ends still as the words and clock change; a new place glides.
+      // One transition list, so the move does not drop the exit fade (each duration collapses under reduced motion).
+      style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)', transition: 'left var(--mo-swap) var(--ease-out), top var(--mo-swap) var(--ease-out), opacity var(--mo-exit) var(--ease-out)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
-      <span className="font-medium">{pillLabel}</span>
-      {behindDraft ? clock ? <span className="numeric text-secondary">{clock}</span> : null
-        : timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
+      <span className="text-left font-medium">{pill.label}</span>
+      {pill.trailing ? <span className="numeric ml-auto tabular-nums text-secondary">{pill.trailing}</span> : null}
     </div> : null}
   </section>, host);
 }

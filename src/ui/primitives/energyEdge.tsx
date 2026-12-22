@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 
 import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
+import { askSparkPath } from './askSpark';
 import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
 import { MOTION_MS, usePresence, motionStill, useMotionStill, watchMotionVisibility } from './motion';
 
@@ -182,7 +183,7 @@ export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', 
 }
 
 /** One four-point spark on a 16-unit grid, centred on the origin. */
-const SPARK = 'M0 -3.4C0.35 -1.1 1.1 -0.35 3.4 0C1.1 0.35 0.35 1.1 0 3.4C-0.35 1.1 -1.1 0.35 -3.4 0C-1.1 -0.35 -0.35 -1.1 0 -3.4Z';
+const SPARK = askSparkPath(0, 0, 3.4);
 const MARK_RING = 6.25;
 const ARC_PATH_LENGTH = 100;
 
@@ -232,7 +233,7 @@ export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; as
         {moving && <g data-energy-mark-comet="true">
           <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
           <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
-          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 2000)}s`} repeatCount="indefinite" />
+          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 1000)}s`} repeatCount="indefinite" />
         </g>}
         <g transform="translate(8 8)">
           <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -120,7 +121,14 @@ describe('tries strip while a run is active', () => {
     expect(container.querySelector('[data-general-image-try="flagged"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try="drafting"]')).toBeTruthy();
     expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a coloured edge');
-    expect(screen.getByRole('group', { name: 'Drafts' })).toBeTruthy();
+    // The heading is said once: the section carries the name, the row inside it is no second group.
+    expect(screen.getByRole('region', { name: 'Drafts' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Drafts' })).toBeNull();
+    expect(container.querySelectorAll('[aria-label="Drafts"]')).toHaveLength(1);
+    expect(container.querySelector('[data-general-image-try="drafting"]')!.textContent).toContain('Drafting');
+    // The waiting slot's spark is Ask's own curved spark, not a straight-edged star.
+    const spark = container.querySelector('[data-general-image-drafting-slot] path')!;
+    expect([spark.getAttribute('d'), spark.getAttribute('fill')]).toEqual([askSparkPath(22, 18, 7), 'var(--ask)']);
     // The strip's visible noun, so Passed and Flagged say what they describe; the section's name already reads it aloud.
     const noun = container.querySelector('[data-general-image-tries="true"]')!.firstElementChild!;
     expect([noun.tagName, noun.textContent, noun.getAttribute('aria-hidden'), noun.className]).toEqual(['P', 'Drafts', 'true', 'text-[11px] leading-4 text-secondary']);

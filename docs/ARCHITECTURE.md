@@ -2008,7 +2008,7 @@ changed areas back at full size via difference-feathered linear-light upsampling
 transfer ([ADR 0123](adr/0123-whole-photo-engine-scaling.md)). Full-size Keep (`prepareGeneralImageKeepAsync`,
 `installLayerPixelsCheckedAsync`) overlaps `256`-row `PIXEL_PACK_BUFFER` + `fenceSync` strip readbacks across
 a bounded worker pool (`≤ 6` workers), verifies installed `RGBA16F` layer residency on the GPU via `8×8`
-`texelFetch` pyramid reduction (`verifyTextureMatchesUploadRgba8Async`), and shows `"Applying full-size edit…"`
+`texelFetch` pyramid reduction (`verifyTextureMatchesUploadRgba8Async`), and shows `"Keeping at full size"`
 when Keep exceeds 300 ms ([ADR 0127](adr/0127-non-blocking-full-size-engine-keep.md)).
 After Keep, comparison moves into Details and `useGeneralImageKeptUndo.ts` offers Undo only while that
 publication is newest in History. Setup, comparison, progress, actions and receipts stay under the same

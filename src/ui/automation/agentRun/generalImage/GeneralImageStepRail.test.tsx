@@ -3,6 +3,7 @@ import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { GeneralImageStepRail, generalImageStepRailHidden } from './GeneralImageStepRail';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -16,6 +17,18 @@ it('selects a step through the same handler and marks the selected one pressed',
   expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
   fireEvent.click(within(group).getByRole('button', { name: COPY.original }));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(0);
+});
+
+it('glides Ask\u2019s own spark along the rail', () => {
+  const { container } = render(<GeneralImageStepRail count={2} selected={1} busy={false} onSelect={vi.fn()} />);
+  expect(container.querySelector('[data-step-rail-mark] path')?.getAttribute('d')).toBe(askSparkPath(8, 8, 5.75));
+});
+
+it('glides a long rail to the selected step, and jumps under reduced motion', () => {
+  const { container } = render(<GeneralImageStepRail count={8} selected={8} busy={false} onSelect={vi.fn()} />);
+  const rail = container.querySelector<HTMLElement>('[data-general-image-step-rail]')!;
+  expect(rail.className).toContain('scroll-smooth');
+  expect(rail.className).toContain('motion-reduce:scroll-auto');
 });
 
 it('disables every step while the session is busy', () => {

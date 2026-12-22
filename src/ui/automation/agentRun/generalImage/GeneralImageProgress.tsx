@@ -134,10 +134,12 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
  * and the time it took on this page; the running step shows the working mark. There is no clock here: the canvas
  * pill carries the one running clock.
  */
-function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTaskView; paused: boolean }>) {
+function GeneralImageStepRail({ view, paused, body }: Readonly<{ view: GeneralImageTaskView; paused: boolean; body: boolean }>) {
   const track = generalImageStepTrack(view, Date.now());
   const journalLine = useLiveLine(view);
-  return <RailSteps track={track} paused={paused} journalLine={journalLine} />;
+  // In Ask's opened row the row above already says the running sentence and keeps the one clock and the one moving mark;
+  // saying the sentence, its seconds or a second loop here would say each twice.
+  return <RailSteps track={track} paused={paused} journalLine={body ? null : journalLine} stillGlyph={body} />;
 }
 
 /**
@@ -173,7 +175,7 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
   </svg>;
 }
 
-function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null }>) {
+function RailSteps({ track, paused, journalLine, stillGlyph = false }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null; stillGlyph?: boolean }>) {
   const still = usePrefersReducedMotion();
   // A step ticks itself in only when it finishes while the rail is on screen, not when the rail first mounts finished.
   const mounted = useRef(false);
@@ -196,7 +198,7 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
             : <span data-general-image-rail-mark={status === 'todo' ? 'todo' : undefined} className="relative flex items-center justify-center">
-              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still} />
+              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still || stillGlyph} />
               {/* Mounting a lit energy mark is what lights the top-bar Ask button, so one stays here unseen. */}
               {status === 'live' ? <span className="pointer-events-none absolute opacity-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span> : null}
             </span>}
@@ -262,7 +264,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
-            : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
+            : <GeneralImageStepRail view={view} paused={stage === 'paused'} body={body} />}
           {stage === 'paused' && !holdPoint ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
         </div>
         {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">

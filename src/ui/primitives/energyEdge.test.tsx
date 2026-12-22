@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { askSparkPath } from './askSpark';
 import { energyView } from './energy';
 import { MOTION_MS } from './motion';
 import { ENERGY_LEAVE_MS, EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
@@ -134,7 +135,8 @@ describe('EnergyMark spark and comet', () => {
     expect(found.animations).toBe(2);
     expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('values')).toBe('1;0.88;1');
     expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('dur')).toBe('2.4s');
-    expect(container.querySelector('animateTransform[type="rotate"]')?.getAttribute('dur')).toBe('1.2s');
+    // The comet keeps the spark's and the photo light's tempo: the smallest thing on screen is not the most hurried.
+    expect(container.querySelector('animateTransform[type="rotate"]')?.getAttribute('dur')).toBe('2.4s');
   });
 
   it('keeps a still spark in the grey ring when drained, and fills the ring around a still spark for known progress', () => {
@@ -156,6 +158,11 @@ describe('EnergyMark spark and comet', () => {
     expect(parts(container)).toMatchObject({ comet: null, animations: 0 });
     expect(parts(container).spark?.dataset.energyMarkSpark).toBe('still');
     expect(container.querySelector<SVGElement>('[data-energy-mark-spark] path')?.style.fill).toBe('var(--ask)');
+  });
+
+  it('draws Ask\u2019s own spark, the same curve as every other Ask mark', () => {
+    const { container } = render(<EnergyMark view={energyView('working')} />);
+    expect(container.querySelector('[data-energy-mark-spark] path')?.getAttribute('d')).toBe(askSparkPath(0, 0, 3.4));
   });
 });
 
