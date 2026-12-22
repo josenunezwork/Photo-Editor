@@ -92,6 +92,7 @@ export function DocumentTabStrip() {
   const operationInFlightRef = useRef(false);
   const focusAfterOperationRef = useRef(false);
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
+  const keyboardOperationRef = useRef(false);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
   const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
@@ -185,7 +186,9 @@ export function DocumentTabStrip() {
       ? focusedElement.closest('[role="alertdialog"], [role="dialog"]') : null;
     const focusIsInClosingDialog = focusedDialog?.getAttribute('data-state') === 'closed';
     const mayRestoreFocus = focusedElement === focusOrigin
-      || (focusedElement === globalThis.document.body && !focusOrigin?.isConnected)
+      // Disabling the tab during a switch drops its focus to the page, where the next arrow key would
+      // move the layer. After a mouse click the page keeps the keys, so canvas shortcuts work at once.
+      || (focusedElement === globalThis.document.body && (!focusOrigin?.isConnected || keyboardOperationRef.current))
       // Radix moves focus into a close-confirmation dialog, then removes the
       // opener on discard. Its exit animation must not strand focus on body.
       || (!focusOrigin?.isConnected && focusIsInClosingDialog);
@@ -201,6 +204,7 @@ export function DocumentTabStrip() {
       target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
     focusAfterOperationRef.current = false;
+    keyboardOperationRef.current = false;
     operationFocusOriginRef.current = null;
   }, [activeTabId, operationPending, operationRevision, tabOrderKey]);
 
@@ -274,6 +278,7 @@ export function DocumentTabStrip() {
       }
 
       event.preventDefault();
+      keyboardOperationRef.current = true;
 
       if (action.type === 'activate') {
         void runStripOperation(() => recovery.run('switch', action.tabId, (observer) => actions.switchDocumentTab(action.tabId, observer)));
