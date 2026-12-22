@@ -1,5 +1,5 @@
 // Command-line arguments for `npm run app:drive -- <scenario> [options]`. Pure.
-import { refuseHeldOutPath, requireDriveUrl } from './guards';
+import { parseAllowHost, refuseHeldOutPath, requireDriveUrl } from './guards';
 
 export interface DriveOptions {
   /** A scenario name under scripts/drive/scenarios, or a path to a scenario .json file. */
@@ -16,6 +16,8 @@ export interface DriveOptions {
   readonly headed: boolean;
   /** `chrome`: the installed Google Chrome; `chromium`: Playwright's own build (needs \`npx playwright install chromium\`). */
   readonly browser: 'chrome' | 'chromium';
+  /** Hosts outside this machine the app may reach, added to the scenario's own `allowHosts`. */
+  readonly allowHosts: readonly string[];
   readonly list: boolean;
   readonly help: boolean;
 }
@@ -33,6 +35,8 @@ export const DRIVE_USAGE = `Usage: npm run app:drive -- <scenario> (--url http:/
   --cursor            draw a pointer that follows the real mouse (added by this script, never by the app)
   --headed            show the browser window
   --browser chrome|chromium  the installed Google Chrome (default) or Playwright's Chromium
+  --allow-host <host> let the app reach this one host (exact name, repeatable). Every other request that would
+                      leave this machine is blocked and fails the run
   --list              list the scenarios
   --help              this text`;
 
@@ -69,6 +73,7 @@ export function parseDriveArgs(argv: readonly string[]): DriveOptions {
   let cursor = false;
   let headed = false;
   let browser: 'chrome' | 'chromium' = 'chrome';
+  const allowHosts: string[] = [];
   let list = false;
   let help = false;
   for (let index = 0; index < argv.length; index += 1) {
@@ -121,6 +126,10 @@ export function parseDriveArgs(argv: readonly string[]): DriveOptions {
         index += 1;
         break;
       }
+      case '--allow-host':
+        allowHosts.push(parseAllowHost(value(argv, index, arg)));
+        index += 1;
+        break;
       case '--list':
         list = true;
         break;
@@ -139,5 +148,5 @@ export function parseDriveArgs(argv: readonly string[]): DriveOptions {
     if (url !== null && serve !== null) throw new Error('Pass --url or --serve dev, not both.');
     if (url === null && serve === null) throw new Error('Pass --url http://127.0.0.1:<port>/ (an app with the driver) or --serve dev.');
   }
-  return { scenario, url, serve, out, width: size.width, height: size.height, scale, scheme, profile, cursor, headed, browser, list, help };
+  return { scenario, url, serve, out, width: size.width, height: size.height, scale, scheme, profile, cursor, headed, browser, allowHosts, list, help };
 }

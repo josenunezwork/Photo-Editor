@@ -15,8 +15,6 @@ export interface RulerTickOptions {
 }
 
 const EPSILON = 1e-6;
-const DEFAULT_MIN_MAJOR_SPACING = 72;
-const DEFAULT_SUBDIVISIONS = 4;
 
 export function niceRulerStep(minDocumentUnits: number): number {
   if (!Number.isFinite(minDocumentUnits) || minDocumentUnits <= 0) {
@@ -33,17 +31,12 @@ export function niceRulerStep(minDocumentUnits: number): number {
 }
 
 /**
- * A guide position on the nearest visible ruler tick, in whole pixels. A pointer past the
- * photo keeps its raw position and one inside never rounds past the far edge, so whether
- * releasing deletes the guide is always decided by the pointer, not by the rounding.
+ * How many parts to cut a major step into: round values between the labels (10 into 2s, 20 into 5s, 50 into 10s),
+ * and never a tick inside a single photo pixel.
  */
-export function snapToRulerTick(position: number, documentLength: number, zoom: number): number {
-  if (!(zoom > 0) || !(position >= 0 && position <= documentLength)) {
-    return position;
-  }
-
-  const step = Math.max(1, niceRulerStep(DEFAULT_MIN_MAJOR_SPACING / zoom) / DEFAULT_SUBDIVISIONS);
-  return Math.min(documentLength, Math.round(Math.round(position / step) * step));
+function rulerSubdivisions(majorStep: number): number {
+  if (majorStep < 10) return Math.max(1, Math.round(majorStep));
+  return Number(majorStep.toExponential()[0]) === 2 ? 4 : 5;
 }
 
 export function formatRulerValue(value: number): string {
@@ -56,8 +49,8 @@ export function formatRulerValue(value: number): string {
 
 export function buildRulerTicks({
   documentLength,
-  minMajorSpacing = DEFAULT_MIN_MAJOR_SPACING,
-  subdivisions = DEFAULT_SUBDIVISIONS,
+  minMajorSpacing = 72,
+  subdivisions,
   viewportLength,
   viewportStart,
   zoom,
@@ -74,8 +67,9 @@ export function buildRulerTicks({
     return [];
   }
 
-  const majorStep = niceRulerStep(minMajorSpacing / zoom);
-  const minorStep = majorStep / Math.max(1, Math.round(subdivisions));
+  // The smallest thing on the ruler is a photo pixel, so no label falls between two.
+  const majorStep = Math.max(1, niceRulerStep(minMajorSpacing / zoom));
+  const minorStep = majorStep / Math.max(1, Math.round(subdivisions ?? rulerSubdivisions(majorStep)));
   const firstVisibleDocumentValue = Math.max(0, -viewportStart / zoom);
   const lastVisibleDocumentValue = Math.min(documentLength, (viewportLength - viewportStart) / zoom);
 

@@ -3,6 +3,7 @@ import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import type { AskProgressiveDisplay, AskSlots } from './askPresentationTypes';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, askKeptPartial } from './askCopy';
 import { useAskKeep, type AskKeepControl } from './useAskKeep';
@@ -110,7 +111,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
       : keepOffered ? <>
         <button type="button" className={ASK_PRIMARY_CLASS} onClick={keep} disabled={!canKeep} aria-describedby={`${id}-keep-reason`}
           data-ask-keep="panel" data-ask-keep-checking={checking ? 'true' : undefined}>
-          {pending ? ASK_COPY.keeping : partial ? ASK_COPY.keepPartial : ASK_COPY.keep}
+          <SteadyLabel busy={pending} rest={partial ? ASK_COPY.keepPartial : ASK_COPY.keep} working={ASK_COPY.keeping} />
         </button>
         {/* Only a partial result or a refusal is said in view; the reason for a check still running is the bar's quiet
             "checking" state, and stays here for assistive technology. */}

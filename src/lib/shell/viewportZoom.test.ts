@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  clampViewportPan,
   clampZoomPercent,
   formatZoomPercent,
   isZoomPercentOutOfRange,
   nextZoomPercent,
   parseZoomPercentInput,
   parseZoomPercentRaw,
+  snapZoomStep,
   ZOOM_PERCENT_MAX,
   ZOOM_PERCENT_MIN,
   viewportActualSizeButtonLabel,
@@ -80,9 +80,26 @@ describe('parseZoomPercentInput', () => {
 });
 
 describe('nextZoomPercent', () => {
-  it('steps zoom percentages by the editor zoom factor', () => {
-    expect(nextZoomPercent(1, 'in')).toBe(120);
-    expect(nextZoomPercent(1, 'out')).toBe(83);
+  it('walks even stops, and a step out undoes a step in', () => {
+    const stops = [100];
+    while (stops.at(-1)! < 6400) stops.push(nextZoomPercent(stops.at(-1)! / 100, 'in'));
+    expect(stops).toEqual([100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800, 6400]);
+    for (let index = stops.length - 1; index > 0; index -= 1) {
+      expect(nextZoomPercent(stops[index]! / 100, 'out')).toBe(stops[index - 1]);
+    }
+    expect(nextZoomPercent(1, 'out')).toBe(67);
+  });
+
+  it('skips a stop too close to feel, but never 100%', () => {
+    expect(nextZoomPercent(0.48, 'in')).toBe(67);
+    expect(nextZoomPercent(0.52, 'out')).toBe(33);
+    expect(nextZoomPercent(0.98, 'in')).toBe(100);
+    expect(nextZoomPercent(1.02, 'out')).toBe(100);
+  });
+
+  it('stops on 100% instead of stepping over it', () => {
+    expect(nextZoomPercent(0.84, 'in')).toBe(100);
+    expect(nextZoomPercent(1.15, 'out')).toBe(100);
   });
 
   it('clamps to the editor zoom bounds', () => {
@@ -91,8 +108,6 @@ describe('nextZoomPercent', () => {
   });
 
   it('always moves at least one whole percent while there is range left', () => {
-    // 2% × 1.2 rounds back to 2%, and 3% ÷ 1.2 rounds back to 3%: the keys and the
-    // steppers went dead at the bottom of the range.
     expect(nextZoomPercent(0.02, 'in')).toBe(3);
     expect(nextZoomPercent(0.03, 'out')).toBe(2);
     expect(nextZoomPercent(0.024, 'in')).toBe(3);
@@ -111,8 +126,34 @@ describe('nextZoomPercent', () => {
   });
 
   it('falls back to actual size when the current zoom is not finite', () => {
-    expect(nextZoomPercent(Number.NaN, 'in')).toBe(120);
-    expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(83);
+    expect(nextZoomPercent(Number.NaN, 'in')).toBe(150);
+    expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(67);
+  });
+});
+
+describe('snapZoomStep', () => {
+  it('lands on 100% or Fit when a step would pass it, the nearer one first', () => {
+    expect(snapZoomStep(0.9, 1.045)).toBe(1);
+    expect(snapZoomStep(1.1, 0.95)).toBe(1);
+    expect(snapZoomStep(0.5, 0.4, 0.43)).toBe(0.43);
+    expect(snapZoomStep(1.2, 0.4, 0.5)).toBe(1);
+    expect(snapZoomStep(0.4, 1.2, 0.5)).toBe(0.5);
+  });
+
+  it('lands on a mark when a step stops a hair short of it', () => {
+    expect(snapZoomStep(0.858, 0.9968)).toBe(1);
+    expect(snapZoomStep(0.858, 0.99)).toBe(0.99);
+  });
+
+  it('never holds a slow pinch on the mark', () => {
+    expect(snapZoomStep(1, 1.001)).toBe(1.001);
+    expect(snapZoomStep(1.001, 1.002)).toBe(1.002);
+    expect(snapZoomStep(0.43, 0.4299, 0.43)).toBe(0.4299);
+  });
+
+  it('leaves other steps alone', () => {
+    expect(snapZoomStep(2, 2.3, 0.4)).toBe(2.3);
+    expect(snapZoomStep(0.5, 0.45, null)).toBe(0.45);
   });
 });
 
@@ -150,29 +191,5 @@ describe('viewport zoom control metadata', () => {
       ariaLabel: 'Open a document to edit canvas zoom',
       tooltip: 'Open a document to edit zoom',
     });
-  });
-});
-
-describe('clampViewportPan', () => {
-  const canvas = { width: 800, height: 600 };
-
-  it('keeps 64 px of a large photo on the canvas at every side', () => {
-    const photo = { width: 6000, height: 4000 };
-    expect(clampViewportPan({ panX: -99999, panY: -99999 }, photo, canvas, 1)).toEqual({ panX: -5936, panY: -3936 });
-    expect(clampViewportPan({ panX: 99999, panY: 99999 }, photo, canvas, 1)).toEqual({ panX: 736, panY: 536 });
-    expect(clampViewportPan({ panX: -1200, panY: 40 }, photo, canvas, 1)).toEqual({ panX: -1200, panY: 40 });
-  });
-
-  it('keeps all of a photo smaller than that, and still lets it cross the canvas', () => {
-    const photo = { width: 1000, height: 500 };
-    expect(clampViewportPan({ panX: -500, panY: 9999 }, photo, canvas, 0.02)).toEqual({ panX: 0, panY: 590 });
-    expect(clampViewportPan({ panX: 780, panY: 0 }, photo, canvas, 0.02)).toEqual({ panX: 780, panY: 0 });
-  });
-
-  it('leaves the pan alone before the canvas is measured or for an unusable zoom', () => {
-    const pan = { panX: 5000, panY: -5000 };
-    expect(clampViewportPan(pan, { width: 100, height: 100 }, { width: 1, height: 1 }, 1)).toEqual(pan);
-    expect(clampViewportPan(pan, { width: 100, height: 100 }, canvas, 0)).toEqual(pan);
-    expect(clampViewportPan(pan, { width: 0, height: 100 }, canvas, 1)).toEqual(pan);
   });
 });

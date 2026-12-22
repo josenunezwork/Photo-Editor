@@ -13,7 +13,7 @@ export const LAYER_BLEND_MODE_WORKFLOW_COPY = {
   tooltip: (count: number) => `Preview and apply one blend mode to ${countNoun(count, 'selected layer')}`,
   retired: 'The selection changed. Open the menu again.',
   refused: 'Finish the current edit or preview first.',
-  uncertain: 'The blend change could not be confirmed. Inspect Layers and History before making another edit.',
+  uncertain: 'Could not confirm the blend mode change. Check Layers and History before trying again.',
 } as const;
 
 export const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';

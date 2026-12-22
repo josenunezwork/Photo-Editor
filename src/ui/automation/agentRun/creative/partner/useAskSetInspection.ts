@@ -93,7 +93,8 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       const isEngineDraft = Boolean(tile.engineDraft);
       const initialEngineTask = isEngineDraft ? internal.engineController?.getSnapshot() : null;
       // The candidate the tile shows now: a later one is never drawn here, so the view matches `draftUrl`.
-      const engineCandidate = initialEngineTask?.candidates.find(item => item.id === initialEngineTask.selectedCandidateId);
+      const engineCandidate = initialEngineTask?.candidates.find(item => item.id === initialEngineTask.selectedCandidateId)
+        ?? (isEngineDraft ? internal.engineKept : undefined);
       const hasEngineCandidate = Boolean(engineCandidate);
       const originalOnly = !tile.afterUrl || (isEngineDraft && !hasEngineCandidate);
       const skipOnDeviceOps = originalOnly || isEngineDraft;
@@ -141,7 +142,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
         }
 
         if (isEngineDraft && engineCandidate) {
-          const latestTask = internal.engineController?.getSnapshot();
+          const taskSource = internal.engineController?.getSnapshot().source ?? internal.engineKept?.source;
           const selectedCandidate = engineCandidate;
           // Dynamic import mirrors useAskSetEngine so agent-ask-set adds no static cross-chunk import.
           const { decodeGeneralImagePixels, encodeGeneralImagePng } = await import('@/lib/automation/generalImage/pixels');
@@ -152,12 +153,12 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           let beforeWidth = pair.beforeWidth ?? pair.width;
           let beforeHeight = pair.beforeHeight ?? pair.height;
           // After Keep, the live photo already holds the kept edit; use the task's captured source for Before when available.
-          if (tile.status === 'kept' && latestTask?.source) {
-            const sourceRgba = decodeGeneralImagePixels(latestTask.source);
+          if (tile.status === 'kept' && taskSource) {
+            const sourceRgba = decodeGeneralImagePixels(taskSource);
             if (sourceRgba) {
-              beforePng = await encodeGeneralImagePng(latestTask.source.width, latestTask.source.height, sourceRgba);
-              beforeWidth = latestTask.source.width;
-              beforeHeight = latestTask.source.height;
+              beforePng = await encodeGeneralImagePng(taskSource.width, taskSource.height, sourceRgba);
+              beforeWidth = taskSource.width;
+              beforeHeight = taskSource.height;
             }
           }
           if (!isCurrentInspection()) return;

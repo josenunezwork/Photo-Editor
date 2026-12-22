@@ -220,7 +220,7 @@ describe('ExportRecordSheet', () => {
   it('takes props only: it imports no record, store or library module', () => {
     const source = readFileSync('src/ui/projects/batch-export-review-lazy/export-record/ExportRecordSheet.tsx', 'utf8');
     const from = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map(match => match[1]);
-    expect(from).toEqual(['react', 'lucide-react', '@/ui/primitives/Dialog', '@/ui/primitives/dialogLayout', '@/ui/primitives/SearchInput', '@/ui/projects/projectButtonStyles', './ExportGapLines', './exportRecordCopy']);
+    expect(from).toEqual(['react', 'lucide-react', '@/ui/primitives/Dialog', '@/ui/primitives/dialogLayout', '@/ui/primitives/SearchInput', '@/ui/projects/projectButtonStyles', './ExportGapLines', './exportRecordCopy', '@/ui/primitives/dialogParts']);
     expect(source).not.toMatch(/clipboard|navigator\.|fetch\(|localStorage|indexedDB/u);
   });
 });

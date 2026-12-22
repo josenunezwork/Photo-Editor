@@ -65,6 +65,16 @@ describe('HueRangeRing', () => {
     expect(log.commits).toBe(4);
   });
 
+  it('turns by the pointer’s travel when a node is held off-centre', () => {
+    const { log } = harness();
+    fireEvent.pointerDown(node('Reds'), { button: 0, pointerId: 1, ...at(6) });
+    fireEvent.pointerMove(node('Reds'), { pointerId: 1, ...at(6) });
+    expect(log.previews).toHaveLength(0);
+    fireEvent.pointerMove(node('Reds'), { pointerId: 1, ...at(16) });
+    expect(log.previews.at(-1)![1]).toBeCloseTo(10 / 180, 6);
+    fireEvent.pointerUp(node('Reds'), { pointerId: 1, ...at(16) });
+  });
+
   it('does not spend a gesture when already at the limit', () => {
     const { log } = harness([0, 1, 0, 0, 0, 0, 0]);
     fireEvent.keyDown(node('Reds'), { key: 'ArrowUp' });
@@ -92,6 +102,19 @@ describe('HueRangeRing', () => {
     expect(log.previews.at(-1)![1] * 180).toBeCloseTo(60, 0);
     expect(log.commits).toBe(1);
     expect(log.cancels).toBe(0);
+  });
+
+  it('takes a node off-centre without a jump and ignores a one-pixel shake', () => {
+    const { log } = harness();
+    const reds = node('Reds');
+    const start = at(8);
+    fireEvent.pointerDown(reds, { button: 0, pointerId: 1, ...start });
+    fireEvent.pointerMove(reds, { pointerId: 1, clientX: start.clientX + 1, clientY: start.clientY });
+    expect(log.created).toBe(0);
+    fireEvent.pointerMove(reds, { pointerId: 1, ...at(18) });
+    expect(log.previews.at(-1)![1]! * 180).toBeCloseTo(10, 5);
+    fireEvent.pointerUp(reds, { pointerId: 1 });
+    expect(log.commits).toBe(1);
   });
 
   it('a press without movement opens no gesture', () => {

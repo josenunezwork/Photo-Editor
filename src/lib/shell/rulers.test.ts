@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRulerTicks, formatRulerValue, niceRulerStep, snapToRulerTick } from './rulers';
+import { buildRulerTicks, formatRulerValue, niceRulerStep } from './rulers';
 
 describe('niceRulerStep', () => {
   it('chooses 1/2/5 style major intervals', () => {
@@ -35,6 +35,18 @@ describe('buildRulerTicks', () => {
     expect(ticks[0]).toMatchObject({ position: 0, major: false });
   });
 
+  it.each([
+    [1, [0, 20, 40, 60, 80, 100]],
+    [4, [0, 5, 10, 15, 20]],
+    [2, [0, 10, 20, 30, 40, 50]],
+    [16, [0, 1, 2, 3, 4, 5]],
+    [64, [0, 1, 2]],
+  ] as const)('puts the small ticks on round, whole pixels at %i×', (zoom, first) => {
+    const values = buildRulerTicks({ documentLength: 4000, viewportLength: 900, viewportStart: 0, zoom }).map((tick) => tick.value);
+    expect(values.slice(0, first.length)).toEqual(first);
+    expect(values.every(Number.isInteger)).toBe(true);
+  });
+
   it('clamps ticks to the document bounds', () => {
     const ticks = buildRulerTicks({
       documentLength: 128,
@@ -53,21 +65,5 @@ describe('buildRulerTicks', () => {
   it('returns no ticks for invalid or offscreen rulers', () => {
     expect(buildRulerTicks({ documentLength: 0, viewportLength: 400, viewportStart: 0, zoom: 1 })).toEqual([]);
     expect(buildRulerTicks({ documentLength: 100, viewportLength: 300, viewportStart: -400, zoom: 1 })).toEqual([]);
-  });
-});
-
-describe('snapToRulerTick', () => {
-  it('lands on a tick the ruler draws at that zoom, in whole pixels', () => {
-    expect(snapToRulerTick(412.3, 6000, 1)).toBe(400);
-    expect(snapToRulerTick(1240, 6000, 0.1)).toBe(1250);
-    expect(snapToRulerTick(41.4, 6000, 64)).toBe(41);
-    const ticks = buildRulerTicks({ documentLength: 6000, viewportLength: 800, viewportStart: 0, zoom: 0.1 });
-    expect(ticks.map(({ value }) => value)).toContain(1250);
-  });
-
-  it('never rounds a guide off the photo, or one past the edge back onto it', () => {
-    expect(snapToRulerTick(388, 390, 1)).toBe(390);
-    expect(snapToRulerTick(-3, 390, 1)).toBe(-3);
-    expect(snapToRulerTick(391, 390, 1)).toBe(391);
   });
 });

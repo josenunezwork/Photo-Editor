@@ -27,16 +27,16 @@ export const EXPORT_WORKSPACE_COPY = {
   deepQueue: '16-bit TIFF exports one full-size file and keeps your 8-bit sizes for presets.',
   linkedDimensions: 'Width and height stay in proportion.',
   unavailable: 'Unavailable',
-  dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
+  dimensionsPending: 'The size shows here once the preview is ready.',
   dimensionsNoDocument: 'Open or create a document to configure export dimensions',
   retryPreview: 'Try Again',
-  measurementFailed: 'The original preview is still visible, but the export size could not be measured. Try Again or choose another format.',
+  measurementFailed: 'The export size could not be measured, so the preview shows the original. Choose Try Again or another format.',
   previewFailed: 'The export preview could not open. Your photo is unchanged. Choose Try Again to refresh the preview.',
-  duplicateScale: 'Each queued export must use a different scale.',
-  duplicateName: 'Each queued export must resolve to a unique file name.',
+  duplicateScale: 'Two sizes use the same scale. Give each a different one.',
+  duplicateName: 'Two files would have the same name. Give each size a different suffix.',
   invalidPreset: 'Fix the size list before saving this preset.',
   invalidDeliveryPreset: 'Choose at least one size and at most ' + countNoun(8, 'selected file') + ', with supported formats and a valid byte limit, before saving this preset.',
-  unavailableDeliveryPreset: 'This preset’s complete delivery settings are invalid or its format is unavailable. The current settings were kept.',
+  unavailableDeliveryPreset: 'This preset is damaged or uses a format that isn’t available here. Your current settings were kept.',
   presetTitle: 'Saved preset',
   presetEmpty: 'Name and save these settings below to reuse them',
   presetName: 'Export preset name',
@@ -87,7 +87,7 @@ export const EXPORT_WORKSPACE_COPY = {
   restart: 'Restart Selected',
   remaining: 'Export Remaining',
   restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
-  publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
+  publicationHint: 'A download was requested, but something went wrong afterward. Check Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No author or copyright',
   planned: 'Size',
@@ -117,14 +117,12 @@ export const exportFooterSummary = (simple: boolean, selected: number, queued: n
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
 export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
   'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');
-export const exportPresetReplacePrompt = (name: string) => 'Replace “' + name + '” with these settings?';
 export const exportPresetSaved = (name: string, persisted: boolean) => persisted
   ? 'Saved “' + name + '” locally.'
   : 'Kept “' + name + '” for this session. Saving to browser storage was not confirmed.';
 export const exportPresetDeleteLabel = (name: string | null, session = false) => name
   ? 'Delete ' + (session ? 'session-only setup ' : 'stored preset ') + '“' + name + '”'
   : 'Delete saved export preset. Choose a saved preset to delete';
-export const exportManifestCount = (count: number) => countNoun(count, 'file');
 export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
   return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image')

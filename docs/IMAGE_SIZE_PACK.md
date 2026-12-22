@@ -4,7 +4,7 @@ Open **File → Prepare Image Sizes…**, or choose **Prepare Image Sizes…** f
 the Project Hub. You do not need an open document.
 
 Choose your photos once, enter each size's name and exact width and height in
-pixels, and turn on **Standard colour (sRGB)** if that describes
+pixels, and turn on **Standard color (sRGB)** if that describes
 your intended interpretation. The footer says how many copies that makes; then
 select **Prepare Sizes**. The workflow runs on
 this device and makes no model request or upload.

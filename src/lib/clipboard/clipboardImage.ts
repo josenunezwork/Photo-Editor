@@ -1,14 +1,34 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
+import { clipboardErrorMessage } from './clipboardText';
+
 export const CLIPBOARD_IMAGE_DOWNSCALES = [0.75, 0.5, 0.25] as const;
 
 export type ClipboardImageScale = 1 | (typeof CLIPBOARD_IMAGE_DOWNSCALES)[number];
 
+/** What a copy takes: the whole photo, the visible pixels in the selection, or the active layer alone. */
+export type ClipboardCopyScope = 'document' | 'selection' | 'active-layer';
+
 export const CLIPBOARD_SELECTION_COPY = {
   action: 'Copy selected pixels',
-  copied: 'Copied selected pixels to clipboard.',
   empty: 'Select an area before copying pixels.',
   changed: 'The selection changed before copying. Select the area and try again.',
+  transparent: 'The selected area is transparent. Nothing was copied.',
+} as const;
+
+export const CLIPBOARD_COPY_IMAGE_COPY = {
+  changed: 'The photo changed before it was copied. Copy it again.',
+  failed: 'The photo could not be copied. Your document is unchanged.',
+  retry: 'Try again, or select a smaller area.',
+  layerCopied: 'Copied layer to clipboard.',
+  layerTransparent: 'This layer has nothing visible to copy.',
+} as const;
+
+export const CLIPBOARD_CUT_COPY = {
+  empty: 'No selected pixels on the active layer.',
+  changedBefore: 'The photo changed before the cut, so nothing was cut. Try again.',
+  changedAfter: 'The photo changed before the cut finished. The pixels were copied but not cut.',
+  notCopied: 'The pixels could not be copied, so nothing was cut.',
 } as const;
 
 export interface ClipboardImageTargetDimensions {
@@ -48,10 +68,23 @@ export function checkedClipboardImageTargetDimensions(
 }
 
 export function clipboardImageSuccessMessage(
-  action: 'copy-image' | 'cut-pixels',
+  action: 'copy-image' | 'copy-selection' | 'cut-pixels',
   scale: ClipboardImageScale,
 ): string {
-  const lead = action === 'copy-image' ? 'Copied image to clipboard' : 'Cut pixels to clipboard';
+  const lead = action === 'copy-image' ? 'Copied image to clipboard'
+    : action === 'copy-selection' ? 'Copied selected pixels to clipboard' : 'Cut pixels to clipboard';
   const scaleCopy = scale === 1 ? '' : ' at ' + clipboardImageScalePercent(scale).toString() + '%';
   return lead + scaleCopy + '.';
+}
+
+/** Names a blocked clipboard as such; any other failure gets advice that can help with a large photo. */
+export function clipboardCopyFailureMessage(error: unknown): string {
+  const message = clipboardErrorMessage(error, CLIPBOARD_COPY_IMAGE_COPY.failed);
+  return message === CLIPBOARD_COPY_IMAGE_COPY.failed ? message + ' ' + CLIPBOARD_COPY_IMAGE_COPY.retry : message;
+}
+
+/** A blank image on the clipboard would replace what was there and paste as nothing. */
+export function hasVisiblePixels(data: Uint8Array): boolean {
+  for (let index = 3; index < data.length; index += 4) if (data[index] !== 0) return true;
+  return false;
 }

@@ -66,6 +66,7 @@ export interface AnimatedSelectionRasterState {
   dirtyMaxX: number;
   dirtyMaxY: number;
   paintedStep: number;
+  paintedInk: string;
   summaryBuilder: IncrementalSelectionBlockSummaryBuilder | null;
   nextExactRow: number;
   complete: boolean;
@@ -644,25 +645,35 @@ function rebuildAnimatedRasterEdgesBand(
   state.paintedStep = -1;
 }
 
-function paintAnimatedRasterPhase(state: AnimatedSelectionRasterState, phase: number): void {
+/** A raster outline writes bytes, so the preview ink is split into channels here. */
+function inkChannels({ ink }: CanvasInk): readonly [number, number, number] {
+  const value = Number.parseInt((/^#([0-9a-f]{6})$/iu.exec(ink) ?? /^#([0-9a-f]{6})$/iu.exec(DEFAULT_CANVAS_INK.ink)!)[1]!, 16);
+  return [value >> 16, (value >> 8) & 255, value & 255];
+}
+
+function paintAnimatedRasterPhase(state: AnimatedSelectionRasterState, phase: number, ink: CanvasInk): void {
   const step = ((Math.floor(phase) % 8) + 8) % 8;
-  if (state.paintedStep === step) {
+  if (state.paintedStep === step && state.paintedInk === ink.ink) {
     return;
   }
   state.paintedStep = step;
+  state.paintedInk = ink.ink;
 
   const edges = state.edgeIndices;
   const phases = state.edgePhase;
   const data = state.imageData.data;
 
   if (state.appearance === 'preview') {
+    const on = inkChannels(ink);
+    const casing = ink.light ? [255, 255, 255] as const : [14, 14, 16] as const;
     for (let i = 0; i < edges.length; i += 1) {
       const pixel = edges[i]! * 4;
-      const dark = ((phases[i]! - step) & 7) < 3;
-      data[pixel] = dark ? 14 : 122;
-      data[pixel + 1] = dark ? 14 : 168;
-      data[pixel + 2] = dark ? 16 : 255;
-      data[pixel + 3] = dark ? 89 : 174;
+      const inked = ((phases[i]! - step) & 7) >= PREVIEW_DASH[1];
+      const [red, green, blue] = inked ? on : casing;
+      data[pixel] = red;
+      data[pixel + 1] = green;
+      data[pixel + 2] = blue;
+      data[pixel + 3] = Math.round(255 * (inked ? PREVIEW_INK_ALPHA : PREVIEW_CASING_ALPHA));
     }
   } else {
     for (let i = 0; i < edges.length; i += 1) {
@@ -1177,6 +1188,7 @@ function createAnimatedRasterBoundary(options: {
     dirtyMaxX: -1,
     dirtyMaxY: -1,
     paintedStep: -1,
+    paintedInk: '',
     summaryBuilder,
     nextExactRow: screenMinY,
     complete: false,
@@ -1542,10 +1554,11 @@ function rasterSelectionBoundary(
 
       const pixel = index * 4;
       if (appearance === 'preview') {
-        image.data[pixel] = 122;
-        image.data[pixel + 1] = 168;
-        image.data[pixel + 2] = 255;
-        image.data[pixel + 3] = 174;
+        const [red, green, blue] = inkChannels(DEFAULT_CANVAS_INK);
+        image.data[pixel] = red;
+        image.data[pixel + 1] = green;
+        image.data[pixel + 2] = blue;
+        image.data[pixel + 3] = Math.round(255 * PREVIEW_INK_ALPHA);
       } else {
         const light = boundaryTangentPhase(x, y, left, right, up, down) < 4;
         image.data[pixel] = light ? 255 : 0;
@@ -1762,6 +1775,11 @@ function buildSelectionBoundary(
   return { kind: 'path', path };
 }
 
+/** The preview outline: longer in ink than in casing, so it reads as coloured where the committed one is black and white. */
+const PREVIEW_DASH = [5, 3] as const;
+const PREVIEW_INK_ALPHA = 0.95;
+const PREVIEW_CASING_ALPHA = 0.7;
+
 export function drawMarchingAnts(
   context: CanvasRenderingContext2D,
   boundary: SelectionBoundary,
@@ -1770,7 +1788,7 @@ export function drawMarchingAnts(
   ink: CanvasInk = DEFAULT_CANVAS_INK,
 ): void {
   if (boundary.kind === 'animated-raster') {
-    paintAnimatedRasterPhase(boundary.state, phase);
+    paintAnimatedRasterPhase(boundary.state, phase, ink);
     context.save();
     context.imageSmoothingEnabled = false;
     context.drawImage(boundary.state.canvas, 0, 0, boundary.state.drawWidth, boundary.state.drawHeight);
@@ -1788,6 +1806,8 @@ export function drawMarchingAnts(
 
   const drawSegments = (strokeStyle: string, offset: number, dash: readonly [number, number]) => {
     context.save();
+    // The contour runs along pixel edges; half a pixel in, a 1 px dash fills one row instead of greying two.
+    context.translate(0.5, 0.5);
     context.strokeStyle = strokeStyle;
     context.lineWidth = 1;
     context.setLineDash([...dash]);
@@ -1797,8 +1817,9 @@ export function drawMarchingAnts(
   };
 
   if (appearance === 'preview') {
-    drawSegments(inkCasing(ink, 0.35), 0, [3, 5]);
-    drawSegments(inkAlpha(ink.ink, 0.68), 4, [3, 5]);
+    // Ink and casing meet end to end, as the committed outline's black and white do.
+    drawSegments(inkCasing(ink, PREVIEW_CASING_ALPHA), 0, [PREVIEW_DASH[1], PREVIEW_DASH[0]]);
+    drawSegments(inkAlpha(ink.ink, PREVIEW_INK_ALPHA), PREVIEW_DASH[0], PREVIEW_DASH);
   } else {
     drawSegments('rgba(0,0,0,0.9)', 0, [4, 4]);
     drawSegments('rgba(255,255,255,0.95)', 4, [4, 4]);

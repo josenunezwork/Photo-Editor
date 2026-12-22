@@ -8,6 +8,7 @@ import { activeLayerOf } from '@/model/Layer';
 import type { Guide } from '@/model/Guide';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
@@ -16,7 +17,7 @@ import { useZoomRegionGesture } from './useZoomRegionGesture';
 
 const viewport = { zoom: 0.5, panX: 100, panY: 100 };
 const showZoomReadout = vi.fn();
-type Tool = 'crop' | 'marquee' | 'lasso' | 'zoom' | 'move' | 'hand';
+type Tool = 'crop' | 'marquee' | 'lasso' | 'zoom' | 'move';
 
 function Canvas() {
   const state = useCanvasInteractionState();
@@ -54,7 +55,6 @@ function Canvas() {
       className={gestures.cursorClass}
       data-crop={crop ? [crop.rect.x, crop.rect.y, crop.rect.w, crop.rect.h].map(Math.round).join(',') : 'none'}
       data-crop-drag={crop?.drag?.kind ?? 'none'}
-      data-guide-draft={state.guideDraft ? state.guideDraft.position.toString() : 'none'}
       data-carried={state.selectionMoveRef.current ? 'yes' : 'no'}
       data-zoom-frame={zoomRegion.preview.rect ? 'yes' : 'no'}
       onPointerDown={gestures.onPointerDown}
@@ -125,6 +125,23 @@ afterEach(() => {
 });
 
 describe('Crop Escape', () => {
+  it.each([
+    ['resizing', { x: 300, y: 220 }],
+    ['moving', { x: 200, y: 140 }],
+  ])('leaves the box, the document and History as they were when %s is cancelled', (_name, start) => {
+    const { canvas } = openCanvas('crop');
+    seedRedoStep();
+    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
+    const box = canvas.dataset.crop;
+    expect(box).toBe('100,60,200,160');
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', start); pointer(canvas, 'pointermove', { x: start.x + 40, y: start.y + 30 }); },
+      isLive: () => canvas.dataset.crop !== box,
+      release: () => { pointer(canvas, 'pointermove', { x: start.x + 60, y: start.y + 40 }); pointer(canvas, 'pointerup', { x: start.x + 60, y: start.y + 40 }); },
+    });
+    expect(canvas.dataset.crop).toBe(box);
+  });
+
   it('cancels a handle drag and keeps the box; a second Escape discards the box', () => {
     const { canvas } = openCanvas('crop');
     drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
@@ -223,6 +240,17 @@ describe('Selection tools on an existing selection', () => {
     expect(undoLabels()).toEqual(['Marquee select', 'Select none']);
   });
 
+  it('a plain click lets go of an empty selection, which shows no outline to click away from', () => {
+    const { canvas } = openCanvas('marquee');
+    select({ x: 100, y: 80, w: 120, h: 60 });
+    drag(canvas, { x: 90, y: 70 }, { x: 240, y: 160 }, { altKey: true });
+    expect(useEditorStore.getState().document!.selection).not.toBeNull();
+    expect(selectionBounds()).toBeNull();
+    pointer(canvas, 'pointerdown', { x: 300, y: 250 });
+    pointer(canvas, 'pointerup', { x: 300, y: 250 });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+  });
+
   it('Shift or Alt inside the selection still starts a new shape', () => {
     const { canvas } = openCanvas('marquee');
     select({ x: 100, y: 80, w: 120, h: 60 });
@@ -263,34 +291,61 @@ describe('Zoom tool', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.625, 9);
+    expect(next.zoom).toBe(0.67);
     // The document point under the pointer stays under it.
     expect((150 - next.panX) / next.zoom).toBeCloseTo(100, 6);
     expect(showZoomReadout).toHaveBeenCalledOnce();
   });
 
-  it('an Alt-click zooms out at once', () => {
+  it('an Alt-click zooms out on release, so it can become a drag', () => {
     const { canvas } = openCanvas('zoom');
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
   });
 
   it('an Alt-click on the workspace outside the photo zooms out there too', () => {
     const { canvas } = openCanvas('zoom');
     // x = -100 is left of the photo, on the empty workspace.
     pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: -100, y: 100 }, { altKey: true });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.4, 9);
+    expect(next.zoom).toBe(0.33);
     expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
     expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
+  });
+
+  it('an Alt-drag zooms smoothly about the press, right for in and left for out, and Escape puts the view back', () => {
+    const { canvas } = openCanvas('zoom');
+    const pressX = 100 * viewport.zoom + viewport.panX;
+    const zoomAt = (travel: number) => {
+      pointer(canvas, 'pointermove', { x: 100 + travel / viewport.zoom, y: 100 }, { altKey: true });
+      const next = useEditorStore.getState().viewport;
+      expect((pressX - next.panX) / next.zoom).toBeCloseTo(100, 6);
+      return next.zoom;
+    };
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    expect(zoomAt(2)).toBe(0.5);
+    expect(zoomAt(60)).toBeCloseTo(0.5 * Math.SQRT2, 9);
+    expect(zoomAt(-120)).toBeCloseTo(0.25, 9);
+    pointer(canvas, 'pointerup', { x: -140, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.25, 9);
+
+    act(() => { useEditorStore.getState().setViewport(viewport); });
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    zoomAt(60);
+    escape();
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
+    pointer(canvas, 'pointerup', { x: 220, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
   });
 
   it('the readout shows the zoom the view really reached at the limit', () => {
     const { canvas } = openCanvas('zoom');
     act(() => { useEditorStore.getState().setViewport({ ...viewport, zoom: 0.02 }); });
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
     expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
     expect(showZoomReadout).toHaveBeenCalledWith(0.02);
   });
@@ -306,7 +361,7 @@ describe('Zoom tool', () => {
 
     const next = useEditorStore.getState().viewport;
     expect(canvas.dataset.zoomFrame).toBe('no');
-    // A 100×75 area fills most of an 800×600 canvas: far past one 1.25× click.
+    // A 100×75 area fills most of an 800×600 canvas: far past one click.
     expect(next.zoom).toBeGreaterThan(3);
     const centre = { x: (400 - next.panX) / next.zoom, y: (300 - next.panY) / next.zoom };
     expect(centre.x).toBeCloseTo(150, 0);
@@ -357,48 +412,6 @@ const GUIDES: Guide[] = [
   { id: 'v', orientation: 'vertical', position: 200 },
   { id: 'h', orientation: 'horizontal', position: 150 },
 ];
-
-describe('Panning keeps the photo in reach', () => {
-  // The 400x300 photo is 200x150 px on screen at this zoom.
-  function openMeasured(tool: Tool) {
-    const opened = openCanvas(tool);
-    act(() => { useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }); });
-    act(() => { useEditorStore.getState().setViewport(viewport); });
-    return opened;
-  }
-
-  it('stops a Hand drag with 64 px of the photo still showing', () => {
-    const { canvas } = openMeasured('hand');
-    drag(canvas, { x: 100, y: 100 }, { x: 140, y: 120 });
-    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: 120, panY: 110 });
-    drag(canvas, { x: 100, y: 100 }, { x: 5000, y: -5000 });
-    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: 736, panY: -86 });
-  });
-
-  it('stops a Shift+wheel flick the same way', () => {
-    const { canvas } = openMeasured('move');
-    act(() => {
-      canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, shiftKey: true, deltaY: 50000 }));
-    });
-    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: -136, panY: 100 });
-  });
-
-  it('stops a two-finger pan the same way', () => {
-    const { canvas } = openMeasured('hand');
-    const touch = (type: string, pointerId: number, clientX: number, clientY: number) => act(() => {
-      fireEvent(canvas, Object.assign(new MouseEvent(type, {
-        bubbles: true, cancelable: true, button: 0, buttons: 1, clientX, clientY,
-      }), { pointerId, pointerType: 'touch' }));
-    });
-    touch('pointerdown', 1, 120, 120);
-    touch('pointerdown', 2, 220, 120);
-    touch('pointermove', 1, 5120, 120);
-    touch('pointermove', 2, 5220, 120);
-    const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.5, 9);
-    expect(next.panX).toBeCloseTo(736, 6);
-  });
-});
 
 describe('Crop and Marquee snap to guides', () => {
   it('Crop: both corners of a new box and a dragged handle land on guides within 6 screen px', () => {
@@ -457,54 +470,15 @@ describe('Crop and Marquee snap to guides', () => {
   it('Alt, Snap to Guides off, and hidden guides each leave the edge under the pointer', () => {
     const { canvas } = openCanvas('crop', GUIDES);
     drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
-    drag(canvas, { x: 300, y: 220 }, { x: 206, y: 146 }, { altKey: true });
-    expect(canvas.dataset.crop).toBe('100,60,106,86');
+    // Alt also grows a crop from its centre (200, 140): the right edge stays 3 screen px off the guide at 200.
+    drag(canvas, { x: 300, y: 220 }, { x: 206, y: 226 }, { altKey: true });
+    expect(canvas.dataset.crop).toBe('194,54,12,172');
     act(() => { useEditorStore.setState({ snapToGuides: false }); });
-    drag(canvas, { x: 206, y: 146 }, { x: 204, y: 146 });
-    expect(canvas.dataset.crop).toBe('100,60,104,86');
+    drag(canvas, { x: 206, y: 226 }, { x: 204, y: 146 });
+    expect(canvas.dataset.crop).toBe('194,54,10,92');
     act(() => { useEditorStore.setState({ snapToGuides: true, showGuides: false }); });
     drag(canvas, { x: 204, y: 146 }, { x: 202, y: 146 });
-    expect(canvas.dataset.crop).toBe('100,60,102,86');
-  });
-});
-
-describe('Pulling a guide from a ruler', () => {
-  const guides = () => useEditorStore.getState().document!.guides.map(({ orientation, position }) => ({ orientation, position }));
-  // Client y 10 is on the top ruler; client (5, 5) is the corner box.
-  const TOP_RULER = { x: 100, y: -180 };
-  const CORNER = { x: -190, y: -190 };
-  function openRulers(tool: Tool, existing: Guide[] = [], showGuides = false) {
-    const opened = openCanvas(tool, existing);
-    act(() => { useEditorStore.setState({ showRulers: true, showGuides }); });
-    return opened;
-  }
-
-  it('turns hidden Guides on and adds the guide', () => {
-    const { canvas } = openRulers('move');
-    drag(canvas, TOP_RULER, { x: 100, y: 80 });
-    expect(useEditorStore.getState().showGuides).toBe(true);
-    expect(guides()).toEqual([{ orientation: 'horizontal', position: 80 }]);
-  });
-
-  it('leaves Guides hidden for the corner box, a plain ruler click and a Hand pan', () => {
-    const { canvas } = openRulers('move');
-    drag(canvas, CORNER, { x: 100, y: 80 });
-    // A zoomed-in photo runs under the ruler, so an unmoved press is over it.
-    act(() => { useEditorStore.getState().setViewport({ zoom: 0.5, panX: 0, panY: 0 }); });
-    pointer(canvas, 'pointerdown', TOP_RULER);
-    pointer(canvas, 'pointerup', TOP_RULER);
-    act(() => { useEditorStore.setState({ activeTool: 'hand' }); });
-    drag(canvas, TOP_RULER, { x: 100, y: 80 });
-    expect(useEditorStore.getState().viewport.panY).toBe(130);
-    expect(useEditorStore.getState().showGuides).toBe(false);
-    expect(guides()).toEqual([]);
-  });
-
-  it('Shift lands the guide on a ruler tick', () => {
-    const { canvas } = openRulers('move', [], true);
-    drag(canvas, TOP_RULER, { x: 100, y: 88 }, { shiftKey: true });
-    // Ticks are 50 px apart at 50 % zoom.
-    expect(guides()).toEqual([{ orientation: 'horizontal', position: 100 }]);
+    expect(canvas.dataset.crop).toBe('194,54,8,92');
   });
 });
 

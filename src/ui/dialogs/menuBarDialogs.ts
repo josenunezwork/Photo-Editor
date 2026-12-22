@@ -18,6 +18,7 @@
  * this chunk is install-precached and idle-warmed, so MenuBar imports each directly from the first-use
  * `menu-rare-dialogs` chunk (`menu-rare-lazy/`, never precached). Recent Files stays: it reopens photos offline.
  */
+export { CanvasSizeDialog } from '@/ui/dialogs/CanvasSizeDialog';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
 export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
@@ -32,3 +33,4 @@ export { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 export { ShortcutsDialog } from '@/ui/dialogs/ShortcutsDialog';
 export { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 export { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
+export { TrimDialog } from '@/ui/dialogs/TrimDialog';
