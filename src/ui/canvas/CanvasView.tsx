@@ -181,7 +181,7 @@ import {
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
-import { penDraftToVectorPath } from '@/lib/shell/penDraft';
+import { penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
@@ -5055,17 +5055,14 @@ export function CanvasView() {
 
         // Rubber band from the last anchor to the cursor so the next segment is visible
         // before it is committed.
-        const last = interaction.anchors[interaction.anchors.length - 1];
+        const nextSegment = interaction.drag
+          ? null
+          : penNextSegment(interaction.anchors, interaction.cursor, viewport.zoom);
 
-        if (last && interaction.cursor && !interaction.drag) {
-          const from = toScreen(last);
-          const to = toScreen(interaction.cursor);
+        if (nextSegment) {
           context.setLineDash([4, 4]);
           context.strokeStyle = '#7aa8ff';
-          context.beginPath();
-          context.moveTo(from.x, from.y);
-          context.lineTo(to.x, to.y);
-          context.stroke();
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment));
           context.setLineDash([]);
         }
 

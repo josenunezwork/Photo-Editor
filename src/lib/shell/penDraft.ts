@@ -92,6 +92,20 @@ export function penPathFillShows(path: VectorPath): boolean {
   return path.subpaths.some((subpath) => subpath.closed);
 }
 
+/**
+ * The segment the next click would add, as a path: it leaves the last anchor along that
+ * anchor's own handle, and closes onto the first anchor when the pointer is on it. A
+ * straight line to the pointer would promise a corner the committed curve does not have.
+ */
+export function penNextSegment(anchors: readonly PenDraftAnchorLike[], cursor: Point | null, zoom: number): VectorPath | null {
+  const last = anchors[anchors.length - 1];
+  const first = anchors[0];
+  if (!last || !first || !cursor) return null;
+
+  const closes = anchors.length >= 3 && penDraftCanClose(anchors, cursor, zoom);
+  return penDraftToVectorPath([last, closes ? first : { x: cursor.x, y: cursor.y }], false);
+}
+
 /** Status/announcement copy for the in-progress path. */
 export function penDraftSummary(anchorCount: number, closed: boolean): string {
   const anchors = anchorCount.toString() + ' ' + (anchorCount === 1 ? 'anchor' : 'anchors');
