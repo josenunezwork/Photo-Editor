@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4d41f6938e2247e0144a21fc651189da84139467",
-  "editorRevision": "4d41f6938e2247e0144a21fc651189da84139467",
+  "qualifiedBase": "83e09871e0b396af6a943fba5c3f1823c4d5efa3",
+  "editorRevision": "83e09871e0b396af6a943fba5c3f1823c4d5efa3",
   "files": [
     {
       "path": "index.html",
@@ -76,8 +76,8 @@
     },
     {
       "path": "public/manifest.webmanifest",
-      "sha256": "7611a6f5ae8f938a6a917e8555fc303902945893e4efd6baed90d98bb2ca4285",
-      "bytes": 992
+      "sha256": "de45a06351fcae084cd5ea05e1df18b70a524421987623908b394dbdf141de42",
+      "bytes": 1658
     },
     {
       "path": "public/og-image.jpg",
@@ -12420,6 +12420,11 @@
       "bytes": 302
     },
     {
+      "path": "src/types/launch-queue.d.ts",
+      "sha256": "18d60ea603b5089c8ed24004cd11723ae0699b6a3fb82f5e167c28f285128856",
+      "bytes": 658
+    },
+    {
       "path": "src/types/libheif-js.d.ts",
       "sha256": "55a74224766247c0a5639eeb312174da11a0459e48433cde389bcf8facaaa0cb",
       "bytes": 285
@@ -15431,8 +15436,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "5ab06471abcce4155cd28c2ff5ad1d0b200419454d6d2a5e2b3b42866a00f677",
-      "bytes": 625678
+      "sha256": "01301ce24d880c50bd9432923e35d2f441905ff15d5615c34576350fbd6b9d28",
+      "bytes": 625800
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15975,6 +15980,11 @@
       "bytes": 20312
     },
     {
+      "path": "src/ui/canvas/hooks/launchedFiles.ts",
+      "sha256": "18a47ee7fd43676a603deb6bae5d9a8abace0dfc6fb940768c8eb53ac26bda3c",
+      "bytes": 4761
+    },
+    {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
       "sha256": "6d7e1a06e9ad81c9411762e54da61ea7978c31769cfa976cd618de57806a9144",
       "bytes": 2160
@@ -16148,6 +16158,11 @@
       "path": "src/ui/canvas/hooks/useInlineTextExit.ts",
       "sha256": "161cb8f169d46f913342e3b6ae07c079b22c92c8fdc9453a81a8b112fae09f7d",
       "bytes": 6084
+    },
+    {
+      "path": "src/ui/canvas/hooks/useLaunchedFiles.ts",
+      "sha256": "eb3b6c087e3f2ff2ead7ef70180a7c652b2c6ca492deb28bedfee347afe5dc95",
+      "bytes": 1140
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
