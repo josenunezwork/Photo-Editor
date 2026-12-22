@@ -120,10 +120,11 @@ describe('emptyCanvasDropOverlayMeta', () => {
   it('says the one thing this drop will do when the held files show it', () => {
     expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/png' }).label).toBe('Drop to place as a layer');
     expect(emptyCanvasDropOverlayMeta(true, { count: 3, type: '' }).label).toBe('Drop to open 3 files in tabs');
-    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/png' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
-    // A folder or project shows no type, and a Photoshop file is never one layer.
+    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/png' }).label).toBe('Drop to open');
+    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
+    // A folder or project shows no type, so the notice names both outcomes.
     expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
-    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/vnd.adobe.photoshop' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
+    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/vnd.adobe.photoshop' }).label).toBe('Drop to open in a tab');
   });
 });
 

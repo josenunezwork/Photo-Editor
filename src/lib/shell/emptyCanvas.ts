@@ -183,6 +183,11 @@ export function emptyCanvasDropOverlayMeta(
     const label = 'Drop to place as a layer';
     return { ariaLabel: label, label };
   }
+  // With a photo open, a layered file still opens on its own; with none, any picture simply opens.
+  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && drag.type.startsWith('image/')))) {
+    const label = hasDocument ? 'Drop to open in a tab' : 'Drop to open';
+    return { ariaLabel: label, label };
+  }
 
   if (hasDocument) {
     return {
