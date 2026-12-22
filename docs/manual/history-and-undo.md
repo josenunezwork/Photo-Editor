@@ -199,13 +199,13 @@ a separate 48 KB per-thumbnail encode budget or a 64 px minimum edge.
 
 ### Placeholder states
 
-When there is no image for a row, the thumbnail slot shows a small marker instead:
+When there is no image for a row, the thumbnail slot shows a plain tile instead:
 
-| Marker | Accessible label | Meaning |
+| Tile | Accessible label | Meaning |
 | --- | --- | --- |
-| `…` | *History thumbnail placeholder* | A capture is in flight |
-| `—` | *History thumbnail placeholder* | Nothing captured yet for this state |
-| `—` | *History thumbnail unavailable* | A capture was attempted and could not be produced |
+| Pulsing | *History thumbnail placeholder* | A capture is in flight |
+| Plain | *History thumbnail placeholder* | Nothing captured yet for this state |
+| Plain | *History thumbnail unavailable* | A capture was attempted and could not be produced |
 
 An *unavailable* result is not permanent: when that state becomes current again, the app clears the
 failure marker and lets a fresh capture try once more.

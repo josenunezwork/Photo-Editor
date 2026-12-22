@@ -2325,7 +2325,7 @@ function HistoryRowBase({
         {/* The step number belongs to the row it numbers. On the current row it stays `text-primary`
             so it always clears AA contrast on `bg-accent-surface` (and never uses muted prose on
             elevated/active surfaces). */}
-        <span className={clsx('numeric w-4 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
+        <span className={clsx('numeric w-5 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
         <Icon
           aria-hidden="true"
@@ -2387,11 +2387,10 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className="flex h-7 w-9 shrink-0 items-center justify-center rounded bg-panel-raised text-[11px] text-secondary"
+      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      data-history-thumbnail-status={status}
       role="img"
-    >
-      {status === 'pending' ? '…' : '—'}
-    </span>
+    />
   );
 }
 

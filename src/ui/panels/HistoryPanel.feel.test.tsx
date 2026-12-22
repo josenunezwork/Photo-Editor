@@ -69,6 +69,14 @@ describe('History row feel', () => {
     expect(container.querySelector('[data-history-undone-divider]')).toBeNull();
   });
 
+  it('leaves a step with no picture yet as a plain tile, and keeps room for a three-digit step number', () => {
+    const container = seed();
+    const tiles = container.querySelectorAll('[data-history-thumbnail-status]');
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) expect(tile.textContent).toBe('');
+    expect(container.querySelector('[data-history-index] .numeric')?.className).toContain('w-5');
+  });
+
   it('marks a step kept from Ask with the Ask sparkle and leaves other steps their kind icon', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Ask step'));
     for (const name of ['Paint 0', 'Ask: brighter, warmer']) {
