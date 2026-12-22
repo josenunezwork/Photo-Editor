@@ -7,6 +7,7 @@ import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
 import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
 import { ASK_JOB_LIST_COPY, ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
 import type { AskStarterThumbnailsView } from './askPresentationTypes';
+import type { AskStarterFit } from './askStarterFit';
 
 /** The composer drives the list through this: Down Arrow in the box calls `focusFirst`. */
 export type AskJobListHandle = Readonly<{ focusFirst: () => boolean }>;
@@ -55,7 +56,7 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
  * It never sends anything itself: `onPick` hands the chosen row to the host, which reads `row.action`.
  */
 export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, onLooksOpenChange, handleRef, area = false, engine, jobs = 'photo',
-  measuredEnhance = null, recent, thumbnails = null, setPhotos, setSize }: Readonly<{
+  measuredEnhance = null, recent, thumbnails = null, setPhotos, setSize, fit = null }: Readonly<{
   text: string;
   open: boolean;
   onPick: (job: AskJobRow) => void;
@@ -77,12 +78,20 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   setPhotos?: readonly string[];
   /** `jobs="set"`: how many photos the set holds (the strip shows at most three). */
   setSize?: number;
+  /** What suits the open photo; `null` while nothing is known shows the catalogue's own order. */
+  fit?: AskStarterFit | null;
 }>) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<AskLooksStripHandle | null>(null);
   const stripId = useId();
   const [looksWanted, setLooksWanted] = useState(false);
-  const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks, setSize }) : null;
+  // The photo is read a moment after the list shows. While the pointer or focus is on the list its order holds, so a row
+  // never moves out from under a click; another photo always shows its own.
+  const [pointerOn, setPointerOn] = useState(false);
+  const [focusOn, setFocusOn] = useState(false);
+  const [shownFit, setShownFit] = useState(fit);
+  if (shownFit !== fit && (!(open && (pointerOn || focusOn)) || shownFit !== null && shownFit.photoId !== fit?.photoId)) setShownFit(fit);
+  const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks, setSize, fit: shownFit }) : null;
   const looksRow = rows?.find(row => row.action === 'open-looks') ?? null;
   const looksOpen = looksWanted && looksRow !== null;
   const focusStrip = useRef(false);
@@ -93,7 +102,8 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reports the change of state, not a new callback identity
   }, [looksOpen]);
   // A list that closed forgets the open filmstrip, so it reopens as the six rows.
-  useEffect(() => { if (!open) setLooksWanted(false); }, [open]);
+  // Unmounted rows report no leave or blur either.
+  useEffect(() => { if (!open) { setLooksWanted(false); setPointerOn(false); setFocusOn(false); } }, [open]);
 
   const rowButtons = () => [...listRef.current?.querySelectorAll<HTMLButtonElement>(ROW) ?? []];
   useImperativeHandle(handleRef, () => ({
@@ -132,7 +142,9 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
     if (event.key === 'Enter' && row) { event.preventDefault(); pick(row, true); }
   };
   const strip = jobs === 'set' ? setPhotos ?? [] : null;
-  return <div ref={listRef} role="group" aria-label={ASK_JOB_LIST_COPY.listLabel} data-ask-job-list={jobs} onKeyDown={onKeyDown} className="grid gap-0.5">
+  return <div ref={listRef} role="group" aria-label={ASK_JOB_LIST_COPY.listLabel} data-ask-job-list={jobs} onKeyDown={onKeyDown}
+    onPointerEnter={() => setPointerOn(true)} onPointerLeave={() => setPointerOn(false)}
+    onFocus={() => setFocusOn(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusOn(false); }} className="grid gap-0.5">
     {rows.map(row => {
       const isLooks = row.action === 'open-looks';
       return <div key={row.id} className="grid gap-1">

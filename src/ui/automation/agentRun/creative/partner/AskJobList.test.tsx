@@ -143,6 +143,32 @@ describe('AskJobList', () => {
     expect(onLooksOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('takes the photo’s own order when it arrives, but never while the pointer or focus is on the list', () => {
+    const usual = ['Clean up', 'White background', 'Remove something…', 'Blur background', 'Add a shadow', 'Styles'];
+    const fitted = ['White background', 'Clean up', 'Remove something…', 'Add a shadow', 'Brighter', 'Styles'];
+    const fit = { photoId: 'a', hide: ['blur-background'], first: ['white-background'], last: [] };
+    const list = (value: typeof fit | null, text = '') => <AskJobList text={text} open engine="on" fit={value} onPick={() => {}} onClose={() => {}} />;
+    const group = () => document.querySelector('[data-ask-job-list]')!;
+    const mounted = render(list(null));
+    fireEvent.pointerEnter(group());
+    mounted.rerender(list(fit));
+    expect(rowNames()).toEqual(usual);
+    act(() => { rowButton('Clean up').focus(); });
+    fireEvent.pointerLeave(group());
+    expect(rowNames()).toEqual(usual);
+    act(() => { rowButton('Clean up').blur(); });
+    expect(rowNames()).toEqual(fitted);
+    // Typing filters the catalogue and clearing the box brings back the same order.
+    mounted.rerender(list(fit, 'blur'));
+    expect(rowNames()).toEqual(['Blur background']);
+    mounted.rerender(list(fit));
+    expect(rowNames()).toEqual(fitted);
+    // Another photo shows its own order even under the pointer.
+    fireEvent.pointerEnter(group());
+    mounted.rerender(list({ photoId: 'b', hide: [], first: [], last: [] }));
+    expect(rowNames()).toEqual(usual);
+  });
+
   it('in project mode shows the set jobs, each with a strip of the first three photos', () => {
     render(<AskJobList text="" open engine="off" jobs="set" setPhotos={['blob:a', 'blob:b', 'blob:c', 'blob:d']} onPick={() => {}} onClose={() => {}} />);
     expect(rowNames()).toEqual(['Make these consistent', 'White background', 'Even out the lighting', 'Sharper']);
