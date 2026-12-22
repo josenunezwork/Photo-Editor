@@ -24,6 +24,8 @@ export const PROJECT_CARD_COPY = {
   /** The card's one Meta line: "9 photos · Edited just now". */
   cardMeta: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
+  /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
+  exportedMeta: ' · Exported',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,

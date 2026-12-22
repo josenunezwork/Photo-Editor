@@ -18,6 +18,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
+import { useHubProjectStatusStore } from '@/ui/hub/hubProjectStatus';
 import { ProjectCard } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 
@@ -472,6 +473,39 @@ describe('ProjectCard waiting status', () => {
     await user.click(await screen.findByRole('button', { name: PROJECT_CARD_COPY.checks(3) }));
     await user.click(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.reviewBatch(look.name, 2, 2) }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(project.id, { kind: 'review', jobId: first.id, section: 'checks' });
+  });
+});
+
+describe('ProjectCard exported mark', () => {
+  const renderMeta = (hubStatus: boolean) => render(
+    <CanvasActionsProvider>
+      <HostedAccessGate>
+        <ProjectCard hubStatus={hubStatus} onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, documents: [photo(0)] }} />
+      </HostedAccessGate>
+    </CanvasActionsProvider>,
+  );
+  const reportExported = (kind: 'exported' | 'idle') => act(() => {
+    useHubProjectStatusStore.setState({ statuses: { [project.id]: {
+      projectId: project.id, projectCreatedAt: project.createdAt, kind, waiting: null, secondaryWaiting: null,
+    } } });
+  });
+  afterEach(() => { act(() => { useHubProjectStatusStore.setState({ statuses: {} }); }); });
+
+  it('ends the meta line with Exported when the hub reports the project exported', () => {
+    reportExported('exported');
+    const { container } = renderMeta(true);
+    const meta = container.querySelector(`[data-project-card-meta="${project.id}"]`)!;
+    expect(meta.textContent).toMatch(/ · Edited .+ · Exported$/);
+    expect(meta.querySelector('button')).toBeNull();
+    expect(meta.className).not.toContain('truncate');
+  });
+
+  it('says nothing extra for an idle project, or when the card is not reading hub status', () => {
+    reportExported('idle');
+    expect(renderMeta(true).container.querySelector(`[data-project-card-meta="${project.id}"]`)!.textContent).not.toContain('Exported');
+    cleanup();
+    reportExported('exported');
+    expect(renderMeta(false).container.querySelector(`[data-project-card-meta="${project.id}"]`)!.textContent).not.toContain('Exported');
   });
 });
 

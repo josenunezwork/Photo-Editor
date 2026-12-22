@@ -421,6 +421,7 @@ export function ProjectCard({
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
+  const exportedMark = useHubProjectStatus(project)?.kind === 'exported';
   const documentCount = project.documents.length;
   const cull = projectCullWaiting(summary, documentCount);
 
@@ -606,8 +607,9 @@ export function ProjectCard({
             {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
             <ProjectCardSyncBadge project={project} />
           </div>
-          <p className="numeric truncate text-[11px] text-secondary" data-project-card-meta={project.id}>
-            {PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt))}
+          {/* "9 photos · Edited 2 hours ago · Exported" is wider than a 184 px card: an exported line wraps rather than clip the word it was added to say. */}
+          <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}>
+            {PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt))}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
         </div>
       </button>
