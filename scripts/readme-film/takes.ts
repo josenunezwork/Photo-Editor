@@ -319,7 +319,7 @@ export const TAKES = {
       for (const index of [0, 1, 2]) await s.click(approvals.nth(index), 550);
       await s.pause(300);
       await s.click(s.role('button', 'Save for This Project'), 800);
-      const check = s.role('button', 'Check Other Photos');
+      const check = s.role('button', 'Check Photos');
       await check.waitFor({ timeout: 30_000 });
       await s.mark('check');
       await s.pause(700);
@@ -329,7 +329,7 @@ export const TAKES = {
       await s.mark('checked');
       await s.pause(900);
       await s.click(exportReady, 900);
-      await s.page.getByText('Exported 3 photos as a zip.').first().waitFor({ timeout: 60_000 });
+      await s.page.getByText('Exported 6 photos as a zip.').first().waitFor({ timeout: 60_000 });
       await s.mark('exported');
       await s.pause(2600);
     },

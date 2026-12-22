@@ -572,10 +572,11 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     return registerUnloadGuard(() => true);
   }, [activeRun]);
 
-  const targets = useMemo(() => {
-    const training = new Set(method?.proof.samples.map(sample => sample.photoId));
-    return photos.filter(photo => !training.has(photo.id) && (!selectedSet.size || selectedSet.has(photo.id)));
-  }, [photos, method, selectedSet]);
+  // Every photo in scope, the approved samples included: the person called those good, so the finished set holds them too.
+  // They run again with the rest (an approval keeps digests, not pixels), one row each.
+  const targets = useMemo(() => photos.filter(photo => !selectedSet.size || selectedSet.has(photo.id)), [photos, selectedSet]);
+  const trainingIds = useMemo(() => new Set(method?.proof.samples.map(sample => sample.photoId)), [method]);
+  const samplesInScope = useMemo(() => targets.filter(photo => trainingIds.has(photo.id)).length, [targets, trainingIds]);
   const ready = useMemo(() => rows.filter(row => row.output !== null), [rows]);
   const held = useMemo(() => rows.filter(row => row.output === null), [rows]);
   const roleLeft = useMemo(() => {
@@ -855,12 +856,15 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       const finished = new Set(next.map(row => row.photoId));
       const ids = allTargetIds.filter(id => !finished.has(id));
       const total = next.length + ids.length;
-      const sampledToneIds = allTargetIds.length > MAX_ROLE_METHOD_PHOTOS
-        ? sampleToneSetPhotoIds(allTargetIds, MAX_ROLE_METHOD_PHOTOS)
+      // The samples are matched to the set's brightness but do not vote on it, so having them in the run changes no
+      // other photo's pixels.
+      const toneVoters = allTargetIds.filter(id => !trainingIds.has(id));
+      const sampledToneIds = toneVoters.length > MAX_ROLE_METHOD_PHOTOS
+        ? sampleToneSetPhotoIds(toneVoters, MAX_ROLE_METHOD_PHOTOS)
         : null;
       const batchOptions = sampledToneIds
         ? { toneSetPhotoIds: sampledToneIds }
-        : fresh ? undefined : { toneSetPhotoIds: allTargetIds };
+        : fresh && toneVoters.length === allTargetIds.length ? undefined : { toneSetPhotoIds: toneVoters };
       const usesSampledTone = Boolean(sampledToneIds && method.program.policies?.toneSync === 'set-median');
       setRows([...next]);
       if (fresh) setToneSampleSize(usesSampledTone ? sampledToneIds!.length : null);
@@ -1041,7 +1045,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     {method && !program ? <>
       {roleRunning ? <RunProgress done={rows.length} total={roleRun} />
         : rows.length ? <RunResult summary={COPY.summary(ready.length, held.length)} />
-          : <p className={SCOPE}>{!targets.length ? COPY.batchNone : selectedSet.size ? COPY.batchScopeSelected(targets.length) : COPY.batchScope(targets.length)}</p>}
+          : <p className={SCOPE}>{!targets.length ? COPY.batchNone : selectedSet.size ? COPY.batchScopeSelected(targets.length, samplesInScope) : COPY.batchScope(targets.length, samplesInScope)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {roleFinished ? [roleExport, roleRunButton] : [roleRunButton, roleExport]}
         {busy ? <button className={BUTTON} type="button" ref={stopButton} onClick={() => activity.current?.abort()}>

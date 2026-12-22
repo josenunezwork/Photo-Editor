@@ -24,10 +24,12 @@ const METRICS: Readonly<Record<string, string>> = {
   backgroundResidualRms: 'Background variation', exposureLog2: 'Brightness', cornerMarkResidual: 'Corner detail',
 };
 
+const withSamples = (samples: number) => samples ? `, including your ${samples === 1 ? 'sample' : `${samples} samples`}` : '';
+
 export const PROJECT_ROLE_METHOD_COPY = {
   heading: 'Run Automation',
   open: 'Run Automation…',
-  description: 'Try it on samples, check the rest on this device, then export.',
+  description: 'Try it on samples, check every photo on this device, then export.',
   /** An automation that needs no approved samples: one photo stands in for them. */
   recipeDescription: 'Try it on one photo, run the rest on this device, then export.',
   loading: 'Loading automations…',
@@ -46,7 +48,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   noResult: 'No result',
   save: 'Save for This Project',
   replace: 'Approve New Samples',
-  run: 'Check Other Photos',
+  run: 'Check Photos',
   runAgain: 'Check Again',
   continueRun: (left: number) => `Continue (${left} left)`,
   startOver: 'Start Over',
@@ -56,12 +58,13 @@ export const PROJECT_ROLE_METHOD_COPY = {
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
   checking: (done: number, total: number) => `Checked ${done} of ${countNoun(total, 'photo')}…`,
   stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
-  summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
-  batchScope: (count: number) => `Checks ${countNoun(count, 'photo')} in this project, not counting the samples.`,
+  summary: (ready: number, held: number) => `${ready} of ${ready + held} ready${held ? ` · ${held} held for review` : ''}`,
+  /** The approved samples are checked and exported with the rest, and the line says so. */
+  batchScope: (count: number, samples: number) => `Checks ${countNoun(count, 'photo')} in this project${withSamples(samples)}.`,
   /** The same, when photos were selected in the project first. */
-  batchScopeSelected: (count: number) => `Checks ${countNoun(count, 'selected photo')}, not counting the samples.`,
-  /** Why Check Other Photos is off. */
-  batchNone: 'There are no other photos to check.',
+  batchScopeSelected: (count: number, samples: number) => `Checks ${countNoun(count, 'selected photo')}${withSamples(samples)}.`,
+  /** Why Check Photos is off. */
+  batchNone: 'This project has no photos to check.',
   ready: 'Ready to Export',
   held: 'Held for Review',
   method: (name: string, version: number) => (version > 1 ? `${name} · Version ${version}` : name),

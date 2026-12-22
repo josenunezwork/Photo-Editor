@@ -20,7 +20,7 @@ import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-
 import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
-/** Synthetic pixels only. Guards the run-time cost of a 300-photo Check Other Photos / recorded run. */
+/** Synthetic pixels only. Guards the run-time cost of a 300-photo Check Photos / recorded run. */
 const batchHook = vi.hoisted(() => ({ rows: [] as RecordedProjectRunRowV1[], delayMs: 0, useReal: false }));
 const state = vi.hoisted(() => ({
   method: null as ProjectRoleMethod | null,
@@ -239,7 +239,7 @@ describe('recorded run commits', () => {
     useSimulatedClock();
     fireEvent.click(runBtn);
 
-    const simulatedMs = await pumpUntil(() => screen.queryByText(/200 ready · 100 held/i) !== null);
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/200 of 300 ready · 100 held/i) !== null);
 
     console.log(
       `[perf] N=${N} recorded batch (0ms image work): runCommits=${runCommits} (totalCommits=${commitCount}), reactActualDuration=${runActualMs.toFixed(1)}ms, simulatedMs=${simulatedMs}`,
@@ -313,7 +313,7 @@ describe('held rows', () => {
 
     // Wait for batch to finish
     await waitFor(() => {
-      expect(screen.getByText(/0 ready · 15 held for review/i)).toBeTruthy();
+      expect(screen.getByText(/0 of 15 ready · 15 held for review/i)).toBeTruthy();
     }, { timeout: 10_000 });
     afterBatch = true;
 
@@ -364,7 +364,7 @@ describe('progress is flushed in batches and at the end', () => {
     expect(done).toBeGreaterThan(0);
     expect(done).toBeLessThan(300);
     // The held rows on screen are exactly the ones counted: nothing finished was left in a pending flush.
-    await pumpUntil(() => screen.queryByText(new RegExp(`^0 ready · ${done} held for review`)) !== null, 1000);
+    await pumpUntil(() => screen.queryByText(new RegExp(`^0 of ${done} ready · ${done} held for review`)) !== null, 1000);
     await pumpFor(400);
     expect(screen.getByText(/^Stopped after \d+ of 300 photos\./).textContent).toBe(stopped.textContent);
   }, 30_000);
@@ -389,7 +389,7 @@ describe('progress is flushed in batches and at the end', () => {
     counting = true;
     useSimulatedClock();
     fireEvent.click(run);
-    const simulatedMs = await pumpUntil(() => screen.queryByText(/^0 ready · 300 held for review/) !== null);
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/^0 of 300 ready · 300 held for review/) !== null);
     console.log(`[perf] role run N=300 commits=${commits} simulatedMs=${simulatedMs}`);
     // ~simulatedMs / 150 progress flushes plus the start and end commits; 30 stays the cap.
     expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
@@ -444,7 +444,7 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
     );
     fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
     await waitFor(() => {
-      expect(screen.getByText(/1 ready · 2 held for review/i)).toBeTruthy();
+      expect(screen.getByText(/1 of 3 ready · 2 held for review/i)).toBeTruthy();
     }, { timeout: 10_000 });
     expect(state.peopleCalls).toBe(3);
     // Detected photo held for person, error photo held fail-closed for people-unchecked, clear photo ready.
@@ -511,7 +511,7 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
 
       // First run: 2 ready rows -> 4 blob URLs (before + after for each) encoded as image/webp @ 0.85.
       fireEvent.click(runBtn);
-      await waitFor(() => expect(screen.getByText(/2 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(screen.getByText(/^2 of 2 ready$/i)).toBeTruthy(), { timeout: 10_000 });
       await waitFor(() => expect(document.querySelectorAll('img[src^="blob:role-thumb-"]').length).toBe(4), { timeout: 10_000 });
       expect(convertTypes.every(t => t === 'image/webp:0.85')).toBe(true);
       const firstRunUrls = [...created];
@@ -581,7 +581,7 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
         />,
       );
       fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
-      await waitFor(() => expect(screen.getByText(/300 ready · 0 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(screen.getByText(/^300 of 300 ready$/i)).toBeTruthy(), { timeout: 10_000 });
 
       const scrollHost = document.querySelector<HTMLDivElement>('[data-role-scroll="recipe-ready"]')!;
       expect(scrollHost).toBeTruthy();
@@ -614,7 +614,7 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
       render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={(async () => syntheticPhoto(8)) as never} />);
       chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
       fireEvent.click(await screen.findByRole('button', { name: COPY.run }));
-      await waitFor(() => expect(screen.getByText(/0 ready · 300 held/i)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(screen.getByText(/0 of 300 ready · 300 held/i)).toBeTruthy(), { timeout: 10_000 });
       const heldHost = document.querySelector<HTMLDivElement>('[data-role-scroll="held"]')!;
       const mountedHeld = heldHost.querySelectorAll('li').length;
       console.log(`[perf] windowed 300-row Held: mounted=${mountedHeld} of ${N}`);

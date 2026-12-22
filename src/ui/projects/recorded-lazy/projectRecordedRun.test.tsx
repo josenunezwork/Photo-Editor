@@ -238,7 +238,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     const run = screen.getByRole('button', { name: COPY.recipeRun }) as HTMLButtonElement;
     expect(run.disabled).toBe(false);
     fireEvent.click(run);
-    await waitFor(() => expect(screen.queryByText(/ready · /)).not.toBeNull(), { timeout: 60_000 });
+    await waitFor(() => expect(screen.queryByText(/^\d+ of \d+ ready/)).not.toBeNull(), { timeout: 60_000 });
     expect(reads).toHaveLength(301);
     expect(new Set(reads).size).toBe(301);
     expect(screen.queryByText(ROLE_COPY.loadFailed)).toBeNull();
