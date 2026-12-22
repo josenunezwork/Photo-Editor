@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/ui/primitives/Spot.test.tsx",
+      "reason": "Scans UI sources so an empty state names a spot illustration and the drawings stay in one lazy module.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/primitives/buttonSystem.contract.test.ts",
       "reason": "Scans every <button> under src/ui so one that looks like a button takes its states from the shared recipes.",
       "include": ["^src/ui/.*\\.tsx$"],

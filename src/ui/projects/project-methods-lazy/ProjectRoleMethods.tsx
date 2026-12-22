@@ -1,7 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select, Tooltip } from '@/ui/primitives';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -44,6 +43,7 @@ import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { PRIMARY as KIT_PRIMARY } from './projectMethodsStyles';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 /**
  * The project run's people check on one photo's working frame, delegated to the subject-cutout worker
@@ -257,9 +257,6 @@ const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" focusabl
   strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
   <rect x="2.25" y="4.25" width="3.25" height="7.5" rx="1" fill="currentColor" /><rect x="6.375" y="4.25" width="3.25" height="7.5" rx="1" /><rect x="10.5" y="4.25" width="3.25" height="7.5" rx="1" />
 </svg>;
-/** The open photo frame with the Ask spark, drawn once, for the empty state. */
-const EmptyGlyph = () => <span data-glyph="empty" className="inline-flex shrink-0 text-secondary"><AskGlyph name="photoSpark" size={32} motion="draw" /></span>;
-
 /** The rail's stock icons at a true 1.5 px; `StepRailV1` renders them with its own size only. */
 const railIcon = (Icon: LucideIcon): LucideIcon => forwardRef<SVGSVGElement, LucideProps>(function RailIcon(props, ref) {
   return <Icon {...props} ref={ref} strokeWidth={1.5} absoluteStrokeWidth />;
@@ -840,7 +837,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.noMatch}</p>
-        : <div className="flex flex-col items-center justify-center gap-2 p-6 text-center"><EmptyGlyph /><p className="text-[12px] text-secondary">{COPY.empty}</p></div> : null}
+        : <DialogEmptyState message={COPY.empty} spot="looks" /> : null}
     {recorded.length ? <ul className="flex flex-wrap gap-2">{recorded.map(entry => <li key={entry.id}>
       <button className={BUTTON} type="button" disabled={busy} aria-pressed={program === entry.program}
         onClick={() => chooseProgram(entry.program, null)}>{entry.name}</button>

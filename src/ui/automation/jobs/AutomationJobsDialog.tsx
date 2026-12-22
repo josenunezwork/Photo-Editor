@@ -3399,7 +3399,7 @@ export function AutomationJobsDialog({
                       {AUTOMATION_JOBS_EMPTY_ACTION_LABEL}
                     </button>
                   ) : undefined}
-                  icon={Clock}
+                  {...(corruptCount === 0 && refreshError === null ? { spot: 'looks' as const } : { icon: Clock })}
                   message={emptyPresentation.body}
                   title={emptyPresentation.heading}
                   titleProps={{ id: 'automation-jobs-empty-heading', tabIndex: -1 }}

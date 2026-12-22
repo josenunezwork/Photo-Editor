@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
+import { FolderOpen, PackageCheck, PackageX } from 'lucide-react';
 
 import {
   projectExportReceiptStatus,
@@ -163,7 +163,7 @@ export function RecentsSection({
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={RECENTS_SECTION_COPY.emptyDescription}
-            icon={History}
+            spot="recents"
             primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: RECENTS_SECTION_COPY.startAction, onClick: onOpenFilePicker }}
             title={RECENTS_SECTION_COPY.emptyTitle}
             wrapperProps={{ 'data-recents-empty': 'true' }}

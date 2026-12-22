@@ -11,7 +11,7 @@ import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButto
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
+import { Cloud, FolderInput, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -88,6 +88,7 @@ import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { Spot } from '@/ui/primitives/Spot';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
@@ -1718,7 +1719,7 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
-                icon={FolderKanban}
+                spot="projectFolder"
                 primary={hasDirectoryPicker
                   ? {
                       'aria-busy': importingFolder || undefined,
@@ -1777,7 +1778,8 @@ export function ProjectsSection() {
                 </div>
               ) : projects.length > 0 ? (
                 <div className="flex flex-col items-center p-6 text-center text-[12px] text-secondary" data-project-filter-empty="true">
-                  <p>{colorFilterActive || statusFilterActive
+                  <Spot name="searchMiss" />
+                  <p className="mt-3">{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
                       HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),

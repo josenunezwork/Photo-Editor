@@ -12,6 +12,7 @@ import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { Spot } from '@/ui/primitives/Spot';
 
 /** Extra content for the More groups: loose buttons join a group's row; `presets` and `samples` sit under their group's row. */
 export interface HubMoreGroups {
@@ -160,7 +161,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
       <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
-        <Images aria-hidden="true" className="h-6 w-6 text-muted" />
+        <Spot name="photoDrop" size={96} />
         <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">

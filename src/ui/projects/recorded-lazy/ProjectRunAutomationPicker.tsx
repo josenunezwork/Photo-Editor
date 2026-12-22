@@ -10,6 +10,7 @@ import {
   type ProjectRunAutomationBlockerV1, type ProjectRunAutomationRouteV1, type ProjectRunRailStateV1,
 } from './projectRunAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1;
 type BlockerOf = (automation: RecordedAutomationV1) => ProjectRunAutomationBlockerV1 | null;
@@ -122,7 +123,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   return (
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} icon={Play} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
       {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
-      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
+      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <DialogEmptyState message={PROJECT_RUN_AUTOMATION_COPY.empty} spot="looks" /> : null}
       {skipped > 0 ? (
         <p className="flex items-center gap-2 text-[12px] tabular-nums text-secondary">
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}

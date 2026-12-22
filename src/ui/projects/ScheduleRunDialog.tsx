@@ -525,7 +525,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                   </div>
                 ) : (
-                  <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                  <DialogEmptyState spot="looks" message={COPY.noLooks} />
                 )}
                 {earlierSection}
               </>

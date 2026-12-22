@@ -574,7 +574,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                 </div>
               ) : (
-                <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                <DialogEmptyState spot="looks" message={COPY.noLooks} />
               )
             ) : (
               <>

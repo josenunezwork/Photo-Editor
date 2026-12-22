@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Search } from 'lucide-react';
 import { Keyboard } from '@/ui/icons/moreIcons';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -331,7 +330,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
                 </button>
               </div>
             }
-            icon={Search}
+            spot="searchMiss"
             message={elsewhere ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
           />
         ) : (

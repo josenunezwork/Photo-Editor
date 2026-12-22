@@ -7,7 +7,6 @@ import {
   FileImage,
   Layers,
   Minus,
-  Search,
   TriangleAlert,
   X,
   type LucideIcon,
@@ -396,7 +395,7 @@ export function OpenDocumentCloseReview({
                         </button>
                       ) : undefined
                     }
-                    icon={Search}
+                    spot="searchMiss"
                     message={COPY.noMatches}
                   />
                 </div>
