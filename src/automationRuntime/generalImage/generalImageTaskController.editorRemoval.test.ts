@@ -112,7 +112,7 @@ describe('editor removal: the paid regional route after a turn that used its one
   });
 });
 
-describe("editor removal: the second try shown at Start, through the real controller, program task and ledger", () => {
+describe('editor removal: the second try shown at Start, through the real controller, program task and ledger', () => {
   const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
   /** Drives the flow's own ports in the first turn: what they answer after the first call, and what each further call does. */
   async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' = 'picture', allowance = 2_000_000) {
