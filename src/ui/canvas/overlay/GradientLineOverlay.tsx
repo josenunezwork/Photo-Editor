@@ -234,7 +234,7 @@ export function GradientLineOverlay({
     >
       <p className="sr-only" id={instructionsId}>{COPY.instructions}</p>
       <svg aria-hidden="true" className="absolute inset-0 h-full w-full" fill="none">
-        {[{ stroke: 'var(--canvas-ink-casing)', strokeWidth: 3 }, { stroke: 'var(--canvas-ink)', strokeWidth: 1 }].map((ink) => (
+        {[{ stroke: 'var(--canvas-ink-casing)', className: '[stroke-width:3] [[data-theme=light]_&]:[stroke-width:4]' }, { stroke: 'var(--canvas-ink)', className: '[stroke-width:1] [[data-theme=light]_&]:[stroke-width:2]' }].map((ink) => (
           <g key={ink.stroke} {...ink}>
             <line x1={screen.start.x} x2={screen.end.x} y1={screen.start.y} y2={screen.end.y} />
             {custom && shape === 'conical' ? <circle cx={screen.start.x} cy={screen.start.y} r={lineLength(screen) / 2} /> : null}

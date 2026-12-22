@@ -55,6 +55,7 @@ import {
   proPanelDockStackHeight,
   proPanelDockHistoryHeight,
   proPanelDockUserStackMinimum,
+  PRO_PANEL_DOCK_STACK_GAPS_PX,
   proPanelDockColorHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
@@ -272,7 +273,7 @@ export function PanelDock({
   // An open History below an open Layers keeps three whole rows and its counters line at the default
   // split and under a placed divider alike: the divider moves Layers' rows, never History's.
   const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) : null;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight) + PRO_PANEL_DOCK_STACK_GAPS_PX;
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
   // own minimum and the lower group scrolls.
   const userStackMinimum = proPanelDockUserStackMinimum({
@@ -306,7 +307,7 @@ export function PanelDock({
         + (toolsRow ? toolsRow + 1 + 2 * parseFloat(panelStyle.rowGap) : 0)
         + (maskSlot ? maskSlot + parseFloat(panelStyle.rowGap) : 0)
         + parseFloat(panelStyle.paddingBottom) + 1
-        + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
+        + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_GAPS_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
       const historyRow = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"] [data-history-key]')?.getBoundingClientRect().height;

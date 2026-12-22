@@ -83,7 +83,7 @@ describe('Pro dock content reveal', () => {
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
     // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
     // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
-    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
+    expect(dock.style.gridTemplateRows).toBe('minmax(298px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
     expect(screen.getByRole('group', { name: 'Adjust and tools' }).dataset.adjustmentPriority).toBe('true');
     cleanup();
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');
@@ -141,7 +141,7 @@ describe('Pro dock content reveal', () => {
       expect(history().style.height, key).toBe(reserve + 'px');
       expect(history().className, key).toContain('shrink-0');
       const grid = history().closest<HTMLElement>('[data-pro-dock-group="stack"]')!.parentElement!;
-      expect(grid.style.gridTemplateRows, key).toMatch(new RegExp('^minmax\\(' + (216 + reserve + 37) + 'px, '));
+      expect(grid.style.gridTemplateRows, key).toMatch(new RegExp('^minmax\\(' + (216 + reserve + 37 + 8) + 'px, '));
     }
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
@@ -337,10 +337,10 @@ describe('Pro dock content reveal', () => {
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
-    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
+    expect(dock.style.gridTemplateRows).toBe('minmax(298px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
     act(() => useEditorStore.setState({ collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, history: false, color: false } }));
     // An open History beside Layers keeps its three rows and counters line: 216 + 192 + 84.
-    expect(dock.style.gridTemplateRows).toBe(`minmax(${216 + proPanelDockHistoryHeight(40, 15) + 84}px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)`);
+    expect(dock.style.gridTemplateRows).toBe(`minmax(${216 + proPanelDockHistoryHeight(40, 15) + 84 + 8}px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)`);
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
 
