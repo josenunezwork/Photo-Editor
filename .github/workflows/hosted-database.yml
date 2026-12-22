@@ -1,0 +1,45 @@
+name: Hosted database
+
+# The local-Supabase proof, defined once for ci.yml and push-checks.yml.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v2
+        with:
+          version: 2.109.1
+
+      - name: Set up the project
+        uses: ./.github/actions/setup
+
+      - name: Start local Supabase
+        run: supabase start
+
+      - name: Run hosted control-plane pgTAP suite
+        run: supabase test db
+
+      - name: Prove the ten-seat limit under 20 concurrent claims
+        shell: bash
+        run: |
+          # `supabase status -o env` prints plain NAME="value" lines (the CLI
+          # marshals the map with godotenv, which never emits `export`), so a
+          # bare `eval` leaves them as shell variables the `npm run` child can
+          # never see. `set -a` exports every assignment the eval makes.
+          set -a
+          eval "$(supabase status -o env)"
+          set +a
+          npm run hosted:test:capacity
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup

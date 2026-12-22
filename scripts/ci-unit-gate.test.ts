@@ -288,20 +288,32 @@ describe('the child command', () => {
     expect(args).toContain(`--outputFile.json=${REPORT_PATH}`);
     expect(args.at(-1)).toBe('--shard=1/6');
   });
+
+  it('takes --parallel for itself and then leaves the worker count to vitest', () => {
+    expect(parseGateArgv(['--parallel', '--testTimeout=90000'])).toEqual({
+      coverage: true, parallel: true, passthrough: ['--testTimeout=90000'],
+    });
+    const args = buildChildArgs({ CI: '1' }, ['--testTimeout=90000'], true, true);
+    expect(args).toContain('--coverage');
+    expect(args).not.toContain('--no-file-parallelism');
+    expect(args).not.toContain('--parallel');
+  });
 });
 
 describe('the sharded, no-coverage mode', () => {
   it('takes --no-coverage as its own flag and forwards everything else in order', () => {
     expect(parseGateArgv(['--no-coverage', '--shard=2/6'])).toEqual({
       coverage: false,
+      parallel: false,
       passthrough: ['--shard=2/6'],
     });
     expect(parseGateArgv(['--', '--no-coverage', 'src/lib/automation/agent/trust'])).toEqual({
       coverage: false,
+      parallel: false,
       passthrough: ['src/lib/automation/agent/trust'],
     });
-    expect(parseGateArgv(['--shard=2/6'])).toEqual({ coverage: true, passthrough: ['--shard=2/6'] });
-    expect(parseGateArgv([])).toEqual({ coverage: true, passthrough: [] });
+    expect(parseGateArgv(['--shard=2/6'])).toEqual({ coverage: true, parallel: false, passthrough: ['--shard=2/6'] });
+    expect(parseGateArgv([])).toEqual({ coverage: true, parallel: false, passthrough: [] });
   });
 
   it('forgives the lost acknowledgement without a coverage summary, and says no threshold was checked', () => {
