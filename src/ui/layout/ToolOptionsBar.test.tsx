@@ -393,7 +393,7 @@ it('labels starting text as a default and changes it without editing the documen
 it('lights the combine mode a held key gives, without changing the stored one', () => {
   renderReadyBar('marquee');
   const lit = () => within(screen.getByLabelText('Selection mode')).getAllByRole('radio')
-    .find((item) => item.getAttribute('data-state') === 'on')?.textContent;
+    .find((item) => item.getAttribute('aria-checked') === 'true')?.textContent;
   expect(lit()).toBe('New');
   act(() => publishHeldCombineMode('subtract'));
   expect(lit()).toBe('Subtract');
