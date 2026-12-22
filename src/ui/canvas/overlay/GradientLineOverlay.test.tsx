@@ -117,6 +117,8 @@ describe('the gradient line on the canvas', () => {
     expect(stops).toHaveLength(3);
     expect(stops[1]).toMatchObject({ offset: 0.5, opacity: 1 });
     expect(stops[1]!.color.toLowerCase()).toBe('#808080');
+    fireEvent.click(document.querySelector('[data-gradient-add-stop]')!, { clientX: 110, clientY: 100, detail: 2 });
+    expect(onStops, 'a double-click adds one stop').toHaveBeenCalledTimes(1);
   });
 
   it('moves with the arrow keys and deletes a stop', () => {

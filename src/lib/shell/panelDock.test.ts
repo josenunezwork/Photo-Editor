@@ -606,8 +606,8 @@ describe('panelDockBadgeShowsLabel', () => {
     expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', hasDocument: true })).toBe(false);
     expect(shows('history', { historyUndoCount: 1 })).toBe(true);
     expect(shows('history', { historyRedoCount: 1 })).toBe(true);
-    expect(shows('color', { recentColorCount: 1 })).toBe(true);
     expect(shows('color', { savedColorCount: 1 })).toBe(true);
+    expect(shows('color', { recentColorCount: 1 }), 'the label counts the palette, so it would read “0 in palette”').toBe(false);
   });
 });
 

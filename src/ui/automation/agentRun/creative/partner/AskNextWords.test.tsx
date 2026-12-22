@@ -125,7 +125,13 @@ describe('AskNextWords', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('carries each chip’s glyph name on its dot slot', () => {
+  it('draws nothing beside a chip with no drawing: a dot is the mark of a question', () => {
+    render(<AskNextWords {...props({ moment: 'discarded', discardedWords: 'warmer' })} />);
+    expect(screen.getByRole('button', { name: ASK_COPY.editWords }).childElementCount).toBe(0);
+    expect(screen.getByRole('button', { name: ASK_COPY.tryAgain }).querySelector('svg')).not.toBeNull();
+  });
+
+  it('carries each chip’s glyph name on its slot', () => {
     render(<AskNextWords {...props()} />);
     const slots = [...document.querySelectorAll('[data-ask-next-glyph]')].map(slot => slot.getAttribute('data-ask-next-glyph'));
     expect(slots).toEqual(['tone']);

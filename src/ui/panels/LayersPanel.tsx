@@ -3711,7 +3711,7 @@ const LayerRow = memo(function LayerRow({
                 {layer.type === 'group' ? (
                   <FolderIcon aria-hidden="true" className="h-4 w-4 text-accent-hover" />
                 ) : thumbnailLayer ? (
-                  <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailLayer} />
+                  <img alt="" className={layer.text ? 'h-full w-full object-contain' : 'h-full w-full object-cover'} draggable={false} src={thumbnailLayer} />
                 ) : (
                   // A neutral kind glyph, not ImagePlus: an "add image" glyph on a row read as an action.
                   <LayerKindGlyph aria-hidden="true" className="h-4 w-4 text-muted" />

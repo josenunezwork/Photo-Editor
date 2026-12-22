@@ -297,7 +297,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -5317,6 +5317,16 @@ export function CanvasView() {
           const light = (alpha: number) => inkAlpha(ringInk, alpha);
           if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
           if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
+          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
+          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
+            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
+            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
+            context.globalAlpha = 0.55;
+            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
+              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
+            }
+            context.globalAlpha = 1;
+          }
           drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
           if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
@@ -5398,7 +5408,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void import('@/engine/layerThumbnailRetention').then(({ retainLayerThumbnailsAsync }) => (
+      void import('@/engine/layerThumbnailRetention').then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -5425,12 +5435,13 @@ export function CanvasView() {
               return {};
             }
 
+            const { width, height } = layerThumbnailSize(layerSourceSize(layer));
             const [layerThumb, maskThumb] = await Promise.all([
               layer.type === 'raster'
-                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, false, width, height, controller.signal)
                 : Promise.resolve(null),
               layer.hasMask
-                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, true, width, height, controller.signal)
                 : Promise.resolve(null),
             ]);
             return {
@@ -11731,9 +11742,10 @@ export function CanvasView() {
             // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
             // Delete and Escape from any tool. Suppressing the outline left the
             // only keyboard target on the canvas with nothing to show for focus.
+            // A layer dragged across a guide keeps the move cursor: the strips step aside while the canvas is pressed.
             className={vertical
-              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
-              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
+              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'
+              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'}
             data-canvas-guide-id={guide.id}
             key={guide.id}
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
