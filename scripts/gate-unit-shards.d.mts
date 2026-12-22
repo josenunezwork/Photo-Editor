@@ -11,4 +11,5 @@ export function shardStepAfter(shard: { after?: string[] }): string[];
 export function planUnitShards(inventory: UnitInventoryRow[], selected: string[], capacity: ShardCapacity, source: (file: string) => string, durations?: Record<string, number>, dedicated?: string[]): UnitShard[];
 export function validateUnitReport(report: string, expected: string[], root: string): void;
 export function loadUnitDurations(root: string): Record<string, number>;
+export function durationLines(durations: Record<string, number>): string[];
 export function retainUnitDurations(root: string, reports: string[]): void;

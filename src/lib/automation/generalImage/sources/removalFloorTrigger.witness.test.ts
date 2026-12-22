@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { measureRemovalDraftDefects, shouldEscalateRemoval } from './removalFloorTrigger';
 
 type Rgb = readonly [number, number, number];
@@ -147,21 +148,13 @@ describe('measureRemovalDraftDefects + shouldEscalateRemoval', () => {
     const H = 768;
     const big = makeRaster(W, H, (x, y) => woodAt(x % WOOD_W, y % WOOD_H));
     const matte = matteOf(W, H, (x, y) => Math.abs(y - 380 - 40 * Math.sin(x * 0.01)) <= 5);
-    measureRemovalDraftDefects({ before: big, draft: big, matte });
-    // Process CPU time, best of three: the measure is synchronous and single-threaded, so this is its cost without the
-    // scheduling delay a loaded machine adds to wall time (wall time read 380-1000 ms at load average ~100).
-    let elapsed = Infinity;
+    // This thread's CPU time, best of three: the measure is synchronous and single-threaded. Wall time adds a loaded
+    // machine's scheduling delay, and process CPU time adds whatever the pool's other source workers ran meanwhile.
     let witness = null as ReturnType<typeof measureRemovalDraftDefects> | null;
-    for (let run = 0; run < 3; run += 1) {
-      const start = process.cpuUsage();
-      witness = measureRemovalDraftDefects({ before: big, draft: big, matte });
-      const used = process.cpuUsage(start);
-      elapsed = Math.min(elapsed, (used.user + used.system) / 1000);
-    }
+    const elapsed = measureBestCpuMs(() => { witness = measureRemovalDraftDefects({ before: big, draft: big, matte }); });
     console.info(`removal defect witness 1024x768: ${elapsed.toFixed(1)} ms CPU`);
     expect(witness!.defect).toBe(false);
-    // GitHub's hosted runners have slower cores than the Mac this budget was set on (263.7 ms read there).
-    expect(elapsed).toBeLessThan(process.env.CI ? 400 : 250);
+    expect(elapsed).toBeLessThan(cpuBudgetMs(250));
   });
 });
 
