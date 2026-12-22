@@ -119,6 +119,17 @@ function renderSection() {
   return render(<Harness />);
 }
 
+it('counts the rows of Archived in the top bar, and nothing when it is empty', async () => {
+  seed([project({ id: 'a', name: 'One', archivedAt: 1 }), project({ id: 'b', name: 'Two', archivedAt: 2 }), project({ id: 'c', name: 'Live' })]);
+  const { container } = renderSection();
+  const count = () => container.querySelector('[data-test-reported-project-count]')?.textContent ?? null;
+  await waitFor(() => expect(count()).toBe('1'));
+  await userEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }));
+  await waitFor(() => expect(count()).toBe('2'));
+  await userEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.deleted }));
+  await waitFor(() => expect(count()).toBeNull());
+});
+
 it('opens Archived and focuses the matching row when Hub search selects an archived project', async () => {
   const archived = project({ id: 'archive-search', name: 'Clearance 2025', archivedAt: 3_000 });
   const other = project({ id: 'other-archive', name: 'Earlier Archive', archivedAt: 2_000 });

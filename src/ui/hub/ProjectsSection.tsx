@@ -1388,9 +1388,13 @@ export function ProjectsSection() {
   const projectsReady = !(hydrationStatus === 'loading' && !hydrated) && hydrationStatus !== 'error';
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
   const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
+  const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
   const projectsHeaderCount = !selectedProject && showProjectActions
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
-    : null;
+    // Archived and Recently deleted count their own rows; an empty one says so in its pane.
+    : !selectedProject && projectsReady && lifecycleView !== 'active' && lifecycleCount > 0
+      ? PROJECTS_SECTION_COPY.projectCountLabel(lifecycleCount, lifecycleCount, 0)
+      : null;
   useReportHubProjectsCount(projectsHeaderCount);
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
