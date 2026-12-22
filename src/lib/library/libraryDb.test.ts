@@ -204,6 +204,9 @@ describe('recentAssetId', () => {
   });
 });
 
+/** The project opens without the photo, which is named as unreadable rather than loaded. */
+const photoLeftOut = { documents: [], unreadablePhotos: [{ index: 0 }] };
+
 describe('libraryDb projects', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
@@ -327,7 +330,7 @@ describe('libraryDb projects', () => {
     await expect(read()).resolves.toBeNull();
   });
 
-  it('reads unstamped version 9 projects live and refuses a malformed replacement', async () => {
+  it('reads unstamped version 9 projects live and leaves out a malformed photo', async () => {
     const input = makeProject({ documents: [] });
     await putRaw('projects', input, 9);
     const read = createCurrentProjectReader(input.id);
@@ -337,7 +340,7 @@ describe('libraryDb projects', () => {
     await expect(read()).resolves.toEqual({ ...input, name: 'Written without a revision' });
 
     await putRaw('projects', { ...input, documents: [null] });
-    await expect(read()).resolves.toBeNull();
+    await expect(read()).resolves.toMatchObject({ documents: [], unreadablePhotos: [{ index: 0 }] });
   });
 
   const linkedProject = () => makeProject({
@@ -1214,32 +1217,32 @@ describe('libraryDb projects', () => {
     expect(loaded?.documents[1]?.flag).toBe('reject');
   });
 
-  it('drops a record with an out-of-range or non-integer rating on load', async () => {
+  it('leaves out a photo with an out-of-range or non-integer rating on load', async () => {
     await putRaw('projects', {
       ...makeProject({ id: 'bad-rating-high' }),
       documents: [{ ...makeProject().documents[0], rating: 6 }],
     });
-    expect(await loadProject('bad-rating-high')).toBeNull();
+    expect(await loadProject('bad-rating-high')).toMatchObject(photoLeftOut);
 
     await putRaw('projects', {
       ...makeProject({ id: 'bad-rating-frac' }),
       documents: [{ ...makeProject().documents[0], rating: 2.5 }],
     });
-    expect(await loadProject('bad-rating-frac')).toBeNull();
+    expect(await loadProject('bad-rating-frac')).toMatchObject(photoLeftOut);
 
     await putRaw('projects', {
       ...makeProject({ id: 'bad-rating-zero' }),
       documents: [{ ...makeProject().documents[0], rating: 0 }],
     });
-    expect(await loadProject('bad-rating-zero')).toBeNull();
+    expect(await loadProject('bad-rating-zero')).toMatchObject(photoLeftOut);
   });
 
-  it('drops a record with an unknown flag value on load', async () => {
+  it('leaves out a photo with an unknown flag value on load', async () => {
     await putRaw('projects', {
       ...makeProject({ id: 'bad-flag' }),
       documents: [{ ...makeProject().documents[0], flag: 'maybe' }],
     });
-    expect(await loadProject('bad-flag')).toBeNull();
+    expect(await loadProject('bad-flag')).toMatchObject(photoLeftOut);
   });
 
   it('round-trips optional EXIF capture metadata and keeps pre-IMP17 records loadable', async () => {
@@ -1262,7 +1265,7 @@ describe('libraryDb projects', () => {
     expect((await loadProject('legacy'))?.documents[0]?.capture).toBeUndefined();
   });
 
-  it('drops a record whose capture metadata is malformed on load', async () => {
+  it('leaves out a photo whose capture metadata is malformed on load', async () => {
     const cases: Record<string, unknown> = {
       'bad-capture-shape': 'yesterday',
       'bad-capture-array': [],
@@ -1593,7 +1596,7 @@ describe('libraryDb projects', () => {
     };
     await expect(saveProject(raw as LibraryProject)).rejects.toThrow(/malformed/);
     await putRaw('projects', raw);
-    expect(await loadProject(raw.id)).toBeNull();
+    expect(await loadProject(raw.id)).toMatchObject(photoLeftOut);
   });
 
   it('opens a database created at version 1 and reads it back at the current version', async () => {
