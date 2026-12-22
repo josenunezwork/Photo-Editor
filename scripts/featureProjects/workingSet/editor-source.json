@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cea01ed4a9b85cfa30a293c5ea54292abaa1e3b9",
-  "editorRevision": "cea01ed4a9b85cfa30a293c5ea54292abaa1e3b9",
+  "qualifiedBase": "90bbf20a34ba727a59c12315c08ad4853a0dbf4a",
+  "editorRevision": "90bbf20a34ba727a59c12315c08ad4853a0dbf4a",
   "files": [
     {
       "path": "index.html",
@@ -1996,28 +1996,28 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "cfc227bdf3cfa5e5f796a998c8e52ae26ef0ee425682519a91201f12c9269abd",
-      "bytes": 8861
+      "sha256": "dde816e40c1f066c8d7c0064ec4859247188ebfd5aedad899ea6514964efff78",
+      "bytes": 11607
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
-      "sha256": "ddfe3c36658ddbf01316d05d565bf4a5324a3fe28e6b236bd2df61256fc6cfc1",
-      "bytes": 1658
+      "sha256": "9e3924b4dde05f8d86cc53a4d12da0941e8431aaa271d038bf7bee137557c93d",
+      "bytes": 1936
     },
     {
       "path": "scripts/marketplaceBatch/contactSheet.ts",
-      "sha256": "dd02dba744e003d8b9248df918714300618e7bb20d3c1b1f0100b537257e3855",
-      "bytes": 11400
+      "sha256": "3ded3de5433b385b2908b6bb65ef3fe72d3c912c6cdec5edcee2a7d4e217263d",
+      "bytes": 11439
     },
     {
       "path": "scripts/marketplaceBatch/csv.ts",
-      "sha256": "a891e3bb2a8592044348181edf6308fe1f7cea5b56f02f0b68601841e6abc6b6",
-      "bytes": 3900
+      "sha256": "8a43603c24ed83b026426d8cca1054edb505dc908be0230e8882319f8dd08c8b",
+      "bytes": 4253
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "2e2e3f57658085a97885ab180233c02186d39c32bd6e5f196757f838ade98907",
-      "bytes": 31456
+      "sha256": "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832",
+      "bytes": 33371
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -2031,8 +2031,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "e489ab309e732169b4bc75ec23ee843de12af8648adf575eeff889c5af6e8359",
-      "bytes": 45835
+      "sha256": "41ac61a0e0bc73b8a0f660fe11f2149bf3a54099e620d72deb01feb5358736bc",
+      "bytes": 51488
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
@@ -2041,8 +2041,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/segmentation.ts",
-      "sha256": "13871a7c9e232504a15e1157ef312119705478d54d0a4ca88b80d051b098bbe6",
-      "bytes": 26801
+      "sha256": "fdf7b2a53dfe61b16ad15e23d70181d9cd7ac8effe580d3b7719cae08691b300",
+      "bytes": 27765
     },
     {
       "path": "scripts/mcp-companion.ts",
@@ -3036,8 +3036,8 @@
     },
     {
       "path": "src/engine/Compositor.shaders.ts",
-      "sha256": "07b8be3c972c56db80d1d6a46a36d8cebf63e8b460536c993fc2bdb9c48119ff",
-      "bytes": 26663
+      "sha256": "1db30e179ebe9a5cb5f09aae1c131af332930cbf8cd943fe09b3e2d8bd7752b1",
+      "bytes": 27091
     },
     {
       "path": "src/engine/Compositor.ts",
@@ -5891,8 +5891,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "068a7de6b80b05f74246dd9e8a6c87102e8b1fe252baf17252461232358a4afd",
-      "bytes": 20542
+      "sha256": "ff3ebd1b29a1554085d696261685014c4269eef1f8ec88e865421c5228311eb5",
+      "bytes": 20587
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",

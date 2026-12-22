@@ -7,7 +7,6 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PNG } from 'pngjs';
 import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
@@ -16,6 +15,7 @@ import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/meth
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
@@ -34,6 +34,7 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
+import { readPng } from '../marketplaceBatch/sourceGuard';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 import { decodeSourceSrgbOrRaw } from './rawSource';
@@ -82,7 +83,7 @@ type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: 
 async function suppliedMatte(directory: string, digest: string, width: number, height: number): Promise<Uint8Array | 'wrong-size' | null> {
   let bytes: Buffer;
   try { bytes = await readFile(join(directory, digest + '.png')); } catch { return null; }
-  const png = PNG.sync.read(bytes);
+  const png = readPng(bytes);
   if (png.width !== width || png.height !== height) return 'wrong-size';
   const out = new Uint8Array(width * height);
   let alphaUsed = false;
@@ -143,10 +144,65 @@ export async function resolveCatalogueSubject(
   });
 }
 
-export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
+export type CatalogueFramingFallback = 'smaller-frame' | 'limited-enlargement' | 'keep-size';
 
 /** Marketplaces offer zoom only from 1000 px on the shorter edge, so a release never ships a smaller frame below it. */
 export const CATALOGUE_RELEASE_MIN_EDGE = 1000;
+/** How far under the Look's share of the frame a product may fall before a smaller frame shows it better. */
+export const CATALOGUE_SIZE_GAP = 0.04;
+
+type LocalMethod = Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }>;
+interface SmallProductFit { readonly method: LocalMethod; readonly margin?: number; readonly kind: 'limited-enlargement' | 'keep-size' }
+
+const lookMargin = (method: LocalMethod, parameters: CatalogueMethodInput['parameters']): number | null => {
+  const frame = method.artifact.helpers.find(helper => helper.op === 'frame-subject');
+  if (frame?.op !== 'frame-subject') return null;
+  const binding = frame.margin;
+  const value = typeof binding === 'number' ? binding
+    : parameters?.[binding.parameter] ?? method.parameters.find(parameter => parameter.name === binding.parameter)?.default;
+  return typeof value === 'number' ? value : null;
+};
+
+/**
+ * The ways a release may finish a product that needs more enlargement than its Look allows, best first. The Look's own
+ * frame with a wider margin is best while the product stays near the Look's share of it. Past that a smaller frame of the
+ * same shape (never under the release minimum) keeps the product's share, then the full frame at the limit, then native
+ * scale. `needs` is recorded to two decimals, so every size errs small and none asks for more than the limit.
+ */
+function smallProductFits(method: LocalMethod, parameters: CatalogueMethodInput['parameters'], needs: number, limit: number): SmallProductFit[] {
+  const margin = lookMargin(method, parameters);
+  if (margin === null) return [];
+  const { artifact } = method, { width, height } = artifact.targetProfile;
+  const most = needs + 0.005, share = 1 - 2 * margin;
+  const parse = (value: unknown): LocalMethod | null => {
+    const parsed = parseStoredGeneralImageMethodDefinition(value);
+    return parsed?.schema === 'general-image-method-v6' ? parsed : null;
+  };
+  const enlarged = (canvas: { width: number; height: number }): SmallProductFit[] => {
+    const needed = most * Math.max(canvas.width / width, canvas.height / height);
+    const targetProfile = { ...artifact.targetProfile, ...canvas };
+    if (needed <= limit) {
+      const fitted = parse({ ...method, artifact: { ...artifact, targetProfile } });
+      return fitted ? [{ method: fitted, kind: 'limited-enlargement' }] : [];
+    }
+    if (limit <= 1) return [];
+    const wider = Math.ceil((1 - share * limit / needed) / 2 * 10_000) / 10_000;
+    const fitted = parse({ ...method, artifact: { ...artifact, targetProfile,
+      helpers: artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, margin: wider } : helper) } });
+    return fitted ? [{ method: fitted, margin: wider, kind: 'limited-enlargement' }] : [];
+  };
+  const native = (canvas: { width: number; height: number }): SmallProductFit[] => {
+    const fitted = parse({ ...method, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...canvas },
+      whenTooSmall: 'keep-size', keepSizeMinFill: GENERAL_IMAGE_METHOD_MARK_LIMITS.minKeepSizeMinFill } });
+    return fitted ? [{ method: fitted, kind: 'keep-size' }] : [];
+  };
+  const full = { width, height };
+  const shrink = Math.min(1, Math.max(limit / most, CATALOGUE_RELEASE_MIN_EDGE / Math.min(width, height)));
+  const smaller = { width: Math.floor(width * shrink + 1e-6), height: Math.floor(height * shrink + 1e-6) };
+  const near = share - share * limit / most <= CATALOGUE_SIZE_GAP;
+  if (near || shrink === 1) return [...enlarged(full), ...native(full)];
+  return [...enlarged(smaller), ...enlarged(full), ...native(smaller), ...native(full)];
+}
 
 type CatalogueMethodResult = LocalMethodResult & {
   readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
@@ -210,9 +266,53 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(markEvidence ? { markEvidence } : {}),
       decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' };
     // The decoded buffer is this call's alone and nothing writes it, so every run reads it in place.
-    const run = (method: unknown) => runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...capabilityOptions, sourceOwned: true });
+    const run = (method: unknown, options: LocalMethodRunOptions = capabilityOptions) =>
+      runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...options, sourceOwned: true });
+    const tooSmall = (value: LocalMethodResult) => value.status === 'needs-check'
+      ? value.receipt.failures.length === 1 && value.receipt.failures[0] === 'source-enlargement-required'
+      : value.receipt.derived?.marginAdjusted === true;
+    /** A release finishes every product it can within the Look's limit; size alone never leaves a photo for a person. */
+    const finishSmallProduct = async (look: LocalMethod, first: LocalMethodResult): Promise<CatalogueMethodResult> => {
+      const { width, height } = look.artifact.targetProfile;
+      const canvas = smallerLocalMethodCanvas(look.artifact.targetProfile, methodSource);
+      let method = look, held: CatalogueMethodResult = first;
+      if (canvas && Math.min(canvas.width, canvas.height) >= CATALOGUE_RELEASE_MIN_EDGE) {
+        const fitted = parseStoredGeneralImageMethodDefinition({ ...look, artifact: { ...look.artifact, targetProfile: { ...look.artifact.targetProfile, ...canvas } } });
+        if (fitted?.schema === 'general-image-method-v6') {
+          method = fitted;
+          const retry = await run(fitted);
+          if (retry.status === 'checks-passed' && !tooSmall(retry)) return { ...retry, framingFallback: { kind: 'smaller-frame', method: fitted } };
+          // A later check can reveal a separate problem once the photo fits the frame.
+          if (!tooSmall(retry) && first.status === 'needs-check') return retry;
+          if (tooSmall(retry)) held = retry;
+          else method = look;
+        }
+      }
+      let { requiredEnlargement: needs, enlargementLimit: limit } = held.receipt;
+      if (needs === undefined || limit === undefined) {
+        // A keep-size Look does not record what it needed; the same Look without that setting does.
+        const { whenTooSmall: _whenTooSmall, keepSizeMinFill: _keepSizeMinFill, ...artifact } = method.artifact;
+        ({ requiredEnlargement: needs, enlargementLimit: limit } = (await run({ ...method, artifact })).receipt);
+      }
+      const { roleProgram } = input;
+      let refused: LocalMethodResult | undefined;
+      for (const fit of needs === undefined || limit === undefined ? [] : smallProductFits(method, input.parameters, needs, limit)) {
+        // The compiled program carries the Look's margin, and the runner refuses a program whose margin is not the frame's.
+        const retry = await run(fit.method, fit.margin !== undefined && roleProgram?.reframe?.kind === 'frame'
+          ? { ...capabilityOptions, roleProgram: { ...roleProgram, reframe: { ...roleProgram.reframe, margin: fit.margin } } } : capabilityOptions);
+        if (retry.status === 'checks-passed') return { ...retry, framingFallback: { kind: fit.kind, method: fit.method } };
+        // Once the product fits, a later check's refusal is the photo's real reason, and lets the release keep a logo it cannot remove.
+        if (!tooSmall(retry)) refused ??= retry;
+      }
+      const kept = method.artifact.targetProfile;
+      return held.status === 'checks-passed'
+        ? { ...held, framingFallback: { kind: kept.width === width && kept.height === height ? 'keep-size' : 'smaller-frame', method } } : refused ?? held;
+    };
     let result: CatalogueMethodResult = await run(input.method);
-    if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
+    // A ground line is placed inside the Look's own margin, so a baseline release keeps the older steps below.
+    if (input.catalogueRelease && input.allowSmaller && input.baseline === undefined && parsedMethod?.schema === 'general-image-method-v6') {
+      if (tooSmall(result)) result = await finishSmallProduct(parsedMethod, result);
+    } else if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
@@ -339,7 +439,7 @@ let decoderIdentity = null as string | null;
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', '../marketplaceBatch/sourceGuard.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
   hash.update('\0').update(RAW_WASM_SHA256);

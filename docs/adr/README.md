@@ -344,3 +344,7 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
 | 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |
 | 0346 | [Show stored data this version cannot read, and let a person remove a look or collection of it](0346-show-stored-data-this-version-cannot-read-and-let-a-person.md) |
+| 0347 | [Draft ADR: every command checks a photo file before decoding it](0347-draft-adr-every-command-checks-a-photo-file-before-decoding.md) |
+| 0348 | [Draft: the catalogue fix clears backdrop its first field missed](0348-draft-the-catalogue-fix-clears-backdrop-its-first-field.md) |
+| 0349 | [Draft ADR: hold a damaged photo, and never frame one that could not be cut out](0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md) |
+| 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
