@@ -222,9 +222,10 @@ the Projects browser** button, which opens the hub directly on that project.
 view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
 **Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
-This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
-Library storage; pressing it asks the browser, and says what the browser answered.
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). The
+**Storage** drive icon just after **Brand Kits** shows how much this app has stored here and about how much is left,
+the five largest projects, and the way to **Recently deleted**. When this browser has not agreed to keep your Library
+storage it also holds **Keep on This Device**, which asks the browser and says what it answered.
 
 **Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
 Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
