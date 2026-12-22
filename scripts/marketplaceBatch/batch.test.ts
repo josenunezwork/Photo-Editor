@@ -9,13 +9,26 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { validateMarketplaceReport } from '@/lib/marketplace';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 
 import { parseBatchArgs } from './args';
 import { main } from './cli';
 import { CSV_COLUMNS } from './csv';
-import { writeFixtureFolder } from './fixtures';
+import { clutteredProductRgba, writeFixtureFolder } from './fixtures';
 import { runMarketplaceBatch, type BatchResult } from './pipeline';
+import { encodeMaskPng } from './segmentation';
+
+/** The fixture product's rounded box, one pixel inside its edge. */
+function productMask(width: number, height: number): Uint8Array {
+  const scale = width / 320, mask = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = Math.abs((x + 0.5) / scale - 160.5) - 70, dy = Math.abs((y + 0.5) / scale - 125.5) - 60;
+    if (Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) <= 9) mask[y * width + x] = 255;
+  }
+  return mask;
+}
 
 const RANK = { error: 0, fail: 1, warn: 2, pass: 3 } as const;
 let root = '';
@@ -30,6 +43,7 @@ let codec: Promise<{ triage: { rows: unknown[] }; original: BatchResult; resumed
 let exitCodes: Promise<number[]>;
 let jsonCli: Promise<{ code: number; failCode: number; failStdout: string; stdout: string; stderr: string; defaultStdout: string; defaultStderr: string }>;
 let coreEdit: Promise<BatchResult>;
+let supplied: Promise<BatchResult>;
 let unavailable: Promise<BatchResult>;
 let disappearing: Promise<BatchResult>;
 let texture: Promise<BatchResult>;
@@ -127,17 +141,25 @@ beforeAll(async () => {
       out.mockRestore(); err.mockRestore();
     }
   });
-  // The drift reference needs the PNG run's matte as its supplied mask.
-  coreEdit = pngRun.then(async pngResult => {
-    const maskDir = join(root, 'supplied-mask');
-    await mkdir(maskDir);
-    await writeFile(join(maskDir, 'a-white.png'), await readFile(join(root, 'png', pngResult.report.images[0]!.segmentation!.mattePath!)));
-    return q(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1', '--mask-dir', maskDir], {
-      spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
-    });
+  // The Python child is the only cutout that can be tampered with from outside, and a model's mask is what reaches it.
+  const cluttered = join(root, 'cluttered');
+  await mkdir(cluttered);
+  await copyFile(join(inDir, 'b-cluttered.jpg'), join(cluttered, 'b-cluttered.jpg'));
+  coreEdit = q(['--in', cluttered, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'sam31', '--sam31-python', '/none', '--sam31-checkpoint', '/none', '--sam31-code-root', '/none'], {
+    samPorts: { sam31: { segment: request => Promise.resolve({ version: request.version, requestId: request.requestId, sourceSha256: request.source.sha256,
+      width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: request.mode,
+      masks: [{ alpha8Base64: Buffer.from(productMask(request.source.width, request.source.height)).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }],
+      detectedCount: 1, hasMore: false, elapsedMs: { encode: 0, decode: 0 } }) } },
+    spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
   });
+  const maskDir = join(root, 'supplied-mask');
+  await mkdir(maskDir);
+  await writeFile(join(maskDir, 'b-cluttered.png'), encodeMaskPng(productMask(960, 720), 960, 720));
+  // A picture saved under the mask's name must not be read as a mask.
+  await writeFile(join(maskDir, 'c-alpha.png'), encodeRgba8Png({ width: 960, height: 720, data: clutteredProductRgba() }));
+  supplied = q(['--in', inDir, '--out', join(root, 'supplied'), '--profile', 'shopify', '--format', 'png', '--mask-dir', maskDir]);
   [png, jpegRun] = await Promise.all([pngRun, jpegPromise]);
-  await Promise.allSettled([again, walmart, unavailable, codec, disappearing, texture, exitCodes, jsonCli, coreEdit]);
+  await Promise.allSettled([again, walmart, unavailable, codec, disappearing, texture, exitCodes, jsonCli, coreEdit, supplied]);
 }, 300_000);
 
 afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }); });
@@ -269,6 +291,33 @@ readline.createInterface({ input: child.stdout }).on('line', (line) => {
 });
 child.on('close', (code) => process.exit(code ?? 1));
 `;
+
+describe('marketplace batch with supplied masks', () => {
+  it('copies the masked product without enlarging it and never answers pass where no mask was used', async () => {
+    const { report, verdicts } = await supplied;
+    const images = report.images as (typeof report.images[number] & { verdict?: string; reason?: string })[];
+    const masked = images.find(image => image.stem === 'b-cluttered')!, output = masked.outputs[0]!;
+    expect(masked.verdict, masked.reason).not.toBe('held');
+    const picture = PNG.sync.read(await readFile(join(root, 'supplied', output.path)));
+    const source = jpeg.decode(await readFile(join(inDir, 'b-cluttered.jpg')), { useTArray: true });
+    // The product sits in the middle of the canvas at its own size, so a whole-pixel shift lines the two up.
+    const mask = productMask(960, 720), inside = [...mask.keys()].filter(i => mask[i]), columns = inside.map(i => i % 960);
+    const left = columns.reduce((a, b) => Math.min(a, b)), right = columns.reduce((a, b) => Math.max(a, b)) + 1;
+    const top = Math.floor(inside[0]! / 960), bottom = Math.floor(inside.at(-1)! / 960) + 1;
+    const shiftX = Math.floor((picture.width - right - left) / 2), shiftY = Math.floor((picture.height - bottom - top) / 2);
+    const worst = (dx: number, dy: number) => {
+      let most = 0;
+      for (let y = 200; y < 550; y++) for (let x = 260; x < 700; x++) for (let c = 0; c < 3; c++) {
+        most = Math.max(most, Math.abs(picture.data[((y + dy) * picture.width + x + dx) * 4 + c]! - source.data[(y * source.width + x) * 4 + c]!));
+      }
+      return most;
+    };
+    // An odd remainder may fall on either side; jpeg-js and the batch decoder may round a step or two apart.
+    expect(Math.min(...[0, 1].flatMap(dx => [0, 1].map(dy => worst(shiftX + dx, shiftY + dy))))).toBeLessThanOrEqual(3);
+    for (const stem of ['a-white', 'c-alpha']) expect(images.find(image => image.stem === stem)!.verdict).not.toBe('pass');
+    expect(verdicts!.pass + verdicts!.look + verdicts!.held).toBe(3);
+  });
+});
 
 describe('marketplace batch drift reference', () => {
   it('measures drift against the independently resampled source, so a changed core pixel fails', async () => {

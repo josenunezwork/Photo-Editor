@@ -1855,6 +1855,16 @@ the moment it happens.
 npm run marketplace:batch -- --in /shop/sources --out /shop/candidates --profile shopify --sam none --format png --subject-policy auto --hole-policy background
 ```
 
+To use masks you already have, pass `--mask-dir DIR` with gray PNGs (white is product) at each photo's size, named
+`<photo name>.png` or `<SHA-256>.png`. The mask is used as it is: fully white pixels keep the photo's own color, and
+only soft edge pixels have the old backdrop taken out. `--mask-feather 1` to `10` softens the edge by that many source
+pixels. A color picture is refused as a mask. Nothing is enlarged unless you ask: the canvas shrinks to the product.
+`--size 800` or `--size 1200x1500` sets the output size, `--no-upscale` makes that size a maximum, and `--upscale`
+enlarges to the profile's own size. The checks judge each photo at the size it was made. With `--mask-dir`, every photo
+in `report.json` has a `verdict` (`pass`, `look` or `held`) and a short `reason`, and `--json` prints the counts. A
+photo without a mask is cut out by the tool itself and is never better than `look`. `--keep-tone` records that light and
+color must not change; this command never changes them.
+
 The supplied `--mask-dir` matte or source alpha takes precedence. For opaque photographs, a near-uniform
 border admits the full-resolution TypeScript flood route on white, grey or coloured studio backgrounds.
 It removes small compact disconnected islands, preserves long thin pieces, and refines the soft edge
@@ -1955,4 +1965,6 @@ The Automation panel batch runner is browser-native (offline command-line pipeli
 Use `catalogue:consistency` to measure grouped local source photographs, then `catalogue:fix`
 to write source-hash-bound PNG candidates with per-image operation manifests. Both commands
 use only installed local code; no provider requests or editor document changes occur. See
-[measurements, commands and limits](manual/catalogue-consistency.md).
+[measurements, commands and limits](manual/catalogue-consistency.md). `--keep-tone` turns off every
+light and color change. `catalogue:one-shape` gives a folder one shape and size and keeps each photo's
+own backdrop; see [one shape](manual/catalogue-consistency.md#one-shape-with-the-photos-own-backdrop).

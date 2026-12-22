@@ -1,4 +1,5 @@
 import { worker as consistencyWorker } from './consistencyIO';
+import { oneShapePhoto, type OneShapeWork } from './oneShapeIO';
 import { overlayPhoto, type OverlayWork } from './sharedOverlayIO';
 import type { MarketplaceWork } from '../marketplaceBatch/pipeline';
 import type { RoleBatchWork } from './roleProgramBatch';
@@ -6,6 +7,7 @@ import type { CatalogueEditorSession, EditorWork } from './editorSession';
 
 type Request =
   | { operation: 'consistency'; work: Parameters<typeof consistencyWorker>[0] }
+  | { operation: 'one-shape'; work: OneShapeWork }
   | { operation: 'overlay'; work: OverlayWork }
   | { operation: 'marketplace'; work: MarketplaceWork }
   | { operation: 'role'; work: RoleBatchWork }
@@ -18,6 +20,7 @@ let editor: Promise<CatalogueEditorSession> | undefined;
 async function execute(request: Request) {
   switch (request.operation) {
     case 'consistency': return consistencyWorker(request.work);
+    case 'one-shape': return oneShapePhoto(request.work);
     case 'overlay': return overlayPhoto(request.work);
     case 'marketplace': {
       const worker = await (marketplace ??= import('../marketplaceBatch/pipeline').then(module => module.marketplacePhotoWorker()));

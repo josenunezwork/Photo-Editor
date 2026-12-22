@@ -10,7 +10,7 @@ import { decodeSource, startBrowserColorDecoder, type DecodeResult } from '../ma
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
-import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, keepToneTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
@@ -24,6 +24,7 @@ import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComp
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 
 const SCHEMA = 'catalogue-consistency-v1';
+const KEEP_TONE_CONFLICT = '--keep-tone cannot be combined with --tone-anchors=hardware or --tone-scope=whole-set';
 const HARDWARE_CLIPPING_ERROR = 'Hardware tone introduced clipping';
 const defaultConcurrency = Math.max(1, Math.min(4, availableParallelism() - 1));
 // Keep run-dependent timings and process memory in the journal and performance sidecar.
@@ -53,9 +54,9 @@ function matchesInputFormats(name: string, formats: ConsistencyInputFormats): bo
   return /\.(png|jpe?g)$/iu.test(extname(name));
 }
 interface SourceRow { path: string; product: string; comparableView?: string | null; comparableViewApproval?: ComparableViewApproval; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; inputFormats?: 'webp' | 'all'; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; inputFormats?: 'webp' | 'all'; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; keepTone?: true; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
-interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
+interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; keepTone?: true; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
 interface WorkResult { marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
@@ -102,7 +103,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
     status = adjustment.abstainReason || withheld.length ? 'corrected-partly' : 'corrected-fully';
     if (adjustment.abstainReason) withheld.push(adjustment.abstainReason);
   } else if (work.target) {
-    const result = correct(source, work.target, work.policy, matte, measurement, work.backdropTarget, work.spec, detectedMarks);
+    const result = correct(source, work.target, work.policy, matte, measurement, work.backdropTarget, work.spec, detectedMarks, work.keepTone);
     marks = result.marks;
     operations = result.operations; withheld = result.withheld; status = result.status; grades = result.grades;
     if (result.image) {
@@ -378,8 +379,9 @@ export async function dryRunReportCatalogue(
 
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
   presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency,
-  inputFormats: ConsistencyInputFormats = 'png-jpeg') {
+  inputFormats: ConsistencyInputFormats = 'png-jpeg', keepTone = false) {
   validatePolicy(policy, !!presentation);
+  if (keepTone && (hardware || toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
   const input = await batchInput(inputPath), files = await sources(input, toneScope, inputFormats);
@@ -433,14 +435,18 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           toneScope, targetOptionsForProduct(product, toneScope))]));
       const { targets, mixed, eligiblePairs } = comparableTargets(rows, sets);
       for (const product of mixed) sets[product] = { ...sets[product]!, exposure: null };
-      const backdropTarget = !hardware && toneScope === 'product-groups'
+      if (keepTone) {
+        for (const product of Object.keys(sets)) sets[product] = keepToneTarget(sets[product]!);
+        for (const [path, target] of targets) targets.set(path, keepToneTarget(target));
+      }
+      const backdropTarget = !keepTone && !hardware && toneScope === 'product-groups'
         ? consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement)) : null;
       const comparable = measured.filter(({ measurement }) => (measurement.exposure !== null && (toneScope === 'whole-set' || measurement.exposureBasis !== 'frame'))
         || (measurement.whiteBalance && (toneScope === 'whole-set' || !measurement.clippedBackdrop)));
       const anchors = hardware ? anchorPlan(rows) : null;
       const toneReferences = anchors?.toneReferences ?? toneReferenceCounts(captures, comparable);
       const bindCaptures = (hardware || views) && toneReferences.captureCount < toneReferences.rowCount;
-      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget,
+      const report: Report = { schema: SCHEMA, input, policy, toneScope, ...(keepTone ? { keepTone } : {}), backdropTarget,
         ...(inputFormats !== 'png-jpeg' ? { inputFormats } : {}),
         ...(presentation ? { spec: presentation.spec, hero: presentation.evidence } : {}),
         ...(viewFile?.schema ? { comparableViewsSchema: viewFile.schema } : {}),
@@ -489,6 +495,7 @@ function parseReport(value: unknown): Report {
   if (value.comparableViewsSchema !== undefined && (value.comparableViewsSchema !== COMPARABLE_VIEW_SCHEMA || value.toneScope !== 'product-groups')) {
     throw new Error('Invalid comparable views schema');
   }
+  if (value.keepTone !== undefined && value.keepTone !== true) throw new Error('Invalid keep-tone setting');
   const backdrop = value.backdropTarget;
   if (backdrop != null && (!isRecord(backdrop) || typeof backdrop.targetLuminance !== 'number' || !(backdrop.targetLuminance > 0 && backdrop.targetLuminance <= 1)
     || !Number.isSafeInteger(backdrop.referenceCount) || Number(backdrop.referenceCount) < 2
@@ -596,7 +603,7 @@ export async function dryRunFixCatalogue(reportPath: string, outPath: string) {
   };
 }
 
-export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency) {
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency, askedToKeepTone = false) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope, report.inputFormats ?? 'png-jpeg')).map(file => [file.path, file.product]));
@@ -631,6 +638,9 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     }
     if (report.backdropTarget) report.backdropTarget = consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement));
   }
+  // Asked for at either step: a report made with the switch keeps it, and an older report can be fixed with it.
+  const keepTone = askedToKeepTone || report.keepTone === true;
+  if (keepTone && (report.toneAnchors || report.toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
   const plan = report.toneAnchors ? anchorPlan(report.rows) : null;
   if (plan && stale.size) for (const row of report.rows) row.anchorAdjustment = plan.adjustments.get(row.path);
   const { targets, eligiblePairs } = comparableTargets(report.rows, report.sets);
@@ -652,8 +662,9 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
         if (stale.has(row.path)) return null;
         const start = performance.now();
-        const target = targets.get(row.path) ?? report.sets[row.product]!;
-        const receipt = await journalWork(journal, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        const planned = targets.get(row.path) ?? report.sets[row.product]!;
+        const target = keepTone ? keepToneTarget(planned) : planned;
+        const receipt = await journalWork(journal, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: keepTone ? null : report.backdropTarget, ...(keepTone ? { keepTone } : {}), ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
         return { target, receipt, processWallMs: performance.now() - start };
       });
       for (const [index, row] of report.rows.entries()) {
@@ -704,7 +715,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         });
       }
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
-      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, ...(keepTone ? { keepTone } : {}), localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);

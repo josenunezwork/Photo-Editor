@@ -27,6 +27,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         summary: result.report.summary,
         summaryLine: result.summaryLine,
         contactSheets: result.contactSheets,
+        ...(result.verdicts ? { verdicts: result.verdicts } : {}),
         exitCode,
       }) + '\n');
     } else {

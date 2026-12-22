@@ -655,3 +655,24 @@ describe('non-mark foreground frame containment', () => {
     expect(result.newlyClippedPixels).toBe(1);
   });
 });
+
+describe('catalogue --keep-tone', () => {
+  it('leaves every solid product pixel as it was on a gray sweep, whatever the peers ask for', () => {
+    // A mid-gray backdrop, a soft cast shadow that the sweep counts as product, and a crisp pale gray product.
+    const size = 200, rgba = new Uint8Array(size * size * 4).fill(255);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const inside = x >= 70 && x < 130 && y >= 60 && y < 130;
+      const shade = 38 * Math.exp(-(((x - 100) / 45) ** 2) - ((y - 135) / 16) ** 2);
+      rgba.set(inside ? [150, 150, 152] : [210 - shade, 210 - shade, 212 - shade], (y * size + x) * 4);
+    }
+    const source: DecodedSource = { width: size, height: size, rgba, orientation: 1, format: 'png', alphaInput: false };
+    const target = { ...setTarget([]), exposure: 0.9, images: 3 };
+    const render = (keepTone: boolean) => correct(source, target, { width: 200, height: 200, margin: 0.1 }, cutout(source), undefined, undefined, undefined, [], keepTone);
+    const kept = render(true), { translateX, translateY, scale } = kept.operations.transform;
+    expect(kept.operations).toMatchObject({ mode: 'plain-background', exposureEv: 0 });
+    const at = (x: number, y: number) => [...kept.image!.rgba.slice((Math.round(y * scale + translateY) * 200 + Math.round(x * scale + translateX)) * 4).slice(0, 3)];
+    for (const [x, y] of [[80, 70], [100, 95], [120, 120], [100, 122]] as const) expect(at(x, y)).toEqual([150, 150, 152]);
+    // The shadow still fades into the white backdrop instead of keeping its gray outline.
+    expect(at(100, 152)[0]).toBeGreaterThan(rgba[(152 * size + 100) * 4]! + 20);
+  });
+});

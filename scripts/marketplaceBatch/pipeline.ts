@@ -24,8 +24,11 @@ import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbn
 import { buildCsv } from './csv';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from './decode';
 import { encodeOutput, redecode } from './exportImage';
+import { assertEncodedFaithfully, nativeTransform, sizedProfile, upscaleAllowed } from './outputSize';
+import { photoAnswer, type PhotoAnswer, type PhotoVerdict } from './photoVerdict';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import { suppliedCutout } from './suppliedMask';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
@@ -60,6 +63,8 @@ export interface BatchResult {
   readonly report: MarketplaceBatchReportV1;
   readonly summaryLine: string;
   readonly contactSheets: readonly string[];
+  /** How many photos got each plain answer; only with a supplied mask folder. */
+  readonly verdicts?: Readonly<Record<PhotoVerdict, number>>;
   /** Contact-sheet cell order (stem and verdict), page 1 first. */
   readonly sheetOrder: readonly Readonly<{ stem: string; verdict: SheetVerdict }>[];
 }
@@ -235,7 +240,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const log = deps.log ?? (() => undefined);
   if (!isShadowPresetId(args.shadow)) throw new UsageError('--shadow must be one of ' + Object.keys(SHADOW_PRESETS).join(', ') + '.');
   const preset: ShadowPreset = SHADOW_PRESETS[args.shadow];
-  const profiles = await resolveProfiles(args);
+  const profiles = (await resolveProfiles(args)).map(profile => sizedProfile(profile, args));
   // Canvases above the shadow helper's 2048 × 2048 bound (Walmart) are shadowed on a reduced grid by
   // the cutout child (spec DEVIATION "Walmart with a shadow", resolved at integration).
   for (const profile of profiles) resolveShadowArgs(preset, profile.exportCanvas);
@@ -311,7 +316,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           return null;
         })));
         const configuration = batchDigest({ toolRevisions, profiles, presetHash, stem, mask, sam: args.sam, sam31: args.sam31, textPrompt: args.textPrompt,
-          extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy });
+          extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy,
+          ...(args.maskDir ? { suppliedMask: 'as-given-v1', maskFeather: args.maskFeather ?? 0 } : {}) });
         let imageWork: ImageWork | undefined;
         const receipt = await journal.run(file, digest, configuration, 'marketplace', async () => {
           imageWork = await run();
@@ -340,7 +346,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     if (colorDecoderPromise) await (await colorDecoderPromise.catch(() => null))?.close();
   }
 
-  const images = works.map(work => work!.image);
+  const images: (MarketplaceReportImage & Partial<PhotoAnswer>)[] = works.map(work => (args.maskDir ? { ...work!.image, ...photoAnswer(work!.image, true) } : work!.image));
   const set: Record<string, MarketplaceSetSummary> = {};
   for (const profile of profiles) {
     const items = works.flatMap(work => work!.outputs.filter(entry => entry.output.profileId === profile.id).map(entry => ({ stem: work!.image.stem, presetHash: entry.output.presetHash, layoutHash: entry.layoutHash, metrics: entry.output.metrics })));
@@ -349,7 +355,9 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const report: MarketplaceBatchReportV1 = {
     schema: MARKETPLACE_REPORT_SCHEMA,
     createdAt: new Date().toISOString(),
-    run: { profiles: profiles.map(profile => profile.id), shadowPreset: preset.id, format: args.format ?? profiles[0]!.exportFormat.kind, walmartMin: args.walmartMin, layoutMode, sam: args.sam, concurrency: args.concurrency, limit: args.limit },
+    run: { profiles: profiles.map(profile => profile.id), shadowPreset: preset.id, format: args.format ?? profiles[0]!.exportFormat.kind, walmartMin: args.walmartMin, layoutMode, sam: args.sam, concurrency: args.concurrency, limit: args.limit,
+      ...(args.size ? { size: args.size } : {}), ...(args.maskDir ? { upscale: upscaleAllowed(args), maskFeather: args.maskFeather ?? 0 } : args.upscale === undefined ? {} : { upscale: args.upscale }),
+      ...(args.keepTone ? { keepTone: true } : {}) },
     preset: { canonicalJson: presetJson, sha256: presetHash },
     toolRevisions,
     images,
@@ -384,7 +392,9 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     ]);
   }
   const s = report.summary;
-  return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
+  const verdicts = args.maskDir ? { pass: 0, look: 0, held: 0 } : undefined;
+  if (verdicts) for (const image of images) if (image.verdict) verdicts[image.verdict]++;
+  return { ...(verdicts ? { verdicts } : {}), reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
 }
 
 const VERDICT_ORDER: Record<string, number> = { fail: 0, warn: 1, pass: 2 };
@@ -546,6 +556,10 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
         for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) foreground[i * 3 + c] = mask.local.foreground[i * 4 + c]!;
         return { id: 'local', ok: true, alphaF32Base64: b64(Float32Array.from(mask.local.alpha, value => value / 255)), foregroundRgbBase64: b64(foreground), measurements: mask.local.evidence };
       }
+      if (mask.route === 'mask-dir' && mask.mask) {
+        const cut = suppliedCutout(rgba, mask.mask, source.width, source.height, args.maskFeather);
+        return { id: 'supplied-mask', ok: true, alphaF32Base64: b64(cut.alpha), foregroundRgbBase64: b64(cut.foreground), measurements: { route: 'supplied-mask', featherPx: args.maskFeather ?? 0 } };
+      }
       return input.getChild().request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: 'auto' } });
     };
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
@@ -612,7 +626,8 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   const nativeFrame = (source: { width: number; height: number; data: Uint8Array }, frameWidth: number, frameHeight: number, margin?: number) => {
     const canvas = { width: frameWidth, height: frameHeight };
     const boundProfile = margin === undefined ? profile : { ...profile, fill: { ...profile.fill, layoutTarget: 1 - 2 * margin } };
-    const transform = planLayout(input.bbox, input.sourceSize, boundProfile, { mode: input.layoutMode, canvas });
+    const planned = planLayout(input.bbox, input.sourceSize, boundProfile, { mode: input.layoutMode, canvas });
+    const transform = upscaleAllowed(input.args) ? planned : nativeTransform(planned);
     const composite = resampleComposite({ foreground: { width: input.sourceSize.width, height: input.sourceSize.height, data: input.foreground }, alpha: input.alpha, transform });
     const resampledSource = resampleSourceOpaque(source, transform);
     return { transform, composite, resampledSource };
@@ -663,7 +678,10 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   t0 = performance.now();
   // Constraint 3: the checker reads the bytes that were written, never the in-memory canvas.
   const checked = redecode(exported);
-  const result = checkMarketplaceImage({ output: { width: checked.width, height: checked.height, data: checked.rgba }, alpha: composite.alpha, resampledSource, shadowFootprint: footprint, shadowPresetId: input.preset.id, profiles: [profile], layoutMode: input.layoutMode, subject: { ...input.subject, enlargement: transform.scale } });
+  // A supplied mask is judged on the finished picture: JPEG rounding is not a change to the product, and it failed every
+  // photo of a real set on the drift rule. The written file is still decoded and compared with that picture.
+  if (input.args.maskDir) assertEncodedFaithfully(pixels, checked.rgba);
+  const result = checkMarketplaceImage({ output: { width: checked.width, height: checked.height, data: input.args.maskDir ? pixels : checked.rgba }, alpha: composite.alpha, resampledSource, shadowFootprint: footprint, shadowPresetId: input.preset.id, profiles: [profile], layoutMode: input.layoutMode, subject: { ...input.subject, enlargement: transform.scale } });
   step('check', t0);
   const verdict = result.verdicts[0]!;
   const metrics: MarketplaceImageMetrics = result.metrics;

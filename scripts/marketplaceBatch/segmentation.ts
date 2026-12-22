@@ -201,7 +201,12 @@ export async function readMaskPng(path: string, width: number, height: number): 
   const png = PNG.sync.read(bytes);
   if (png.width !== width || png.height !== height) throw new Error('mask ' + path + ' is ' + png.width + 'x' + png.height + ', source is ' + width + 'x' + height);
   const out = new Uint8Array(width * height);
-  for (let i = 0; i < out.length; i++) out[i] = png.data[i * 4]!;
+  for (let i = 0; i < out.length; i++) {
+    const p = i * 4, v = png.data[p]!;
+    // A cut-out or the photo itself saved under the mask's name would otherwise be read as a mask through its red channel.
+    if (Math.abs(v - png.data[p + 1]!) > 2 || Math.abs(v - png.data[p + 2]!) > 2) throw new Error('mask ' + path + ' is a color picture; a mask must be gray, white where the product is');
+    out[i] = Math.round(v * png.data[p + 3]! / 255);
+  }
   return out;
 }
 
