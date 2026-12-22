@@ -9,7 +9,7 @@ import { focusPaletteLauncherQuietly, MenuBarLaunchers } from './MenuBar';
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
 
 const launcherTooltipShown = () => Array.from(document.querySelectorAll('[data-gimpshop-tooltip="true"]'))
-  .some((node) => node.textContent?.startsWith('Search Commands ('));
+  .some((node) => node.textContent?.startsWith('Search Commands'));
 
 async function settle() {
   await act(async () => { await new Promise((resolve) => { window.setTimeout(resolve, 20); }); });

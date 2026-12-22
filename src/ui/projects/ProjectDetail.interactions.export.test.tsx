@@ -412,7 +412,9 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   expect(details.textContent).not.toContain('Editable');
   expect(details.textContent).not.toContain('Legacy snapshot');
   expect(details.querySelector('[data-project-doc-fidelity]')).toBeNull();
+  // One Escape closes the details; no tooltip repeating Rename Photo is open to take it first.
   await user.keyboard('{Escape}');
+  await waitFor(() => expect(details.isConnected).toBe(false));
 
   // Hovering Make These Consistent opens its tooltip, and clicking immediately closes the tooltip when the modal opens.
   const methodsButton = headerLooks();

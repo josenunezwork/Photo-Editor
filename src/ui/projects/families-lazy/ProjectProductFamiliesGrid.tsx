@@ -954,7 +954,7 @@ export function ProjectProductFamiliesGrid({
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
           {!statusNotice.error && undoable ? (
-            <Tooltip content={busyRefusal ?? COPY.undo} side="top">
+            <Tooltip content={busyRefusal} side="top">
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 busy={busyRefusal !== null}

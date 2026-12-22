@@ -143,4 +143,11 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     expect(splitTooltipShortcut('Next (⇧⌘])')).toEqual({ text: 'Next', shortcut: '⇧⌘]' });
     expect(splitTooltipShortcut('Hide layer (Option-click: show only this layer)')).toBeNull();
   });
+
+  it('opens nothing when there is nothing to say', () => {
+    render(<TooltipProvider><Tooltip content={null}><button type="button">Rename</button></Tooltip></TooltipProvider>);
+    act(() => { screen.getByRole('button').focus(); });
+    expect(document.querySelector('[data-gimpshop-tooltip]')).toBeNull();
+    expect(screen.getByRole('button').hasAttribute('aria-describedby')).toBe(false);
+  });
 });

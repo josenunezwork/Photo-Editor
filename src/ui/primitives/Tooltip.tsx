@@ -8,6 +8,7 @@ import { splitTooltipShortcut } from './tooltipShortcut';
 
 interface TooltipProps {
   children: ReactNode;
+  /** With nothing to say (null, undefined, '') no tooltip opens, so a caller can pass only its refusal. */
   content: ReactNode;
   /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). Text ending in "(Esc)" or "(Cmd+Z)" gets the same chip. */
   shortcut?: string;
@@ -45,6 +46,7 @@ export function Tooltip(props: TooltipProps) {
 
 function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
   const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
+  const silent = content === null || content === undefined || content === '' || content === false;
   const words = written?.text ?? content;
   const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -70,13 +72,13 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
     <TooltipPrimitive.Root
       delayDuration={TOOLTIP_DELAY_MS}
       onOpenChange={(next) => {
-        const allowed = next && !hasExpandedMenu(trigger);
+        const allowed = next && !silent && !hasExpandedMenu(trigger);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
         // open recorded then would show the moment the hold lifts, beside whatever tooltip is really wanted.
         setInternalOpen(allowed && open !== false);
         onOpenChange?.(allowed);
       }}
-      open={!menuExpanded && (open ?? internalOpen)}
+      open={!silent && !menuExpanded && (open ?? internalOpen)}
     >
       <TooltipPrimitive.Trigger asChild ref={setTrigger}>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
