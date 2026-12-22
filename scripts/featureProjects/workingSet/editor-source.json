@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "887eab385ecf56dec78efff8075f92ddf190b00f",
-  "editorRevision": "887eab385ecf56dec78efff8075f92ddf190b00f",
+  "qualifiedBase": "305658ccf387d107b4626bf20cac62a5cfac0fe4",
+  "editorRevision": "305658ccf387d107b4626bf20cac62a5cfac0fe4",
   "files": [
     {
       "path": "index.html",
@@ -20946,8 +20946,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "86f07e295f56427ae40e3660c3805a83382376ee2cba13d87a8dc36ffdc78893",
-      "bytes": 326454
+      "sha256": "9cccbec64d83fa236acb1b6af67e685c921c683c04b215d04880987ff230b4df",
+      "bytes": 326564
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -22981,8 +22981,8 @@
     },
     {
       "path": "src/ui/projects/projectMenuOpener.ts",
-      "sha256": "dbc986227a1b98afcc6ff85771e7ba930bc215673beca626799f22f5521fc97e",
-      "bytes": 1502
+      "sha256": "deb7c38c73931a011133983b2591798d386bdade6a6f108e7be08ce30d197db3",
+      "bytes": 2035
     },
     {
       "path": "src/ui/projects/projectMethodFixRecords.ts",
