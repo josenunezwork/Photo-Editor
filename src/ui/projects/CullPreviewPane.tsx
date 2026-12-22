@@ -91,7 +91,7 @@ export function CullPreviewPane({
     >
       {heading}
       <div
-        className={`relative min-h-0 w-full flex-1 overflow-auto rounded ${arrivalHighlighted ? 'ring-2 ring-accent' : ''}`}
+        className="relative min-h-0 w-full flex-1 overflow-auto rounded"
         data-cull-arrival-highlight={arrivalHighlighted ? 'true' : undefined}
         data-cull-preview-viewport="true"
         onClick={preview.pixels ? undefined : select}
@@ -127,6 +127,10 @@ export function CullPreviewPane({
             <ImageIcon aria-hidden="true" className="h-10 w-10" />
           </div>
         )}
+        {/* Around the picture, not the stage: a frame on the black stage reads as keyboard focus. */}
+        {arrivalHighlighted && !zoomed ? <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center [container-type:size]">
+          <div className="ring-2 ring-inset ring-accent" style={{ aspectRatio: `${current.width} / ${current.height}`, width: `min(100cqw, ${100 * current.width / current.height}cqh)` }} />
+        </div> : null}
       </div>
       <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
         {/* One fixed row in every state: a caption that grew or shrank would resize the photo on each step. */}
