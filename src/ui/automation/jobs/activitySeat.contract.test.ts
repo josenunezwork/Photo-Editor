@@ -18,7 +18,7 @@ it('pads the pages under the Activity button by its seat, its height and the sam
 });
 
 it.each([
-  ['src/ui/projects/ProjectDetail.tsx', "data-activity-clearance={selectionBarVisible ? undefined : 'true'}"],
+  ['src/ui/projects/ProjectDetail.tsx', "data-activity-clearance={floatingBarVisible ? undefined : 'true'}"],
   ['src/ui/projects/ProjectLifecycleArea.tsx', 'data-activity-clearance="true"'],
   ['src/ui/hub/ProjectsSection.tsx', 'data-activity-clearance="true"'],
   ['src/ui/hub/RecentsSection.tsx', 'data-activity-clearance="true"'],

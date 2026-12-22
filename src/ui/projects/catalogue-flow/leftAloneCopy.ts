@@ -12,6 +12,8 @@ export const LEFT_ALONE_COPY = {
     : `${selected} selected. ${withResult} already ${withResult === 1 ? 'has a result and stays as it is' : 'have a result and stay as they are'}.`,
   /** Takes the selected photos out of the look. The count is the photos it will act on, so it is never a surprise. */
   leaveAlone: (count: number) => `Leave Alone (${count})`,
+  /** On the selection bar, beside the same count. */
+  leaveAloneShort: 'Leave Alone',
   leftAlone: (count: number, total: number) => count >= total && total > 1 ? `All ${countNoun(total, 'photo')} are left alone.`
     : `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} left alone.`,
   /** Narrows the grid to the photos left alone. */

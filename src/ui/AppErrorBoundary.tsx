@@ -185,7 +185,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
+        className="fixed inset-0 z-dialog flex items-center justify-center bg-app p-6 text-primary"
         role="alert"
       >
         <div className="w-[min(480px,100%)] rounded-dialog bg-elevated p-5 shadow-dialog">

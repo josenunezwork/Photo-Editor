@@ -220,7 +220,7 @@ export function recentFilesEmptyState({
   if (!hasEntries) {
     return {
       actionLabel: null,
-      body: 'Photos and projects you open, save or export appear here.',
+      body: 'Files you open, save or export appear here.',
       kind: 'open-file',
       title: 'No recent files yet',
     };
