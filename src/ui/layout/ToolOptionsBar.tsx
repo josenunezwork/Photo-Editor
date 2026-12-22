@@ -594,9 +594,8 @@ export function ToolOptionsBar() {
             </>
           ) : null}
           {/* Last: these start their own selection, so they stay clear of the tool's own settings. */}
-          <Separator orientation="vertical" />
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
+          {group('selection-subject', <div className="flex items-center gap-2">
+            <span className={'pl-4 text-[11px] text-secondary ' + MORE_OWN_LABEL_CLASS}>{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
               <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
                 <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
@@ -604,7 +603,7 @@ export function ToolOptionsBar() {
                 </button>
               </Tooltip>
             ))}
-          </div>
+          </div>)}
         </>
       ) : null}
 
@@ -2363,7 +2362,7 @@ function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptio
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div className="rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="flex h-7 items-center rounded bg-control-fill px-2 text-[11px] text-secondary">
         <span aria-hidden="true">{behavior.label}</span>
         <span className="sr-only">{behavior.tooltip}</span>
       </div>
@@ -2576,7 +2575,7 @@ function CloneSourceStatus({
 function ToolGuidePill({ content, text }: { content: string; text: string }) {
   return (
     <Tooltip content={content} side="bottom">
-      <div className="max-w-[360px] truncate rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="h-7 max-w-[360px] truncate rounded bg-control-fill px-2 text-[11px] leading-7 text-secondary">
         {text}
       </div>
     </Tooltip>
@@ -2660,7 +2659,7 @@ function VectorColorPill({
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">
-      <div className="flex items-center gap-2 rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
