@@ -205,7 +205,7 @@ history entry, no document change — and you get:
 
 If the growth cannot be estimated safely:
 
-> The memory this change would retain could not be estimated safely, so nothing was changed.
+> The editor could not tell whether this change fits in memory, so nothing was changed.
 
 Two deliberate properties of this gate:
 
@@ -368,10 +368,10 @@ and Pro) and stays until protection returns:
 
 | Badge | Tooltip |
 | --- | --- |
-| **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
-| **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
+| **Not protected** | This browser gives the app no storage, so no crash-recovery copy can be saved — save the project to keep your work |
+| **Storage full** | This browser is out of storage, so the crash-recovery copy could not be saved — check the storage meter, export projects you need to keep, then free space and edit again to retry |
 | **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
-| **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
+| **Autosave failed** | The crash-recovery copy could not be saved, so unsaved work may not survive a crash — save the project to keep your work |
 
 The Recovery limit tab scope is “1 tab” or “N tabs”, counting only tabs with that
 retained outcome. An older checkpoint may remain; save in each affected tab to

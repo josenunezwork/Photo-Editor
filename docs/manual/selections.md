@@ -55,7 +55,7 @@ The **Select** menu also offers **Subject**, **Background**, **Replace Backgroun
 
 The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labelled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
 
-After reviewing a **Subject** selection, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, canvas backing store, or revision changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
+After reviewing a **Subject** selection, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, or canvas changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
 
 ## The selection tools
 

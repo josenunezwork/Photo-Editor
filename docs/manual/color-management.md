@@ -643,7 +643,7 @@ No document is open, or the compositor is unavailable.
 
 **Clipboard failures.** Copy and paste actions report a specific cause where they
 have one: *"Clipboard does not contain any valid HEX colors."*, *"Palette does
-not contain any valid HEX colors."*, *"Color is not a valid HEX value."*, or
+not contain any valid HEX colors."*, *"That isn’t a HEX color. Use one like #1a2b3c."*, or
 *"Copying text to the clipboard is not supported in this browser."* If the
 browser reports the document is not focused, the message adds *"Click inside the
 editor and try again."*
@@ -656,7 +656,7 @@ This device's WebGL2 has no `EXT_color_buffer_float`, so compositing is running
 on 8-bit intermediates. Gradients may band, and 16-bit TIFF export is disabled
 with a stated reason rather than silently degraded.
 
-**"The renderer is unavailable, so this pixel cannot be inspected." /
+**"The photo display is unavailable right now, so this pixel can’t be inspected. Try again in a moment." /
 "The renderer has not produced a composite for this document." /
 "Choose a pixel inside the document canvas."**
 Pixel provenance refusals. The first two mean the WebGL context is gone or has
