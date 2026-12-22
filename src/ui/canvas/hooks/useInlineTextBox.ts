@@ -16,39 +16,42 @@ interface Ports {
   setEdit: (edit: InlineTextEditState) => void;
 }
 
-/**
- * Without a drag mark (arrow keys), box-handle updates closer together than this
- * belong to one step.
- */
-const BOX_RESIZE_DRAG_GAP_MS = 400;
+/** Without a drag mark (arrow keys, a scrubbed figure, the color picker), updates of one kind closer together than this belong to one step. */
+const STREAM_GAP_MS = 400;
 
 /** A handle drag's first update opens a new Undo step; later updates of that drag join it. */
 export type TextBoxDragMark = 'start' | 'move';
 
-function isBoxResize(patch: TextDraftLayout): boolean {
-  const keys = Object.keys(patch);
-  return keys.length > 0 && keys.every(key => key === 'boxWidth' || key === 'boxHeight');
+/** Fields a drag, a scrub or an open color picker streams. Bold, font and the like are single choices, each its own step. */
+const STREAMED: Readonly<Partial<Record<keyof TextDraftLayout, string>>> = {
+  boxWidth: 'box', boxHeight: 'box', x: 'origin', y: 'origin',
+  color: 'color', fontSize: 'fontSize', letterSpacing: 'letterSpacing', lineHeight: 'lineHeight',
+};
+
+/** What a patch streams, or null when it is a single choice; only changes of one kind share an Undo step. */
+function streamOf(patch: TextDraftLayout): string | null {
+  const kinds = new Set((Object.keys(patch) as Array<keyof TextDraftLayout>).map(key => STREAMED[key] ?? null));
+  return kinds.size === 1 ? [...kinds][0]! : null;
 }
 
 /** Box and type-size changes belong to the same local transaction as typing. */
 export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
-  // The session a box resize produced. Typing, Undo, Redo or a style change replaces the
+  // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
-  const lastBoxResize = useRef<{ readonly at: number; readonly session: TextDraftSession } | null>(null);
+  const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
   const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
     const edit = editRef.current;
     const session = sessionRef.current;
     if (!edit || !session || session.composition) return;
     const now = performance.now();
-    const resize = isBoxResize(patch);
-    if (drag === 'start') lastBoxResize.current = null;
-    const previous = lastBoxResize.current;
-    const joins = previous !== null && previous.session === session
-      && (drag === 'move' || (drag === undefined && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS));
-    const coalesce = resize && joins;
-    const next = updateTextDraftLayout(session, patch, { coalesce });
+    const kind = streamOf(patch);
+    if (drag === 'start') lastStream.current = null;
+    const previous = lastStream.current;
+    const joins = previous !== null && previous.kind === kind && previous.session === session
+      && (drag === 'move' || (drag === undefined && now - previous.at <= STREAM_GAP_MS));
+    const next = updateTextDraftLayout(session, patch, { coalesce: joins });
     if (next === session) return;
-    lastBoxResize.current = resize ? { at: now, session: next } : null;
+    lastStream.current = kind ? { at: now, kind, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
   }, [editRef, sessionRef, setEdit]);

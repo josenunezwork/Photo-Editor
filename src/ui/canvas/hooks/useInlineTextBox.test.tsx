@@ -102,6 +102,8 @@ it('applies Bold, Italic, Align, and Font to a live inline draft at once without
 });
 
 it('syncs foregroundColor changes to a live inline draft without writing History and dedupes matching changeLayout + setForegroundColor into one draft frame', () => {
+  let now = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const context = harness();
   context.result.current.beginPlacement({ x: 10, y: 20, w: 160, h: 60 }, true);
   const before = useEditorStore.getState();
@@ -115,6 +117,7 @@ it('syncs foregroundColor changes to a live inline draft without writing History
   expect(useEditorStore.getState().history).toBe(before.history);
 
   // Calling changeLayout followed by setForegroundColor (as ToolOptionsBar does) pushes only one draft frame.
+  now += 1000;
   const pastBeforeBarPick = context.sessionRef.current!.past.length;
   context.result.current.changeLayout({ color: '#cc2200' });
   useEditorStore.getState().setForegroundColor('#cc2200');
@@ -252,5 +255,43 @@ describe('box resize drags', () => {
     now += 16; context.result.current.changeLayout({ boxWidth: 150 });
     expect(pastAt()).toBe(4);
     expect(undoTextDraft(context.sessionRef.current!).current.currentText).toMatchObject({ boxWidth: 130, fontSize: 30 });
+  });
+
+  it('records one step for a scrubbed size, one for a dragged color, and one for each Bold press', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    const past = () => context.sessionRef.current!.past.length;
+    for (let size = 50; size < 90; size += 1) { now += 16; context.result.current.changeLayout({ fontSize: size }); }
+    expect(past()).toBe(1);
+    for (const color of ['#112233', '#223344', '#334455']) { now += 16; context.result.current.changeLayout({ color }); }
+    expect(past()).toBe(2);
+    const { bold } = context.sessionRef.current!.current.currentText;
+    now += 16; context.result.current.changeLayout({ bold: !bold });
+    now += 16; context.result.current.changeLayout({ bold });
+    expect(past()).toBe(4);
+  });
+
+  it('moves an open edit as one draft step, commits it with the text in one History entry, and undoes both together', () => {
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    context.result.current.changeLayout({ x: 30, y: 10 }, 'start');
+    context.result.current.changeLayout({ x: 60, y: 44 }, 'move');
+    expect(context.sessionRef.current!.past).toHaveLength(1);
+    expect(commitInlineTextPlacement(context.editRef.current!, context.sessionRef.current!.current.currentText)).toBe('committed');
+    const layer = useEditorStore.getState().document!.layers.find(candidate => candidate.text)!;
+    expect(layer.text).toMatchObject({ x: 60, y: 44 });
+    const placed = useEditorStore.getState();
+    const commit = (x: number) => placed.commitTextSplices(layer.id, {
+      baseContent: layer.text!.content, baseRevision: placed.document!.revision, documentId: placed.document!.id,
+      expectedDocument: placed.document!, finalContent: layer.text!.content, layout: { ...layer.text!, x }, splices: [],
+    });
+    expect(commit(60)).toBe('unchanged');
+    expect(commit(90)).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(placed.history.undoStack.length + 1);
+    expect(useEditorStore.getState().document!.layers.find(candidate => candidate.text)!.text).toMatchObject({ x: 90, y: 44 });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.find(candidate => candidate.text)!.text!.x).toBe(60);
   });
 });
