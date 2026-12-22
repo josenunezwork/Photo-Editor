@@ -1378,7 +1378,7 @@ function JobRow({
             ? // The stored control remains independent of the historical request outcome.
               (automationJobLateCancelNotice(job) ??
               'Cancel request pending at the next safe checkpoint.')
-            : 'Pausing after the current target reaches a safe checkpoint.'}
+            : 'Pausing after this photo.'}
         </p>
       ) : null}
       {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
@@ -1474,7 +1474,7 @@ function JobRow({
           {job.control.kind === 'cancel'
             ? (automationJobLateCancelNotice(job) ??
               'Cancel request pending at the next safe checkpoint.')
-            : 'Pausing after the current target reaches a safe checkpoint.'}
+            : 'Pausing after this photo.'}
         </p>
       ) : null}
       {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}

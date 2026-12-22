@@ -783,7 +783,7 @@ corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks f
 another attempt. Deletion grants no recovery or execution authority.
 
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
-checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
+checkpoint.* or *Pausing after this photo.*
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still
