@@ -445,6 +445,15 @@ describe('Crop and Marquee snap to guides', () => {
     expect(selectionBounds()).toEqual({ x: 120, y: 70, w: 100, h: 40 });
   });
 
+  it('Marquee: pressing Shift without moving keeps the snap', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    pointer(canvas, 'pointerdown', { x: 100, y: 60 });
+    pointer(canvas, 'pointermove', { x: 206, y: 100 });
+    act(() => { fireEvent.keyDown(window, { key: 'Shift', shiftKey: true }); });
+    pointer(canvas, 'pointerup', { x: 206, y: 100 }, { shiftKey: true });
+    expect(selectionBounds()).toEqual({ x: 100, y: 60, w: 100, h: 100 });
+  });
+
   it('Alt, Snap to Guides off, and hidden guides each leave the edge under the pointer', () => {
     const { canvas } = openCanvas('crop', GUIDES);
     drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
@@ -524,6 +533,18 @@ describe('Nudging a guide with the arrow keys', () => {
     expect([position('v'), position('h')]).toEqual([205, 150]);
     act(() => { useEditorStore.getState().undo(); });
     expect(position('v')).toBe(200);
+  });
+
+  it('Undo and Redo carry a whole run, for a layer as for a guide', () => {
+    openCanvas('move', GUIDES);
+    const offset = () => activeLayerOf(useEditorStore.getState().document!)?.offset;
+    for (let i = 0; i < 3; i += 1) press('ArrowRight');
+    expect(offset()).toEqual({ x: 3, y: 0 });
+    expect(undoLabels()).toHaveLength(1);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(offset()).toEqual({ x: 0, y: 0 });
+    act(() => { useEditorStore.getState().redo(); });
+    expect(offset()).toEqual({ x: 3, y: 0 });
   });
 
   it('starts a new run after another edit, so Undo never jumps past it', () => {
