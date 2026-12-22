@@ -99,7 +99,7 @@ describe('CullMode end band', () => {
   it('says all photos are sorted only when every photo is flagged', async () => {
     const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c', 'pick'), documentRef('d', 'reject'), documentRef('e')]);
     expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
-    expect(band?.querySelector('svg.lucide-check')).not.toBeNull();
+    expect(band?.querySelector('[data-spot="setDone"]')).not.toBeNull();
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('3 picks · 2 rejects');
   });
 
