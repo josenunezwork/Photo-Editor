@@ -88,7 +88,7 @@ documented exception to the WebGL2-only rule; canvas2d never composites anything
 
 The layer is created with the tool's current **Text**, **Font**, **Size**, **Line**,
 **Track**, bold/italic, and alignment, and takes its color from the **foreground** swatch.
-The status toast reads `Text layer added · type on canvas, then commit`, and the on-canvas
+The on-canvas
 editor opens immediately with the placeholder selected, so you can type over it right away.
 
 If you click on an existing **unlocked** text layer instead of empty canvas, the Text tool
@@ -140,14 +140,14 @@ with that layer's font, size, weight, width, style, tracking, line height, align
 color, scaled by the current zoom. Its footer reads:
 
 ```
-Esc cancels · ⌘↵ keeps
+Esc cancels · ⌘↵ applies
 ```
 
-On Windows and Linux it reads *Esc cancels · Ctrl+Enter keeps*.
+On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 
 - **Esc** discards the edit; nothing is written to the document and no History entry is
   created.
-- **Cmd+Enter** (Ctrl+Enter works too) or the **Commit** button writes the new content.
+- **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
 - Committing an unchanged string writes nothing. A real change produces one **Edit text**
   History entry and a toast reading `Updated <layer name>`.

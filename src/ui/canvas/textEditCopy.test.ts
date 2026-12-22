@@ -8,6 +8,7 @@ import {
   inlineTextBoxCopy,
   inlineTextEditorKeyHint,
   inlineTextEditorKeyHintFor,
+  inlineTextStripCopy,
   lockedTextDraftRetainedMessage,
   lockedTextLayerEditRefusalMessage,
   textCommitRefusalMessage,
@@ -18,8 +19,8 @@ import {
 
 describe('inline text editor key hint', () => {
   it('spells the chord for the platform: glyphs on a Mac, Ctrl+Enter elsewhere', () => {
-    expect(inlineTextEditorKeyHintFor('MacIntel')).toBe('Esc cancels · ⌘↵ keeps');
-    expect(inlineTextEditorKeyHintFor('Win32')).toBe('Esc cancels · Ctrl+Enter keeps');
+    expect(inlineTextEditorKeyHintFor('MacIntel')).toBe('Esc cancels · ⌘↵ applies');
+    expect(inlineTextEditorKeyHintFor('Win32')).toBe('Esc cancels · Ctrl+Enter applies');
     expect(inlineTextEditorKeyHintFor('Linux x86_64')).toContain('Ctrl+Enter');
   });
 
@@ -34,6 +35,7 @@ describe('inline text editor key hint', () => {
 
     expect(canvasView).toContain('{inlineTextEditorKeyHint}');
     expect(canvasView).not.toContain('keeps the text');
+    expect(canvasView).toContain('{inlineTextStripCopy.apply}');
   });
 });
 
@@ -58,6 +60,7 @@ describe('text edit copy', () => {
     const exportedCopy: string[] = [
       inlineTextEditorKeyHint,
       ...Object.values(inlineTextBoxCopy),
+      ...Object.values(inlineTextStripCopy),
       ...Object.values(textPlacementCopy).map((entry) => (typeof entry === 'function' ? entry('Headline') : entry)),
       textEditUpdatedMessage('Headline'),
       lockedTextLayerEditRefusalMessage('Headline'),
