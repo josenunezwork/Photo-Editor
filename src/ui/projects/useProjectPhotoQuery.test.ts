@@ -53,6 +53,25 @@ describe('the left-alone filter', () => {
     expect(hook.result.current.visibleDocuments).toHaveLength(3);
   });
 
+  it('keeps one list of 500 photos while the sets no chosen filter reads change', () => {
+    const documents = Array.from({ length: 500 }, (_, index) => photo(`p${index}`));
+    const ready = (id: string) => new Map([[id, 'ready' as const]]);
+    const hook = renderHook(({ states, left, changed }) => useProjectPhotoQuery('a', documents, 'added', undefined, states, left, changed),
+      { initialProps: { states: ready('p1'), left: new Set(['p2']), changed: new Set(['p3']) } });
+    const first = hook.result.current.visibleDocuments;
+    hook.rerender({ states: ready('p4'), left: new Set(['p5']), changed: new Set(['p6']) });
+    expect(hook.result.current.visibleDocuments).toBe(first);
+    const shown = () => hook.result.current.visibleDocuments.map(item => item.id);
+    act(() => hook.result.current.change({ lookState: 'ready' }));
+    expect(shown()).toEqual(['p4']);
+    hook.rerender({ states: ready('p7'), left: new Set(['p5']), changed: new Set(['p6']) });
+    expect(shown()).toEqual(['p7']);
+    act(() => hook.result.current.change({ lookState: 'changed-since-export' }));
+    expect(shown()).toEqual(['p6']);
+    act(() => hook.result.current.change({ lookState: 'usual-choice' }));
+    expect(shown()).toEqual(['p5']);
+  });
+
   it('debounces localStorage persistence during rapid typing and flushes after 150 ms', () => {
     vi.useFakeTimers();
     const setItem = vi.spyOn(localStorage, 'setItem');

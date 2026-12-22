@@ -541,12 +541,13 @@ async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
 
 /**
  * The photos that need the person, pinned as the grid's first row under a small heading. `pinned` is the row's
- * content (tiles today); it is one boundary so grouped headers per reason can take its place.
+ * content (tiles today); it is one boundary so grouped headers per reason can take its place. A function, because the
+ * page holds this row as a Suspense fallback: built up front, every pinned tile would be made on every render and dropped.
  */
-function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: ReactNode }) {
+function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: () => ReactNode }) {
   return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
     <h3 className="sr-only numeric text-[11px] font-semibold uppercase leading-5 tracking-wide text-primary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
-    <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned}</div>
+    <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned()}</div>
   </section>;
 }
 
@@ -3666,7 +3667,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const renderNeedYouBlock = () => (<>
         {needYouMounted ? (() => {
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
-            pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
+            pinned={() => resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
           return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
