@@ -64,7 +64,7 @@ const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white
 const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-center text-[11px] tabular-nums leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // 4px track, no border. The fill has square ends: the track clips the outer one round, the thumb covers the moving one, and
 // a +/- fill meets its zero tick flush instead of leaving a notch beside it.
-const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
+const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-slider-track';
 const FILL_CLASS = 'absolute h-full bg-accent';
 const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary';
 
@@ -81,7 +81,6 @@ const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -transl
 // The box is the target, so the box takes the width; the dot is the paint, so the dot gives
 // that width back — (box - dot) * (p - 0.5) is exactly the difference between the two rest
 // positions. On a coarse pointer box and dot are both 24, and the shift is 0.
-// `Slider.test.tsx` pins the resulting transform and both `--slider-dot-shift` values.
 function thumbDotShiftStyle(value: number, min: number, max: number): { transform: string } {
   const span = max - min;
   const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));
@@ -152,7 +151,7 @@ export function Slider({
   // with the spacing exception. Radix's Root takes pointer-down anywhere in the
   // band, so the 40px band is the real target and the 24px thumb is what the
   // finger aims at. Fine-pointer rendering is untouched.
-  const rootClassName = 'group relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
+  const rootClassName = 'group relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-dim [@media(pointer:coarse)]:h-10';
   const displayValue = valueText ?? sliderValueText(value);
   const fillStyle = { left: fill.left.toString() + '%', width: fill.width.toString() + '%' };
   const tick = originPercent === null ? null : (
@@ -182,7 +181,7 @@ export function Slider({
   const control = (
     <SliderPrimitive.Root
       // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
-      className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
+      className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-dim' : rootClassName}
       disabled={disabled && !refused}
       max={trackMax}
       min={trackMin}

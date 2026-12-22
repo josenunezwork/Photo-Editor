@@ -216,10 +216,10 @@ it('reports distinct reasons when photo reading or submission cannot start a job
 it('queues nothing when the look is deleted while its photos are read', async () => {
   const { request, version, sources } = await savedLookFixture();
   vi.spyOn(automationExecutionGate, 'assertAvailable').mockImplementation(() => {});
-  const { deleteSavedLook } = await import('@/ui/projects/look-versions/deleteSavedLook');
+  const { deleteSavedLook } = await import('@/ui/projects/look-versions/lookTrash');
   let deleted = false;
   vi.spyOn(sourceReader, 'readProjectMethodSource').mockImplementation(async (_project, id) => {
-    if (!deleted) { deleted = true; expect(await deleteSavedLook(request.projectId, [version])).toBe(true); }
+    if (!deleted) { deleted = true; expect((await deleteSavedLook(request.projectId, [version])).status).toBe('deleted'); }
     return sources.find(source => source.identity === id)!;
   });
   const submit = vi.fn();

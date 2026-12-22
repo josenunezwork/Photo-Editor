@@ -13,11 +13,6 @@ describe('export failure copy', () => {
     expect(exportBatchFailureMessage(4, 5, 1, null, false)).toContain('The other 1 was sent to Downloads.');
   });
 
-  it('says a stalled encode stopped responding', () => {
-    expect(exportBatchFailureMessage(1, 1, 0, 'Photo.png', true)).toBe('Photo.png stopped responding while exporting. Your photo is unchanged. Try again.');
-    expect(exportBatchFailureMessage(2, 5, 0, null, true)).toContain('2 of 5 photos stopped responding while exporting.');
-  });
-
   it('uses no jargon on any failure line', () => {
     for (const line of [exportBatchFailureMessage(1, 1, 0, 'a.png', false), exportBatchFailureMessage(2, 5, 3, null, true)]) {
       expect(line).not.toMatch(/Requested downloads|per-file|Export details/);

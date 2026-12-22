@@ -20,6 +20,7 @@ import { GeneralImageMethodCompatibility } from './GeneralImageMethodCompatibili
 import { GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY as COMPATIBILITY_COPY } from './generalImageMethodCompatibilityCopy';
 import { inspectGeneralImageMethodCompatibility } from '@/lib/automation/generalImage/methodCompatibility';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 
 interface Props {
@@ -77,12 +78,13 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       const result = await (supportSet ? store.listProjectMethods(project, capability, supportSet) : capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
       if (currentProject.current !== project || preparedCapability.current !== capability || supportSetCapability.current !== supportSet) return;
       if (result.status !== 'ready') { setMessage(COPY.storageError); return; }
+      if (result.unreadableMethodIds) setMessage(COPY.someUnreadable);
       setLibraryFence(result.fence);
       setReadOnlyHistory(result.readOnlyHistory ?? []);
       setLibraryEvidence(result.evidence ?? []);
-      setLibrary(result.methods);
+      setLibrary(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)));
       setLibraryLearning(result.learning ?? []);
-      const available = new Map(result.methods.map(method => [keyOf(method), method]));
+      const available = new Map(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)).map(method => [keyOf(method), method]));
       const retained = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });
       currentSelected.current = retained;
       onSelectedChange(retained, result.fence);
@@ -203,7 +205,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       const refreshed = await (supportSet ? store.listProjectMethods(project, capability, supportSet) : capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
       if (!stillCurrent() || preparedCapability.current !== capability || supportSetCapability.current !== supportSet) return;
       if (refreshed.status !== 'ready') { setMessage(COPY.storageError); return; }
-      setLibrary(refreshed.methods); setReadOnlyHistory(refreshed.readOnlyHistory ?? []);
+      setLibrary(refreshed.methods.filter(method => !lookHasUnreadableVersion(refreshed, method.methodId))); setReadOnlyHistory(refreshed.readOnlyHistory ?? []);
       setLibraryEvidence(refreshed.evidence ?? []); setLibraryLearning(refreshed.learning ?? []); setLibraryFence(refreshed.fence);
       const available = new Map(refreshed.methods.map(method => [keyOf(method), method]));
       const remaining = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });

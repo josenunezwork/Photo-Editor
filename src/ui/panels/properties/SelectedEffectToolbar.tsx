@@ -46,7 +46,7 @@ function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
         aria-label={label}
         className={clsx(
           'focus-ring flex min-h-7 w-full items-center gap-2 rounded px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
-          refusal ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover',
+          refusal ? 'cursor-not-allowed opacity-dim' : 'hover:bg-hover',
         )}
         onClick={refusal ? undefined : onClick}
         type="button"

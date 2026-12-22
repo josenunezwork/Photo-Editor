@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureCpuMs } from '@/test/cpuBudget';
 import { colorRegionQuery } from './colorRegionQuery';
 
 const W = 60, H = 40;
@@ -62,9 +63,9 @@ describe('colorRegionQuery', () => {
   });
   it('runs fast on a large image', () => {
     const big = { data: new Uint8ClampedArray(4000 * 3000 * 4).fill(200), width: 4000, height: 3000 };
-    const t = performance.now();
-    colorRegionQuery({ image: big, rgb: [200, 200, 200], toleranceDe: 3 });
-    expect(performance.now() - t).toBeLessThan(4000);
+    // This thread's CPU time, not wall time: a busy machine's scheduling delay is not the query's speed.
+    const { cpuMs } = measureCpuMs(() => colorRegionQuery({ image: big, rgb: [200, 200, 200], toleranceDe: 3 }));
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(4000, 1));
   });
 });
 

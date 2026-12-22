@@ -4,9 +4,8 @@ import type { Layer } from '@/model/Layer';
 /**
  * Exactly what the dispatcher reads. Named one binding at a time on purpose: a
  * catch-all bag — or the document itself — would hide which values a reason
- * depends on, and would hide them from `MenuBar.memoDeps.test.ts`, which
- * requires every binding the menu memo captures to appear by name in that
- * memo's dependency array.
+ * depends on, and every binding the menu memo captures must appear by name in
+ * that memo's dependency array.
  */
 export interface PaletteDisabledReasonContext {
   /** Reasons branch on the active layer's type, lock, text content, and mask. */
@@ -22,7 +21,7 @@ export interface PaletteDisabledReasonContext {
 
 // Content-Aware Fill / Smooth Fill have a dedicated branch below (they also
 // require a raster layer), so they are intentionally not in this set.
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
+const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border', 'Smooth']);
 
 /**
  * The sentence shown when a menu or palette command is disabled. Pure and

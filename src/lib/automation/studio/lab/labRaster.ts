@@ -375,9 +375,8 @@ function shapeOutline(element: DesignPlanShapeElementV2): Readonly<{ points: rea
  * deliberate and bounded: the lab may consume `candidates/**` but not change it,
  * and the alternative — reaching into the preparer — would drag
  * `renderTextToPixels` and its `document` dependency back in, which is the whole
- * reason this module exists. The pinned parity test in `labRaster.test.ts` is
- * what keeps the copy honest: it asserts the run-splitting behaviour that the
- * shipped `sameRunStyleV2` produces.
+ * reason this module exists. Its run splitting must match the shipped
+ * `sameRunStyleV2`.
  */
 function sameRunStyle(left: DesignPlanTextRunV2, right: DesignPlanTextRunV2): boolean {
   return left.fontFamily === right.fontFamily && left.fontSizePx === right.fontSizePx

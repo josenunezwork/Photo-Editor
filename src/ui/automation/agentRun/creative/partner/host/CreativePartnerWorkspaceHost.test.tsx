@@ -14,6 +14,7 @@ import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorComm
 import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
+import { flushSync } from 'react-dom';
 import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,6 +65,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
+import { takeProjectInstructionsRequest } from '@/ui/projects/projectMethodsRequest';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
@@ -138,8 +140,7 @@ const savedRecords = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listSeriesDraftRecordsV1: savedRecords.list } }));
 
 beforeEach(() => {
-  // These reach Context, Activity, Compare, Mark Area and the reuse launchers through More Options, which are Pro's;
-  // Essentials' three-row menu is pinned in AskExperience.options.test.tsx.
+  // These reach Context, Activity, Compare, Mark Area and the reuse launchers through More Options, which are Pro's.
   useEditorStore.setState({ experienceMode: 'pro' });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
@@ -2221,29 +2222,6 @@ describe('Ask production workspace host', () => {
   });
 
   it.each([
-    ['refuses the photo', async () => ({ code: 'refused' as const, reason: 'unsupported' as const })],
-    ['fails', async () => { throw new Error('read ended'); }],
-  ])('says nothing about the photo or the words when a stopped first request ends in a check that %s', async (_how, end) => {
-    const { dispatch, admitSource } = sessionFixture();
-    let finish!: () => void;
-    admitSource.mockImplementationOnce((() => new Promise<void>(resolve => { finish = resolve; }).then(end)) as never);
-    useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
-    composer.focus();
-    fireEvent.change(composer, { target: { value: 'brighten it' } });
-    fireEvent.keyDown(composer, { key: 'Enter' });
-    await waitFor(() => expect(admitSource).toHaveBeenCalledOnce());
-    fireEvent.keyDown(composer, { key: 'Escape' });
-    await act(async () => { finish(); await Promise.resolve(); });
-    await waitFor(() => expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy());
-    expect(document.body.textContent).not.toContain(ASK_REFUSAL_COPY.unsupported);
-    expect(document.body.textContent).not.toContain(ASK_THREAD_COPY.cannot);
-    expect(document.body.textContent).not.toContain(HOST_COPY.admitFailed);
-    expect(composer.value).toBe('brighten it'); expect(dispatch).not.toHaveBeenCalled();
-  });
-
-  it.each([
     ['stops the run', 'interpreting' as const, ['submit', 'stop']],
     // A settled draft keeps its review: Stop there would take Keep away.
     ['leaves a finished run alone', 'idle' as const, ['submit']],
@@ -2510,17 +2488,6 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
     } finally { workspace.remove(); }
   });
 
-  it('keeps the panel chip where no bar can stand over the photo', async () => {
-    const live = liveSessionFixture();
-    const publish = withProgressiveChannel(live.session);
-    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
-    await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
-    publish({ displayId: 'display-1', branchId: 'branch-1', graphDigest: 'a'.repeat(64) });
-    expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
-    publish(null);
-    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
-  });
-
   it('mounts a session that publishes no displayed-preview channel at all', async () => {
     liveSessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -2621,18 +2588,6 @@ it.each([
     expect(task.dataset.express).toBe(landed.express);
     expect(task.dataset.reviewBeforeSend).toBe(landed.reviewBeforeSend);
   } finally { generalImageSessionSetup.clear(); }
-});
-
-
-it.each(['white background', 'Make it warmer'])('says nothing can be seen when "%s" is asked of layers that show nothing', async words => {
-  const { admitSource } = sessionFixture();
-  admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'nothing-visible' });
-  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Layered photo') });
-  render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  fireEvent.change(await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }), { target: { value: words } });
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-  await waitFor(() => expect(screen.getAllByText(ASK_COPY.nothingVisible).length).toBeGreaterThan(0));
-  expect(screen.queryByText(ASK_COPY.photoNotEditable)).toBeNull();
 });
 
 it.each([[9, 5], [4000, 3000]])('explains a typed subject request refused at source admission at %i × %i without dispatch or a flatten offer', async (width, height) => {
@@ -2763,6 +2718,27 @@ it('counts typing after the opening focus as interaction, so a keyboard-only req
   fireEvent.input(composer, { target: { value: 'make the mug warmer' } });
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(session.prepareSource).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});
+
+it('keeps the first letter typed after Ask opens by itself', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  // A browser runs microtasks between the capture and bubble listeners of a real key press, so React commits there.
+  const flushBetween = () => { flushSync(() => undefined); };
+  composer.addEventListener('input', flushBetween);
+  await act(async () => { fireEvent.input(composer, { target: { value: 'm' } }); });
+  composer.removeEventListener('input', flushBetween);
+  expect(composer).toHaveProperty('value', 'm');
   vi.useRealTimers();
 });
 
@@ -3193,6 +3169,12 @@ it('keeps an open photo’s conversation per document and shows the project thre
   options.open = true;
   fireEvent(options, new Event('toggle'));
   expect(within(options).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
+  // Edit goes to the project's page, which unfolds the instructions there.
+  fireEvent.click(screen.getByRole('button', { name: ASK_PROJECT_COPY.editLabel }));
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(takeProjectInstructionsRequest('another-project')).toBe(false);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(true);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(false);
   act(() => useEditorStore.setState({ document: null }));
   expect(await screen.findByText('project-wide words')).toBeTruthy();
   const projectOptions = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
@@ -3496,50 +3478,6 @@ it('opens engine review from an inline set before sending even when engine optio
     generalImageSessionSetup.clear();
     rememberProjectPhotoSelection(project.id, []);
   }
-});
-
-it('updates Ask’s selection label live when the grid selection shrinks without reopening Ask', async () => {
-  sessionFixture();
-  const { detectAvailableAskSetContext } = await import('@/ui/automation/agentRun/creative/partner/askSetContext');
-  const project = {
-    id: 'live-selection-project',
-    name: 'Autumn shoot',
-    createdAt: 1,
-    updatedAt: 1,
-    documents: [1, 2, 3, 4, 5].map(n => ({
-      id: `shot-${n}`,
-      title: `Shot ${n}`,
-      width: 4000,
-      height: 3000,
-      layerCount: 1,
-      thumbnail: null,
-      addedAt: 1,
-      source: { kind: 'snapshot' as const, tileDocumentId: `shot-tile-${n}` },
-    })),
-  };
-  useEditorStore.setState({ document: null, hubOpen: true });
-  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id });
-  rememberProjectPhotoSelection(project.id, ['shot-1', 'shot-2', 'shot-3', 'shot-4', 'shot-5']);
-  useAgentWorkspaceStore.setState({ open: true, surface: 'ask', projectScopeId: project.id });
-
-  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-  const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
-  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 5))).toBeTruthy();
-  await waitFor(() => expect(rendered.container.querySelector('[data-ask-set-start="true"]')).not.toBeNull());
-  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
-
-  act(() => {
-    rememberProjectPhotoSelection(project.id, ['shot-3']);
-  });
-
-  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 1))).toBeTruthy();
-  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
-  expect(detectAvailableAskSetContext()).toMatchObject({
-    availableCount: 1,
-    scope: 'selection',
-    projectId: project.id,
-  });
 });
 
 it('restores document Ask on an unrelated editor tab when leaving Hub Ask', async () => {

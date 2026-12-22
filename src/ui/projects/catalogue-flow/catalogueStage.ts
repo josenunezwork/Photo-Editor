@@ -247,7 +247,9 @@ function waitingTone(waiting: ProjectWaiting): CatalogueTone {
   return destination.section === 'checks' || destination.section === 'stopped' ? 'attention' : 'active';
 }
 
-const COUNT_IN_LABEL = /(\d+)\s+of\s+(\d+)/;
+/** Labels group their thousands, so the commas come out before the count is read. */
+const COUNT_IN_LABEL = /([\d,]+)\s+of\s+([\d,]+)/;
+const readCount = (text: string | undefined) => Number((text ?? '').replaceAll(',', ''));
 
 /** Stages in which a run's results are on the page, or were just kept: Details may lead with the run's own sections. */
 const RUN_SUMMARY_STAGES: ReadonlySet<CatalogueStageName> = new Set(['ready', 'keeping', 'checking', 'settled', 'delivered']);
@@ -258,8 +260,8 @@ const RUN_SUMMARY_STAGES: ReadonlySet<CatalogueStageName> = new Set(['ready', 'k
  */
 function runSplit(waiting: ProjectWaiting, inputs: CatalogueStageInputs): CatalogueRunSplit {
   const match = COUNT_IN_LABEL.exec(waiting.label);
-  const total = Math.max(0, inputs.run?.total ?? (match ? Number(match[2]) : 0));
-  const done = Math.min(total, Math.max(0, inputs.run?.done ?? (match ? Number(match[1]) : 0)));
+  const total = Math.max(0, inputs.run?.total ?? (match ? readCount(match[2]) : 0));
+  const done = Math.min(total, Math.max(0, inputs.run?.done ?? (match ? readCount(match[1]) : 0)));
   const held = Math.min(done, Math.max(0, inputs.run?.held ?? inputs.needYou ?? 0));
   const ready = Math.min(done - held, Math.max(0, inputs.run?.ready ?? 0));
   return { ready, held, done, total };
@@ -563,6 +565,6 @@ export function runPaceText(pace: RunPace | null, total: number): string {
  */
 export function runPaceLine(pace: RunPace | null, completed: number, total: number, stalled: boolean): string {
   if (completed === 0) return RUN_COPY.starting;
-  const base = paceSettled(pace) ? runPaceText(pace, total) : total - completed < RUNNING_PACE_SETTLE ? RUN_COPY.almostDone : '';
+  const base = completed < total && paceSettled(pace) ? runPaceText(pace, total) : total - completed < RUNNING_PACE_SETTLE ? RUN_COPY.almostDone : '';
   return stalled ? [base, RUN_COPY.stillOnNext].filter(Boolean).join(' ') : base;
 }

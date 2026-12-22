@@ -16,10 +16,10 @@ import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
 /** Shown beside the link toggle between W and H. */
-const KEEP_PROPORTIONS = 'Keep proportions';
+export const KEEP_PROPORTIONS = 'Keep proportions';
 
 /** The Inspector's rows: X Y, W H and Angle Scale share two columns, with the proportions link in the gap between them. */
-const INSPECTOR_PAIR_CLASS = 'grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-x-1 gap-y-2';
+export const INSPECTOR_PAIR_CLASS = 'grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-x-1 gap-y-2';
 
 /** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
 export function normalizedDegrees(degrees: number): number {
@@ -27,6 +27,16 @@ export function normalizedDegrees(degrees: number): number {
   const turned = ((degrees % 360) + 360) % 360;
   const value = turned > 180 ? turned - 360 : turned;
   return Math.abs(value) < 1e-9 ? 0 : value;
+}
+
+/** Another edit is still open, so a typed figure or a turn must wait for it. */
+export function transformEditBlocked(actions: ReturnType<typeof useCanvasActions>): boolean {
+  const state = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return Boolean(state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
+    || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
+    || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
+    || actions?.isCanvasEditActive?.());
 }
 
 /** Both numeric surfaces use exact source geometry and native History actions. */
@@ -54,15 +64,11 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   // A refused value keeps the old one; the status line says why instead of letting it vanish.
   const guard = (apply: () => void) => {
     const state = useEditorStore.getState();
-    const tabs = useDocumentTabsStore.getState();
     if (state.document !== source.current || state.document?.activeLayerId !== layer.id) {
       refuse(null, copy.layerChanged);
       return;
     }
-    if (state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
-      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
-      || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
-      || actions?.isCanvasEditActive?.()) {
+    if (transformEditBlocked(actions)) {
       refuse(null, copy.finishEditFirst);
       return;
     }

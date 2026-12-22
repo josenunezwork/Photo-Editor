@@ -207,6 +207,34 @@ export function selectProjectWaitingReview(
   return { job: primary?.job ?? first, waiting: primary?.waiting ?? null, secondaryWaiting: checksWaiting };
 }
 
+/**
+ * How many photos each finished run marked for a check are still open, by run id, with the rules the project page uses:
+ * a photo the person settled, removed, or prepared again with a compatible newer run no longer waits. Only a check
+ * found in the ledger can count as settled, so a missing or short ledger leaves the run's own number standing.
+ */
+export function openLookRunChecks(
+  jobs: readonly AutomationJobRecord[],
+  itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
+  project: Pick<LibraryProject, 'documents'>,
+  fixedPhotoIds: ReadonlySet<string>,
+): ReadonlyMap<string, number> {
+  const refsById = new Map(project.documents.map(ref => [ref.id, ref]));
+  const settledByLook = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
+  for (const job of orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)))) {
+    const items = itemsByJobId.get(job.id);
+    if (!items) continue;
+    const key = reviewLookKey(job);
+    const newer = key ? settledByLook.get(key) ?? new Set<string>() : new Set<string>();
+    const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds);
+    const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id))]);
+    const resolved = items.filter(item => item.needsCheck && !open.has(item.documentRefId)).length;
+    counts.set(job.id, Math.max(0, (job.batchSummary?.needsCheck ?? 0) - resolved));
+    if (key) settledByLook.set(key, new Set([...newer, ...run.settledPhotoIds]));
+  }
+  return counts;
+}
+
 /** Loads finished item ledgers newest-first, or just the latest live run's progress metadata. */
 export async function resolveProjectWaitingReview(
   jobs: readonly AutomationJobRecord[],
@@ -317,12 +345,12 @@ function readWaitingRun(
       if (ref.source.kind !== 'placeholder' && item && !projectMethodReviewItemMissing(item, target.documentRefId, true)
         && !projectMethodItemHasStaleLook(item)) {
         const state = projectMethodReviewItemState(item);
-        if (state === 'changed' || state === 'needs-check') stalePhotoIds.push(target.documentRefId);
+        if ((state === 'changed' || state === 'needs-check') && !fixedPhotoIds?.has(target.documentRefId)) stalePhotoIds.push(target.documentRefId);
       }
       continue;
     }
     if (!item || projectMethodReviewItemMissing(item, target.documentRefId, !live)) {
-      if (!blockedByStaleLook && !newerResults?.has(target.documentRefId)) checkPhotoIds.push(target.documentRefId);
+      if (!blockedByStaleLook && !newerResults?.has(target.documentRefId) && !fixedPhotoIds?.has(target.documentRefId)) checkPhotoIds.push(target.documentRefId);
       continue;
     }
     const state = projectMethodReviewItemState(item);

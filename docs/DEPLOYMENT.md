@@ -114,7 +114,9 @@ Cloudflare Pages project first, then set:
 The workflow refuses to run until `STATIC_PAGES_PROJECT` is set, pins
 `VITE_HOSTED_ACCESS_ENABLED` to empty, and guards that the artifact is the
 offline build (hosted-boundary marker absent, PWA manifest present) before it
-uploads. It is a deliberate manual dispatch and never touches Supabase, Stripe,
+uploads. Before building, it looks for a full `CI` run of the exact commit: a
+green one is the proof, a red or unfinished one stops the release, and without
+any it runs the full CI itself first. `Push checks` never count. It is a deliberate manual dispatch and never touches Supabase, Stripe,
 or any control-plane resource.
 
 > Create the free-tier Cloudflare Pages project (or connect the repo to Netlify)

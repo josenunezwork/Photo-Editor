@@ -56,7 +56,7 @@ describe('Ask provider presentation', () => {
     const mounted = render(<CreativePartnerProviderControls controls={controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
       sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
     // The segmented control draws an unavailable segment as an aria-disabled button whose name ends "Unavailable.".
-    const model = screen.getByRole('button', { name: `${COPY.model}. Unavailable.` }) as HTMLButtonElement;
+    const model = screen.getByRole('radio', { name: `${COPY.model}. Unavailable.` }) as HTMLButtonElement;
     expect(model.getAttribute('aria-disabled')).toBe('true');
     expect(keys.list).not.toHaveBeenCalled();
     // G18: the explaining sentence rendered four lines below, bound to nothing.

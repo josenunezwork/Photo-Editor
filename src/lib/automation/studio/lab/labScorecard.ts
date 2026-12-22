@@ -24,8 +24,7 @@
  *    cannot see about themselves.
  *
  * Deterministic: no clock, no randomness, no network, no filesystem. Running the
- * same corpus twice produces byte-identical metrics, and `labScorecard.test.ts`
- * asserts exactly that rather than trusting the claim.
+ * same corpus twice produces byte-identical metrics.
  */
 import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 import {

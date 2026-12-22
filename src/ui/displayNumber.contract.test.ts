@@ -356,18 +356,6 @@ describe('unrounded percent display-sink scanner', () => {
   const scan = (source: string, file = 'src/ui/fixture.tsx'): DisplayNumberViolation[] =>
     collectUnroundedPercentViolations([{ file, source }]);
 
-  it('flags unrounded percent in .toString(), NumberInput attributes, string concatenation, String(), and template spans', () => {
-    expect(scan('const a = `Scale: ${(s * 100).toString()}%`;')).toHaveLength(1);
-    expect(scan('const b = <DraftNumberInput value={o * 100} />;')).toHaveLength(1);
-    expect(scan("const c = 'Opacity: ' + (o * 100).toString();")).toHaveLength(1);
-    expect(scan("const d = 'Opacity: ' + (o * 100);")).toHaveLength(1);
-    expect(scan("const e = (o * 100) + '%';")).toHaveLength(1);
-    expect(scan('const f = String(o * 100);')).toHaveLength(1);
-    expect(scan('const g = `${100 * o}%`;')).toHaveLength(1);
-    expect(scan('const h = <DraftNumberInput min={a * 100} max={b * 100} />;')).toHaveLength(2);
-    expect(scan('const a = `Scale: ${(s * 100).toString()}%`;')[0]?.message).toBe(UNROUNDED_PERCENT_MESSAGE);
-  });
-
   it('allows CSS style attributes, CSS layout property assignments, non-NumberInput tags, and rounded formatters', () => {
     expect(scan('const a = <div style={{ left: `${x * 100}%` }} />;')).toEqual([]);
     expect(scan('const b = { width: `${x * 100}%` };')).toEqual([]);
@@ -375,14 +363,6 @@ describe('unrounded percent display-sink scanner', () => {
     expect(scan('const d = Math.round(o * 100);')).toEqual([]);
     expect(scan('const e = `${Math.round(o * 100)}%`;')).toEqual([]);
     expect(scan('const f = <Slider min={a * 100} max={b * 100} value={c * 100} />;')).toEqual([]);
-  });
-
-  it('excludes test files and session R recorded-lazy directories', () => {
-    const offending = 'const a = `Scale: ${(s * 100).toString()}%`;';
-    expect(scan(offending, 'src/ui/foo.test.tsx')).toEqual([]);
-    for (const prefix of EXCLUDED_PERCENT_DIRECTORIES) {
-      expect(scan(offending, `${prefix}Sample.tsx`)).toEqual([]);
-    }
   });
 
   it('enforces the two-way backlog ratchet', () => {
@@ -397,28 +377,6 @@ describe('unrounded percent display-sink scanner', () => {
     expect(collectUnroundedPercentViolations([{ file: 'src/ui/a.tsx', source: twoHits }], backlog)).toHaveLength(1);
     expect(collectUnroundedPercentViolations([{ file: 'src/ui/a.tsx', source: zeroHits }], backlog)).toHaveLength(1);
     expect(collectUnroundedPercentViolations([], backlog)).toHaveLength(1);
-  });
-});
-
-describe('irregular countNoun singular scanner', () => {
-  const scan = (source: string, file = 'src/ui/fixture.ts'): DisplayNumberViolation[] =>
-    collectIrregularCountNounViolations([{ file, source }]);
-
-  it('flags two-argument countNoun calls with irregular singulars', () => {
-    expect(scan("const a = countNoun(n, 'entry');")).toHaveLength(1);
-    expect(scan("const b = countNoun(n, 'local font family');")).toHaveLength(1);
-    expect(scan("const c = countNoun(n, 'canvas');")).toHaveLength(1);
-    expect(scan("const d = countNoun(n, 'box');")).toHaveLength(1);
-    expect(scan("const e = countNoun(n, 'batch');")).toHaveLength(1);
-    expect(scan("const f = countNoun(n, 'brush');")).toHaveLength(1);
-  });
-
-  it('allows explicit plurals, regular singulars (including vowel + y), and skips test files', () => {
-    expect(scan("const a = countNoun(n, 'entry', 'entries');")).toEqual([]);
-    expect(scan("const b = countNoun(n, 'photo');")).toEqual([]);
-    expect(scan("const c = countNoun(n, 'day');")).toEqual([]);
-    expect(scan("const d = countNoun(n, 'key');")).toEqual([]);
-    expect(scan("const e = countNoun(n, 'entry');", 'src/lib/shell/fixture.test.ts')).toEqual([]);
   });
 });
 

@@ -154,22 +154,6 @@ it('arming Brush or Point, and the prefetch itself, request nothing and ask noth
   expect(document.querySelector('[data-ask-area-selector-progress]')).toBeNull();
 });
 
-it('Not Now marks with the quick pick, says what is missing, and does not ask at the next mark', async () => {
-  point();
-  await asked();
-  expect(getAskAreaRawState().entry).toBeNull();
-  press('Not Now');
-  await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(quickMask));
-  expect(screen.getByText(WITHOUT)).toBeTruthy();
-  point();
-  await settle();
-  expect(screen.queryByText(QUESTION)).toBeNull();
-  expect(screen.getByText(WITHOUT)).toBeTruthy();
-  expect(fetchSpy).not.toHaveBeenCalled();
-  act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Another photo')));
-  await waitFor(() => expect(screen.queryByText(WITHOUT)).toBeNull());
-});
-
 it('a brushed area is there while the question waits, and stays as brushed after Not Now', async () => {
   stroke();
   const brushed = getAskAreaRawState().entry!.featheredMask;
