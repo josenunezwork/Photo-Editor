@@ -583,10 +583,12 @@ describe('overlay idle fence — pointer moves', () => {
       "} else if (interaction?.type === 'magneticLasso') {",
       "if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {",
       "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {",
+      // The carry readout is fenced by `selectionCarry` in the signature: each pointer move makes a new delta object.
+      'if (carriedBounds && brushCursorRef.current) {',
     ]) {
       expect(effect).toContain(gate);
     }
-    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring.
-    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(9);
+    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring + 2 selection carry.
+    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(11);
   });
 });

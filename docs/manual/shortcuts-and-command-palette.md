@@ -534,6 +534,12 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Merge down | Cmd/Ctrl+E |
 | Move through the layer list without selecting | Cmd/Ctrl+Arrows |
 | Add or remove the focused layer from the selection | Space |
+| Open a group, or go to the focused layer’s controls | → |
+| Close a group, or go to its parent group | ← |
+| Go back from a layer’s controls to its row | Esc |
+| Go from Search layers to the first match | ↓ |
+| Make the first match in Search layers active | Enter |
+| Move through channels or history bookmarks | ↑ / ↓ |
 | Open the focused layer’s menu | Shift+F10 |
 | Rename focused layer | F2 / Enter |
 | Delete focused layer | Delete / Backspace |
