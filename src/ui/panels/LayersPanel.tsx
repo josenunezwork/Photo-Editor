@@ -1191,14 +1191,17 @@ export function LayersPanel() {
       if (!row || viewport.clientHeight === 0) return;
       // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
       const panelStyle = getComputedStyle(panel);
+      // The closed Layer tools row counts too, or the sticky footer covers it; opened, its contents scroll.
+      const rowGap = parseFloat(panelStyle.rowGap) || 0;
+      const tools = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
+        ? footer.getBoundingClientRect().height + rowGap + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
         // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
         : (() => {
           let following = parseFloat(panelStyle.paddingBottom) || 0;
           for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
-            following += node.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0);
+            following += node.getBoundingClientRect().height + rowGap;
           }
           return following;
         })();

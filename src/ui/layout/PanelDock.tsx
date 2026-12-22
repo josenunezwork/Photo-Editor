@@ -301,11 +301,14 @@ export function PanelDock({
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
       const panelStyle = getComputedStyle(panel);
       // Everything in the stack group that is not a layer row: the Layers header and controls
-      // above the list, its footer, padding and rule, and the History and Color headers below.
+      // above the list, its closed Layer tools row, footer, padding and rule, and the History and
+      // Color headers below.
       // Color reserves its entry controls; History yields its body before Layers yields rows.
+      const toolsRow = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(panelStyle.rowGap) + 1
+        + (toolsRow ? toolsRow + 1 + 2 * parseFloat(panelStyle.rowGap) : 0)
         + parseFloat(panelStyle.paddingBottom) + 1
         + 2 * PRO_PANEL_DOCK_PANEL_HEADER_PX;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
