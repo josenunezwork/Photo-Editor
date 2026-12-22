@@ -1,4 +1,4 @@
-# Draft ADR — The engine offers its helpers on whatever sandbox image is installed
+# ADR 0315 — Draft ADR — The engine offers its helpers on whatever sandbox image is installed
 
 Status: draft (lane eng-setup, 2026-12-22). Decided by the lane under the delegated product rule. Amends ADR 0223.
 It changes no spending, consent or what leaves the device.
