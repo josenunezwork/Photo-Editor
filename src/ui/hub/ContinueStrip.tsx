@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';

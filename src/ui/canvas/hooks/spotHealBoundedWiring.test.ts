@@ -54,7 +54,7 @@ describe('bounded Spot Heal wiring', () => {
     // The refusal above the cliff is the copy module's, not a second sentence
     // written here: the constant is what states the 96 px boundary, and it has
     // to state a route a device without an Alt key can take.
-    expect(boundedSpot).toContain('toolOptionsBarCopy.healCheckedSourceRefusal');
+    expect(boundedSpot).toContain('paintStrokeCopy.healCheckedSourceRefusal');
     expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain('96 px');
     expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain(toolOptionsBarCopy.cloneSourceArm);
   });

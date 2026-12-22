@@ -1,6 +1,6 @@
 import { Files } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
 import type { DocumentNavigatorProps } from './DocumentNavigatorBody';

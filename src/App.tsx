@@ -1,5 +1,5 @@
 import { AppShell } from '@/ui/layout/AppShell';
-import { TooltipProvider } from '@/ui/primitives';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 
 export default function App() {

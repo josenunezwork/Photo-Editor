@@ -11,6 +11,10 @@ import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalon
 import {
   isAgentRunOnDemandChunkName,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  EDITOR_FIRST_USE_SOURCE_PATHS,
+  FORM_CONTROLS_SOURCE_PATHS,
+  IMAGE_FILE_HEADER_SOURCE_PATHS,
+  SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
@@ -24,6 +28,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  startupIconFiles,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
   isPerformanceOnDemandChunkName,
@@ -524,8 +529,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/model/selectionBlockSummary.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/retainedBufferBytes.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/documentColorSettings.ts' },
-  // Shared by the stored-job guard (boot), the look contracts and workers: must never ride in a UI chunk.
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/plainPng.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/bytes.ts' },
+  // Before `image-open`, which also names `srgbSource.ts`.
+  ...IMAGE_FILE_HEADER_SOURCE_PATHS.map(path => ({ chunk: 'image-file-headers' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
@@ -707,12 +713,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/resolution.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/encode.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/guards.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/encodedDimensions.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/bytes.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
   // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
   // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
@@ -721,7 +724,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/metadata.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pdfProduction.ts' },
@@ -759,6 +761,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The product-cleanup recipe reaches Ask's matte preparation only through `await import()` at run time.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutout.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutoutCopy.ts' },
+  ...EDITOR_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'editor-first-use' as const, match: 'exact' as const, path })),
+  ...FORM_CONTROLS_SOURCE_PATHS.map(path => ({ chunk: 'form-controls' as const, match: 'exact' as const, path })),
+  ...SHORTCUT_SHEET_SOURCE_PATHS.map(path => ({ chunk: 'shortcut-sheet' as const, match: 'exact' as const, path })),
   ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS.map((path) => ({
     chunk: 'editor-core' as const,
     match: 'exact' as const,
@@ -2458,6 +2463,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  let startupIcons: ReadonlySet<string> | 'unknown' | undefined;
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
   return {
@@ -2575,6 +2581,11 @@ export default defineConfig(({ command }) => {
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'radix' : 'radix-lazy';
           }
           if (id.includes('lucide-react')) {
+            const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
+            if (icon && icon !== 'index') {
+              startupIcons ??= startupIconFiles(id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js'), getModuleInfo, chunkPolicyCache);
+              if (startupIcons !== 'unknown') return startupIcons.has(icon) ? 'icons' : 'icons-lazy';
+            }
             return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
           }
           return 'vendor';

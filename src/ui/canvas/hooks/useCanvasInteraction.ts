@@ -43,7 +43,7 @@ import {
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
-} from '@/engine/gl/rawTextureTileSnapshot';
+} from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
@@ -221,7 +221,7 @@ import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
 // runtime of its own — rather than being written twice.
-import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
+import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
@@ -362,7 +362,7 @@ export function liveContentPaintRefusalCopy(name: string): string {
  * tablet can produce. Both are named from one fragment in the copy module, so
  * this refusal cannot drift from the Tool Options recipe that teaches it.
  */
-export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
+export const cloneSourceRefusalCopy = paintStrokeCopy.cloneSourceRefusal;
 
 /** The Color Picker in Layer mode with no pixel layer selected. */
 export const PICKER_NO_PIXEL_LAYER = 'Select a pixel layer to sample';
@@ -1678,7 +1678,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     const sampleMerged = ports.toolOptions.cloneSampleMerged;
     const sourceBufferPoint = cloneSourceBufferPoint(sourcePoint, currentDocument, target.layer, sampleMerged);
     if (!sourceBufferPoint) {
-      showCloneSourceToast(ports.showToast, currentDocument.id, toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
+      showCloneSourceToast(ports.showToast, currentDocument.id, paintStrokeCopy.cloneSourceOutside(sampleMerged), 'info');
       return null;
     }
     const gpuSource = mode === 'clone' ? tryPrepareGpuCloneSource(currentDocument, target, sampleMerged) : null;
@@ -1849,7 +1849,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (opacityPercent <= 0) {
       session.sourceSnapshot?.dispose();
       ports.restoreTarget(target, session.backupId);
-      ports.showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+      ports.showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
       return { kind: 'discard' };
     }
     flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
@@ -3347,7 +3347,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (toolOptions.brushOpacity <= 0 || !strokeHasCoverage(session.stroke)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-        if (toolOptions.brushOpacity <= 0) showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+        if (toolOptions.brushOpacity <= 0) showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
         strokeRef.current = null;
         straightPaintGesture?.settle(pointerId, null, endpoint);
         return;
@@ -3796,7 +3796,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const capacity = healCapacity(diameter, geometryAt);
-    const text = capacity > 0 ? toolOptionsBarCopy.healEdgeCapacity(capacity) : toolOptionsBarCopy.healEdgeTooClose;
+    const text = capacity > 0 ? paintStrokeCopy.healEdgeCapacity(capacity) : paintStrokeCopy.healEdgeTooClose;
     if (readout.textContent !== text) readout.textContent = text;
     const screenRadius = diameter * viewport.zoom / 2;
     const above = point.y - Math.max(34, screenRadius + 30);
@@ -3905,7 +3905,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       y: docPoint.y + session.sourceOffset.y,
     } : null;
     if (!sourcePoint && !spotHealAutomaticSearchPlan(radius)) {
-      queueHealRefusal(toolOptionsBarCopy.healCheckedSourceRefusal);
+      queueHealRefusal(paintStrokeCopy.healCheckedSourceRefusal);
       return false;
     }
     const geometryAt = (size: number) => healDabGeometry(target, currentDocument, docPoint, sourcePoint, sampleMerged, size);
@@ -3913,14 +3913,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!geometry || !healGeometryHasSourceRoom(geometry)) {
       const capacity = healCapacity(diameter, geometryAt);
       if (capacity === 0) {
-        queueHealRefusal(geometry ? toolOptionsBarCopy.healNoSourceRoom
-          : sourcePoint ? toolOptionsBarCopy.healEdgeSampledNoRoom : toolOptionsBarCopy.healEdgeNoRoom);
+        queueHealRefusal(geometry ? paintStrokeCopy.healNoSourceRoom
+          : sourcePoint ? paintStrokeCopy.healEdgeSampledNoRoom : paintStrokeCopy.healEdgeNoRoom);
       } else {
         const documentId = currentDocument.id;
         const layerId = target.layer.id;
         const sampledSource = sourcePoint ? initial.cloneSource : null;
-        queueHealRefusal(toolOptionsBarCopy.healEdgeRefusal, {
-          label: toolOptionsBarCopy.healUseFittingSize(capacity),
+        queueHealRefusal(paintStrokeCopy.healEdgeRefusal, {
+          label: paintStrokeCopy.healUseFittingSize(capacity),
           run: () => {
             const live = useEditorStore.getState();
             if (live.activeTool !== 'heal' || live.quickMaskActive || healStrokeRef.current
@@ -3943,7 +3943,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : session.pixels.read(searchRect);
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius: plan.maxSearchRadius }) : null;
       if (!found || !searchPixels) {
-        queueHealRefusal(toolOptionsBarCopy.healBoundedSourceRefusal);
+        queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal);
         return false;
       }
       cachedSearch = { rect: searchRect, pixels: searchPixels };
@@ -3953,7 +3953,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       cloneAlignedOffsetRef.current = null;
     }
     if (!sourceRect) {
-      queueHealRefusal(toolOptionsBarCopy.healBoundedSourceRefusal);
+      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal);
       return false;
     }
     const sliceCachedSearch = (sub: PixelRegionRect): ExportPixelBuffer | null => {
@@ -3979,7 +3979,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     if (!spotHealSourceRegionIsOpaque(source)) {
-      queueHealRefusal(toolOptionsBarCopy.healOpaqueSourceRefusal);
+      queueHealRefusal(paintStrokeCopy.healOpaqueSourceRefusal);
       return false;
     }
     const mergedTargetRect: PixelRegionRect = {
@@ -4122,7 +4122,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         };
         if (toolOptions.healAutomatic === false && !source) {
           healStrokeRef.current = null;
-          showToast(toolOptionsBarCopy.healSourceRequired, 'info');
+          showToast(paintStrokeCopy.healSourceRequired, 'info');
           return false;
         }
         try {
@@ -4427,7 +4427,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       // A fill at 0% opacity paints nothing: say so once per click, before any wand work.
       if (toolOptions.fillOpacity <= 0) {
-        showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+        showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
         return undefined;
       }
       const { computeWandSelection } = wandSelectionMathIfLoaded()!;
@@ -6138,7 +6138,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (toolOptions.fillOpacity <= 0) {
-        showToast(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+        showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
         return;
       }
 
@@ -7225,12 +7225,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const sampleMerged = snapshotState.toolOptions.cloneSampleMerged;
         const target = getDrawableTarget();
         if (activeTool === 'heal') {
-          showToast(toolOptionsBarCopy.healSourceSet, 'success');
+          showToast(paintStrokeCopy.healSourceSet, 'success');
         } else if (target?.kind === 'layer'
           && !cloneSourceBufferPoint(docPoint, document, target.layer, sampleMerged)) {
-          showCloneSourceToast(showToast, document.id, toolOptionsBarCopy.cloneSourceOutside(sampleMerged), 'info');
+          showCloneSourceToast(showToast, document.id, paintStrokeCopy.cloneSourceOutside(sampleMerged), 'info');
         } else {
-          showCloneSourceToast(showToast, document.id, toolOptionsBarCopy.cloneSourceSet, 'success');
+          showCloneSourceToast(showToast, document.id, paintStrokeCopy.cloneSourceSet, 'success');
         }
         event.preventDefault();
         return;

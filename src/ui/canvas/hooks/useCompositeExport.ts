@@ -1,7 +1,8 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { CLIPBOARD_SELECTION_COPY, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
-import { exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
+import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { useEditorStore } from '@/state/editorStore';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import type { RecentFileKind } from '@/lib/recent/recent';
@@ -75,7 +76,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
     const load = () => {
       pending ??= import('./compositeExportActions').then(module => module.createCompositeExportActions(captured)).catch((error: unknown) => {
         pending = null;
-        showToast(exportDeliveryReason(error), 'error');
+        // Only the module load can fail here, so no refusal the export code authored can reach this toast; reading
+        // `exportDeliveryReason` for it put the encoder pool in start-up.
+        showToast(EXPORT_DELIVERY_COPY.failed, 'error');
         throw error;
       });
       return pending;

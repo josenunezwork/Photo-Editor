@@ -15,7 +15,8 @@ import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/view
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
-import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
 import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';

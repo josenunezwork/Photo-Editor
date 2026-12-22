@@ -3,7 +3,7 @@ import { Tooltip } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
-import { ariaKeyShortcut } from '@/lib/shell/shortcutHelp';
+import { ariaKeyShortcut } from '@/lib/shell/shortcutAria';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';

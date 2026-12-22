@@ -24,7 +24,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SHORTCUTS, TOOL_SHORTCUTS, shortcutGlyphLabel, shortcutSectionsForContext } from '@/lib/shell/keymap';
+import { SHORTCUTS, TOOL_SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/keymap';
+import { shortcutSectionsForContext } from '@/lib/shell/shortcutHelp';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ShortcutsDialog, formatShortcutChip, isGestureShortcut, shortcutKeyParts } from './ShortcutsDialog';

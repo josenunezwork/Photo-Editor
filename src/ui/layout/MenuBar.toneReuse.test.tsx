@@ -12,12 +12,15 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 interface Item { label: string; disabled?: boolean; disabledReason?: string; shortcut?: string; children?: Item[]; onSelect?: () => void }
 const menus = new Map<string, Item[]>();
 vi.mock('@/ui/canvas/overlay/ContextualActionBarMount', () => ({ ContextualActionBarMount: () => null }));
-vi.mock('@/ui/primitives', async (original) => ({
-  ...(await original<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/Dropdown', async (original) => ({
+  ...(await original<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: ({ items, trigger }: { items: Item[]; trigger: { props: { children: string } } }) => {
     menus.set(trigger.props.children, items);
     return null;
   },
+}));
+vi.mock('@/ui/primitives/Tooltip', async (original) => ({
+  ...(await original<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { KEYBOARD_SHORTCUT_SECTIONS, TOOL_LABELS, TOOL_SHORTCUTS, toolForKey } from './shell/keymap';
+import { TOOL_LABELS, TOOL_SHORTCUTS, toolForKey } from './shell/keymap';
+import { KEYBOARD_SHORTCUT_SECTIONS } from './shell/shortcutHelp';
 import { toolHintText, toolTooltipMeta } from './shell/toolHints';
 import type { ToolHintContext } from './shell/toolHints';
 

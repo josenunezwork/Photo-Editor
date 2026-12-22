@@ -1,7 +1,7 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { useLibraryStore } from '@/state/libraryStore';

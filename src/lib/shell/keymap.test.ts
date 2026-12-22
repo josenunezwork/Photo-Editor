@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_SHORTCUTS,
   adjacentLayerId,
@@ -15,10 +14,8 @@ import {
   brushKeyPatch,
   brushSizeStep,
   clampBrushSize,
-  countShortcutRows,
   currentPlatformLabel,
   editorKeymapAllowedInHub,
-  filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
   isTextEntryTarget,
@@ -29,10 +26,15 @@ import {
   shortcutAccessibleLabel,
   shortcutDisplayLabel,
   shortcutPlatform,
-  shortcutSearchEmptyState,
   toolForKey,
   type HubKeymapEvent,
 } from './keymap';
+import {
+  KEYBOARD_SHORTCUT_SECTIONS,
+  countShortcutRows,
+  filterShortcutSections,
+  shortcutSearchEmptyState,
+} from './shortcutHelp';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolStatus';

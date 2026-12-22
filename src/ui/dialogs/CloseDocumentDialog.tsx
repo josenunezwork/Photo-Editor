@@ -2,7 +2,7 @@ import { memo, useRef } from 'react';
 
 import { FileImage, TriangleAlert } from 'lucide-react';
 
-import { Dialog } from '@/ui/primitives';
+import { Dialog } from '@/ui/primitives/Dialog';
 import {
   CONFIRM_ACTION_BUTTON_CLASS,
   CONFIRM_CANCEL_BUTTON_CLASS,

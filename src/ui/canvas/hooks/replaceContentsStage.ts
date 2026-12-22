@@ -1,6 +1,6 @@
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import type { Compositor } from '@/engine/Compositor';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import type { OpenedImage } from '@/lib/image/open';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';

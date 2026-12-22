@@ -21,6 +21,8 @@ export interface ChunkPolicyModuleInfo {
   readonly importers: readonly string[];
   /** Modules that only dynamic-import this one — deliberately NOT traversed. */
   readonly dynamicImporters: readonly string[];
+  /** The transformed source, when the build has it; `startupIconFiles` reads import names from it. */
+  readonly code?: string | null;
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
@@ -156,6 +158,75 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/shaders/ops/maskedColorFill.ts',
   'src/engine/shaders/ops/shadowsHighlights.ts',
   'src/engine/shaders/ops/maskedGaussianBlur.ts',
+  'src/engine/backdropReplacementPreview.ts',
+  'src/engine/gl/displayPyramid.ts',
+  'src/engine/gl/draftDownsample.ts',
+  'src/engine/gl/separableResample.ts',
+  'src/engine/placedLayerCopies.ts',
+  'src/engine/shaders/ops/edgeSafeDetail.ts',
+  'src/lib/layer/placedCopySize.ts',
+] as const);
+
+/**
+ * Shared by the renderer, the editor chrome and Ask, and read by nothing on the Hub: they load with the first of those,
+ * not at start-up. These may import start-up chunks; a start-up module that imports one for a value makes the whole
+ * chunk start-up code again (`startup-leaf-chunks.test.ts`).
+ */
+export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
+  'src/engine/agentResourceSnapshot.ts',
+  'src/engine/gl/glErrorPolicy.ts',
+  'src/engine/gl/halfPacker.ts',
+  'src/engine/gl/rawTextureSnapshot.ts',
+  'src/engine/gl/rawTextureTileSnapshot.ts',
+  'src/engine/gl/waitGpuFence.ts',
+  'src/engine/histogram.ts',
+  'src/engine/ops/curveMath.ts',
+  'src/engine/ops/gaussianPyramid.ts',
+  'src/engine/ops/opSpatialClass.ts',
+  'src/engine/ops/shadowsHighlights.ts',
+  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
+  'src/lib/automation/agent/agentRasterTransform.ts',
+  'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
+  'src/lib/platform/perfStats.ts',
+  'src/lib/shell/toolStatus.ts',
+  'src/model/Histogram.ts',
+  'src/ui/projects/projectImportResultCopy.ts',
+] as const);
+
+/**
+ * Form controls several panels and dialogs share. Start-up code imports primitives from their own files, never from
+ * `@/ui/primitives`: that barrel names every control, so one import of it makes them all start-up code.
+ */
+export const FORM_CONTROLS_SOURCE_PATHS = Object.freeze([
+  'src/lib/shell/scrub.ts',
+  'src/ui/primitives/NumberInput.tsx',
+  'src/ui/primitives/SearchInput.tsx',
+  'src/ui/primitives/Select.tsx',
+  'src/ui/primitives/labelScrub.ts',
+  'src/ui/primitives/numberInputMeta.ts',
+  'src/ui/primitives/selectMeta.ts',
+] as const);
+
+/**
+ * The keyboard-shortcuts sheet's rows, and the per-screen key hints those screens also print.
+ */
+export const SHORTCUT_SHEET_SOURCE_PATHS = Object.freeze([
+  'src/lib/command/commandPaletteCopy.ts',
+  'src/lib/shell/askKeys.ts',
+  'src/lib/shell/cullKeys.ts',
+  'src/lib/shell/shortcutContexts.ts',
+  'src/lib/shell/shortcutHelp.ts',
+] as const);
+
+/**
+ * Image-file header and metadata readers that workers and first-use surfaces share. No page UI may join them:
+ * module workers import this chunk.
+ */
+export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
+  'src/lib/export/metadata.ts',
+  'src/lib/image/encodedDimensions.ts',
+  'src/lib/image/plainPng.ts',
+  'src/lib/image/srgbSource.ts',
 ] as const);
 
 /**
@@ -166,27 +237,18 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/engine/ops/shadowsHighlights.ts',
-  'src/engine/ops/gaussianPyramid.ts',
-  'src/engine/agentResourceSnapshot.ts',
   'src/engine/blendModes.ts',
-  'src/engine/gl/rawTextureSnapshot.ts',
-  'src/engine/gl/rawTextureTileSnapshot.ts',
+  'src/engine/gl/rasterTileRects.ts',
+  'src/engine/gl/rawTextureLimits.ts',
   'src/engine/groupCompositing.ts',
-  'src/engine/histogram.ts',
   'src/engine/layerStylePresets.ts',
-  'src/engine/ops/curveMath.ts',
   'src/engine/ops/layerEffectCacheBudget.ts',
-  'src/engine/ops/opSpatialClass.ts',
   'src/engine/ops/presets.ts',
   'src/engine/ops/registry.ts',
   'src/lib/autoEnhance.ts',
   'src/lib/automation/agent/agentDocumentGraph.ts',
-  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
-  'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
-  'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
@@ -198,7 +260,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/clipboard/clipboardText.ts',
   'src/lib/color/colorRange.ts',
   'src/lib/color/colorSamplers.ts',
-  'src/lib/command/commandPaletteCopy.ts',
   'src/lib/document/documentByteAdmission.ts',
   'src/lib/document/documentStats.ts',
   'src/lib/document/documentTabs.ts',
@@ -244,7 +305,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/errors.ts',
   'src/lib/platform/fsAccess.ts',
   'src/lib/platform/indexedDb.ts',
-  'src/lib/platform/perfStats.ts',
   'src/lib/platform/resourceScope.ts',
   'src/lib/project/projectFileKinds.ts',
   'src/lib/recent/recent.ts',
@@ -258,7 +318,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/autoEnhanceCopy.ts',
   'src/lib/shell/brushTipLibrary.ts',
   'src/lib/shell/cloneSourceRoutes.ts',
-  'src/lib/shell/cullKeys.ts',
   'src/lib/shell/dialogMeta.ts',
   'src/lib/shell/engineOffer.ts',
   'src/lib/shell/experienceMode.ts',
@@ -270,10 +329,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/projectHub.ts',
   'src/lib/shell/propertiesPanelState.ts',
   'src/lib/shell/savedColors.ts',
+  'src/lib/shell/shortcutAria.ts',
   'src/lib/shell/shortcutBoundaries.ts',
-  'src/lib/shell/shortcutHelp.ts',
   'src/lib/shell/shortcutLabels.ts',
-  'src/lib/shell/toolStatus.ts',
+  'src/lib/shell/toolSizeLimits.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
   'src/lib/text/pointTextSourcePlan.ts',
@@ -292,7 +351,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/Document.ts',
   'src/model/EditorValueTypes.ts',
   'src/model/EmbeddedSource.ts',
-  'src/model/Histogram.ts',
   'src/model/Layer.ts',
   'src/model/LayerClipping.ts',
   'src/model/LayoutFrame.ts',
@@ -349,18 +407,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/ConfirmDialog.tsx',
   'src/ui/primitives/Dialog.tsx',
   'src/ui/primitives/IconButton.tsx',
-  'src/ui/primitives/NumberInput.tsx',
-  'src/ui/primitives/SearchInput.tsx',
-  'src/ui/primitives/Select.tsx',
   'src/ui/primitives/Tooltip.tsx',
   'src/ui/primitives/dialogLayout.tsx',
   'src/ui/primitives/draftInput.ts',
   'src/ui/primitives/dropdownMeta.ts',
-  'src/ui/primitives/numberInputMeta.ts',
-  'src/ui/primitives/selectMeta.ts',
   'src/ui/primitives/useDialogFocusRestore.ts',
   'src/ui/projects/folderScanCopy.ts',
-  'src/ui/projects/projectImportResultCopy.ts',
   'src/ui/projects/projectImportResultModel.ts',
 ] as const);
 
@@ -1229,6 +1281,44 @@ export function workerEntryFileName(chunk: { readonly name: string }): string {
   return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');
+}
+
+const ICON_REEXPORT = /export \{([^}]*)\} from ['"]\.\/icons\/([\w-]+)\.js['"]/gu;
+const ICON_IMPORT = /import\s*([^'";]*?)\s*from\s*['"]lucide-react['"]/gu;
+
+/**
+ * The lucide icon files start-up modules name. Every icon reaches the entry through the package's one barrel, so
+ * `isEagerReachable` calls each icon in the app start-up code; the names in the start-up importers' own import
+ * statements are the only thing that tells them apart. Answers `'unknown'` (keep them all preloaded) when an importer
+ * or the barrel cannot be read as plain named imports.
+ */
+export function startupIconFiles(
+  barrelId: string,
+  getInfo: GetChunkPolicyModuleInfo,
+  cache: Map<string, boolean>,
+): ReadonlySet<string> | 'unknown' {
+  const barrel = getInfo(barrelId);
+  if (!barrel?.code) return 'unknown';
+  const fileOfName = new Map<string, string>();
+  for (const [, names = '', file = ''] of barrel.code.matchAll(ICON_REEXPORT)) {
+    for (const name of names.split(',')) fileOfName.set(name.replace('default as', '').trim(), file);
+  }
+  const files = new Set<string>();
+  for (const importer of barrel.importers) {
+    if (!isEagerReachable(importer, getInfo, cache)) continue;
+    const statements = [...(getInfo(importer)?.code ?? '').matchAll(ICON_IMPORT)];
+    if (statements.length === 0) return 'unknown';
+    for (const [, clause = ''] of statements) {
+      const names = /^\{([^}]*)\}$/u.exec(clause)?.[1];
+      if (names === undefined) return 'unknown';
+      for (const name of names.split(',').map(entry => entry.trim().split(/\s+as\s+/u)[0]).filter(Boolean)) {
+        const file = fileOfName.get(name!);
+        if (file === undefined) return 'unknown';
+        files.add(file);
+      }
+    }
+  }
+  return files;
 }
 
 interface WalkResult {

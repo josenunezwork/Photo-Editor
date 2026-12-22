@@ -46,6 +46,10 @@ import {
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  EDITOR_FIRST_USE_SOURCE_PATHS,
+  FORM_CONTROLS_SOURCE_PATHS,
+  IMAGE_FILE_HEADER_SOURCE_PATHS,
+  SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
@@ -257,8 +261,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(196);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(196);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(177);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(177);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -285,16 +289,31 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(33);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(40);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('renderer');
       }
     }
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/engine/ops/gaussianPyramid.ts');
+    expect(EDITOR_FIRST_USE_SOURCE_PATHS).toContain('src/engine/ops/gaussianPyramid.ts');
     expect(manualChunkForPinnedSource('/project/src/lib/shell/programWarmupRequest.ts')).toBe('editor-core');
     expect(emittedChunkFileName('renderer')).toBe('assets/[name]-[hash].js');
+  });
+
+  it.each([
+    ['editor-first-use', EDITOR_FIRST_USE_SOURCE_PATHS],
+    ['form-controls', FORM_CONTROLS_SOURCE_PATHS],
+    ['shortcut-sheet', SHORTCUT_SHEET_SOURCE_PATHS],
+    ['image-file-headers', IMAGE_FILE_HEADER_SOURCE_PATHS],
+  ])('keeps %s out of the start-up chunks in every build', (chunk, paths) => {
+    for (const path of paths) {
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(chunk);
+      }
+    }
+    expect(emittedChunkFileName(chunk)).toBe('assets/[name]-[hash].js');
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
@@ -683,7 +702,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manifest).toContain('./assets/document-geometry-resources-abc123.js');
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
       .toBeUndefined();
-    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBe('editor-core');
+    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBe('editor-first-use');
   });
 
   it('keeps the native text executor and its Agent-only shared leaves in the existing Agent root', () => {
@@ -1392,7 +1411,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/homography.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
   'src/lib/image/documentColorSettings.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
+  'src/lib/image/srgbSource.ts': ['image-file-headers', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
@@ -1940,7 +1959,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'image-file-headers', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/contract.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/workerProtocol.ts' },

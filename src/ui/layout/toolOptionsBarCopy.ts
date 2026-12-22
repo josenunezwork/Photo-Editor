@@ -2,6 +2,7 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
 import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
 
+import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
@@ -19,13 +20,12 @@ function altModifierWord(platform?: string): 'Option' | 'Alt' {
 }
 
 export const toolOptionsBarCopy = {
+  ...paintStrokeCopy,
   /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
   askModeLabel: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask · Point' : 'Ask · Brush'),
   askModeRegion: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask Point marking' : 'Ask Brush marking'),
   /** Point ends itself on a click, so its button only cancels; Brush ends and keeps what was brushed. */
   askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
-  /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
-  zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
   maskPaint: 'Mask paint',
   maskHide: 'Hide',
   maskReveal: 'Reveal',
@@ -144,11 +144,6 @@ export const toolOptionsBarCopy = {
   cloneSourceInvalid: 'Choose a new source',
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
-  cloneSourceSet: 'Clone source set',
-  healSourceSet: 'Heal source set',
-  cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
-    ? 'Clone source is outside the document.'
-    : 'Clone source is outside the active layer.',
 
 
   gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
@@ -193,24 +188,10 @@ export const toolOptionsBarCopy = {
   tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
   pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
 
-  /** Why a Clone drag painted nothing: no source point is set yet. */
-  cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
-  /** Above the automatic diameter, healing needs a source the user checked. */
-  healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
-  healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
-  healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
-  healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
-  healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,
-  healEdgeTooClose: 'Move inward',
-  healEdgeRefusal: 'Healing needs more room at this edge. Move inward or use a smaller brush.',
-  healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
-  healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
-  healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
 
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Sampled',
-  healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
   /**
