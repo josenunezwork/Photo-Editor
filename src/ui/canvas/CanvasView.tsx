@@ -3578,7 +3578,7 @@ export function CanvasView() {
           compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
-        flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
+        flipLayer: (layerId, horizontal, vertical, within) => compositor.flipLayerResources(layerId, horizontal, vertical, within),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),

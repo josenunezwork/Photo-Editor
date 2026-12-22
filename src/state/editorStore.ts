@@ -176,8 +176,8 @@ import {
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerContentBounds, layerContentCorners, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
-import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { layerContentBounds, layerContentCorners, layerContentSourceBox, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { documentSelectionToSource, layerDocumentCorners, layerRotationCenter, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
   croppedLayerRefusal,
@@ -6358,19 +6358,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       };
       const flipMovesMask = Object.keys(flippedMask(layer)).length > 0;
 
+      // Mirrored about the middle of the paint, words or shape, not of the frame, which is often the whole canvas.
+      const seen = layerContentBounds(layer);
+      const cx = seen.x + seen.w / 2;
+      const cy = seen.y + seen.h / 2;
+      const mirrored = (point: Point): Point => ({
+        x: horizontal ? 2 * cx - point.x : point.x,
+        y: vertical ? 2 * cy - point.y : point.y,
+      });
+
       if (layer.text || layer.vector) {
         // Text and vector layers re-rasterize from their sidecars on every edit;
         // reflecting the layer quad preserves the flip non-destructively instead of
         // mutating source pixels that the next edit would overwrite.
-        // Mirrored about the middle of the words or shape, not of the document-sized frame, so it stays where it is.
-        const corners = layerDocumentCorners(layer);
-        const seen = layerContentBounds(layer);
-        const cx = seen.x + seen.w / 2;
-        const cy = seen.y + seen.h / 2;
-        const quad = layerQuadFromCorners(corners.map((corner) => ({
-          x: horizontal ? 2 * cx - corner.x : corner.x,
-          y: vertical ? 2 * cy - corner.y : corner.y,
-        })));
+        const quad = layerQuadFromCorners(layerDocumentCorners(layer).map(mirrored));
         if (!quad) {
           return;
         }
@@ -6386,38 +6387,44 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const runFlip = () => get().resourceBridge?.flipLayer(layer.id, horizontal, vertical);
+      // Upright paint mirrors inside its own box and the frame stays put, so the whole canvas can still be painted on.
+      // A turned, bent or masked layer mirrors whole and its frame moves instead.
+      const paint = layerContentSourceBox(layer);
+      const within = paint && !layer.quad && !layer.hasMask && layer.rotation === 0 ? paint : null;
+      const runFlip = () => {
+        const live = get().resourceBridge;
+        if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
+        else live?.flipLayer(layer.id, horizontal, vertical);
+      };
       // As planDocumentGeometry: a quad carries the reflection, so only an affine layer negates its rotation.
       const nextRotation = layer.quad || layer.rotation === 0 ? layer.rotation : -layer.rotation;
       let nextQuad = layer.quad;
+      let nextOffset = layer.offset;
 
       if (layer.quad) {
         // The physical source flip reverses source corners; reflect the visible quad
-        // about its bounding center and permute corner indices to keep correspondence.
-        const corners = layerDocumentCorners(layer);
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-        const reflected = corners.map((corner) => ({
-          x: horizontal ? 2 * cx - corner.x : corner.x,
-          y: vertical ? 2 * cy - corner.y : corner.y,
-        }));
+        // and permute corner indices to keep correspondence.
+        const reflected = layerDocumentCorners(layer).map(mirrored);
         const order = horizontal ? [1, 0, 3, 2] : [3, 2, 1, 0];
         const quad = layerQuadFromCorners(order.map((index) => reflected[index]!));
         if (!quad) {
           return;
         }
         nextQuad = quad;
+      } else if (paint && !within) {
+        const center = layerRotationCenter(layer);
+        const moved = mirrored(center);
+        nextOffset = { x: layer.offset.x + moved.x - center.x, y: layer.offset.y + moved.y - center.y };
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || flipMovesMask) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
             current.type === 'raster' && !current.locked
               ? {
                 ...current,
+                offset: nextOffset,
                 rotation: nextRotation,
                 ...(nextQuad ? { quad: nextQuad } : {}),
                 ...flippedMask(current),
@@ -6430,7 +6437,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      bridge.flipLayer(layer.id, horizontal, vertical);
+      runFlip();
       get().commitCompletedResourceCommand(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {

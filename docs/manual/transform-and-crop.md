@@ -297,8 +297,9 @@ in an important way:
 - The layer **rotations** add ±90° to the layer's rotation *metadata*. They do not swap the layer's
   width and height, so a non-square layer will visibly stick out past its former box. Undo restores
   the previous angle.
-- The layer **flips** mirror the layer's stored texture *and* its mask on the GPU. Undo re-applies the
-  same flip, which restores the original pixels exactly.
+- The layer **flips** mirror the artwork about its own middle, so paint, shapes and text stay where
+  they are; **Image ▸ Flip** mirrors about the canvas. The layer's stored texture *and* its mask are
+  mirrored on the GPU. Undo re-applies the same flip, which restores the original pixels exactly.
 
 Both require an unlocked raster layer.
 
