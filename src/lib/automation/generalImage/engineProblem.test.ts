@@ -73,6 +73,8 @@ describe('engine side: the problem the status reports before Send', () => {
     expect(generalImageEngineProblemForStatus({ provider: 'openai', engineProblem: { kind: 'key-missing' } }, true, NOW)).toEqual({ kind: 'key-missing', tool: 'openai', checked: true });
     expect(generalImageEngineProblemForStatus(claude, false, NOW)).toEqual({ kind: 'sandbox-down', checked: true });
     expect(generalImageEngineProblemForStatus(claude, false, NOW, true)).toEqual({ kind: 'sandbox-recovering', checked: true });
+    // Waiting cures the pause but never a planner that needs the person, so the planner's problem is said first.
+    expect(generalImageEngineProblemForStatus({ ...claude, engineProblem: { kind: 'cli-missing', tool: 'claude-cli', checked: true } }, false, NOW, true)).toMatchObject({ kind: 'cli-missing' });
     expect(generalImageEngineProblemForStatus(claude, true, NOW)).toBeNull();
   });
   it('reports a remembered sign-out, refused key or used-up quota unchecked, for every tool', () => {

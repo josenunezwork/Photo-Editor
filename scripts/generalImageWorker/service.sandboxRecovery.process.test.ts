@@ -81,11 +81,11 @@ async function freePort(): Promise<number> {
 it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down;checked']] as const)(
   'refuses a new task before any model call while the sandbox is %s, and serves it afterwards', async (paused, header) => {
     const port = await freePort(); const origin = 'http://127.0.0.1:38481';
-    let state: 'recovering' | 'blocked' | null = paused; let calls = 0;
+    let state: 'recovering' | 'blocked' | null = paused; let calls = 0; let providerReady = true;
     service = createGeneralImageWorkerService({ origin, port, token: 'a'.repeat(64),
       runner: { available: async () => state === null, quarantineState: () => state, cancel: async () => {}, experiment: async () => { throw new Error('No sandbox run'); } },
       backend: {
-        status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: policy.plannerProvider, model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null }),
+        status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: policy.plannerProvider, model: policy.routine.model, providerReady, modelRouting: policy, imageService: null }),
         propose: async () => { calls++; throw new Error('The fake model has no answer'); },
         imageEdit: async () => { throw new Error('No image calls'); },
       } });
@@ -105,6 +105,12 @@ it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down
     expect(await refused.json()).toEqual({ code: 'model-provider-unavailable' });
     expect(refused.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER)).toBe(header);
     expect(calls).toBe(1);
+    // A planner that cannot serve is the reason given, never the pause: waiting would not cure it.
+    providerReady = false;
+    const planner = await turn('new');
+    expect(planner.status).toBe(503);
+    expect(planner.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER) ?? '').not.toContain('sandbox');
+    providerReady = true;
     // The refusal left nothing behind: the same request is admitted once the sandbox works again.
     state = null;
     await turn('new');
