@@ -7,6 +7,7 @@ import { ASK_COPY } from './askCopy';
 import { askLookLabel } from './askDraftBarCopy';
 import { AskResultAmountContext } from './AskResultBar';
 import { AskTip } from './AskTip';
+import { ASK_SPARK_PATH } from '@/ui/primitives/askSpark';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
 export const ASK_STRENGTH_MIN = 0;
@@ -111,8 +112,6 @@ export const ASK_STRENGTH_DETENT = 100;
 export const ASK_STRENGTH_SNAP = 4;
 /** Where the line sits in the control's height; the thumb's label has the room above it. */
 const TRACK_Y = '68%';
-/** The four-point Ask spark on its 16-unit grid (the same path as the AskMark primitive; this one is the thumb). */
-const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
 /** A drag position as a whole percent; within the snap band of 100 it is 100. Exported so the rule is tested by itself. */
 export function askStrengthFromFraction(fraction: number): number {
@@ -245,7 +244,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
         <line data-ask-dose-detent="true" x1="50%" x2="50%" y1="-5" y2="5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity={0.7} />
         <svg x={`${percent.toString()}%`} overflow="visible" width="1" height="1">
           <g ref={thumb} data-ask-dose-thumb="true" data-ask-dose-scale={scale} style={{ transform: `scale(${scale.toString()})`, transition: still || held ? 'none' : 'transform var(--mo-swap) var(--ease-out)' }}>
-            <path d={SPARK_PATH} transform="translate(-8 -8)" fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
+            <path d={ASK_SPARK_PATH} transform="translate(-8 -8)" fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
           </g>
         </svg>
       </svg>

@@ -32,6 +32,18 @@ export const ASK_CROSS_PATH = 'M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25';
 export const ASK_BARE_TICK_PATH = 'M3.25 8.5l3 3 6.5-7';
 export const ASK_BARE_CROSS_PATH = 'M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5';
 
+/** The photo's frame with its top-right corner open: something leaves the photo there. */
+export const ASK_FRAME_OPEN_PATH = 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8';
+/** The slanted bar inside the ring: discarded. */
+export const ASK_DISCARD_BAR_PATH = 'M5.75 10.25L10.25 5.75';
+/** The level bar inside the ring: refused. The image engine's own refusal draws the same one. */
+export const ASK_REFUSED_BAR_PATH = 'M5.5 8H10.5';
+/** The open ring that goes round again; the corner spark is its head. */
+export const ASK_AGAIN_ARC_PATH = 'M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41';
+/** The way back: undone, bring back, back to the project. */
+export const ASK_RETURN_ARROW_PATH = 'M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4';
+export const ASK_RETURN_HEAD_PATH = 'M6.6 3.8L4.2 6.2L6.6 8.6';
+
 /** Two decimals: enough for a 16-unit grid at 32 px, and it keeps binary float noise out of the path. */
 function unit(value: number): string {
   return String(Math.round(value * 100) / 100);
@@ -50,6 +62,9 @@ export function askSparkPath(cx: number, cy: number, r: number): string {
   const [x, y] = [unit(cx), unit(cy)];
   return `M${x} ${n}Q${kr} ${ku} ${e} ${y}Q${kr} ${kd} ${x} ${s}Q${kl} ${kd} ${w} ${y}Q${kl} ${ku} ${x} ${n}Z`;
 }
+
+/** The full-size spark, `AskMark`'s own body. */
+export const ASK_SPARK_PATH = askSparkPath(8, 8, ASK_RING_RADIUS);
 
 /** The spark in a glyph's top-right corner: where Ask acts. Tips at 1.5 and 14.5, the edge of the ink box. */
 export const ASK_CORNER_SPARK = askSparkPath(12, 4, 2.5);

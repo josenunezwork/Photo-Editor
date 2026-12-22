@@ -2,16 +2,13 @@ import { Tooltip } from '@/ui/primitives';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
-import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
+import { ASK_CORNER_SPARK, ASK_FRAME_OPEN_PATH } from '@/ui/primitives/askSpark';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { useAskStopOnce } from './AskStopControl';
 import { askSendKind, type AskSendKind, type AskWordsSendKind } from './askSendKind';
 
 const ASK_LAUNCH_MS = 200;
-
-/** The photo's frame with its top-right corner open, where the spark sits: something leaves the photo for the engine. */
-const FRAME_OPEN = 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8';
 
 function play(node: Element | null, keyframes: Keyframe[], options: KeyframeAnimationOptions): void {
   if (node && typeof node.animate === 'function') node.animate(keyframes, options);
@@ -30,8 +27,8 @@ type AskSendFace = AskSendKind | 'stop';
 const MORPH_SMALL = 'scale(0.4)';
 
 /**
- * The glyph for one face: 1.5px strokes on the 16-unit family grid, drawn here until the shared glyph module lands
- * (`data-ask-glyph` names the drawing to swap). Stop is a filled rounded square; once pressed it draws in to 0.6 and
+ * The glyph for one face: 1.5px strokes on the 16-unit family grid (`data-ask-glyph` names
+ * the drawing). Stop is a filled rounded square; once pressed it draws in to 0.6 and
  * stays there, still, until the turn ends.
  */
 function SendGlyph({ kind, glyphRef, pressed = false, still = false }: { readonly kind: AskSendFace; readonly glyphRef?: Ref<SVGSVGElement>; readonly pressed?: boolean; readonly still?: boolean }) {
@@ -40,7 +37,7 @@ function SendGlyph({ kind, glyphRef, pressed = false, still = false }: { readonl
     {kind === 'stop' ? <rect data-ask-send-stop-square={pressed ? 'pressed' : 'ready'} x="4.75" y="4.75" width="6.5" height="6.5" rx="1.75" fill="currentColor" stroke="none" className="[transform-box:fill-box] origin-center"
       style={{ transform: pressed ? 'scale(0.6)' : 'scale(1)', transition: still ? undefined : `transform ${String(MOTION_MS.swap)}ms ${MOTION_EASE.out}` }} />
       : kind === 'show' ? <><path d="M6 13.75V6.5" /><path d="M2.5 10 6 6.5 9.5 10" /><Spark /></>
-      : kind === 'engine' ? <><path d={FRAME_OPEN} /><path d="M5.5 10.5 8 8" /><path d="M5.5 8H8V10.5" /><Spark /></>
+      : kind === 'engine' ? <><path d={ASK_FRAME_OPEN_PATH} /><path d="M5.5 10.5 8 8" /><path d="M5.5 8H8V10.5" /><Spark /></>
       : kind === 'steer' ? <><path d="M4 13.5V9.5A3.5 3.5 0 0 1 7.5 6H12" /><path d="M9.5 3.5 12 6 9.5 8.5" /></>
       : <><path d="M13 12.5V10A3.5 3.5 0 0 0 9.5 6.5H3.5" /><path d="M6.5 3.5l-3 3 3 3" /></>}
   </svg>;

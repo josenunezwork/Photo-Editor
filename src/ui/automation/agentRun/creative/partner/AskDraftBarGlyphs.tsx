@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { askReducedMotion } from './askBeforePlayers';
+import { ASK_DISCARD_BAR_PATH, ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 
 const GLYPH_PX = 14;
 /** 1.5 screen px at 14 px on the 16-unit grid. */
@@ -15,8 +16,8 @@ const SVG = {
 export const ASK_DRAFT_BAR_PATHS = {
   beforeDivider: 'M8 2.25V13.75',
   beforeHalf: 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H8Z',
-  discardRing: { cx: 8, cy: 8, r: 5.75 },
-  discardBar: 'M5.75 10.25L10.25 5.75',
+  discardRing: { cx: 8, cy: 8, r: ASK_RING_RADIUS },
+  discardBar: ASK_DISCARD_BAR_PATH,
   tick: ASK_BARE_TICK_PATH,
 } as const;
 

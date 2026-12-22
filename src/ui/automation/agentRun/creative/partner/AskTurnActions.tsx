@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { ASK_STEP_COPY } from './askStepCopy';
+import { ASK_AGAIN_ARC_PATH, ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
 
 /** How long a turn's Copy button shows "Copied" (or that it could not) before returning to "Copy". */
 export const ASK_TURN_COPY_CONFIRM_MS = 1_500;
@@ -14,15 +15,14 @@ export function canCopyAskTurn(): boolean {
 
 /**
  * "Ask Again": the shared again arc with the corner spark as its head, on the 16-unit family grid at 14 px.
- * Hand-drawn so a later lane can swap it for the shared glyph by its `data-ask-turn-action` hook.
  */
 function AskAgainGlyph({ still }: Readonly<{ still: boolean }>): ReactNode {
   // 1.5 screen px at 14 px: strokeWidth = px * 16 / size.
   return <svg data-ask-turn-action="again" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5 * 16 / 14} aria-hidden="true" focusable="false">
-    <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
+    <path d={ASK_AGAIN_ARC_PATH} />
     {/* The spark twinkles when its button is hovered or focused; under reduced motion it stays put. */}
-    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.5}
+    <path d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth={0.5}
       className={still ? undefined : 'origin-center transition-transform duration-[var(--mo-enter)] ease-[var(--ease-out)] [transform-box:fill-box] group-hover/askagain:rotate-45 group-focus-visible/askagain:rotate-45'} />
   </svg>;
 }

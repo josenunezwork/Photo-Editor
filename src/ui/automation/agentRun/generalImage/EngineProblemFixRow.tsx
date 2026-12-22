@@ -9,6 +9,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
 import { engineProblemFix, type EngineProblemFixAction } from './engineProblemFix';
@@ -188,7 +189,7 @@ function ClockGlyph() {
   useDrawOnMount(root);
   return <svg ref={root} aria-hidden="true" focusable="false" data-engine-wait-glyph="true" viewBox="0 0 16 16" width="14" height="14" className="shrink-0"
     fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round">
-    <circle data-draw="" cx="8" cy="8" r="5.75" pathLength={1} strokeDasharray="1" />
+    <circle data-draw="" cx="8" cy="8" r={ASK_RING_RADIUS} pathLength={1} strokeDasharray="1" />
     <path data-draw="" d="M8 4.75V8L10.25 9.5" pathLength={1} strokeDasharray="1" />
   </svg>;
 }

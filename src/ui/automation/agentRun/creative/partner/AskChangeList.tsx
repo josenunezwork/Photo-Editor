@@ -5,6 +5,7 @@ import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { reducedMotionNow } from './PartialTally';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS, MOTION_STAGGER_STEPS } from '@/ui/primitives/motion';
 
 /** 1.25 screen px at 12 px on the 16-unit grid. */
@@ -36,7 +37,7 @@ function glyphProps(mark: string) {
 /** The shared ring in Ask's hue; its centre fills while the row is hovered or focused. */
 function OpenMark() {
   return <svg {...glyphProps('open')} className="text-ask">
-    <circle cx="8" cy="8" r="5.75" />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
     <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"
       className="opacity-0 transition-opacity duration-[var(--mo-swap)] ease-out group-hover:opacity-100 group-focus-within:opacity-100" />
   </svg>;

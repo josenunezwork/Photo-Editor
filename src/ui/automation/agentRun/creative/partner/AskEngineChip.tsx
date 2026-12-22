@@ -7,6 +7,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskTip } from './AskTip';
 import { askEngineChipKind, type AskEngineChipKind } from './askEngineChipKind';
 import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './askEngineChipCopy';
+import { ASK_CORNER_SPARK, ASK_FRAME_OPEN_PATH } from '@/ui/primitives/askSpark';
 
 type ShownKind = Exclude<AskEngineChipKind, 'hidden'>;
 
@@ -15,10 +16,6 @@ const EASE_OUT = MOTION_EASE.out;
 /** Below this header width the words go and the glyph stays; the button keeps its full name. */
 export const ASK_ENGINE_CHIP_LABEL_MIN_WIDTH = 400;
 
-// The family's shapes on the 16-unit grid; see the glyph rules in the lane brief. Exact paths so a shared module can
-// replace these later without a visible change.
-const FRAME_OPEN = 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8';
-const CORNER_SPARK = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
 /**
  * Two dots on the diagonal from the frame toward the corner spark: something travelling out of the photo. The second
  * sits at (7.6, 8.4) rather than (8.25, 7.75) so its ink stays out of the corner spark's quadrant (x > 8.25, y < 7.75).
@@ -111,9 +108,9 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
   const sparkTone = imagesOn ? { fill: 'var(--ask)', stroke: 'var(--ask)' } : undefined;
   return <svg ref={svgRef} data-ask-engine-chip={kind} viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" focusable="false"
     fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${GLYPH_COLOUR[kind]}`}>
-    <path d={FRAME_OPEN} />
+    <path d={ASK_FRAME_OPEN_PATH} />
     {warn ? <circle ref={dotRef} cx="12" cy="4" r="2" stroke="none" style={{ fill: 'var(--warn)', transformBox: 'fill-box', transformOrigin: 'center' }} /> : <>
-      <path d={CORNER_SPARK} fill="currentColor" strokeWidth={0.5} style={sparkTone} data-ask-engine-chip-spark={imagesOn ? 'images' : 'model'} />
+      <path d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth={0.5} style={sparkTone} data-ask-engine-chip-spark={imagesOn ? 'images' : 'model'} />
       {kind === 'working' ? TRAVEL_DOTS.map((dot, index) => <circle key={index} cx={dot.cx} cy={dot.cy} r={dot.r} fill="currentColor" stroke="none">
         {loop ? <animate attributeName="opacity" values={index === 0 ? '1;0.3;1' : '0.3;1;0.3'} dur={`${MO.tempo}ms`} repeatCount="indefinite" /> : null}
       </circle>) : null}

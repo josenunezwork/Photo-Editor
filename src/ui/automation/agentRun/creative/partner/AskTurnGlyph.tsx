@@ -6,6 +6,7 @@ import { askKeepReceipt, askKeepReceiptsVersion, subscribeAskKeepReceipts } from
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ASK_DISCARD_BAR_PATH, ASK_RETURN_ARROW_PATH, ASK_RETURN_HEAD_PATH, ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 export type AskTurnGlyphKind = AskTurnFate;
 
@@ -15,12 +16,7 @@ const TICK_DELAY_MS = 140;
 const KEPT_HUE_HOLD_MS = 900;
 const EASE_OUT = MOTION_EASE.out;
 
-/** The shared family shapes, drawn here until the shared glyph module lands; `data-ask-turn-glyph` marks each for the swap. */
-const RING = { cx: 8, cy: 8, r: 5.75 } as const;
-const TICK = 'M5.2 8.3l2 2 3.6-4';
-const RETURN_ARROW = 'M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4';
-const RETURN_HEAD = 'M6.6 3.8L4.2 6.2L6.6 8.6';
-const DISCARD_BAR = 'M5.75 10.25L10.25 5.75';
+const RING = { cx: 8, cy: 8, r: ASK_RING_RADIUS } as const;
 /** A plain reply's mark: the family's small dot (a dash here read as a minus sign before the words). */
 const SAID_DOT = { cx: 8, cy: 8, r: 1.5 } as const;
 /** Stroke in screen pixels for each size; the SVG width is that times 16 / size. */
@@ -95,10 +91,10 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
     {kind === 'kept' || kind === 'draft' || kind === 'discarded'
       // Turned a quarter back so the ring starts at twelve o'clock and draws clockwise.
       ? <circle data-ask-turn-glyph-part="ring" cx={RING.cx} cy={RING.cy} r={RING.r} pathLength={1} transform="rotate(-90 8 8)" /> : null}
-    {kind === 'kept' ? <path data-ask-turn-glyph-part="tick" d={TICK} pathLength={1} /> : null}
-    {kind === 'undone' ? <><path d={RETURN_ARROW} /><path d={RETURN_HEAD} /></> : null}
+    {kind === 'kept' ? <path data-ask-turn-glyph-part="tick" d={ASK_TICK_PATH} pathLength={1} /> : null}
+    {kind === 'undone' ? <><path d={ASK_RETURN_ARROW_PATH} /><path d={ASK_RETURN_HEAD_PATH} /></> : null}
     {kind === 'draft' ? <circle cx={8} cy={8} r={1.75} fill="currentColor" stroke="none" /> : null}
-    {kind === 'discarded' ? <path d={DISCARD_BAR} /> : null}
+    {kind === 'discarded' ? <path d={ASK_DISCARD_BAR_PATH} /> : null}
     {kind === 'said' ? <circle {...SAID_DOT} fill="currentColor" stroke="none" /> : null}
   </svg>;
 }
