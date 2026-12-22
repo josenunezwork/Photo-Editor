@@ -4,6 +4,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
@@ -128,7 +129,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onInspect();
         }} ref={inspectionTriggerRef} type="button">
         <span aria-live="polite" aria-atomic="true" className="numeric" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
-        <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
+        <ChevronUp aria-hidden="true" className={'h-3.5 w-3.5 transition-transform duration-150 ease-pro motion-reduce:transition-none' + (inspecting ? ' rotate-180' : '')} />
       </button> : null}
       {active && !awaitingSelection ? <>
         {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
@@ -136,7 +137,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
       </> : null}
       {active ? <>
         {onAskSet && !awaitingSelection ? <button className={ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
-          onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button">{COPY.ask}</button> : null}
+          onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" className="text-ask" />{COPY.ask}</button> : null}
         {awaitingSelection ? null : <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" {...refusedProps(exportRefusal)}
           onClick={() => { if (!busy && exportRefusal === null) onExport(); }} type="button">{COPY.exportShort}</button>}
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
