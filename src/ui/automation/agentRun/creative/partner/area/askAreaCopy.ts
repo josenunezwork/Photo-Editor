@@ -43,9 +43,8 @@ export const ASK_AREA_COPY = Object.freeze({
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
   /** The mark's menu on the photo (askAreaMenu.ts). */
   menuLabel: 'Change this area',
-  menuRemove: 'Remove',
-  menuRecolor: 'Recolor…',
-  menuBrighter: 'Brighter',
+  /** Names what goes, because the × beside it clears only the area. */
+  menuRemove: 'Remove object',
   menuMore: 'More',
   menuMoreLabel: 'More changes for this area',
   menuMarkLess: 'Mark less',

@@ -1247,11 +1247,11 @@ export function AskExperience(props: AskExperienceProps) {
     return sent;
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
-  // The mark's menu on the photo: a job sends its words with the mark (or writes them when they end open, or when
+  // The mark's menu on the photo: a job sends its words with the mark (or writes them when
   // nothing can be sent now); More moves focus into the job list (already open on a fresh photo), which a mark narrows to area jobs.
   const areaMenu = useRef<AskAreaMenuHandlers>({});
   areaMenu.current = {
-    onJob: job => { if (!job.send || !(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
+    onJob: job => { if (!(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
     onMore: () => openJobList(true),
   };
   const removePaid = props.imageRouteAvailable === true;
