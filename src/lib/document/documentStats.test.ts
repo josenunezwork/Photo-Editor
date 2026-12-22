@@ -290,6 +290,9 @@ describe('documentSaveStatusText', () => {
     expect(documentSaveStatusText(document, false, 'Retouch.gimpshop', 'downloaded')).toBe('Download requested');
     expect(documentSaveStatusMeta(document, false, 'Retouch.gimpshop', 'downloaded').tooltip)
       .toContain('Asked the browser to download Retouch.gimpshop; check that it arrived');
+    // The desktop app writes the file itself, so no browser is named.
+    expect(documentSaveStatusMeta(document, false, 'Retouch.gimpshop', 'downloaded', null, true).tooltip)
+      .toBe('Saved to Downloads · Saved Retouch.gimpshop to Downloads');
   });
 
   it('labels clean opened images without pretending they have a project file', () => {
