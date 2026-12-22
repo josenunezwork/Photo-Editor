@@ -246,7 +246,7 @@ const SHORTCUT_MODIFIER_ALIASES: Record<string, string> = {
 };
 
 /** `aliasPrimaryModifier` folds Cmd and Ctrl into one key, as the keymap does (metaKey || ctrlKey). */
-function shortcutChord(value: string, aliasPrimaryModifier = false): string | null {
+export function shortcutChord(value: string, aliasPrimaryModifier = false): string | null {
   let remaining = value.trim();
   const modifiers = new Set<string>();
 

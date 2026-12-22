@@ -118,4 +118,41 @@ describe('searchPaletteCommands', () => {
     const list = [{ ...commands[0]!, enabled: false }, commands[1]!];
     expect(searchPaletteCommands(list, '  ', [], commandPaletteDisplayTitle).matches.map((match) => match.command.id)).toEqual([list[1]!.id, list[0]!.id]);
   });
+
+  describe('order', () => {
+    const row = (title: string, over: Partial<PaletteCommand> = {}): PaletteCommand => ({ id: title, title, group: 'Edit', keywords: '', enabled: true, run: () => {}, ...over });
+    const order = (list: readonly PaletteCommand[], query: string, recent: readonly string[] = []) => (
+      searchPaletteCommands(list, query, recent, (command) => command.title).matches.map((match) => match.command.title));
+
+    it('puts label and alias before prefix, word start, substring and scattered letters, whatever the menu order', () => {
+      const list = [
+        row('Go Raise Integer Ditto'), row('Overgrids'), row('Show Gridiron'), row('Show Grid'), row('Gridiron'), row('Grid Color'),
+        row('Snap Lines', { shortcut: 'G' }), row('Hide Pixel Grid', { group: 'View' }), row('Grid'),
+      ];
+      expect(order(list, 'grid')).toEqual([
+        'Grid', 'Hide Pixel Grid', 'Grid Color', 'Gridiron', 'Show Grid', 'Show Gridiron', 'Overgrids', 'Go Raise Integer Ditto',
+      ]);
+    });
+
+    it('puts a command that runs now before an unavailable one that matches the same way, and no further', () => {
+      expect(order([row('Blur Edges', { enabled: false }), row('Blur Whole Photo')], 'blur')).toEqual(['Blur Whole Photo', 'Blur Edges']);
+      expect(order([row('Soft Sepia'), row('Sepia', { enabled: false })], 'sepia')).toEqual(['Sepia', 'Soft Sepia']);
+    });
+
+    it('lets recent use break a tie and never lift a weaker match', () => {
+      const list = [row('Paste Photo'), row('Paste Mask'), row('Auto Paste')];
+      expect(order(list, 'paste')).toEqual(['Paste Photo', 'Paste Mask', 'Auto Paste']);
+      expect(order(list, 'paste', ['Auto Paste', 'Paste Mask'])).toEqual(['Paste Mask', 'Paste Photo', 'Auto Paste']);
+    });
+
+    it('reads half of a paired label as its name, and only a true pair', () => {
+      expect(order([row('Auto Contrast'), row('Brightness-Contrast')], 'contrast')[0]).toBe('Brightness-Contrast');
+      expect(order([row('Edge-Preserving Smooth'), row('Edge Map')], 'edge')[0]).toBe('Edge Map');
+    });
+
+    it('sees a new list of commands at once', () => {
+      expect(order([row('First Grid')], 'grid')).toEqual(['First Grid']);
+      expect(order([row('Second Grid')], 'grid')).toEqual(['Second Grid']);
+    });
+  });
 });
