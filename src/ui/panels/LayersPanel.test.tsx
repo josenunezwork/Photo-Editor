@@ -495,7 +495,7 @@ describe('LayersPanel document and row presentation', () => {
     const selectedControls = document.querySelector('[data-selected-layer-controls]');
     expect(selectedControls?.closest('details[data-layer-tools]')).toBeTruthy();
     expect(within(selectedControls as HTMLElement).getByRole('button', { name: /^(Lock|Unlock) layer Hero Glow$/ })).toBeTruthy();
-    expect(within(selectedControls as HTMLElement).getByRole('button', { name: /clipping mask$/ })).toBeTruthy();
+    expect(within(selectedControls as HTMLElement).getByRole('button', { name: 'Clip to Layer Below' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
@@ -841,7 +841,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(refusal.getAttribute('aria-disabled')).toBe('true');
     expect(refusal.tabIndex).toBe(0);
     // Announced once: the button it wraps is hidden while refused.
-    expect(screen.queryByRole('button', { name: 'Create clipping mask' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clip to Layer Below' })).toBeNull();
 
     cleanup();
     useEditorStore.getState().setDocument(null);

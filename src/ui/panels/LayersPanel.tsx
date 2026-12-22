@@ -2792,7 +2792,7 @@ export function LayersPanel() {
           {LAYER_TOOLS_LABEL}
         </summary>
         <div className="grid max-h-[45%] gap-1.5 overflow-y-auto pb-1.5">
-        <div className="flex min-h-8 items-center justify-end gap-1" data-selected-layer-controls="true">
+        <div className="flex min-h-8 items-center gap-1" data-selected-layer-controls="true">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
             aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
@@ -2842,7 +2842,7 @@ export function LayersPanel() {
               >
                 <button
                   aria-hidden={!activeLayerCanClip || undefined}
-                  aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
+                  aria-label={activeLayer?.clipToBelow ? 'Release Clip' : 'Clip to Layer Below'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
                     'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] transition-colors duration-150 ease-pro active:scale-[.98]',

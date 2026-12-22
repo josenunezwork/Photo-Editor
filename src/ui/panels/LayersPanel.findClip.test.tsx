@@ -90,7 +90,7 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(panel.className).toMatch(SCROLLS);
     expect(tools.className).not.toMatch(SCROLLS);
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Create clipping mask' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clip to Layer Below' })).toBeTruthy();
   });
 
   it('shows Adjustment Scope in the top strip for a single adjustment layer without opening Find', () => {
