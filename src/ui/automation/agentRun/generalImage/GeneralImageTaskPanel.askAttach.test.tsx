@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, type ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATIONS, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
@@ -11,6 +11,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { handoffAskReferenceOnSubmit, peekAskReference, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { claimAskTurnInputs, resetAskTurnInputsForTests, useAskTurnInputsLine } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { generalImageProjectReferences } from './generalImageProjectReferences';
@@ -72,6 +73,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   act(() => useEditorStore.setState({ document: null }));
   resetAskReferenceAttachmentState();
+  resetAskTurnInputsForTests();
   localStorage.clear();
   usePaidImageGenerationPreference.setState({ choice: null });
 });
@@ -96,6 +98,24 @@ describe('a reference image attached in Ask', () => {
     expect(referenceItems()).toHaveLength(1);
     expect(peekAskReference(documentId, 'Place our logo')).toBeNull();
     expect(generalImageProjectReferences.get('project-1')).toEqual([]);
+  });
+
+  it.each([[false, 'Image: northwind-badge.png'], [true, 'Image: northwind-badge.png · not sent']])('the thread\'s line follows what the started task holds (removed on the card: %s)', async (removed, said) => {
+    window.history.replaceState(null, '', `/#engine=${TOKEN}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    sendWithBadge(documentId, 'Place our logo');
+    const turn = claimAskTurnInputs(documentId, 'Place our logo', false);
+    const { result } = renderHook(() => useAskTurnInputsLine(turn));
+    const { controller } = setup('Place our logo', { confirmFromAsk: true, reviewBeforeSend: true });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    await waitFor(() => expect(referenceItems()).toHaveLength(1));
+    if (removed) fireEvent.click(within(card).getByRole('button', { name: CARD.removeReference('northwind-badge.png') }));
+    const send = within(card).getByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(controller.start).mock.calls[0]![0].assets.some(asset => asset.id === badge.id)).toBe(!removed);
+    await waitFor(() => expect(result.current).toBe(said));
   });
 
   it('shows the graphic print\'s second try on the Send card only while the attachment is ticked for sending, and sends what it showed', async () => {
