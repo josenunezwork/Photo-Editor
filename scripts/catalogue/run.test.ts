@@ -762,36 +762,6 @@ function parallelSessions(reverse: boolean, failName?: string, inProcessQualify 
   return { analysis, rendered, closed, completed, settled, stats: () => ({ created, peak }) };
 }
 
-it('holds a product past the spec enlargement limit, whatever its marketplace verdict, and leaves the rest released', async () => {
-  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-enlargement-'));
-  vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
-  try {
-    const { options, writeListings } = await catalogueFixture(root, []);
-    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
-    const base = { ...spec, format: 'jpeg', quality: 95, shadow: 'keep', mark: null, filename: '{listingId}.{ext}',
-      framing: { rule: 'centre', margin: 0.075 }, sizes: [{ name: 'square', width: 1000, height: 1000 }],
-      blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'], stages: { separation: 'editor', tone: 'match' } };
-    const products = [580, 540, 430, 300, 200];
-    for (const product of products) {
-      const data = new Uint8Array(1000 * 1000 * 4).fill(255), start = (1000 - product) / 2;
-      for (let y = start; y < start + product; y++) for (let x = start; x < start + product; x++) data.set([70, 90, 110, 255], (y * 1000 + x) * 4);
-      await writeFile(join(options.assets, `p${product}.png`), encodeRgba8Png({ width: 1000, height: 1000, data }));
-    }
-    await writeListings(products.map(product => ({ id: `p${product}`, title: 'Product', images: [{ path: `p${product}.png` }] })));
-    const released = async (value: unknown, out: string) => {
-      await writeFile(options.spec, JSON.stringify(value));
-      return (await runCatalogue({ ...options, out: join(root, out) }, () => {}))!.rows;
-    };
-    // Without a limit nothing changes: every size is released, as before.
-    expect((await released(base, 'before')).map(row => row.approvedForRelease)).toEqual([true, true, true, true, true]);
-    const rows = await released({ ...base, maxEnlargement: 1.5 }, 'limited');
-    expect(rows.map(row => row.approvedForRelease)).toEqual([true, false, false, false, false]);
-    expect(rows.map(row => row.exceptions.filter(entry => entry.blocking).map(entry => entry.reason))).toEqual([[],
-      ['enlargement(needs=1.57x,limit=1.50x)'], ['enlargement(needs=1.98x,limit=1.50x)'],
-      ['enlargement(needs=2.83x,limit=1.50x)'], ['enlargement(needs=4.25x,limit=1.50x)']]);
-  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-}, 300_000);
-
 it.each([false, true])('parallel prepare preserves artifacts and affinity under reversed completion (hardware %s)', async hardware => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-'));
   try {

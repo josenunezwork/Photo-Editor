@@ -778,14 +778,6 @@ async function processRow(
       const allStrictPass = allCardPass && qualifications.every(q => q.tierVerdicts.strictNative === 'pass');
       row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking || needsCleanSource || hardwareViolated ? 'held' : 'prepared';
       row.approvedForRelease = row.status === 'prepared' && allCardPass;
-      const { maxEnlargement } = row.presentationSpec;
-      const enlargement = Math.max(0, ...rendered.sizes.map(size => size.marketplaceOutput.verdict.rules.find(rule => rule.rule === 'enlargement')?.value ?? 0));
-      // Asked last, so this reason alone marks a picture that is finished and passed every other check.
-      if (row.approvedForRelease && maxEnlargement !== undefined && enlargement > maxEnlargement + 1e-6) {
-        exception(row, 'qc', `enlargement(needs=${enlargement.toFixed(2)}x,limit=${maxEnlargement.toFixed(2)}x)`, { needs: enlargement, limit: maxEnlargement });
-        row.status = 'held';
-        row.approvedForRelease = false;
-      }
       if (row.status === 'held' && rendered.holdReason) row.holdReason = rendered.holdReason;
       row.tierVerdicts = {
         marketplaceCard: row.approvedForRelease ? 'pass' : 'held',
