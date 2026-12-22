@@ -199,7 +199,7 @@ describe('ColorSwatch (app picker, the default)', () => {
       const swatch = screen.getByRole('button', { name: 'Shadow colour' });
       const outside = screen.getByRole('button', { name: 'Outside target' });
       fireEvent.click(swatch);
-      fireEvent.click(screen.getByRole('button', { name: 'Pick colour from screen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pick color from screen' }));
       expect(open).toHaveBeenCalledTimes(1);
 
       // Simulate focus moving outside and an outside pointer-down while OS picking is active.
