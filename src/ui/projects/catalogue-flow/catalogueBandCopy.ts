@@ -55,7 +55,7 @@ export const CATALOGUE_BAND_COPY = {
   /** The import Stop keeps the name the import row's Stop had. */
   stopImport: 'Stop',
   stopExport: 'Stop Export',
-  exportProblem: 'The last export needs a check',
+  exportProblem: 'The last export needs a look',
   /** The band's line after a clean export when the page has no result line to show. */
   exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,

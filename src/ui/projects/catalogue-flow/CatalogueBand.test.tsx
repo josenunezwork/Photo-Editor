@@ -367,8 +367,8 @@ describe('CatalogueBand: Details keeps its seat', () => {
   });
 });
 
-it('words its attention lines as "check" and its untouched photos as "left as they were"', () => {
-  expect(COPY.exportProblem).toBe('The last export needs a check');
+it('words its untouched photos as "left as they were"', () => {
+  expect(COPY.exportProblem).toBe('The last export needs a look');
   expect(COPY.leftAlone(3)).toBe('3 left as they were');
   expect(COPY.leftAloneExported(3, true)).toBe('3 left as they were, exported as originals');
   expect(COPY.leftAloneExported(1, false)).toBe('1 left as they were, exported without the look');

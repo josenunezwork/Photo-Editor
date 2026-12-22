@@ -52,8 +52,8 @@ describe('catalogue band copy: a Keep that left drafts made before the look chan
 
 describe('catalogue band copy: photos with no look', () => {
   it('has a form for one photo and for several', () => {
-    expect(COPY.leftAlone(36)).toBe('36 left alone');
-    expect(COPY.leftAlone(1)).toBe('1 left alone');
+    expect(COPY.leftAlone(36)).toBe('36 left as they were');
+    expect(COPY.leftAlone(1)).toBe('1 left as they were');
   });
 });
 
