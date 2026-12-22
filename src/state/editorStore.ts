@@ -164,6 +164,8 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
+import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
 import {
   shapePathFromRect,
   validateVectorContent,
@@ -998,6 +1000,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
+  /** The file this history was saved to now holds another document: Undo must not call it saved. */
+  forgetDocumentSave: (history: HistoryState) => void;
   markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
     expected?: { readonly document: Document; readonly savedSelections: SavedSelection[]; /** False keeps the document dirty: the save left something out. */ readonly complete?: boolean }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
@@ -1017,6 +1021,10 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => void;
   selectAll: () => void;
   selectNone: () => void;
+  /** The selection the last deselect let go of, and the document it belongs to. One is kept, for Reselect. */
+  droppedSelection: { readonly documentId: string; readonly selection: Selection } | null;
+  /** Brings back `droppedSelection` when it still fits the open document, as one History step. */
+  reselect: () => void;
   invertSelection: () => void;
   featherActiveSelection: (radius: number) => void;
   undo: (request?: HistoryRequest) => void;
@@ -1254,6 +1262,13 @@ interface CompletedDocumentCommandWitness {
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
 const verifiedUndoPublications = new WeakMap<HistoryState, { readonly command: Command; readonly preimage: Document }>();
+
+/** What Select ▸ Reselect would bring back now: nothing while a selection is active, or for another document or size. */
+export function reselectableSelection({ document, droppedSelection }: Pick<EditorState, 'document' | 'droppedSelection'>): Selection | null {
+  if (!document || document.selection?.bounds || droppedSelection?.documentId !== document.id) return null;
+  const { selection } = droppedSelection;
+  return selection.width === document.width && selection.height === document.height ? selection : null;
+}
 
 /** The current cursor must still be the one History verified after replay settled. */
 export function verifiedUndoCommandForDocument(document: Document | null, history: HistoryState): Command | null {
@@ -5730,6 +5745,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       cleanHistory.invalidate(get().history);
       bumpCurrentDocument();
     },
+    forgetDocumentSave: (history) => {
+      cleanHistory.forget(history);
+      // The document object stays the same, so a save of it that is still running can finish.
+      if (get().history === history) set({ dirty: true, savedProjectDestination: null });
+    },
     markDocumentSaved: (projectName, destination, expected) => {
       assertDocumentMutationAllowed();
       set((state) => {
@@ -5942,6 +5962,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), undoDocument, after);
       if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
       executeCommand(command, resolved);
+      if (selection === null && before.selection?.bounds) set({ droppedSelection: { documentId: before.id, selection: before.selection } });
+    },
+    droppedSelection: null,
+    reselect: () => {
+      const dropped = reselectableSelection(get());
+      if (dropped) get().setSelectionDirect(dropped, 'Reselect');
     },
     selectAll: () => {
       const document = get().document;
@@ -7678,7 +7704,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: finalText } : current
+              current.text && !current.locked
+                ? { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, finalText.content), text: finalText } : current
             ));
             return result.after;
           },
@@ -7718,7 +7745,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      insertVectorLayer(content, 'Shape', 'Add shape layer');
+      insertVectorLayer(content, SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => {
       const content = validateVectorContent({

@@ -1244,6 +1244,19 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.getView().source).toBeNull();
   });
 
+  it('says when nothing in a layered photo can be seen, and only then', async () => {
+    const f = fixture();
+    const cutout = { ...createRasterLayer({ id: 'cutout', name: 'Cutout', width: f.document.width, height: f.document.height }), blendMode: 'multiply' as const };
+    const document = { ...f.document, layers: [{ ...f.document.layers[0]!, visible: false }, cutout] };
+    f.environment.document = document; useEditorStore.setState({ document });
+    let alpha = 15;
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 1, height: 1, data: Uint8Array.from([9, 9, 9, alpha]) }) } as unknown as Compositor;
+    mocked.create.mockResolvedValue(null);
+    expect(await f.session.admitSource(document)).toEqual({ code: 'refused', reason: 'unsupported', source: 'nothing-visible' });
+    alpha = 16;
+    expect(await f.session.admitSource(document)).toEqual({ code: 'refused', reason: 'unsupported' });
+  });
+
   it('opens unbound without capture, admission, native work, or document mutation', () => {
     const f = fixture();
     const before = useEditorStore.getState().document;

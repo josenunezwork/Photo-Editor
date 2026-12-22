@@ -399,6 +399,8 @@ describe('history command icons', () => {
       ['Blur stroke', 'brush'],
       ['Sharpen stroke', 'brush'],
       ['Move selection', 'selection'],
+      ['Transform selection', 'selection'],
+      ['Reselect', 'selection'],
       ['Delete Selected Pixels', 'brush'],
       // Guards: these keep their family.
       ['Gaussian blur', 'adjustment'],

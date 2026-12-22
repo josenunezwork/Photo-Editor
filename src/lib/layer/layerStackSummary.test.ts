@@ -74,7 +74,7 @@ describe('layerStackSummaryPayload', () => {
       '',
       'Layers',
       '1. Levels (Adjustment layer) - Visible, Unlocked - Adjustment · 100% · Normal',
-      '2. Retouch group (Group layer) - Visible, Unlocked, Expanded - Group · 1 child',
+      '2. Retouch group (Group layer) - Visible, Unlocked, Expanded - Group · 1 layer',
       '3.   Dodge pass (Raster layer) - Hidden, Locked, Active - 72% · Soft Light · Blue',
       '4. Background (Raster layer) - Visible, Unlocked - 100% · Normal',
     ].join('\n'));

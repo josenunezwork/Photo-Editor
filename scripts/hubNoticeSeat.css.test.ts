@@ -33,7 +33,7 @@ const EDITOR_SEAT_BODY = `
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
     width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
-    z-index: 30;
+    z-index: var(--z-notice);
   `;
 
 describe('hub notice seat', () => {
@@ -43,7 +43,12 @@ describe('hub notice seat', () => {
     expect(seat).toMatch(/position: (absolute|fixed);/);
     expect(seat).toContain('pointer-events: none;');
     expect(seat).toMatch(/max-height: [^;]+;/);
-    expect(seat).toMatch(/z-index: \d+;/);
+    // The hub draws later in the page: at the hub's own level every notice sat behind it.
+    expect(seat).toContain('z-index: var(--z-notice);');
+    // The foot of the page column, clear of the selection bar, so it covers no search box, page button or Ask title.
+    expect(seat).toContain('bottom: calc(0.5rem + var(--hub-notice-lift, 0px));');
+    expect(seat).toContain('inset-inline: var(--hub-notice-start, 168px) var(--editor-right-gutter, 0px);');
+    expect(seat).not.toMatch(/(?:^|\s)top:/);
     expect(body(".app-chrome[data-hub-open='true'] > .editor-notice-seat > * {")).toContain('pointer-events: auto;');
   });
 

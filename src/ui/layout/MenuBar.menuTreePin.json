@@ -2027,6 +2027,12 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
             "disabled": true,
@@ -2091,6 +2097,13 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Refine Edge…",
@@ -4950,6 +4963,12 @@
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
             "disabled": true,
@@ -5014,6 +5033,13 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Refine Edge…",
@@ -7820,6 +7846,12 @@
             "disabled": false
           },
           {
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Reselect brings back the last selection you let go of"
+          },
+          {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
             "disabled": true,
@@ -7884,6 +7916,13 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Transform Selection",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "commandId": "editor.select.transform-selection",
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Refine Edge…",

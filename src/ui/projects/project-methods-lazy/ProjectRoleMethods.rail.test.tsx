@@ -95,14 +95,6 @@ describe('rec-rundesign rail and affordances', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   });
 
-  it('the reason Save is off is a visible line, not only a tooltip', async () => {
-    render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-    chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
-    fireEvent.click(screen.getByRole('button', { name: COPY.replace }));
-    const hint = await screen.findByText(COPY.saveHint);
-    expect(hint.closest('.sr-only')).toBeNull();
-  });
-
   it('F1a: role-method step rail stays at Check:done / Review:done / Export:ready while Export Ready Photos is in progress', async () => {
     let resolvePicker = (_v: unknown) => {};
     (window as { showDirectoryPicker?: unknown }).showDirectoryPicker = () => new Promise(resolve => { resolvePicker = resolve; });

@@ -37,6 +37,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   samples: 'Choose up to three sample photos.',
   samplesPeopleHint: 'Pick product-only photos: a photo with a person in it is held for you to check, not used as a sample.',
   reviewSamples: 'Preview Samples',
+  previewing: (index: number, total: number) => (total === 1 ? 'Previewing the sample…' : `Previewing sample ${index} of ${total}…`),
   before: 'Before',
   after: 'After',
   approve: 'Looks right',

@@ -1509,7 +1509,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
-            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered' || result.reason !== 'unsupported'
+            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source || result.reason !== 'unsupported'
               ? askSourceRefusalCopy(result) : ASK_COPY.photoNotEditable });
         } else setFailure(askSourceRefusalCopy(result));
         return false;

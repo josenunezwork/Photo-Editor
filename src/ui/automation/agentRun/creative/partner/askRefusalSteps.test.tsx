@@ -42,6 +42,7 @@ describe('every refusal code has a sentence and a decided step', () => {
     ['more-than-one-product', 'I found more than one product. Click the one you want on the photo.', null],
     ['too-large', 'This photo is too large for me to find its subject. Mark it with Brush, then ask again.', 'brush'],
     ['layered', 'I couldn’t find the subject through this photo’s layers. Mark it with Brush, then ask again.', 'brush'],
+    ['faded-product', 'Every part of this product is see-through, so I can’t tell it from its background. Raise its opacity in Layers, then ask again.', null],
     ['translucent', 'There is nothing visible in this photo to work on. Show a layer in Layers, then ask again.', null],
     ['unsupported', 'I couldn’t read this photo to find its subject. Mark it with Brush, then ask again.', 'brush'],
     ['unavailable', 'Finding the subject failed on this device. Try again.', 'try-again'],
