@@ -15,10 +15,11 @@ import { Spot } from '@/ui/primitives/Spot';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
+import { projectSizeText } from './projectDetailCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
-import { pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
+import { linkedPhotoCount, pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
@@ -310,7 +311,7 @@ function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycl
   const when = formatRecentRelativeTime(timestamp);
   // The hub's Stored size measure; a legacy photo whose size was never recorded leaves the figure out.
   const bytes = count > 0 ? projectLocalStorageBytes(project) : null;
-  const size = bytes === null ? null : formatBytes(bytes);
+  const size = bytes === null ? null : projectSizeText(formatBytes(bytes), linkedPhotoCount(project.documents), count);
   return view === 'deleted' ? COPY.deletedMeta(count, when, size) : COPY.archivedMeta(count, when, size);
 }
 

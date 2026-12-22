@@ -197,11 +197,17 @@ export function projectItemCount(count: number, allPhotos: boolean): string {
   return count === 0 ? 'No photos yet' : countNoun(count, allPhotos ? 'photo' : 'document');
 }
 
+/** A project's size counts what is stored on this device, so linked photos, whose files are not in it, are named beside it. */
+export function projectSizeText(bytes: string, linked = 0, count = 0): string {
+  if (linked === 0) return bytes;
+  return `${linked === count ? 'linked' : `${linked.toString()} linked`}, ${bytes} stored`;
+}
+
 export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Project Info',
   count: projectItemCount,
-  size: (bytes: string) => bytes,
+  size: projectSizeText,
   projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${whenFragment(time)}`,
   layers: 'Layers',

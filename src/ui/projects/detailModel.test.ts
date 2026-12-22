@@ -247,11 +247,19 @@ describe('projectFooterSummary', () => {
     const updatedAt = now - 60 * 60_000;
     expect(projectFooterSummary(makeProject({ documents: [captured, linked], updatedAt }), 1024, now)).toEqual({
       count: FOOTER_COPY.count(2, true),
-      size: FOOTER_COPY.size('1.0 KB'),
+      size: '1 linked, 1.0 KB stored',
       edited: FOOTER_COPY.edited('1 hr ago'),
       editedAt: exactTimeText(updatedAt),
     });
     expect(projectFooterSummary(makeProject({ documents: [captured] }), null, now).count).toBe(FOOTER_COPY.count(1, true));
+  });
+
+  it('names linked photos beside the size, which counts only what is stored here', () => {
+    const size = (documents: LibraryDocumentRef[]) => projectFooterSummary(makeProject({ documents }), 2355, now).size;
+    const inFolder = makeRef({ source: { kind: 'folder', grantId: '0123456789abcdef0123456789abcdef', path: 'ring.jpg' } });
+    expect(size([linked, inFolder])).toBe('linked, 2.3 KB stored');
+    expect(size([captured, linked, inFolder])).toBe('2 linked, 2.3 KB stored');
+    expect(size([captured])).toBe('2.3 KB');
   });
 
   it('uses documents for empty, mixed or layered projects, photos for a single-layer import with no file name, and omits unknown size', () => {
