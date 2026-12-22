@@ -15,6 +15,7 @@ import { AutomationJobsDialog, activityJobsForProject } from './AutomationJobsDi
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText } from './automationJobControlOutcomeCopy';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
+import { AUTOMATION_JOB_REVIEW_FIRST_COPY, automationJobInterruptedMessage } from './automationJobsViewModel';
 
 const coordinator = vi.hoisted(() => ({
   markJobReviewed: vi.fn<(id: string) => Promise<AutomationJobMutationResult>>(),
@@ -316,6 +317,33 @@ it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead o
     expect(tokens).not.toContain('h-11');
     expect(tokens.some(token => token === 'min-h-7' || token === 'min-h-8' || token === 'h-7')).toBe(true);
   }
+});
+
+it('says an interrupted run is unconfirmed in one notice', async () => {
+  const interrupted = await attentionJob('one-notice', 'interrupted');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [interrupted] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
+  const notices = within(document.querySelector<HTMLElement>('[data-automation-job="one-notice"]')!).getByRole('list', { name: 'Notices' });
+  expect(within(notices).getAllByRole('listitem').map(item => item.textContent))
+    .toEqual([`${automationJobInterruptedMessage(interrupted)!} ${AUTOMATION_JOB_REVIEW_FIRST_COPY}`]);
+});
+
+it('shows a finished recorded-steps run in History as the same compact row as a look, opening its project', async () => {
+  const base = await seed('steps-run');
+  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [{ ...base, status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: 5 }, updatedAt: 5,
+    batchSummary: { ...base.batchSummary!, total: 40, completed: 40, processed: 38, skipped: 2, exported: 38, activeOrdinal: null } }] });
+  const onOpenProject = vi.fn();
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={onOpenProject} />);
+  const element = document.querySelector<HTMLElement>('[data-automation-job="steps-run"]')!;
+  expect(element.getAttribute('data-automation-job-compact')).toBe('true');
+  expect(within(element).getByText('38 done · 2 skipped · 38 exported')).toBeTruthy();
+  expect(within(element).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  fireEvent.click(within(element).getByRole('button', { name: ACTIVITY_COPY.openProject }));
+  expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('project-1');
 });
 
 it('renders finished Look runs as compact rows with non-zero counts, one quiet Review each, and a dot where photos need you', async () => {

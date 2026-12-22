@@ -161,12 +161,12 @@ export function automationJobsBatchOutcomeSummary(
 }
 
 /**
- * Compact one-line summary for a finished Look row in Activity History.
+ * Compact one-line summary for a finished run's row in Activity History.
  * Includes only non-zero counts in the form "3 done · 6 need you".
  */
-export function activityLookRunSummary(
+export function activityRunSummary(
   status: AutomationJobRecord['status'],
-  counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number; readonly resolved?: number } | null,
+  counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number; readonly resolved?: number; readonly exported?: number } | null,
   /** Photos the run ended before reaching; a finished run has none. */
   notReached = 0,
 ): string {
@@ -176,6 +176,7 @@ export function activityLookRunSummary(
     if (counts.skipped > 0) parts.push(`${grouped(counts.skipped)} skipped`);
     if (counts.resolved) parts.push(`${grouped(counts.resolved)} resolved`);
     if (counts.needsCheck > 0) parts.push(`${grouped(counts.needsCheck)} ${counts.needsCheck === 1 ? 'needs' : 'need'} you`);
+    if (counts.exported) parts.push(`${grouped(counts.exported)} exported`);
   }
   if (status === 'succeeded') {
     if (parts.length > 0) return parts.join(' · ');

@@ -74,7 +74,7 @@ import {
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
   ACTIVITY_COPY,
-  activityLookRunSummary,
+  activityRunSummary,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -99,6 +99,7 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
+  AUTOMATION_JOB_REVIEW_FIRST_COPY,
   automationJobInterruptedMessage,
   automationJobLateCancelNotice,
   automationJobLiveStatus,
@@ -939,7 +940,7 @@ function JobRow({
   runner,
   scopeProjects,
   scopeRevalidationStatus,
-  compactLook = false,
+  compact = false,
   openChecks,
   earlier = false,
 }: {
@@ -978,7 +979,8 @@ function JobRow({
   runner?: AutomationJobRunnerState;
   scopeProjects: readonly LibraryProject[] | null;
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
-  compactLook?: boolean;
+  /** One line instead of a card: a running look and every run in History. */
+  compact?: boolean;
   /** Checks of this run still open; undefined until read. */
   openChecks?: number;
   /** An older run folded under a newer one of the same work: its time tells it apart, so its time is its heading. */
@@ -1098,9 +1100,12 @@ function JobRow({
     ...(isLook ? [] : [{ label: 'Exported', value: statCounts.exported.toLocaleString('en-US') }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
-  const noticeRows: (DialogFact | null)[] = [
-    interrupted ? { glyph: AlertTriangle, label: interrupted, tone: 'danger' } : null,
-    uncertainty && !interrupted ? { label: uncertainty, tone: 'warn' } : null,
+  // An interrupted run says it once: what stopped, then the one thing to do before another run.
+  const interruptedNext = interactiveRun.recoveryCopy ?? (project ? AUTOMATION_JOB_REVIEW_FIRST_COPY : null);
+  const noticeRows: (DialogFact | null)[] = interrupted ? [
+    { glyph: AlertTriangle, label: [interrupted, interruptedNext].filter(Boolean).join(' '), tone: 'danger' },
+  ] : [
+    uncertainty ? { label: uncertainty, tone: 'warn' } : null,
     failure ? { glyph: CircleAlert, label: failure, tone: 'danger' } : null,
     resumeMessage ? { glyph: Play, label: resumeMessage, tone: 'muted' } : null,
     interactiveRun.recoveryCopy ? { glyph: RefreshCw, label: interactiveRun.recoveryCopy, tone: 'muted' } : null,
@@ -1108,7 +1113,7 @@ function JobRow({
   ];
   const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
-  const isRunningLook = compactLook && job.status === 'running';
+  const isRunningLook = compact && job.status === 'running';
   // A look still waiting for its first photo has nothing to review: its button opens the project instead.
   const opensLookReview = isLook && !(job.status === 'queued' && displayedProgress.completed === 0);
   const progressLabel = isRunningLook
@@ -1230,7 +1235,7 @@ function JobRow({
     copyModelActivity,
   };
   const needsYou = !isRunningLook && (statCounts?.needsCheck ?? 0) > 0;
-  const compactSummary = activityLookRunSummary(
+  const compactSummary = !isLook && !statCounts ? automationJobOutcomeLabel(job) : activityRunSummary(
     job.status, statCounts, job.outcome && job.batchSummary ? job.batchSummary.total - job.batchSummary.completed : 0,
   );
   // The compact row's More: after the actions on a running Look, before them otherwise.
@@ -1255,7 +1260,7 @@ function JobRow({
     }} />
   );
 
-  return !compactLook ? (
+  return !compact ? (
     <article
       className="rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline sm:p-4"
       aria-labelledby={'automation-job-' + job.id}
@@ -1340,7 +1345,7 @@ function JobRow({
           </button>
         ) : null}
         {/* Why this card has no Open Project; a run that needs review already says it in its notice. */}
-        {project && !project.available && !requiresReview ? (
+        {project && !project.available && (interrupted || !requiresReview) ? (
           <span className="self-center text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
@@ -1472,13 +1477,13 @@ function JobRow({
           {project?.available && onOpenProject ? (
             <button
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onOpenProject(project.id, job.id)}
+              onClick={() => opensLookReview ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
               type="button"
             >
-              {JOB_OUTCOME_COPY.reviewMethodResults}
+              {opensLookReview ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
             </button>
           ) : null}
-          {/* Why this row has no Review Results. */}
+          {/* Why this row has no button. */}
           {project && !project.available ? (
             <span className="text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
           ) : null}
@@ -3179,7 +3184,7 @@ export function AutomationJobsDialog({
       };
     });
 
-  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'queuePosition'>) => (
+  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compact' | 'earlier' | 'queuePosition'>) => (
     <JobRow
       controlPending={controlOutcomes.pendingFor(job.id)}
       controlOutcome={controlOutcomes.outcomeFor(job.id)}
@@ -3221,7 +3226,6 @@ export function AutomationJobsDialog({
       {...options}
     />
   );
-  const historyRowOptions = (job: AutomationJobRecord) => ({ compactLook: job.plan.kind === 'project-method-v1' });
 
   return (
     <>
@@ -3481,7 +3485,7 @@ export function AutomationJobsDialog({
                           </div>
                           <div className="space-y-3">
                             {section.jobs.map((job, index) => renderJobRow(job, {
-                              compactLook: section.id === 'running' && job.plan.kind === 'project-method-v1',
+                              compact: section.id === 'running' && job.plan.kind === 'project-method-v1',
                               queuePosition: section.id === 'queued' ? index + 1 : undefined,
                             }))}
                             {section.id === 'running' ? <ActivityRunningExports rows={runningExports} /> : null}
@@ -3535,7 +3539,7 @@ export function AutomationJobsDialog({
                             ) : null}
                             {groupActivityHistory(visibleHistoryJobs).map(({ key, latest, earlier }) => (
                               <div key={key}>
-                                {renderJobRow(latest, historyRowOptions(latest))}
+                                {renderJobRow(latest, { compact: true })}
                                 {earlier.length > 0 ? (
                                   <details className="group/earlier text-[11px] text-secondary" data-activity-earlier-runs>
                                     <summary className="focus-ring ml-1.5 inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-secondary tabular-nums transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -3546,7 +3550,7 @@ export function AutomationJobsDialog({
                                       {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job, openChecks.get(job.id))?.needsCheck ?? 0) > 0).length)}
                                     </summary>
                                     <div className="mb-1 ml-3.5 space-y-2 border-l border-hairline pl-3 pt-1">
-                                      {earlier.map((job) => renderJobRow(job, { ...historyRowOptions(job), earlier: true }))}
+                                      {earlier.map((job) => renderJobRow(job, { compact: true, earlier: true }))}
                                     </div>
                                   </details>
                                 ) : null}
