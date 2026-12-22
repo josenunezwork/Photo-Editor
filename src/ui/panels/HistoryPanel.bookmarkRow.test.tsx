@@ -149,7 +149,7 @@ describe('HistoryRow phase badge', () => {
   it('shows no visible Undo pill on a past row, while its name still starts with the action', () => {
     const row = renderTimelineRow(0, 2);
     expect(row.textContent).not.toMatch(/Undo/);
-    expect(row.getAttribute('aria-label')).toMatch(/^Undo to this state: Brush stroke/);
+    expect(row.getAttribute('aria-label')).toMatch(/^Undo to this step: Brush stroke/);
   });
 
   it('marks a redo row with an icon whose word is only for screen readers', () => {

@@ -233,7 +233,7 @@ describe('history panel empty state', () => {
 
   it('offers search recovery when filtering hides every history row', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true, query: '  paint  ' })).toEqual({
-      body: 'No history states match “paint”. Clear Search to return to the full timeline.',
+      body: 'No steps match “paint”. Clear Search to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     });
@@ -270,7 +270,7 @@ describe('history panel search metadata', () => {
   it('describes enabled history search', () => {
     expect(historyPanelSearchMeta(true, 2)).toEqual({
       ariaLabel: 'Search history',
-      tooltip: 'Search undo and redo history states by label or kind',
+      tooltip: 'Search undo and redo steps by label or kind',
     });
   });
 });
@@ -341,7 +341,7 @@ describe('history panel action metadata', () => {
     h = undoCommand(h).history;
 
     expect(historyPanelActionMeta('clear', h, true)).toEqual({
-      ariaLabel: 'Clear 2 history states from history',
+      ariaLabel: 'Clear 2 steps from history',
       label: 'Clear',
       tooltip: 'Clear history (1 undo, 1 redo)',
     });
@@ -356,9 +356,9 @@ describe('history timeline phase helpers', () => {
   });
 
   it('describes the jump action for each row phase', () => {
-    expect(historyEntryActionLabel(0, 2)).toBe('Undo to this state');
-    expect(historyEntryActionLabel(2, 2)).toBe('Current state');
-    expect(historyEntryActionLabel(3, 2)).toBe('Redo to this state');
+    expect(historyEntryActionLabel(0, 2)).toBe('Undo to this step');
+    expect(historyEntryActionLabel(2, 2)).toBe('Current step');
+    expect(historyEntryActionLabel(3, 2)).toBe('Redo to this step');
   });
 });
 

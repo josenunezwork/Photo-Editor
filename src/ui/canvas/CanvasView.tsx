@@ -11527,7 +11527,7 @@ export function CanvasView() {
         {effectSoloAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
-        {historyScrubPreview ? 'Previewing history state: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
+        {historyScrubPreview ? 'Previewing history step: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
       </div>
       <canvas
         className="absolute inset-0 h-full w-full"

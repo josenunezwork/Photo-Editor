@@ -30,7 +30,7 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
   entries are dropped first when either is reached. See [Memory accounting](#memory-accounting).
 
-The timeline always begins with a synthetic first row, **Earliest state**. It represents
+The timeline always begins with a synthetic first row, **Starting point**. It represents
 the state before the first retained command, or the current canvas when no commands remain.
 It is row 1; the first retained command is row 2.
 
@@ -47,9 +47,9 @@ To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to Hi
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
-The panel header carries a **badge** counting the undo states — for example `12 steps`. Its tooltip
-spells out both counts and appends the history memory percentage, for example *12 undo states and 3
-redo states; history memory 41%*. With no undo or redo states the badge is not drawn; the tooltip and
+The panel header carries a **badge** counting the undo steps — for example `12 steps`. Its tooltip
+spells out both counts and appends the history memory percentage, for example *12 undo steps and 3
+redo steps; history memory 41%*. With no undo or redo steps the badge is not drawn; the tooltip and
 the accessible name still state the counts.
 
 ---
@@ -105,7 +105,7 @@ is `destructive` and requires confirmation.
 
 The scrolling list at the bottom of the panel is the timeline. Each row shows, left to right:
 
-1. **A state number.** *Earliest state* is 1; commands count up from 2.
+1. **A step number.** *Starting point* is 1; commands count up from 2.
 2. **A composite thumbnail** of that state, or a placeholder (see the scrubber section below).
 3. **A kind icon** — brush, fill, layer, mask, adjustment, selection, transform, file, or a generic
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
@@ -115,8 +115,8 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
 5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
    behind it, **Redo** for states ahead of it. Redo rows are dimmed.
 
-Rows behave as buttons. The tooltip includes the state number, complete edit label and action:
-*Undo to this state*, *Redo to this state*, or *Current state*. The accessible name includes the label
+Rows behave as buttons. The tooltip includes the step number, complete edit label and action:
+*Undo to this step*, *Redo to this step*, or *Current step*. The accessible name includes the label
 and action, and the current row is marked `aria-current="step"` for screen readers.
 
 Opening the History panel scrolls the timeline to reveal the marked **Current** row (including edits
@@ -160,7 +160,7 @@ rows without previewing or changing the document. **Enter** or **Space** activat
 it requests the thumbnail preview and jumps to that state. Releasing the key clears that keyboard
 preview; the document remains at the state you selected.
 
-While a preview is showing, a polite live-region announcement reads: *Previewing history state:
+While a preview is showing, a polite live-region announcement reads: *Previewing history step:
 Brush stroke. Release or move focus away to restore the current canvas.*
 
 ### What the preview does and does not touch
@@ -250,17 +250,17 @@ includes labels, kinds and bookmarks.
 ### Kind filters
 
 Under the search box is a row of counted quick filters: **Transform**, **Layer**, **Selection**,
-**Mask**, **Brush**, **Fill**, **Adjust**, **File**. Each chip shows how many states of that kind
-exist; a kind with no states has no chip (the active chip always shows). Click one to filter; its tooltip switches from *Filter history by transform (4 states)* to
-*Clear transform (4 states)* while active. Only one kind filter is active at a time, and it combines
+**Mask**, **Brush**, **Fill**, **Adjust**, **File**. Each chip shows how many steps of that kind
+exist; a kind with no steps has no chip (the active chip always shows). Click one to filter; its tooltip switches from *Filter history by transform (4 steps)* to
+*Clear transform (4 steps)* while active. Only one kind filter is active at a time, and it combines
 with the text search.
 
 A **Clear** chip appears whenever a search or kind filter is active and resets both at once.
 
 ### When nothing matches
 
-The list is replaced by an empty state titled **No matching history**, with the body *No history
-states match “blur”. Clear Search to return to the full timeline.* and a **Clear Search** button
+The list is replaced by an empty state titled **No matching history**, with the body *No steps
+match “blur”. Clear Search to return to the full timeline.* and a **Clear Search** button
 that resets the search and the kind filter together.
 
 With no document open, the empty state is titled **No photo open**: *Your edits appear here so you
@@ -307,7 +307,7 @@ raises the toast *History bookmark limit reached.* An empty name raises *Enter a
 
 ### How do I use one?
 
-- **Jump**: click the bookmark row. Its subtitle shows the target, for example `State 5 · Brush
+- **Jump**: click the bookmark row. Its subtitle shows the target, for example `Step 5 · Brush
   stroke`, and the row for the current state is marked **Current**. A completed return confirms
   *Jumped to history bookmark “Before regrade”.* Finish an active adjustment in the Adjust panel before
   returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
@@ -398,27 +398,27 @@ The copied text contains:
 ```
 History summary
 Document: <name>
-Undo states: <n>
-Redo states: <n>
+Undo steps: <n>
+Redo steps: <n>
 Total commands: <n>
 Retained memory: <used> / <limit> limit (<percent>)
-Max depth: <n> states
-Current state: State <n> · <label>
+Max depth: <n> steps
+Current step: Step <n> · <label>
 Next undo: <label or None>
 Next redo: <label or None>
 
 Timeline
-State 1. [undo target] Earliest state (file)
-State 2. [current] Brush stroke (brush)
-State 3. [redo target] Gaussian Blur (adjustment)
+Step 1. [undo target] Starting point (file)
+Step 2. [current] Brush stroke (brush)
+Step 3. [redo target] Gaussian Blur (adjustment)
 ```
 
 If a search or kind filter is active when you use the **panel's** Copy Summary item, only the visible rows
 are exported with their original retained state numbers. An extra line records the scope, for example
 `Timeline scope: Filtered timeline
 (4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
-it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
-*Earliest state* row; the unfiltered state count is commands only, so it does not.
+it reads *Copied history summary (22 steps).* The scope count is timeline rows, so it includes the
+*Starting point* row; the unfiltered state count is commands only, so it does not.
 
 **Edit ▸ Share Details ▸ Copy History Summary** always exports the full timeline, regardless of
 the panel's filters.
@@ -447,7 +447,7 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Earliest state* row, so 121 timeline rows |
+| Maximum history depth | **120 commands** | Plus the *Starting point* row, so 121 timeline rows |
 | Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
 | Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
 

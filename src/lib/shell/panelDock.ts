@@ -643,8 +643,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   }
 
   if (panel === 'history') {
-    const undoLabel = countNoun(input.historyUndoCount, 'undo state');
-    const redoLabel = countNoun(input.historyRedoCount, 'redo state');
+    const undoLabel = countNoun(input.historyUndoCount, 'undo step');
+    const redoLabel = countNoun(input.historyRedoCount, 'redo step');
     const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
 
     return {

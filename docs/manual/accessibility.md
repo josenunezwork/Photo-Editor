@@ -390,7 +390,7 @@ technology reliably announces:
   Backslash to return to After.* while you hold `\`;
 - auditioning a look preset — *Previewing <preset>. <node>. Enter or Space applies. Esc restores.*;
 - entering and leaving an effect solo preview;
-- scrubbing history — *Previewing history state: <label>. Release or move focus away to restore the
+- scrubbing history — *Previewing history step: <label>. Release or move focus away to restore the
   current canvas.*
 
 ### Switching tools

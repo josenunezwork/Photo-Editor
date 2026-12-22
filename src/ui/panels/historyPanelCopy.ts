@@ -60,11 +60,11 @@ export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear filters and show cur
 export const HISTORY_TIMELINE_RETURN_DISMISS = 'Dismiss history return outcome';
 
 export function historyTimelineRequestedState(entryIndex: number, label: string): string {
-  return 'Requested step: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'You chose ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyCurrentStateReadout(entryIndex: number, label: string): string {
-  return 'Current step: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'Now at ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyTimelineRowTooltip(entryIndex: number, label: string, actionLabel: string): string {

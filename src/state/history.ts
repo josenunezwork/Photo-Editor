@@ -884,7 +884,7 @@ export function historyPanelActionMeta(
   }
 
   return {
-    ariaLabel: 'Clear ' + historyStateCountLabel(commandCount) + ' from history',
+    ariaLabel: 'Clear ' + historyStepCountLabel(commandCount) + ' from history',
     label: 'Clear',
     tooltip: 'Clear history (' + stats.undoCount.toString() + ' undo, ' + stats.redoCount.toString() + ' redo)',
   };
@@ -914,14 +914,14 @@ export function historyEntryActionLabel(entryIndex: number, activeIndex: number)
   const phase = historyEntryPhase(entryIndex, activeIndex);
 
   if (phase === 'past') {
-    return 'Undo to this state';
+    return 'Undo to this step';
   }
 
   if (phase === 'future') {
-    return 'Redo to this state';
+    return 'Redo to this step';
   }
 
-  return 'Current state';
+  return 'Current step';
 }
 
 export function historyTimelineStats(history: HistoryState): HistoryTimelineStats {
@@ -1083,7 +1083,7 @@ export function historyPanelEmptyState({
       // AGENTS.md: curly quotes for every quoted name AND every echoed query.
       // This is the echoed-query case the rule names explicitly.
       body: trimmedQuery
-        ? 'No history states match “' + trimmedQuery + '”. Clear Search to return to the full timeline.'
+        ? 'No steps match “' + trimmedQuery + '”. Clear Search to return to the full timeline.'
         : 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
@@ -1110,7 +1110,7 @@ export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount:
 
   return {
     ariaLabel: 'Search history',
-    tooltip: 'Search undo and redo history states by label or kind',
+    tooltip: 'Search undo and redo steps by label or kind',
   };
 }
 
@@ -1431,6 +1431,6 @@ export function estimateRetainedMemory(
   return total;
 }
 
-function historyStateCountLabel(count: number): string {
-  return count.toString() + ' history ' + (count === 1 ? 'state' : 'states');
+function historyStepCountLabel(count: number): string {
+  return count.toString() + (count === 1 ? ' step' : ' steps');
 }

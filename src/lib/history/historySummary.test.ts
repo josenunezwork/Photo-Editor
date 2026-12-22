@@ -61,17 +61,17 @@ describe('historySummaryPayload', () => {
     });
     expect(payload.text).toBe([
       'History summary',
-      'Undo states: 0',
-      'Redo states: 0',
+      'Undo steps: 0',
+      'Redo steps: 0',
       'Total commands: 0',
       'Retained memory: 0 B / 4.0 KB limit (0%)',
-      'Max depth: 12 states',
-      'Current state: State 1 · ' + HISTORY_BASELINE_LABEL,
+      'Max depth: 12 steps',
+      'Current step: Step 1 · ' + HISTORY_BASELINE_LABEL,
       'Next undo: None',
       'Next redo: None',
       '',
       'Timeline',
-      'State 1. [current] ' + HISTORY_BASELINE_LABEL + ' (file)',
+      'Step 1. [current] ' + HISTORY_BASELINE_LABEL + ' (file)',
     ].join('\n'));
   });
 
@@ -88,32 +88,32 @@ describe('historySummaryPayload', () => {
       commandCount: 3,
       currentLabel: 'Paint stroke',
       redoCount: 1,
-      successMessage: 'Copied history summary (3 states).',
+      successMessage: 'Copied history summary (3 steps).',
       undoCount: 2,
     });
     expect(payload.text).toBe([
       'History summary',
-      'Undo states: 2',
-      'Redo states: 1',
+      'Undo steps: 2',
+      'Redo steps: 1',
       'Total commands: 3',
       'Retained memory: 3.5 KB / 4.0 KB limit (88%)',
-      'Max depth: 12 states',
-      'Current state: State 3 · Paint stroke',
+      'Max depth: 12 steps',
+      'Current step: Step 3 · Paint stroke',
       'Next undo: Paint stroke',
       'Next redo: Resize canvas',
       '',
       'Timeline',
-      'State 1. [undo target] ' + HISTORY_BASELINE_LABEL + ' (file)',
-      'State 2. [undo target] Add layer (layer)',
-      'State 3. [current] Paint stroke (brush)',
-      'State 4. [redo target] Resize canvas (transform)',
+      'Step 1. [undo target] ' + HISTORY_BASELINE_LABEL + ' (file)',
+      'Step 2. [undo target] Add layer (layer)',
+      'Step 3. [current] Paint stroke (brush)',
+      'Step 4. [redo target] Resize canvas (transform)',
     ].join('\n'));
   });
 
   it('uses a singular success label for one command', () => {
     const history = pushCommand(createHistoryState(), cmd('Bucket fill', 'fill'));
 
-    expect(historySummaryPayload(history).successMessage).toBe('Copied history summary (1 state).');
+    expect(historySummaryPayload(history).successMessage).toBe('Copied history summary (1 step).');
   });
 
   it('can include the source document name for pasted handoff notes', () => {
@@ -122,7 +122,7 @@ describe('historySummaryPayload', () => {
     expect(payload.text).toContain([
       'History summary',
       'Document: Campaign poster.gimpshop',
-      'Undo states: 0',
+      'Undo steps: 0',
     ].join('\n'));
   });
 
@@ -146,19 +146,19 @@ describe('historySummaryPayload', () => {
     expect(payload.text).toBe([
       'History summary',
       'Document: Retouch pass.gimpshop',
-      'Undo states: 2',
-      'Redo states: 1',
+      'Undo steps: 2',
+      'Redo steps: 1',
       'Total commands: 3',
       'Retained memory: 3.5 KB / 4.0 KB limit (88%)',
-      'Max depth: 12 states',
+      'Max depth: 12 steps',
       'Timeline scope: Filtered timeline (2/4 rows)',
-      'Current state: State 3 · Paint stroke',
+      'Current step: Step 3 · Paint stroke',
       'Next undo: Paint stroke',
       'Next redo: Resize canvas',
       '',
       'Timeline',
-      'State 3. [current] Paint stroke (brush)',
-      'State 4. [redo target] Resize canvas (transform)',
+      'Step 3. [current] Paint stroke (brush)',
+      'Step 4. [redo target] Resize canvas (transform)',
     ].join('\n'));
   });
 
