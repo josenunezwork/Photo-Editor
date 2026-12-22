@@ -626,8 +626,21 @@ On open the app:
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
   downscaled.
 
-Camera **RAW files do not open** in the editor, including CR2, NEF, ARW and DNG. Dropping one tells you: *“name” is a
-camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.*
+### Camera RAW
+
+The editor opens camera RAW files in three formats: **DNG**, Nikon **NEF** and Sony **ARW**. The photo is developed on
+this device: upright, with the white balance the camera recorded, white highlights and a fixed tone curve. The result
+opens as an ordinary 8-bit photo; there are no RAW development controls, and the RAW file is never changed. The first
+one needs an internet connection, to fetch the decoder.
+
+- **DNG** covers mosaic, monochrome and linear files, uncompressed or with lossless compression. Lossy, JPEG XL and
+  floating-point DNG files do not open.
+- **NEF and ARW** open from cameras the decoder knows. They have been checked with a Nikon 1 J2 and a Sony A7S II; a
+  model it does not know, and the small NEF size, are refused.
+- **CR2, CR3, ORF, RW2, RAF, PEF** and other RAW formats do not open.
+
+A RAW the editor does not read tells you: *“name” is a camera RAW file the editor can’t read yet. The file is unchanged.
+Convert it to JPEG, PNG or TIFF, then open it.* The app never opens the small preview inside a RAW as if it were the photo.
 
 ## Exporting flat images
 
@@ -848,7 +861,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 ## What can go wrong
 
 **"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
-contained nothing openable. Camera RAW lands here.
+contained nothing openable. A camera RAW the editor does not read has its own message; see [Camera RAW](#camera-raw).
 
 **"“`<name>`” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again."** — The file could not be decoded.
 
@@ -899,6 +912,6 @@ in your download folder before treating an export as delivered.
 - `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
 - `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
-- `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
+- `docs/adr/0011-raw-ingest-wasm.md` — the original RAW decision, amended by the camera RAW records after it.
 - `docs/adr/0017-color-managed-output.md` — the color-managed output policy behind sRGB tagging and
   16-bit TIFF.

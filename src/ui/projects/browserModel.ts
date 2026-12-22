@@ -315,7 +315,7 @@ export function pickCoverThumbnails(documents: readonly LibraryDocumentRef[]): L
   return cover;
 }
 
-const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|bmp|avif|heic|heif|hif|dng|tiff?)$/iu;
+const PHOTO_FILE_EXTENSION = /\.(?:jpe?g|jpe|png|webp|gif|bmp|avif|heic|heif|hif|dng|nef|arw|tiff?)$/iu;
 
 const LAYERED_PROJECT_EXTENSION = /\.(?:gimpshop|ora|psd|psb)$/iu;
 

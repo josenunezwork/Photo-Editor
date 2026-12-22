@@ -73,11 +73,11 @@ The feature counts below come from the runtime registries:
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
 **File formats.** Open PNG, JPEG, WebP, TIFF, HEIC/HEIF (phone photos, decoded on the device with
-their color profile), plus any other image type your browser can decode.
+their color profile) and camera RAW (DNG, NEF and ARW), plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
 The native `.gimpshop` format keeps layers, masks, effect stacks, text and color profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
-when something cannot be kept. Camera RAW files are not supported in the editor.
+when something cannot be kept.
 See [Documents and files](./docs/manual/documents-and-files.md).
 
 ### Projects
