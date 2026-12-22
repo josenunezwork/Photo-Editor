@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render as renderUnwrapped, screen } from '@tes
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { START_HELD_AFTER_STOP_MS } from '@/ui/primitives/startHeldAfterStop';
 import { ASK_COPY } from './askCopy';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -394,14 +393,12 @@ describe('AskSendButton as Stop while an engine turn runs', () => {
     for (const [, options] of animate.mock.calls) expect(String(options.easing)).toMatch(/^(?:linear|cubic-bezier\()/u);
     act(() => { vi.advanceTimersByTime(160); });
     expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
-    act(() => { vi.advanceTimersByTime(START_HELD_AFTER_STOP_MS); });
     fireEvent.click(stopButton());
     view.rerender(tree(props({ empty: false, sendable: true })));
     expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
     expect(send().getAttribute('type')).toBe('submit');
     // The next turn's Stop is not still locked by the last one.
     view.rerender(tree(props({ empty: false, sendable: true, onStop })));
-    act(() => { vi.advanceTimersByTime(START_HELD_AFTER_STOP_MS); });
     expect(stopButton().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(stopButton());
     expect(onStop).toHaveBeenCalledTimes(2);

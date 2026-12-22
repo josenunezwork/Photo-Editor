@@ -89,10 +89,10 @@ function RestartEngine({ className, runActive }: Readonly<{ className: string; r
   const busy = view === null || view.stopping || view.pending || view.state === 'starting' || view.state === 'draining';
   const confirm = confirming && active;
   // The question takes the button's own place, so the second click of a double click must not answer it.
-  const confirmHeld = useHeldAfterSwap(confirm ? 'confirm-restart' : 'ask') && confirm;
+  const seatHeld = useHeldAfterSwap(confirm ? 'confirm-restart' : 'ask');
   return <>
     <button type="button" data-engine-problem-fix-action="restart-engine" data-engine-problem-restart={confirm ? 'confirm' : busy ? 'busy' : 'ready'}
-      className={`${className} w-fit`} {...busyRefusal(busy || confirmHeld, (event: ReactMouseEvent<HTMLButtonElement>) => {
+      className={`${className} w-fit`} {...busyRefusal(busy || (confirm && seatHeld), (event: ReactMouseEvent<HTMLButtonElement>) => {
         if (active && !confirming) { setConfirming(true); return; }
         setConfirming(false);
         void desktopEngineStart.restart(event, () => void generalImageConnection.discover());

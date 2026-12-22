@@ -135,7 +135,7 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
 function FirstResult({ view, seatHeld, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onButtonLeft }: {
   readonly view: GroupEngineCardView;
   /** The card has just put another control where the last phase's was. */
-  readonly seatHeld: boolean;
+  readonly seatHeld: 'held' | false;
   readonly nameId: string;
   /** Try Showing It Again leaves once pressed; the card then keeps the keyboard's place. */
   readonly onButtonLeft: () => void;
@@ -218,8 +218,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
   const focus = useHeldFocus();
   const handFocus = focus.hand;
   useEffect(handFocus, [handFocus, view.phase, needsAnswerKey]);
-  // The first button of each phase takes the seat of the last phase's: a press aimed at Stop must not send, and the
-  // second click of a double click must not send what the first only offered, or stop what it just sent.
+  // The first button of each phase takes the seat of the last phase's: a press aimed at Stop must not send. Stop is never held.
   const seatHeld = useHeldAfterSwap(view.phase === 'first-shown' ? view.first?.shown === true && view.notSent > 0 ? 'release' : 'stop'
     : view.phase === 'first-sending' || view.phase === 'rest-sending' ? 'stop' : view.phase);
   const jumpToTile = (target: GroupEngineQuestionMemberView) => {
@@ -279,7 +278,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
             <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
               className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
           ))}
-          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} {...busyRefusal(seatHeld, () => onStop('person'))}>{COPY.stop}</button>
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button>
         </div>
       </>);
     }
@@ -303,7 +302,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
             <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
               className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
           ))}
-          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} {...busyRefusal(seatHeld, () => onStop('not-right'))}>{COPY.stopRest}</button>
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button>
         </div>
       </>);
     }

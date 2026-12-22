@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { passSwapHold } from '@/test/passSwapHold';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -140,7 +139,6 @@ describe('ProjectDetail band Keep All Ready', () => {
   it('says how many a Stop kept, from the last count', async () => {
     await startKeep();
     await report(9_000, 37);
-    await passSwapHold();
     fireEvent.click(button(/^Stop$/)!);
     expect(mocks.keep!.signal?.aborted).toBe(true);
     await finish({ requested: 300, kept: 37 });
@@ -150,7 +148,6 @@ describe('ProjectDetail band Keep All Ready', () => {
 
   it('says nothing was kept when Stop came before the first photo', async () => {
     await startKeep();
-    await passSwapHold();
     fireEvent.click(button(/^Stop$/)!);
     await finish({ requested: 300, kept: 0 });
     expect(mocks.showToast).toHaveBeenCalledTimes(1);

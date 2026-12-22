@@ -212,13 +212,13 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
         {undoFirst
           ? <ProjectUndoButton busy={busy || leadHeld} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
         {isExport ? (retryAvailable ? (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(leadHeld && !undoFirst, onRetry)} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(!undoFirst && leadHeld, onRetry)} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
         ) : null) : anyRetryable ? (retryRefusal !== null ? (
           <Tooltip content={retryRefusal} side="top">
             <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-50'} type="button">{COPY.retry}</button>
           </Tooltip>
         ) : (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(leadHeld && !undoFirst, onRetry)} type="button">{COPY.retry}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} {...busyRefusal(!undoFirst && leadHeld, onRetry)} type="button">{COPY.retry}</button>
         )) : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
       </div>

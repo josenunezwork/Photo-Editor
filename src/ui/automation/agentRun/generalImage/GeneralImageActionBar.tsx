@@ -99,6 +99,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     return true;
   };
   const pauseOffered = active && !props.selected && !props.stopInProgress;
+  // Cancelling the pause lets the run go on, so it is held; Pause itself answers at once, as Stop does.
   const pauseHeld = useHeldAfterSwap(!pauseOffered ? null : view?.holdRequested ? 'cancel-pause' : 'pause');
   const stopOffered = phase !== 'idle' && showStop && !props.stopInProgress && !result;
   // What arrives in the row where Stop was must not start, spend or keep under the press that was meant for Stop. A Keep
@@ -282,7 +283,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {hasDecisionActions && !props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
     {hasDecisionActions ? <div className="flex flex-wrap gap-2">
       {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
-      {pauseOffered ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(pauseHeld, view?.holdRequested ? props.onCancelHold : props.onHold)}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
+      {pauseOffered ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} {...busyRefusal(view?.holdRequested ? pauseHeld : false, view?.holdRequested ? props.onCancelHold : props.onHold)}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
       {result && !props.resultOnPhoto ? <AskTip content={askKeyTitle(COPY.discardResult, 'Esc')}><button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button></AskTip> : null}
@@ -315,7 +316,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={directionKeyDown}
           onFocus={() => setDirectionFocused(true)} onBlur={() => setDirectionFocused(false)}
           onChange={event => props.onDirectionChange(event.target.value)} />
-        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled} aria-disabled={directionHeld || undefined}
+        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled} aria-disabled={Boolean(directionHeld) || undefined} data-swap-held={directionHeld ? 'true' : undefined}
           onClick={event => { if (!refuseHeldDirection(event) && held && !composing) props.onResume(direction || null); }}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>
         {answering ? stopAction : null}
       </form> : null}

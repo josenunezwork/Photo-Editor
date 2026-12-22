@@ -44,8 +44,8 @@ const bar = (root: Element = document.body) => root.querySelector<HTMLElement>('
 describe('a bar that has just come back where its pill was', () => {
   it('neither keeps nor discards until the hold ends, and keeps focus', () => {
     const spies = { onKeep: vi.fn(), onDiscard: vi.fn() };
-    const shown = (seatHeld: boolean) => <AskResultBar {...engineProps({ discard: { onDiscard: spies.onDiscard }, keep: { onKeep: spies.onKeep, canKeep: true, seatHeld } })} />;
-    const view = render(shown(true));
+    const shown = (seatHeld: 'held' | false) => <AskResultBar {...engineProps({ discard: { onDiscard: spies.onDiscard }, keep: { onKeep: spies.onKeep, canKeep: true, seatHeld } })} />;
+    const view = render(shown('held'));
     const keep = view.container.querySelector<HTMLButtonElement>('[data-ask-result-part="keep"]')!;
     const discard = view.container.querySelector<HTMLButtonElement>('[data-ask-result-part="discard"]')!;
     keep.focus();

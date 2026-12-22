@@ -2007,7 +2007,7 @@ export function AskExperience(props: AskExperienceProps) {
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
-        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill} seatHeld={draftOnPhoto && barSeatHeld}
+        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill} seatHeld={draftOnPhoto ? barSeatHeld : false}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft

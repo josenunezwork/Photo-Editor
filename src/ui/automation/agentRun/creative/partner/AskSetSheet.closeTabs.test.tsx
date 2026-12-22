@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -379,13 +378,11 @@ it('a double click on Keep keeps the photos: its second click reaches neither St
   expect(window.document.activeElement).toBe(button);
   fireEvent.click(button, { detail: 2 });
   expect(t.onClose).not.toHaveBeenCalled();
-  await passSwapHold();
   fireEvent.click(button, { detail: 1 });
   expect(t.onClose).toHaveBeenCalledTimes(1);
 });
 
-it.each([['a click', 1], ['the keyboard', 0]])('a deliberate Stop by %s after the hold stops at once; one aimed at Keep, or a held Enter, does not press it', async (_label, detail) => {
-  vi.mocked(saveProjectEdit).mockImplementation(() => new Promise(resolve => { setTimeout(resolve, 1_500, undefined as never); }));
+it.each([['a click', 1], ['the keyboard', 0]])('a deliberate Stop by %s right after Keep stops at once; a held Enter does not press it', async (_label, detail) => {
   const t = setupSheet();
   await t.ready();
   const button = screen.getByRole('button', { name: COPY.keepCount(2) });
@@ -394,9 +391,6 @@ it.each([['a click', 1], ['the keyboard', 0]])('a deliberate Stop by %s after th
   expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
   expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
   fireEvent.click(button, { detail });
-  expect(button.textContent).toBe(COPY.stop);
-  await passSwapHold();
-  fireEvent.click(button, { detail });
   expect(button.textContent).toBe(COPY.stopping);
-  await waitFor(() => expect(button.textContent).toBe(COPY.close), { timeout: 5_000 });
+  await waitFor(() => expect(button.textContent).toBe(COPY.close));
 });

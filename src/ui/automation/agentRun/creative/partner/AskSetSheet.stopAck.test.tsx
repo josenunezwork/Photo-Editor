@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -81,7 +80,6 @@ it('acknowledges Stop on the same focused button, refuses a second press, and le
   expect(stop).toBe(keep);
   await waitFor(() => expect(screen.getByText(COPY.progress(1, 2, 'One'))).toBeTruthy());
   const abort = vi.spyOn(AbortController.prototype, 'abort');
-  await passSwapHold();
   fireEvent.click(stop);
   expect(abort).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(stop.textContent).toBe(COPY.stopping));
@@ -115,7 +113,6 @@ it('still lists a real failure after a Stop, and only that one', async () => {
   await startRun(actions, 3);
   const stop = await screen.findByRole('button', { name: COPY.stop });
   await waitFor(() => expect(screen.getByText(COPY.progress(2, 3, 'Two'))).toBeTruthy());
-  await passSwapHold();
   fireEvent.click(stop);
   await waitFor(() => expect(screen.getByText(COPY.stoppingAfter('Two'))).toBeTruthy());
   await act(async () => { release(); });
@@ -128,34 +125,4 @@ it('says Stopping… with no name and counts versions in the project summary', (
   expect(COPY.stoppingAfter()).toBe('Stopping…');
   expect(COPY.stoppingAfter('One')).toBe('Finishing One, then stopping…');
   expect(COPY.stoppedSavedSummary(1, 0, 1)).toBe('Stopped. 1 version saved; 0 photos kept in tabs; 1 not started.');
-});
-
-it('a late click on Keep does not stop the run, and a late click on Stop does not close the result', async () => {
-  setUpTabs(['One', 'Two']);
-  const { actions, release } = actionsWith({ hold: 'One' });
-  const onClose = vi.fn();
-  render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={onClose} /></TooltipProvider>);
-  const seat = await screen.findByRole('button', { name: COPY.keepCount(2) });
-  await waitFor(() => expect(seat.hasAttribute('disabled')).toBe(false));
-  const abort = vi.spyOn(AbortController.prototype, 'abort');
-  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    fireEvent.click(seat);
-    await pass(100);
-    expect(seat.textContent).toBe(COPY.stop);
-    fireEvent.click(seat);
-    expect(abort).not.toHaveBeenCalled();
-    await pass(700);
-    fireEvent.click(seat);
-    expect(abort).toHaveBeenCalledTimes(1);
-    release();
-    await pass(100);
-    expect(seat.textContent).toBe(COPY.close);
-    fireEvent.click(seat);
-    expect(onClose).not.toHaveBeenCalled();
-    await pass(700);
-    fireEvent.click(seat);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
 });

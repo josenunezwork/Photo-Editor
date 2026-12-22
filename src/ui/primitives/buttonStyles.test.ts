@@ -84,7 +84,7 @@ describe('the button system', () => {
   it('leaves pressed, disabled and busy to `.btn`, so no recipe can drift from the others', () => {
     for (const [name, recipe] of recipes) expect(recipe, name).not.toMatch(/(?:disabled|active):|cursor-not-allowed|opacity-/);
     expect(css).toContain(":root .btn.btn:active:not(:disabled, [aria-disabled='true']) {");
-    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {");
+    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {");
     expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
   });
 

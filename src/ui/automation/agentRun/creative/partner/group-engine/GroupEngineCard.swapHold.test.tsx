@@ -16,7 +16,7 @@ const view = (overrides: Partial<GroupEngineCardView>): GroupEngineCardView => (
 });
 const spies = () => ({ onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() });
 
-it('a double click on Try It does not stop the run it started, and a late Stop does not send the other photos', () => {
+it('Stop answers at once after Try It, and a late Stop does not send the other photos', () => {
   const spy = spies();
   const card = (shown: GroupEngineCardView) => <GroupEngineCard view={shown} {...spy} />;
   const rendered = render(card(view({ notSent: 3, first: null })));
@@ -25,10 +25,6 @@ it('a double click on Try It does not stop the run it started, and a late Stop d
 
   rendered.rerender(card(view({ phase: 'first-sending', first: null })));
   const stop = screen.getByRole('button', { name: 'Stop' });
-  pass(100);
-  fireEvent.click(stop);
-  expect(spy.onStop).not.toHaveBeenCalled();
-  pass(700);
   fireEvent.click(stop);
   expect(spy.onStop).toHaveBeenCalledTimes(1);
 

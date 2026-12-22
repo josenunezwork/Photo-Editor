@@ -130,7 +130,7 @@ export interface AskResultBarKeep {
   /** Nothing to keep (the result is the photo again): Keep keeps its seat and is not shown. */
   readonly hidden?: boolean;
   /** The bar has just taken the seat of a pill: a press aimed at its Undo or Bring Back must not keep or discard. */
-  readonly seatHeld?: boolean;
+  readonly seatHeld?: 'held' | false;
   /** Counts Keep's ready beats; each new value above zero draws the tick and crosses the sheen once. */
   readonly beat?: number;
   /** Hovering or focusing Keep, so the owner can hold back anything that would move it. */
@@ -454,7 +454,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         {before.inspect ?? null}
       </span>
       <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} data-ask-result-part="discard"
-        aria-disabled={discard.disabled || keep.seatHeld || undefined} aria-keyshortcuts={ASK_ARIA_KEYS.discard}
+        aria-disabled={discard.disabled || Boolean(keep.seatHeld) || undefined} data-swap-held={keep.seatHeld && !discard.disabled ? 'true' : undefined} aria-keyshortcuts={ASK_ARIA_KEYS.discard}
         onClick={() => { if (!discard.disabled && !keep.seatHeld) discard.onDiscard(); }}>
         <AskDraftDiscardGlyph /><span className={glyphOnly ? 'sr-only' : undefined}>{ASK_COPY.discard}</span></button></AskTip>
       {/* Last, spaced from Discard so a misplaced click cannot take its neighbour, and the only filled control. Its
@@ -463,7 +463,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       <AskTip content={before.showing ? COPY.keepWhileBefore : !keep.canKeep && keep.reason ? keep.reason : askKeyTitle(partCount > 1 ? PARTS_COPY.keepCountTip(partCount) : ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
         className={`${ASK_RESULT_BAR_KEEP_CLASS} ml-1.5`} data-ask-result-part="keep" data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
         data-ask-keep-ready-beat={keep.beat !== undefined && keep.beat > 0 ? keep.beat : undefined}
-        aria-disabled={keepOff || keep.seatHeld || undefined} aria-describedby={said ? statusId : undefined}
+        aria-disabled={keepOff || Boolean(keep.seatHeld) || undefined} data-swap-held={keep.seatHeld && !keepOff ? 'true' : undefined} aria-describedby={said ? statusId : undefined}
         aria-keyshortcuts={enterKeeps ? `${ASK_ARIA_KEYS.keep} Enter` : ASK_ARIA_KEYS.keep}
         onClick={() => { if (!keepOff && !keep.seatHeld) keep.onKeep(); }} style={keep.hidden ? { visibility: 'hidden' } : undefined}
         onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}

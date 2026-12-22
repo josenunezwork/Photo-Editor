@@ -592,7 +592,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const stopShown = model.primary?.kind === 'stop-export' || model.primary?.kind === 'stop-import' || model.primary?.kind === 'stop';
   const heldAfterStop = useStartHeldAfterStop(stopShown);
   const exportIsHeld = exportHeld.held || heldAfterStop;
-  // Keep arrives where Stop was, and Stop where Keep or Export was: a late press on one must not act on the other.
+  // Keep arrives where Stop was: a late press on Stop must not keep. Stop is never held.
   const swapHeld = useHeldAfterSwap(model.primary?.kind ?? null);
   // The primary button keeps its element across stages, so focus on Stop would become focus on Export: it goes to the
   // control that took Stop's seat instead, which only opens the dialog.
@@ -620,7 +620,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const primaryDisabled = primaryDisabledReason !== null;
   // Refused, never natively disabled: Stop is pressed from the keyboard, and a native one would drop focus to the page
   // while it stops. A settling Keep's Stop stays for the same reason: Export arrives in its seat.
-  const refused = disabled || (exportKind && exportIsHeld) || (swapHeld && (primary?.kind === 'keep-ready' || primary?.kind === 'stop-keep' || primary?.kind === 'stop-export')) || (primary?.kind === 'stop-keep' && primary.settling === true);
+  const refused = disabled || (exportKind && exportIsHeld) || (primary?.kind === 'stop-keep' && primary.settling === true) || (primary?.kind === 'keep-ready' && swapHeld);
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;

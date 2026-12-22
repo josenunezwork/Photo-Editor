@@ -282,7 +282,7 @@ export interface AskDraftBarProps {
   readonly onDiscard: () => void;
   readonly discardDisabled: boolean;
   /** The bar has just come back where the Kept or Discarded pill was: Keep and Discard wait a moment (`useHeldAfterSwap`). */
-  readonly seatHeld?: boolean;
+  readonly seatHeld?: 'held' | false;
   readonly holding: boolean;
   readonly onHoldChange: (holding: boolean) => void;
   /** Before can be shown: a current picture of the photo without the draft is in hand. */

@@ -145,7 +145,7 @@ export interface GeneralImageCanvasResultProps {
   /** Notifies the host while the person hovers or focuses Keep so background upgrades stay non-disruptive. */
   readonly onKeepInteractionChange?: (interacting: boolean) => void;
   /** The bar has just come back where the Discarded pill was: Keep and Discard wait a moment. */
-  readonly seatHeld?: boolean;
+  readonly seatHeld?: 'held' | false;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;

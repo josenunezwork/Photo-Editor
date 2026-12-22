@@ -147,8 +147,8 @@ export interface AskSendButtonProps {
 export function AskSendButton({ label, wordsKind = 'show', sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null, stopsEngine = false }: AskSendButtonProps) {
   const stopping = onStop !== null;
   const stop = useAskStopOnce(onStop, stopping);
-  // One button, two meanings: a late press on Stop must not send the words in the box, and the second click of a double
-  // click on Send must not stop the run it started. Presses on this button only; Enter and Escape are the panel's.
+  // A late press on Stop must not send the words in the box. Stop itself is never held: it answers from its first frame.
+  // Presses on this button only; Enter and Escape are the panel's.
   const swapHeld = useHeldAfterSwap(stopping ? 'stop' : 'send');
   const heldId = useId();
   // The hook follows a change of the setting; the direct read covers the first render, before the hook has looked.
@@ -251,7 +251,7 @@ export function AskSendButton({ label, wordsKind = 'show', sendable, composing, 
     return <Tooltip content={stopName} side="top"><span
       className="relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
       <button ref={buttonRef} className={sendClass} data-testid="drive-ask-stop" data-ask-send-face="stop" data-ask-stop="true" type="button" aria-label={stopName}
-        aria-keyshortcuts="Escape" {...busyRefusal(stop.locked || swapHeld, stop.press)}>{glyphs}</button>
+        aria-keyshortcuts="Escape" aria-disabled={stop.locked || undefined} onClick={stop.press}>{glyphs}</button>
     </span></Tooltip>;
   }
   return <Tooltip content={heldWords ?? reason ?? tooltip} side="top"><span

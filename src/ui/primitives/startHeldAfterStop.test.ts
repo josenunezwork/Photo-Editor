@@ -36,12 +36,12 @@ it('holds each new meaning in turn, and never the first one', () => {
   rerender({ meaning: 'keep' });
   expect(result.current).toBe(false);
   rerender({ meaning: 'undo' });
-  expect(result.current).toBe(true);
+  expect(result.current).toBe('held');
   pass(400);
   rerender({ meaning: 'redo' });
   // The second swap starts its own hold; the first one's timer does not end it.
   pass(START_HELD_AFTER_STOP_MS - 1);
-  expect(result.current).toBe(true);
+  expect(result.current).toBe('held');
   pass(1);
   expect(result.current).toBe(false);
 });
@@ -51,7 +51,7 @@ it('counts a short empty moment as one swap, and a long one or the same control 
   rerender({ meaning: null });
   pass(START_HELD_AFTER_STOP_MS - 100);
   rerender({ meaning: 'keep' });
-  expect(result.current).toBe(true);
+  expect(result.current).toBe('held');
   pass(START_HELD_AFTER_STOP_MS);
   rerender({ meaning: null });
   pass(50);
@@ -65,7 +65,7 @@ it('counts a short empty moment as one swap, and a long one or the same control 
 
 it('holds a control mounted where another one stood', () => {
   const { result } = swap('undo', true);
-  expect(result.current).toBe(true);
+  expect(result.current).toBe('held');
   pass(START_HELD_AFTER_STOP_MS);
   expect(result.current).toBe(false);
 });

@@ -27,6 +27,8 @@ function lateThenDeliberate(button: () => HTMLElement, acted: ReturnType<typeof 
   pass(100);
   button().focus();
   expect(button().getAttribute('aria-disabled')).toBe('true');
+  // Marked as held, so it keeps its own colours instead of flashing grey.
+  expect(button().getAttribute('data-swap-held')).toBe('true');
   expect((button() as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(button());
   expect(acted).not.toHaveBeenCalled();
@@ -43,7 +45,7 @@ function sendProps(onStop: AskSendButtonProps['onStop']): AskSendButtonProps {
     tooltip: 'Send', reason: null, describedBy: null, onStop };
 }
 
-it('composer: a double click on Send does not stop the run it just started, and a late Stop does not send the words in the box', () => {
+it('composer: a deliberate Stop works from its first frame, and a late Stop does not send the words in the box', () => {
   const submitted = vi.fn();
   const press = vi.fn();
   const tree = (running: boolean) => <TooltipProvider><form onSubmit={event => { event.preventDefault(); submitted(); }}>
@@ -53,7 +55,9 @@ it('composer: a double click on Send does not stop the run it just started, and 
   fireEvent.click(screen.getByRole('button'));
   expect(submitted).toHaveBeenCalledTimes(1);
   view.rerender(tree(true));
-  lateThenDeliberate(() => screen.getByRole('button'), press);
+  expect(screen.getByRole('button').getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
+  expect(press).toHaveBeenCalledTimes(1);
   submitted.mockClear();
   view.rerender(tree(false));
   lateThenDeliberate(() => screen.getByRole('button'), submitted);
@@ -132,7 +136,7 @@ it('set review tile: Keep and Undo do not answer each other’s second click, an
   expect(spy.onUndoTile).toHaveBeenCalledWith('t-1');
 });
 
-it('set review header: a late click on Stop neither keeps nor closes', () => {
+it('set review header: a late click on Stop does not keep, and Stop itself is never held', () => {
   const spy = setHandlers();
   const { rerender } = renderStrict(surface(setView([tile(1), tile(2)], { keepingAll: true, keepProgress: { done: 1, total: 2 } }), spy));
   fireEvent.click(screen.getByRole('button', { name: COPY.stopPreparing }));
@@ -141,5 +145,6 @@ it('set review header: a late click on Stop neither keeps nor closes', () => {
   lateThenDeliberate(() => screen.getByRole('button', { name: COPY.keepAll(2) }), spy.onKeepAll);
   spy.onStop.mockClear();
   rerender(surface(setView([tile(1), tile(2)], { keepingAll: true, keepProgress: { done: 0, total: 2 } }), spy));
-  lateThenDeliberate(() => screen.getByRole('button', { name: COPY.stopPreparing }), spy.onStop);
+  fireEvent.click(screen.getByRole('button', { name: COPY.stopPreparing }));
+  expect(spy.onStop).toHaveBeenCalledTimes(1);
 });

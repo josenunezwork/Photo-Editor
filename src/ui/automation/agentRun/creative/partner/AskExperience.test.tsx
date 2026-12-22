@@ -825,7 +825,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(askCanvasStatusNeedsPersonV1({ ...idle, presentation: 'progressive-draft' })).toBe(true);
   });
 
-  it('withholds the column Stop before an assignment exists and for a settled one, and lists it nowhere else', async () => {
+  it('withholds the column Stop before an assignment exists and for a settled one, and lists it nowhere else', () => {
     // G18: on first open the column offered an enabled Stop beside a correctly greyed Mark
     // Area. The opening view is idle with no brief, so there was nothing to stop; once an
     // assignment exists Stop is also how it is abandoned, so the column keeps it there.
@@ -846,7 +846,6 @@ describe('Ask controlled continuity and admission', () => {
     rendered.rerender(<AskExperience {...input} view={{ ...opening, execution: 'rendering' }} />);
     expect(screen.getAllByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest })).toHaveLength(1);
     expect(screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }).closest('details[data-ask-advanced="true"]')).toBeNull();
-    await passSwapHold();
     fireEvent.click(screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });

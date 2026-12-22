@@ -272,7 +272,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const preparingStatus = preparingProgress && preparingProgress.key === preparationKey && preparingProgress.total > 0
     ? `Preparing previews: ${COPY.progress(preparingProgress.done, preparingProgress.total)}…`
     : COPY.preparing;
-  // Keep N, Stop and Done share one seat: a separate late click aimed at one must not press the next.
+  // Keep N, Stop and Done share one seat: a separate late click on Stop or Done must not keep.
   const slotHeld = useHeldAfterSwap(running ? 'stop' : outcomes ? 'done' : 'keep');
   return <Dialog open icon={Sparkles} tone="ask" title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
@@ -280,9 +280,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         : outcomes ? summary : !ready ? preparingStatus : COPY.reviewCount(previewCount, targets.length)}</p>
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
-      {running ? <button className={ASK_CONTROL_CLASS}
-          onKeyDown={ignoreHeldEnter} {...busyRefusal(stopping !== null || slotHeld, event => { if (event.detail !== 2) stop(); })}><SteadyLabel busy={stopping !== null} rest={COPY.stop} working={COPY.stopping} /></button>
-        : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} {...busyRefusal(slotHeld, event => { if (event.detail !== 2) onClose(); })}>{COPY.close}</button>
+      {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
+          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}><SteadyLabel busy={stopping !== null} rest={COPY.stop} working={COPY.stopping} /></button>
+        : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
         : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount}
           onKeyDown={ignoreHeldEnter} {...busyRefusal(adding || slotHeld, () => { previewTabs.trackRun(apply()); })}>{COPY.keepCount(previewCount)}</button>}
     </>}>

@@ -285,7 +285,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
       {running && (view.holdRequested || (onHold && stage !== 'saving')) ? <p data-general-image-pause-row="true" className="flex flex-wrap items-center gap-x-2 pl-6 text-[11px] leading-4 text-secondary">
         {view.holdRequested ? <span>{COPY.pausing}</span> : null}
         {onHold && stage !== 'saving' ? <button type="button" className={PAUSE_CLASS} disabled={view.transitionPending}
-          {...busyRefusal(pauseHeld, () => { if (view.holdRequested) onCancelHold?.(); else onHold(); })}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
+          {...busyRefusal(view.holdRequested ? pauseHeld : false, () => { if (view.holdRequested) onCancelHold?.(); else onHold(); })}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </p> : null}
     </div> : null}
     {/* What is paused and what still runs are read together: one mark, then the words. */}

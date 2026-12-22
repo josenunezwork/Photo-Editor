@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -82,7 +81,6 @@ async function runToOutcomes(actions: CanvasActions) {
   await user.click(keep);
   const close = await screen.findByRole('button', { name: COPY.close });
   expect(tabIds()).toEqual(['source', 'One', 'Two']);
-  await passSwapHold();
   return { user, close };
 }
 

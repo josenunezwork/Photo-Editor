@@ -603,9 +603,9 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
   const drafting = results.drafts > 0 || set.preparing;
-  // Done takes Keep's seat once every draft is kept: the second click of a double click must not close the result.
+  // Keep and Done share a seat: a late press on Done must not keep drafts that have just arrived. Done only closes.
   const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done');
-  const keepHeld = keepRefused || seatHeld;
+  const keepHeld = keepRefused || seatHeld !== false;
   const bar = useRef<HTMLElement | null>(null);
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
   // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
@@ -624,10 +624,10 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
       {drafting ? <>
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
-        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined}
+        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined} data-swap-held={seatHeld && !keepRefused ? 'true' : undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
           onClick={() => { if (keepHeld) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
-      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" aria-disabled={seatHeld || undefined} onClick={() => { if (!seatHeld) set.onDiscard(); }}>{ASK_SET_GRID_COPY.done}</button>}
+      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
 }

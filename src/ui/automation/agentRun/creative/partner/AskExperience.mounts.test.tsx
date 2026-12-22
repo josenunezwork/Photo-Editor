@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -163,7 +162,6 @@ describe('Stop', () => {
     mounted.rerender(<AskExperience {...props({ onInput, messages: asked, view: { ...base, actions: { ...base.actions, stop: { ...base.actions.stop, enabled: true } },
       successor: { text: 'New request', context: base.inputContext!, status: 'queued' } } })} />);
     expect(optionStops()).toHaveLength(0);
-    await passSwapHold();
     fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
     expect(onInput).toHaveBeenCalledWith({ type: 'stop' });
   });
@@ -180,7 +178,6 @@ describe('Stop', () => {
     mounted.rerender(<AskExperience {...props({ view: base, onInput, messages: asked, ...turn })} />);
     expect(document.querySelector('[data-testid="drive-ask-stop"]')).toBeNull();
     await act(async () => { await passTime(ASK_STOP_SEAT_GUARD_MS + 50); });
-    await passSwapHold();
     fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
     expect(onStop).toHaveBeenCalledTimes(1);
   });
