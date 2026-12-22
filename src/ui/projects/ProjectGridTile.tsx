@@ -508,7 +508,7 @@ function ProjectGridTileView({
             an sr-only sibling and the glyphs become decoration. */}
         {rating !== null ? (
           <span
-            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm"
             data-project-doc-rating-badge={rating.toString()}
           >
             <span aria-hidden="true">{rating}★</span>

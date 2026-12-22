@@ -106,4 +106,10 @@ it('keeps the bottom badges short: a number and one star, and "Edited" with no c
   expect(rating?.querySelector('[aria-hidden="true"]')?.textContent).toBe('5★');
   const edited = container.querySelector('[data-project-doc-edits-badge]');
   expect(edited?.textContent).toBe('Edited');
+  // Yellow on a tile means the photo needs the person; a rating is only a fact, so it shares the Edited pill's look.
+  expect(rating?.className).not.toContain('warn');
+  for (const look of ['bg-panel-raised', 'text-secondary', 'rounded-full']) {
+    expect(rating?.className).toContain(look);
+    expect(edited?.className).toContain(look);
+  }
 });
