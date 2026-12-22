@@ -580,6 +580,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Compare Before and After | Y |
 | Hold to see Before; with a mask targeted, show its overlay | \ |
 | Hold to see Before for the selected adjustment only | Shift+\ |
+| Two Up: another open document beside this one | Shift+Y |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected

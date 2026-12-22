@@ -527,6 +527,15 @@ operator-only command.
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
 Esc to exit* — and an **Exit Zen Mode** button sits at the top-right. **F** or **Escape** leaves.
 
+**Two Up.** With two or more documents open, **View ▸ Two Up** (**Shift+Y**) puts a second one beside
+the canvas. The second pane is a *Preview*: a small picture of that document as you last left it, not
+a second place to edit. Drag it or use the arrow keys to pan, scroll to zoom, or use its own **Fit** and
+**100%**. **Sync zoom and pan** links the two views, so moving one moves the other at the same
+percentage. With more than two documents open, its name is a menu for choosing another. **Switch** opens that
+document on the canvas in the ordinary way, and the pane then shows the one you left. Drag the
+divider to resize the pane, or double-click it for equal halves. Choose **View ▸ Two Up** again
+(**Single** in Search Commands), press **Shift+Y**, or press the pane's close button to go back to one.
+
 **Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Search Commands in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
@@ -541,6 +550,7 @@ and offers **Reload**. The render loop halts rather than looping on a broken con
 | --- | --- |
 | Rulers and pixel grid | Yes — saved locally on this device (defaults: rulers off, pixel grid off) |
 | Guides visibility, guide snapping, annotations visibility, Performance HUD, Zen mode | No — they return to their defaults (guides/annotations/snapping on, Performance HUD/Zen off) |
+| Two Up, its width, and its zoom and pan | No — off, equal halves |
 | Before/After comparison and its split | No — off, split 50% |
 | Zoom and pan | Per open tab, yes; across a reload, no — an image reopened as a flat file is fitted to the window |
 | Panel dock width, collapsed panels, active Essentials panel, workspace choice, theme | Yes |
@@ -643,6 +653,7 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Compare Before and After | **Y** |
 | Hold to see Before; with a mask targeted, show its overlay | **\\** |
 | Hold to see Before for the selected adjustment only | **Shift+\\** |
+| Two Up: another open document beside this one | **Shift+Y** |
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |
