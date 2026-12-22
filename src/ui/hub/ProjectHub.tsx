@@ -826,6 +826,12 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx('btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const groupEngineSending = useGroupEngineSending();
+  // A brand-new library (no project, no recent, no open photo) already shows "Drop product photos
+  // here"; a header Ask saying "drop or choose a photo there" would be a second front door, so it
+  // waits for the first photo. A live legacy run (its refusal) or a sending group run (its reopen)
+  // keeps the button, because hiding it would strand that run.
+  const showHeaderAsk = searchVisible || hasLiveDocument || props.continueTabs.length > 0
+    || legacyRunActive || groupEngineSending;
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -879,7 +885,7 @@ export function ProjectHub(props: ProjectHubProps) {
             keeps the native `title` AND rides an sr-only description; the live
             button drops `title` for the Tooltip primitive this header already
             uses, and says where the click goes. */}
-        {__AGENT_RUNS__ ? (legacyRunActive ? (
+        {__AGENT_RUNS__ && showHeaderAsk ? (legacyRunActive ? (
           <>
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}

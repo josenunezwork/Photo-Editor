@@ -2,6 +2,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
 export const ACTIVITY_COPY = {
   title: 'Activity',
@@ -9,6 +10,11 @@ export const ACTIVITY_COPY = {
   close: 'Close activity',
   description: 'Progress and results saved on this device.',
   openProject: 'Open Project',
+  /** Project exports from the last day, after Queued; a finished row reuses the Recents receipt line verbatim. */
+  exportsHeading: 'Exports',
+  exporting: (done: number, total: number) => `Exporting ${done} of ${total}`,
+  stopExport: PROJECT_BATCH_EXPORT_COPY.running,
+  stoppingExport: PROJECT_BATCH_EXPORT_COPY.stopping,
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
@@ -26,20 +32,22 @@ export const ACTIVITY_COPY = {
   emptyRecipeHistory: 'No activity yet for this project',
   emptyRecipeHistoryHint: 'Looks and recipes you run in this project will appear here.',
   showAllProjects: 'Show All Projects',
+  /** The Hub corner's line for a Look that finished in the last hour; the summary is History's own row line. */
+  finishedLook: (lookName: string, summary: string) => `Look · ${lookName} · ${summary}`,
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.
     const at = counts ? ` ${counts.completed} of ${counts.total}` : '';
-    if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recipe';
-    if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recipe waiting';
+    if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recorded steps';
+    if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recorded steps waiting';
     const paused = status === 'paused' && lookName !== null;
     // "Stopped" is only the word for a run someone ended; a failure or an interruption says so.
     const head = paused ? PROJECT_RUN_STATUS_COPY.paused
       : status === 'failed' ? 'Failed'
         : status === 'interrupted' ? 'Interrupted'
           : 'Stopped';
-    if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recipe ${head.toLowerCase()}`;
-    if (!lookName) return `Recipe ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
+    if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recorded steps ${head.toLowerCase()}`;
+    if (!lookName) return `Recorded steps ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
     return `${head} · ${counts.completed} of ${counts.total} · ${lookName}`;
   },
 };

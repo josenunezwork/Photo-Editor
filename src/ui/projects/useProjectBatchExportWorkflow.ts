@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { clearRunningProjectExport, publishRunningProjectExport } from './runningProjectExports';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import { batchExportBaseName } from '@/lib/library/batchExportNames';
@@ -272,6 +273,10 @@ interface ExportOwner {
   paceSamples: ExportPaceSample[];
   /** Keeps the screen awake while this attempt runs or stops; released on every ending. */
   wakeLock: RunWakeLock;
+  /** The receipt id, also this attempt's entry in Activity's running exports. */
+  receiptId: string;
+  /** The exported project's creation time, so a reused project id is not shown as this project. */
+  createdAt: number;
 }
 
 function editorSurface(destination: Destination, editor: ReturnType<typeof useEditorStore.getState>): boolean {
@@ -327,9 +332,27 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         attempt.presentation = false;
         attempt.stopped = true;
         attempt.unsubscribe();
+        clearRunningProjectExport(attempt.receiptId);
       }
     };
   }, [destination, projectId]);
+
+  // Stop Export for one attempt: the project page's button and Activity's row both land here.
+  const stopAttempt = (attempt: ExportOwner) => {
+    if (owner.current !== attempt || !attempt.pending || !attempt.current() || attempt.stopped) return;
+    attempt.stopped = true;
+    attempt.paceSamples = [];
+    attempt.view = { ...attempt.view, phase: 'stopping', pace: null };
+    setView(attempt.view);
+    publishRunning(attempt);
+  };
+  // Mirrors a pending, presented attempt's counts into Activity; memory only.
+  const publishRunning = (attempt: ExportOwner) => {
+    if (!attempt.pending || !attempt.presentation) return;
+    publishRunningProjectExport({ id: attempt.receiptId, projectId: attempt.view.projectId, projectCreatedAt: attempt.createdAt,
+      processed: attempt.view.processed, total: attempt.view.total, stopping: attempt.view.phase === 'stopping',
+      stop: () => stopAttempt(attempt) });
+  };
 
   const run = async (project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>, scope: string,
     documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps, reservation: ProjectExportReservation,
@@ -392,6 +415,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         unrequested: captured.length, pace: null },
       paceSamples: [{ at: Date.now(), processed: 0 }],
       wakeLock: createRunWakeLock(),
+      receiptId, createdAt,
     };
     owner.current = attempt;
     // A new export here replaces the last one's done marker and notice.
@@ -407,6 +431,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       attempt.presentation = false;
       attempt.stopped = true;
       attempt.unsubscribe();
+      clearRunningProjectExport(receiptId);
       if (mounted.current && owner.current === attempt) setView(null);
     };
     let inspectedProject: WeakRef<LibraryProject> | null = null;
@@ -462,6 +487,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     });
     attempt.unsubscribe = () => { unsubscribeLibrary(); unsubscribeEditor(); unsubscribeStudio(); observer?.disconnect(); };
     setView(attempt.view);
+    publishRunning(attempt);
     attempt.wakeLock.acquire();
     try {
       const result = await runControlledProjectExport(documents.slice(), runDeps, {
@@ -479,6 +505,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
             attempt.paceSamples = [];
             attempt.view = { ...attempt.view, ...progress, phase: 'running', pace: { finishing } };
             setView(attempt.view);
+            publishRunning(attempt);
             reportProgress?.(progress.processed);
             return;
           }
@@ -486,6 +513,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           attempt.view = { ...attempt.view, ...progress, phase: running ? 'running' : 'stopping',
             pace: running ? exportPace(attempt.paceSamples, progress.total) : null };
           setView(attempt.view);
+          publishRunning(attempt);
           reportProgress?.(progress.processed);
         },
       });
@@ -537,6 +565,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       return null;
     } finally {
       attempt.pending = false;
+      clearRunningProjectExport(receiptId);
       attempt.wakeLock.release();
       attempt.paceSamples = [];
       // Settlement drops captured sources and handles; only the scalar receipt remains.
@@ -551,11 +580,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
   const presented = owner.current;
   const stop = () => {
     const attempt = owner.current;
-    if (attempt !== presented || !attempt?.pending || !attempt.current() || attempt.stopped) return;
-    attempt.stopped = true;
-    attempt.paceSamples = [];
-    attempt.view = { ...attempt.view, phase: 'stopping', pace: null };
-    setView(attempt.view);
+    if (attempt !== presented || !attempt) return;
+    stopAttempt(attempt);
   };
   const dismiss = () => {
     const attempt = owner.current;

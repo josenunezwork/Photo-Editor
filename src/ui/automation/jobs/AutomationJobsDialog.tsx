@@ -2,6 +2,7 @@ import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_C
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
 import {
+  Fragment,
   Suspense,
   useCallback,
   useEffect,
@@ -48,6 +49,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
@@ -107,11 +109,13 @@ import {
   automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
+  automationJobStatCounts,
   automationJobThroughput,
   canResumeAutomationJob,
   formatAutomationJobDuration,
   formatAutomationJobRate,
   interactiveAgentRunJobPresentation,
+  type AutomationJobStatCounts,
 } from './automationJobsViewModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
@@ -575,32 +579,8 @@ export function automationJobsMayFocusAfterRefresh(
   );
 }
 
-export interface AutomationJobStatCounts {
-  readonly processed: number;
-  readonly skipped: number;
-  readonly needsCheck: number;
-  readonly exported: number;
-}
-
-/**
- * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
- * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
- * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
- */
-export function automationJobStatCounts(
-  job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
-): AutomationJobStatCounts | null {
-  if (job.status === 'queued') return null;
-  const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
-    artifact.kind === 'report' && Boolean(artifact.metrics));
-  const metrics = report?.metrics;
-  if ((job.status === 'failed' || job.status === 'cancelled') && metrics)
-    return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
-  const counts = job.batchSummary ?? metrics;
-  if (!counts) return null;
-  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
-}
+// The stat counts live in the view model so the Hub corner can read them without loading this dialog.
+export { automationJobStatCounts, type AutomationJobStatCounts };
 
 function statusClass(status: AutomationJobStatus): string {
   if (status === 'running')
@@ -2041,6 +2021,7 @@ export function AutomationJobsDialog({
     (total, section) => total + section.jobs.length,
     0,
   );
+  const exportRows = useActivityExportRows(activeProjectId);
   const attentionCount =
     sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
   const activeCount =
@@ -3332,7 +3313,7 @@ export function AutomationJobsDialog({
                 <p>Loading activity…</p>
               </div>
             ) : null}
-            {!loading && !error && jobCount === 0 ? (
+            {!loading && !error && jobCount === 0 && exportRows.length === 0 ? (
               <section className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center">
                 <Clock3 aria-hidden="true" className="h-6 w-6 text-muted" />
                 <h2
@@ -3356,7 +3337,7 @@ export function AutomationJobsDialog({
                 ) : null}
               </section>
             ) : null}
-            {!loading && !error && jobCount > 0 ? (
+            {!loading && !error && (jobCount > 0 || exportRows.length > 0) ? (
               <>
                 {activityCounts.length > 0 && !(activeCount === 1 && activityCounts.length === 1) ? (
                   <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary first:mt-0" aria-label="Activity summary">
@@ -3369,11 +3350,10 @@ export function AutomationJobsDialog({
                 >
                   {sections
                     .filter((section) => section.id !== 'history')
-                    .map((section) =>
+                    .map((section) => <Fragment key={section.id}>{
                       section.jobs.length > 0 ? (
                         <section
                           data-automation-jobs-section={section.id}
-                          key={section.id}
                           aria-labelledby={`automation-jobs-${section.id}`}
                         >
                           <div className="mb-2 flex items-baseline justify-between">
@@ -3437,8 +3417,9 @@ export function AutomationJobsDialog({
                             ))}
                           </div>
                         </section>
-                      ) : null,
-                    )}
+                      ) : null}
+                      {section.id === 'queued' ? <ActivityExportsSection rows={exportRows} onOpenProject={onOpenProject ? handleOpenProject : undefined} /> : null}
+                    </Fragment>)}
                 </section>
                 <section
                   className="mt-4 space-y-5"

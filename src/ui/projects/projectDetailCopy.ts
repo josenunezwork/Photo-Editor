@@ -43,10 +43,10 @@ export const PROJECT_DETAIL_COPY = {
   backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
-  runRecipe: 'Apply Recipe…',
+  runRecipe: 'Apply Recorded Steps…',
   recipeHistory: 'Project Activity…',
-  recipeNeedsPhotos: 'Add photos before applying a recipe',
-  recipeIngestBusy: 'Finish adding files before applying a recipe',
+  recipeNeedsPhotos: 'Add photos before applying recorded steps',
+  recipeIngestBusy: 'Finish adding files before applying recorded steps',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
   /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
   lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look (one background, size and framing for all).`,
