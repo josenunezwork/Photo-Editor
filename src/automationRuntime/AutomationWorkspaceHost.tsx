@@ -1,9 +1,10 @@
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Activity } from 'lucide-react';
 
+import { readProjectExportActivity, subscribeProjectExportActivity } from '@/lib/library/projectExportActivity';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
@@ -18,14 +19,17 @@ import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobDisplayName, automationJobEndedAt, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
-import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
+import { ACTIVITY_COPY, activityRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
+import { useLookRunOpenChecks } from '@/ui/automation/jobs/useLookRunOpenChecks';
+import { ACTIVITY_EXPORT_WINDOW_MS } from '@/ui/automation/jobs/activityExportWindow';
+import { readRunningProjectExports, subscribeRunningProjectExports, type RunningProjectExport } from '@/ui/projects/runningProjectExports';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { useHubActivitySeat } from '@/ui/hub/hubActivitySeat';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-cover inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
 /** In the Hub's side rail: a row like the sections above it, with the work's own line under the name. It covers no photo. */
 const RAIL_LAUNCHER_CLASS = 'focus-ring mx-2 mb-2 flex w-[calc(100%-1rem)] min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded px-3 py-1.5 text-left text-[13px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
@@ -83,16 +87,17 @@ export function automationJobsFocusAttentionForSource(
 
 /**
  * Keep the global launcher aligned with Jobs by counting its existing sections,
- * rather than reinterpreting persisted status or recovery metadata here.
+ * rather than reinterpreting persisted status or recovery metadata here. Exports running in this tab are active too.
  */
 export function automationJobsLauncherSummary(
   jobs: Parameters<typeof automationJobSections>[0],
   health: AutomationJobsHealth,
+  runningExports = 0,
 ): AutomationJobsLauncherSummary {
   const sections = automationJobSections(jobs);
   const activeCount = sections
     .filter((section) => section.id === 'running' || section.id === 'queued' || section.id === 'saved')
-    .reduce((total, section) => total + section.jobs.length, 0);
+    .reduce((total, section) => total + section.jobs.length, runningExports);
   const attentionCount = sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
 
   switch (health.primaryIssue) {
@@ -141,25 +146,52 @@ export function projectTargetDocumentIds(
 /** How long a finished Look stays on the Hub's corner after it ended. */
 export const HUB_FINISHED_RUN_WINDOW_MS = 60 * 60 * 1000;
 
-/**
- * The Hub's corner shows work in progress or work that may need a response first. With none, it names the newest
- * Look that finished within the last hour (`now` is injected so the window is testable), then falls back to nothing.
- */
-export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0], now: number = Date.now()): string | null {
-  const sections = automationJobSections(jobs);
-  const job = sections.find(section => section.id !== 'history' && section.jobs.length > 0)?.jobs[0];
-  if (job) {
-    const lookName = job.plan.kind === 'project-method-v1' ? automationJobDisplayName(job) : null;
-    return ACTIVITY_COPY.progress(job.status, lookName, job.batchSummary);
-  }
-  const finished = sections.find(section => section.id === 'history')?.jobs
+/** The newest Look that finished within the last hour, for the Hub's corner. */
+export function hubFinishedLook(jobs: readonly AutomationJobRecord[], now: number): AutomationJobRecord | null {
+  const finished = automationJobSections(jobs).find(section => section.id === 'history')?.jobs
     .find(candidate => candidate.plan.kind === 'project-method-v1');
   // The Hub's clock ticks once a minute, so a Look that finishes between ticks reads as slightly in the future: keep it.
-  if (!finished || Math.abs(now - automationJobEndedAt(finished)) > HUB_FINISHED_RUN_WINDOW_MS) return null;
-  return ACTIVITY_COPY.finishedLook(
-    automationJobDisplayName(finished),
-    activityLookRunSummary(finished.status, automationJobStatCounts(finished)),
-  );
+  return finished && Math.abs(now - automationJobEndedAt(finished)) <= HUB_FINISHED_RUN_WINDOW_MS ? finished : null;
+}
+
+/**
+ * The Hub's corner shows work in progress or work that may need a response first: the one thing going on in full, or
+ * the progress of what runs and a count of the rest, so a second run or export is never left out. With none, it names
+ * the newest Look that finished within the last hour (`now` is injected so the window is testable), then nothing.
+ */
+export function hubActivityLine(
+  jobs: readonly AutomationJobRecord[],
+  now: number = Date.now(),
+  exports: readonly RunningProjectExport[] = [],
+  /** Checks of the finished Look still open, once read. */
+  openChecks?: number,
+): string | null {
+  const sections = automationJobSections(jobs).filter(section => section.id !== 'history' && section.jobs.length > 0);
+  const progress = (job: AutomationJobRecord, name: boolean) => ACTIVITY_COPY.progress(job.status,
+    name && job.plan.kind === 'project-method-v1' ? automationJobDisplayName(job) : null, job.batchSummary);
+  const exporting = exports[0];
+  const total = sections.reduce((sum, section) => sum + section.jobs.length, exports.length);
+  if (total === 1) {
+    return exporting ? ACTIVITY_COPY.exporting(exporting.processed, exporting.total) : progress(sections[0]!.jobs[0]!, true);
+  }
+  if (total > 1) {
+    const inSection = (id: string) => sections.find(section => section.id === id)?.jobs ?? [];
+    const running = inSection('running');
+    const active = running.length + exports.length;
+    const one = running[0] ? progress(running[0], false)
+      : exporting ? ACTIVITY_COPY.exporting(exporting.processed, exporting.total) : null;
+    return [
+      active === 1 ? one : active > 1 ? ACTIVITY_COPY.runningCount(active) : null,
+      inSection('attention').length ? ACTIVITY_COPY.runsNeedYou(inSection('attention').length) : null,
+      inSection('queued').length ? ACTIVITY_COPY.queuedCount(inSection('queued').length) : null,
+      inSection('saved').length ? ACTIVITY_COPY.pausedCount(inSection('saved').length) : null,
+    ].filter(Boolean).join(' · ');
+  }
+  const finished = hubFinishedLook(jobs, now);
+  if (!finished) return null;
+  const { batchSummary } = finished;
+  return ACTIVITY_COPY.finishedLook(automationJobDisplayName(finished), activityRunSummary(
+    finished.status, automationJobStatCounts(finished, openChecks), batchSummary ? batchSummary.total - batchSummary.completed : 0));
 }
 
 /** A minute clock for the Hub corner, so a finished Look leaves it once its hour is up. Stopped while the Hub is closed. */
@@ -180,7 +212,7 @@ const ProjectAutomationWorkspace = retryableSurface(async () => ({
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
 }), 'Activity', 'dialog', {
-  frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-50 flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
+  frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-dialog flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
 });
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
@@ -266,13 +298,20 @@ export function AutomationWorkspaceHost() {
     runnerStopped: runner.latestPumpFailure !== null,
     snapshotStale: refreshError !== null,
   });
-  const launcherSummary = automationJobsLauncherSummary(jobs, health);
+  const runningExports = useSyncExternalStore(subscribeRunningProjectExports, readRunningProjectExports);
+  const exportReceipts = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
+  const launcherSummary = automationJobsLauncherSummary(jobs, health, runningExports.length);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
   const hubNow = useMinuteClock(hubOpen);
   const hubSeat = useHubActivitySeat();
   const railSeat = hubOpen && !aiTreatmentVisible ? hubSeat : null;
-  const hubLine = hubOpen ? hubActivityLine(jobs, hubNow) : null;
+  const finishedLook = useMemo(() => hubOpen ? hubFinishedLook(jobs, hubNow) : null, [hubNow, hubOpen, jobs]);
+  const finishedLooks = useMemo(() => finishedLook ? [finishedLook] : [], [finishedLook]);
+  const openChecks = useLookRunOpenChecks(finishedLooks, useLibraryStore((state) => state.projects));
+  const hubLine = hubOpen ? hubActivityLine(jobs, hubNow, runningExports, finishedLook ? openChecks.get(finishedLook.id) : undefined) : null;
+  // An export leaves no run: without this, the only way to its row in Activity went missing in the Hub.
   const launcherVisible = hubOpen ? hubLine !== null || jobs.length > 0
+      || exportReceipts.some(receipt => hubNow - receipt.at < ACTIVITY_EXPORT_WINDOW_MS)
     : jobs.length > 0 || hydrationState === 'ready' || hydrationState === 'error';
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
@@ -533,7 +572,7 @@ export function AutomationWorkspaceHost() {
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
         // announced nothing while it loaded. Its one child is an aria-hidden sheen,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading activity" className={`wait-quiet fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded-floating border border-border floating-material text-muted shadow-xl shadow-black/30 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span></span>
+        <span aria-label="Loading activity" className={`wait-quiet fixed z-cover inline-flex h-11 w-11 items-center justify-center rounded-floating border border-border floating-material text-muted shadow-xl shadow-black/30 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

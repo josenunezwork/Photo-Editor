@@ -103,7 +103,7 @@ function categoryClass(
   if (category === 'terminal')
     return 'border-border bg-panel-raised text-secondary';
   if (category === 'running')
-    return 'border-accent bg-accent-surface text-primary';
+    return 'border-transparent bg-control-fill text-primary';
   if (category === 'paused')
     return 'border-warn-border bg-warn-surface text-primary';
   return 'border-border bg-panel-raised text-secondary';

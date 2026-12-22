@@ -77,8 +77,10 @@ export async function startModuleBrowserServer(): Promise<{ server: ViteDevServe
     try {
       await close();
     } finally {
-      // Wait for Vite and its optimizer to stop before removing their private cache.
-      await rm(cacheDir, { recursive: true, force: true });
+      // The optimizer can still be writing after Vite closes, so retry; whatever is left, the next run sweeps.
+      await rm(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOTEMPTY') throw error;
+      });
     }
   };
   try {

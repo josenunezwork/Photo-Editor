@@ -78,6 +78,18 @@ export interface BatchExportSettings {
   readonly fileAuthor?: string;
   /** The Copyright written like fileAuthor; same storage rules. */
   readonly fileCopyright?: string;
+  /**
+   * A project destination's exact file size: the photo is fitted inside and centred, never enlarged, and
+   * `customLongEdgePx` is ignored. The export dialog never sets it. Absent means the long-edge choice, as before.
+   */
+  readonly canvas?: BatchExportCanvas;
+  /** `#rrggbb` a project destination fills behind the photo with; wins over `background`. The dialog never sets it. */
+  readonly backgroundColor?: string;
+}
+
+export interface BatchExportCanvas {
+  readonly width: number;
+  readonly height: number;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -182,6 +194,8 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
   const conflictPolicy = batchExportConflictPolicy(raw);
   const maxFileKb = normalizeBatchExportMaxFileKb(raw.maxFileKb);
+  const canvas = normalizeBatchExportCanvas(raw.canvas);
+  const backgroundColor = typeof raw.backgroundColor === 'string' && /^#[0-9a-f]{6}$/.test(raw.backgroundColor) ? raw.backgroundColor : undefined;
   const fileAuthor = normalizeBatchExportFileText(raw.fileAuthor, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
   const fileCopyright = normalizeBatchExportFileText(raw.fileCopyright, MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH);
 
@@ -204,7 +218,18 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(maxFileKb === undefined ? {} : { maxFileKb }),
     ...(fileAuthor ? { fileAuthor } : {}),
     ...(fileCopyright ? { fileCopyright } : {}),
+    ...(canvas ? { canvas } : {}),
+    ...(backgroundColor ? { backgroundColor } : {}),
   });
+}
+
+/** Both sides whole and within what every export format can hold, or undefined; never throws. */
+function normalizeBatchExportCanvas(value: unknown): BatchExportCanvas | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { width, height } = value as Record<string, unknown>;
+  const side = (px: unknown): px is number => typeof px === 'number' && Number.isSafeInteger(px)
+    && px >= MIN_BATCH_EXPORT_LONG_EDGE_PX && px <= MAX_BATCH_EXPORT_SQUARE_EDGE_PX;
+  return side(width) && side(height) ? Object.freeze({ width, height }) : undefined;
 }
 
 /** The export metadata writer's character limits (EXPORT_METADATA_CHARACTER_LIMITS), kept here so settings stay import-light. */

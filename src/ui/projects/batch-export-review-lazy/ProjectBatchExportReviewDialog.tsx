@@ -1,3 +1,4 @@
+import type { ConfiguredBatchExportInput } from './batchExportDelivery';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
@@ -37,6 +38,7 @@ import {
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
+  unreadableBatchExportPresets,
   removeBatchExportPreset,
   readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
@@ -120,6 +122,8 @@ const INSERT_PROMPT = '__insert__';
 /** A value no stored preset id can equal: the row is chosen by this, never by a stored id. */
 const presetNoneValue = (ids: readonly string[]) => { let value = '__none__'; while (ids.includes(value)) value += '_'; return value; };
 const SELECT_CLASS = 'h-8 w-full text-[13px] [@media(pointer:coarse)]:min-h-11';
+/** Beside a text field, so the same height as one. */
+const INSERT_SELECT_CLASS = 'h-8 shrink-0 [@media(pointer:coarse)]:min-h-11';
 const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = DIALOG_SECTION_LABEL_CLASS;
 const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
@@ -262,6 +266,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
 }) {
   const id = useId();
   const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
+  const [unreadablePresets] = useState(() => unreadableBatchExportPresets());
   const [canSave] = useState(() => batchExportPresetsCanSave());
   const [chosenId, setChosenId] = useState('');
   const [naming, setNaming] = useState(false);
@@ -311,7 +316,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
     <div className="grid gap-1.5" data-batch-export-presets="true">
       {/* Choosing and saving share the first row; what acts on the chosen preset sits under the picker, so Delete is never beside Save. */}
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
-        <span className={META_CLASS}>{COPY.presets.label}</span>
+        <span className={FIELD_LABEL_CLASS}>{COPY.presets.label}</span>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           <Select
             className="min-w-36 max-w-56"
@@ -335,6 +340,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             </button>
           ) : null}
         </div>
+        {unreadablePresets > 0 ? <p className={`${META_CLASS} col-span-2`} role="status">{COPY.presets.unreadable(unreadablePresets)}</p> : null}
         {chosen && ((canSave && changed) || !confirmingDelete) ? <div className="col-start-2 flex items-center gap-2" data-batch-export-preset-actions="true">
           {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
           {canSave && changed ? (
@@ -492,6 +498,8 @@ export interface ConfirmedBatchExportReview {
   readonly presetRuns?: readonly PresetExportRun[];
   /** What the sheet said stays behind ("4 left out: still need you"), repeated on the export's receipt. */
   readonly leftOut?: string;
+  /** A destinations export's own record of its parts; it tells the outcome itself, so no summary message is shown. */
+  readonly parts?: Pick<ConfiguredBatchExportInput, 'onPartDelivered' | 'onPartsSettled'>;
 }
 
 export interface BatchExportReviewRequest {
@@ -1133,7 +1141,7 @@ export function ProjectBatchExportReviewDialog({
     <>
     <div className={GROUP_CLASS} data-batch-export-where="true">
       <div className="grid gap-1">
-        <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
+        <span className={FIELD_LABEL_CLASS}>{COPY.whereLabel}</span>
         <Select
           className={SELECT_CLASS}
           disabled={picking}
@@ -1236,7 +1244,7 @@ export function ProjectBatchExportReviewDialog({
             {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
           </p>
         )}
-        <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
+        <div className={showScopeNotice ? CALLOUT_CLASS : scopeNotice ? '-mt-1' : '-mt-2'}>
           <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'grid gap-0.5'}
             data-batch-export-appearance="true">
             {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
@@ -1519,7 +1527,7 @@ export function ProjectBatchExportReviewDialog({
           {previewExample && !usesTemplate ? (
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
-              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2 text-[13px] font-medium text-primary" data-batch-export-preview="true">
+              <p className="flex min-h-8 min-w-0 items-center break-words text-[13px] font-medium text-primary" data-batch-export-preview="true">
                 {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
               </p>
             </div>
@@ -1559,7 +1567,7 @@ export function ProjectBatchExportReviewDialog({
                 value={draft.nameTemplate ?? ''}
               />
               <Select
-                className="shrink-0"
+                className={INSERT_SELECT_CLASS}
                 label={COPY.template.insertLabel}
                 onChange={(next) => {
                   const token = NAME_TEMPLATE_TOKENS.find(item => item === next);
@@ -1689,7 +1697,7 @@ export function ProjectBatchExportReviewDialog({
                 value={draft.altTextTemplate ?? ''}
               />
               <Select
-                className="shrink-0"
+                className={INSERT_SELECT_CLASS}
                 label={ALT_COPY.insertLabel}
                 onChange={(next) => {
                   const token = altTextTokens.find(item => item === next);

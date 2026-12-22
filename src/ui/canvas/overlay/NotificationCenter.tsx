@@ -29,7 +29,8 @@ import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
   lives in `canvasCornerSeats.ts`.
 */
 
-const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade';
+// The whole card takes the pointer: its edge or icon let a press through to the photo or tile underneath.
+const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade pointer-events-auto';
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
   info: 'border-border bg-panel',
@@ -97,7 +98,7 @@ function HeaderTip({ armed, children, content }: { armed: boolean; children: Rea
   return <Tooltip content={content} onOpenChange={setShown} open={armed && shown} side="top">{children}</Tooltip>;
 }
 
-interface NotificationCenterProps {
+export interface NotificationCenterProps {
   active: readonly EditorNotification[];
   activeDocumentId?: string | null;
   history: readonly EditorNotification[];
@@ -430,7 +431,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       ) : null}
 
       {panelAvailable ? (
-        <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
+        <div data-canvas-notification-seat="true" className={'absolute right-3 z-page ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
               aria-label={NOTIFICATION_CENTER_COPY.title}

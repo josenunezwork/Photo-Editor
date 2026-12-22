@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
@@ -5,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { canonical, hash } from './identity';
+import { CatalogueUsageError } from './spec';
 import { directory, environmentError, inside, json, message, outputPath } from './storage';
 
 export interface BatchArtifact { path: string; sha256: string }
@@ -18,6 +20,8 @@ export interface BatchRow<T> {
   reason: string | null;
   outputs: readonly BatchArtifact[];
   result: T | null;
+  /** Fresh workers this photo needed because one died on it; absent when none did. */
+  retries?: number;
 }
 
 export const batchDigest = (value: unknown): string => hash(canonical(value));
@@ -56,7 +60,31 @@ export async function batchRead(path: string, maxBytes?: number): Promise<Buffer
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error; }
+  catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ESRCH') return false;
+    // EPERM: the process is there but belongs to somebody else.
+    if (code === 'EPERM') return true;
+    throw error;
+  }
+}
+
+const PROCESS_START_SLACK_MS = 60_000;
+
+/**
+ * A process that started after the lock was written cannot have written it: the run was killed and its number given to
+ * another program. Not a heartbeat, which would stop while the computer sleeps and let a second run in beside a live one.
+ * Anything unknown counts as held.
+ */
+async function numberReused(pid: number, lock: string): Promise<boolean> {
+  const info = await lstat(lock).catch(error => { if (!missing(error)) throw error; });
+  if (!info) return true;
+  const text = await new Promise<string>(done => {
+    execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: 10_000 },
+      (error, stdout) => done(error ? '' : stdout.trim()));
+  });
+  const started = text ? Date.parse(text + ' UTC') : NaN;
+  return started > info.mtimeMs + PROCESS_START_SLACK_MS;
 }
 
 export async function batchLock(root: string): Promise<() => Promise<void>> {
@@ -78,7 +106,10 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
     for (const other of await readdir(lockDir)) {
       if (other === name) continue;
       const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(other);
-      if (!match || pidAlive(Number(match[1]))) throw new Error('Output is locked by another batch process');
+      if (!match || pidAlive(Number(match[1])) && !await numberReused(Number(match[1]), join(lockDir, other))) {
+        throw new CatalogueUsageError('--out is locked by another run' + (match ? ` (process ${match[1]})` : '')
+          + '. Wait for it to finish or use another --out. If no run is active, delete ' + join(lockDir, other));
+      }
       await unlink(join(lockDir, other)).catch(error => { if (!missing(error)) throw error; });
     }
   } catch (error) {
@@ -268,26 +299,43 @@ export class BatchJournal<T> {
   }
 }
 
+/**
+ * The record is the first file a run writes, so files in a folder without it are not from an interrupted run and may
+ * be somebody's own.
+ */
+async function refuseForeignFiles(root: string): Promise<void> {
+  const own = new Set(['batch-run.json', '.batch-locks', '.batch-pending', '.DS_Store']);
+  const names = await readdir(root);
+  const foreign = names.includes('batch-run.json') ? undefined : names.find(name => !own.has(name));
+  if (foreign === undefined) return;
+  throw new CatalogueUsageError(`--out already holds files that no run made (for example ${foreign}). Nothing in it was changed. `
+    + `Use a new or empty folder, for example --out ${JSON.stringify(join(root, 'gimpshop-run'))}. `
+    + 'Once a run has started in a folder, other files may be added beside its own.');
+}
+
 export async function withBatchJournal<T, R>(
   root: string, binding: unknown, resume: boolean, work: (journal: BatchJournal<T>) => Promise<R>,
 ): Promise<R> {
   await mkdir(dirname(root), { recursive: true });
   try { await mkdir(root); }
   catch (error) {
-    if (!resume || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!(await lstat(root)).isDirectory()) throw new CatalogueUsageError('--out is a file, not a folder: ' + root);
+    if (!resume) throw new CatalogueUsageError('--out already exists: ' + root + '. Add --resume to continue it, or use another --out.');
   }
+  // Before the lock too, so that a refused folder is left exactly as it was.
+  await refuseForeignFiles(root);
   const release = await batchLock(root);
   try {
     const marker = join(root, 'batch-run.json');
     const expected = json(binding);
     const actual = await batchRead(marker).catch(error => { if (!missing(error)) throw error; });
     if (actual) {
-      if (actual.toString() !== expected) throw new Error('Output belongs to a different batch. Use a fresh directory.');
-    } else {
-      const entries = await readdir(root);
-      if (entries.some(name => name !== '.batch-locks' && name !== '.batch-pending')) {
-        throw new Error('Output has no batch ownership record. Use a fresh directory.');
+      if (actual.toString() !== expected) {
+        throw new CatalogueUsageError('--out holds a run of a different command or photo folder. Use another --out: ' + root);
       }
+    } else {
+      await refuseForeignFiles(root);
       await batchWrite(root, 'batch-run.json', expected);
     }
     await clearPendingBatchWrites(root);

@@ -53,7 +53,7 @@ BACKGROUND_REVIEW_SWEEP_DIR=<sweep-out> BACKGROUND_REVIEW_PLANTED_DIR=<fringe-fi
   npx vitest run --maxWorkers 2 src/lib/automation/generalImage/backgroundReviewMeasurements.test.ts \
     src/lib/automation/generalImage/measuredVerification.test.ts \
     src/automationRuntime/generalImage/layerProgramFlow.test.ts \
-    scripts/engine-eval/replayBackgroundReview.test.ts
+    replayBackgroundReview.test.ts
 ```
 
 ```text
@@ -98,7 +98,7 @@ At 1440 × 900, Chromium displayed the existing review panel with the measured S
 
 Both E15 arms matched their committed output digests across three repeats of ten named development photos. The default saved look passed **30/30** and the role program passed **30/30**.
 
-The original cases timed out at their 180- and 90-second limits on the shared machine. A temporary copy of `scripts/catalogue/roleProgramParity.test.ts` raised those two per-test limits to 720 seconds and kept the same assertions, inputs and expected digests. The two arms finished in 366.14 and 186.71 seconds on Node 24.20.0 with Python 3.11 and NumPy 1.26.4. The runner removed the temporary file.
+The original cases timed out at their 180- and 90-second limits on the shared machine. A temporary copy of roleProgramParity.test.ts (since removed) raised those two per-test limits to 720 seconds and kept the same assertions, inputs and expected digests. The two arms finished in 366.14 and 186.71 seconds on Node 24.20.0 with Python 3.11 and NumPy 1.26.4. The runner removed the temporary file.
 
 ```text
 Test Files  1 passed (1)

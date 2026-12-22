@@ -1,6 +1,8 @@
 :root {
   --bg-canvas: #121212;
   --bg-inset: #121212;
+  /* The recess on a white or near-white surface (a dialog, a popover, a raised card), where the light theme's white well has nothing to sit against. */
+  --bg-inset-on-raised: var(--bg-inset);
   --bg-app: #1c1c1e;
   --bg-panel: #2c2c2e;
   --bg-panel-raised: #3a3a3c;
@@ -71,6 +73,10 @@
   /* State washes mix the accent into the opaque panel. See tokens.contrast.test.ts. */
   --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
   --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  /* A chosen thing answers the pointer too: one quiet step under it, one more while pressed. */
+  --accent-surface-hover: color-mix(in srgb, var(--accent) 15%, var(--bg-panel));
+  --accent-surface-strong-hover: color-mix(in srgb, var(--accent) 26%, var(--bg-panel));
+  --accent-surface-strong-pressed: color-mix(in srgb, var(--accent) 32%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
   --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
@@ -92,9 +98,18 @@
   --button-fill: rgba(255, 255, 255, 0.1);
   --button-fill-hover: rgba(255, 255, 255, 0.15);
   --button-fill-pressed: rgba(255, 255, 255, 0.2);
-  --button-lit-edge: rgba(255, 255, 255, 0.07);
+  /* The finish: a quiet button has a hair of edge, lit above and darker below; a solid one is lit from above the same way. */
+  --button-edge: rgba(255, 255, 255, 0.04);
+  --button-lit-edge: rgba(255, 255, 255, 0.13);
+  --button-base-edge: rgba(255, 255, 255, 0.02);
+  --button-solid-lit: rgba(255, 255, 255, 0.4);
+  --button-solid-base: rgba(0, 0, 0, 0.2);
+  --button-solid-sheen: rgba(255, 255, 255, 0.1);
+  --button-well: rgba(0, 0, 0, 0.28);
   --button-disabled-fill: rgba(255, 255, 255, 0.05);
   --button-disabled-text: #929296;
+  /* How far an unavailable menu row or control fades. Dark ink on light needs less fade to stay at 3:1. */
+  --dim-opacity: 0.55;
   --ruler-ink: #8b8b90;
   /* Radius follows size and nesting (docs/DESIGN_SYSTEM.md, Surfaces and chrome). Inner is a row in a floating surface: 10 less its 4 px frame. */
   --radius-mark: 4px;
@@ -119,6 +134,15 @@
   --hairline-fine: rgba(255, 255, 255, 0.14);
   --scroll-thumb: rgba(255, 255, 255, 0.2);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+  /* Layers: what lies over what, app-wide (docs/DESIGN_SYSTEM.md, Layers). A number under 30 is local to one component. */
+  --z-page: 30;
+  --z-cover: 40;
+  --z-notice: 45;
+  --z-dialog: 50;
+  --z-over-dialog: 60;
+  --z-over-studio: 70;
+  --z-safety: 100;
+  --z-safety-confirm: 110;
   --toolbar-w: 52px;
   --panel-w: 288px;
   --topbar-h: 40px;
@@ -160,7 +184,11 @@
   --control-fill-hover: rgba(255, 255, 255, 0.09);
   /* The selected segment: lighter than any track it can sit on, so the choice reads as raised. */
   --segment-thumb: #55555a;
+  --segment-thumb-hover: #606066;
+  --segment-thumb-pressed: #4d4d52;
   --control-track: rgba(255, 255, 255, 0.14);
+  /* The unfilled part of a slider. Progress bars and placeholders keep --control-track, so their fill stands out. */
+  --slider-track: var(--control-track);
   /* The outline of a control with no words inside it: an unticked box, an off switch, a colour well. 3:1 on every panel. */
   --control-edge: rgba(255, 255, 255, 0.44);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -172,9 +200,10 @@
 :root[data-theme='light'] {
   --bg-canvas: #404040;
   --bg-inset: #ffffff;
-  --bg-app: #e6e6e6;
-  --bg-panel: #f2f2f2;
-  --bg-panel-raised: #fafafa;
+  --bg-inset-on-raised: #ececec;
+  --bg-app: #ececec;
+  --bg-panel: #f6f6f6;
+  --bg-panel-raised: #fcfcfc;
   --bg-input: #ffffff;
   --bg-hover: #e4e4e4;
   --bg-active: #d8d8d8;
@@ -216,8 +245,11 @@
   --graph-red: #b91c1c;
   --graph-green: #065f46;
   --graph-blue: #1d4ed8;
-  --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
-  --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  --accent-surface: color-mix(in srgb, var(--accent) 13%, var(--bg-panel));
+  --accent-surface-strong: color-mix(in srgb, var(--accent) 21%, var(--bg-panel));
+  --accent-surface-hover: color-mix(in srgb, var(--accent) 17%, var(--bg-panel));
+  --accent-surface-strong-hover: color-mix(in srgb, var(--accent) 27%, var(--bg-panel));
+  --accent-surface-strong-pressed: color-mix(in srgb, var(--accent) 33%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
   --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
@@ -236,9 +268,16 @@
   --button-fill: rgba(0, 0, 0, 0.12);
   --button-fill-hover: rgba(0, 0, 0, 0.17);
   --button-fill-pressed: rgba(0, 0, 0, 0.22);
-  --button-lit-edge: transparent;
+  --button-edge: rgba(0, 0, 0, 0.06);
+  --button-lit-edge: rgba(0, 0, 0, 0.03);
+  --button-base-edge: rgba(0, 0, 0, 0.17);
+  --button-solid-lit: rgba(255, 255, 255, 0.24);
+  --button-solid-base: rgba(0, 0, 0, 0.2);
+  --button-solid-sheen: rgba(255, 255, 255, 0.1);
+  --button-well: rgba(0, 0, 0, 0.16);
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
   --button-disabled-text: #78787c;
+  --dim-opacity: 0.7;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --material-highlight: rgba(255, 255, 255, 0.6);
@@ -260,10 +299,13 @@
   --bg-elevated: #ffffff;
   --bg-dialog-footer: #f7f7f8;
   --hairline: rgba(0, 0, 0, 0.08);
-  --field-fill: rgba(0, 0, 0, 0.045);
-  --control-fill-hover: rgba(0, 0, 0, 0.07);
+  --field-fill: rgba(0, 0, 0, 0.06);
+  --control-fill-hover: rgba(0, 0, 0, 0.09);
   --segment-thumb: var(--bg-elevated);
+  --segment-thumb-hover: #f7f7f8;
+  --segment-thumb-pressed: #eeeeef;
   --control-track: rgba(0, 0, 0, 0.12);
+  --slider-track: var(--control-edge);
   --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
   --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.46);
@@ -285,5 +327,12 @@
     --motion-ai-region: 1ms;
     --motion-distance: 0px;
     --motion-scale: 1;
+  }
+}
+
+/* Only when theme.js did not arrive to write data-theme: a light system must not see a dark page. Equals the light --bg-app. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg-app: #ececec;
   }
 }

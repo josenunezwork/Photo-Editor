@@ -845,25 +845,25 @@ Editor Guard root:
 
 - `src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.ts`
-- `src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts`
+- `editorGuardHistoryCache.test.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.ts`
-- `src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts`
+- `editorGuardCorrectionV1.test.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardCommit.ts` — the out-of-run checked commit (§ 3.5): memoised literal dynamic imports of `executeExactAgentDocumentCommand`, `captureAgentMutationCheckpoint` and `isExactAgentCommitWitnessV1`; no other module in this root may commit.
-- `src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts`
+- `editorGuardCommit.test.ts`
 - `src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.ts`
-- `src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.test.ts`
+- `editorGuardSuppressionStore.test.ts`
 - `src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts`
 - `src/ui/canvas/editor-coach-lazy/EditorGuardLine.tsx`
-- `src/ui/canvas/editor-coach-lazy/EditorGuardLine.test.tsx`
+- `EditorGuardLine.test.tsx`
 - `src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts`
-- `src/ui/canvas/editor-coach-lazy/useEditorGuardController.test.tsx`
+- `useEditorGuardController.test.tsx`
 
 Jobs:
 
 - `src/ui/automation/jobs/automationJobCriticDigest.ts`
 - `src/ui/automation/jobs/automationJobCriticDigest.test.ts`
 - `src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx`
-- `src/ui/automation/jobs/AutomationJobCriticDisclosure.test.tsx`
+- `AutomationJobCriticDisclosure.test.tsx`
 
 ### 8.2 Positive list — CR8 may edit after rebasing all prerequisites
 
@@ -900,7 +900,7 @@ Jobs contract/execution/persistence:
 - `src/ui/automation/jobs/AutomationJobsDialog.tsx`
 - `src/ui/automation/jobs/AutomationJobsDialog.test.ts`
 - `src/ui/automation/jobs/automationJobNarration.ts`
-- `src/ui/automation/jobs/automationJobNarration.test.ts`
+- `automationJobNarration.test.ts`
 
 Session-only Review Inbox source:
 
@@ -1011,12 +1011,12 @@ Run:
 
 ```sh
 npx vitest run \
-  src/ui/canvas/editor-coach-lazy/editorGuardHistoryCache.test.ts \
-  src/ui/canvas/editor-coach-lazy/editorGuardCorrectionV1.test.ts \
-  src/ui/canvas/editor-coach-lazy/editorGuardCommit.test.ts \
-  src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.test.ts \
-  src/ui/canvas/editor-coach-lazy/EditorGuardLine.test.tsx \
-  src/ui/canvas/editor-coach-lazy/useEditorGuardController.test.tsx \
+  editorGuardHistoryCache.test.ts \
+  editorGuardCorrectionV1.test.ts \
+  editorGuardCommit.test.ts \
+  editorGuardSuppressionStore.test.ts \
+  EditorGuardLine.test.tsx \
+  useEditorGuardController.test.tsx \
   src/lib/automation/agent/layer/agentAdjustmentExecution.test.ts \
   src/lib/automation/agent/run/agentMutationCheckpoint.test.ts \
   src/lib/history/historyVisuals.test.ts \
@@ -1053,10 +1053,10 @@ npx vitest run \
   src/lib/automation/agent/review/agentReviewInbox.test.ts \
   src/lib/automation/agent/review/agentReviewInboxChannel.test.ts \
   src/ui/automation/jobs/automationJobCriticDigest.test.ts \
-  src/ui/automation/jobs/AutomationJobCriticDisclosure.test.tsx \
+  AutomationJobCriticDisclosure.test.tsx \
   src/ui/automation/jobs/automationJobsViewModel.test.ts \
   src/ui/automation/jobs/AutomationJobsDialog.test.ts \
-  src/ui/automation/jobs/automationJobNarration.test.ts \
+  automationJobNarration.test.ts \
   src/ui/automation/agentRun/AgentReviewInboxPanel.test.tsx \
   src/ui/automation/agentRun/AgentReviewInboxPanel.authority.test.ts \
   src/ui/automation/agentRun/agentReviewInboxNavigation.test.ts \

@@ -34,9 +34,9 @@ export function iconButtonClassName({
   size?: IconButtonSize;
 }): string {
   return clsx(
-    'btn btn-ghost focus-ring mo-press inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro',
-    active && !activeMarkOutside ? 'text-primary' : 'hover:bg-button-fill hover:text-primary',
-    active && 'text-primary',
+    'btn btn-ghost focus-ring mo-press inline-grid shrink-0 place-items-center rounded border border-transparent transition-[background,border,color,box-shadow] duration-150 ease-pro',
+    // One ink or the other: Tailwind orders the two classes itself, and secondary used to win over a selected tool's primary.
+    active ? 'text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
     active && !activeMarkOutside && ACTIVE_MARK_CLASS_NAME,
     size === 'md' && 'graphite-icon-button',
     size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9',

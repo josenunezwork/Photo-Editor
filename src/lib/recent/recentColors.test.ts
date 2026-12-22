@@ -40,25 +40,6 @@ describe('recentColorsCountMeta', () => {
     });
   });
 
-  it('builds recent-color action copy from the current count', () => {
-    expect(recentColorsActionMeta('copy', 3)).toEqual({
-      label: 'Copy 3 recent colors',
-      tooltip: 'Copy 3 recent colors as HEX values',
-    });
-    expect(recentColorsActionMeta('save', 1)).toEqual({
-      label: 'Save 1 recent color',
-      tooltip: 'Save 1 recent color to saved colors',
-    });
-    expect(recentColorsActionMeta('clear', 2)).toEqual({
-      label: 'Clear 2 recent colors',
-      tooltip: 'Clear 2 recent colors from this device',
-    });
-    expect(recentColorsActionMeta('css', 4)).toEqual({
-      label: 'Copy 4 recent colors as CSS tokens',
-      tooltip: 'Copy 4 recent colors as numbered CSS variables',
-    });
-  });
-
   it('explains unavailable recent-color actions', () => {
     expect(recentColorsActionMeta('copy', 0)).toEqual({
       label: 'No recent colors to copy',

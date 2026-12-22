@@ -38,7 +38,7 @@ export function HistoryClearLoadFailureNotice({ focusId, visit, onDismiss }: {
 }) {
   return createPortal(
     <div
-      className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-floating bg-elevated px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30"
+      className="fixed bottom-10 left-1/2 z-over-dialog flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-floating bg-elevated px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30"
       data-history-clear-visit={focusId}
     >
       <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1" role="status">{copy.loadFailure}</p>

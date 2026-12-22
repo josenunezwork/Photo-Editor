@@ -4,7 +4,9 @@ import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, 
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
 import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, durationLines, retainUnitDurations } from './gate-unit-shards.mjs';
 import { matchingContractTests } from './gate/contractLinks.mjs';
+import { importedFiles } from './gate/importedFiles.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
+import { viteBin } from './gate/build.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 import { dirname, resolve, relative } from 'node:path';
@@ -36,67 +38,42 @@ const editorScriptTests = new Set([
   // Tooling tests in their own folders under scripts/ (landing and saved-Look digest steps).
   'landing/evidenceIgnore.test.ts',
   'methodLocalDigest/methodLocalDigest.test.ts',
-  'agent-history-fixture.contract.test.ts',
   'agent-invariant-gemini-canary.test.ts',
-  'agent-run-build-flags.test.ts',
-  'agent-run-evidence-ladder.test.ts',
   'agent-run-gemini-canary.test.ts',
-  'agent-run-gemini-eval.test.ts',
   'agent-run-gemini-replay-canary.test.ts',
-  'agent-run-local-planner-canary.test.ts',
-  'agent-run-mounted-evidence.test.ts',
   'check-agent-parity.test.ts',
-  'check-architecture-map.test.ts',
   'check-automation-artifacts.test.ts',
   'check-bundle-budget.startupResidency.test.ts',
   'check-bundle-budget.test.ts',
   'check-chunk-evaluation.test.ts',
-  'check-command-palette-boundary.test.ts',
   'check-comment-conventions.test.ts',
   'check-docs-indexes.test.ts',
   'check-docs.test.ts',
   'check-hosted-readiness.test.ts',
   'check-section-maps.test.ts',
   'check-segmentation-lazy-boundary.test.ts',
-  'check-startup-timing.test.ts',
   'check-ui-contract.test.ts',
   'check-vendor-bundle-digest.test.ts',
   'chunk-policy.test.ts',
-  'ci-agentic-artifact-gate.test.ts',
   'ci-workflows.test.ts',
   'ci-unit-gate.test.ts',
   'clean.process.test.ts',
-  'codemod-parent-imports.test.ts',
   'concurrent-capacity-env.test.ts',
   'configure-hosted-runtime.test.ts',
-  'design-eval.test.ts',
-  'eslint-artifacts.lint.test.ts',
-  'evaluate-planning-contracts.test.ts',
-  'gemini-model-literal.test.ts',
-  'gemini-work-judge.test.ts',
   'gemini-workflow-canary.test.ts',
   'inspect-client-privacy-dist.test.ts',
-  'list-source-pins.test.ts',
   'local-ai-companion-plugin.test.ts',
   'mcp-companion.test.ts',
-  'measure-closure-ports.test.ts',
-  'openai-automation-cli.test.ts',
   'openai-automation-image.test.ts',
   'project-analysis-gemini-canary.test.ts',
   'project-target-criteria-gemini-canary.test.ts',
-  'provider-cassette-corpus-claims.test.ts',
-  'provider-cassette-corpus-honesty.test.ts',
   'provider-cassette-io.test.ts',
   'provider-deadline.test.ts',
-  'run-agent-ladder-cassette-evidence.test.ts',
-  'run-cassette-replay-canaries.test.ts',
   'smoke-hosted-deployment.test.ts',
   'smoke-hosted-functions.test.ts',
   'sw-build.test.ts',
-  'sw-preload.test.ts',
   'vite-close-bundle-boundary.test.ts',
   'vite.config.chunk-policy.test.ts',
-  'vitest.config.reporters.test.ts',
   'gate.test.ts',
   'refresh-pins.test.ts',
 ]);
@@ -108,6 +85,7 @@ const hostedCheckPaths = [
   'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
   'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
   '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+  '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml',
 ];
 
 /** One classification table drives planning and Vitest exclusions. */
@@ -189,32 +167,6 @@ export function excludedUnitTests(selected, files) {
   const exact = process.env.GATE_UNIT_FILES ? new Set(JSON.parse(process.env.GATE_UNIT_FILES)) : null;
   return files.filter(file => /\.test\.tsx?$/.test(file)
     && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
-}
-
-/** Resolve literal local imports transitively, including shared contracts outside a group's folder.
- * @param {string[]} seeds @param {string} [root]
- */
-export function importedFiles(seeds, root = ROOT) {
-  const visited = new Set(seeds);
-  const pending = [...seeds];
-  for (let file; (file = pending.pop()) !== undefined;) {
-    if (!existsSync(resolve(root, file)) || !/\.[cm]?[jt]sx?$/.test(file)) continue;
-    const source = readFileSync(resolve(root, file), 'utf8');
-    for (const match of source.matchAll(/['"]((?:@\/|\.{1,2}\/|\/src\/)[^'"\s]+)['"]/g)) {
-      const specifier = match[1].split('?')[0];
-      const path = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
-        : specifier.startsWith('/src/') ? specifier.slice(1)
-          : relative(root, resolve(root, dirname(file), specifier));
-      const candidates = [path, ...['.ts', '.tsx', '.mjs', '.js', '.json', '/index.ts', '/index.tsx'].map(ext => path + ext)];
-      // Keep absent candidates too: a deleted dependency must still trigger its consumers.
-      for (const candidate of candidates) {
-        if (visited.has(candidate)) continue;
-        visited.add(candidate);
-        if (existsSync(resolve(root, candidate))) pending.push(candidate);
-      }
-    }
-  }
-  return visited;
 }
 
 const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -633,13 +585,35 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
+/** What the production build and the two checks that read it take from the repository, besides what their scripts import. */
+const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$|scripts\/bundle-(?:baseline|growth-allowances)\.json$)/;
+const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts'];
+/** The gate steps that make or read the production build. */
+export const ARTIFACT_STEPS = ['build', 'bundle-budget', 'chunk-evaluation'];
+
+/**
+ * Why this change needs the production build, or null when no changed file can alter the build or the verdict of a check
+ * that reads it. Test files under src/ count: Tailwind scans them, so a class name in a test reaches the shipped CSS.
+ * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ */
+export function artifactReason(options, changed, root = ROOT) {
+  if (options.full) return 'full';
+  if (changed === null) return 'changed files unknown';
+  const direct = changed.find(file => ARTIFACT_INPUTS.test(file));
+  if (direct) return `changed: ${direct}`;
+  if (!changed.length) return null;
+  const imported = importedFiles([...ARTIFACT_SCRIPTS, ...listFiles(root, 'src').filter(file => !INFRASTRUCTURE_TEST_FILE.test(file))], root);
+  const trigger = changed.find(file => imported.has(file));
+  return trigger ? `changed: ${trigger}` : null;
+}
+
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
 export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
- * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
+ * @param {{full: boolean, hosted?: boolean, parallel?: boolean, artifact?: boolean}} [options] `artifact: false` leaves the build out (artifactReason)
  */
 export function staticSteps(options = { full: true }, scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts) {
   const names = scripts.verify.split(' && ').map((/** @type {string} */ command) => {
@@ -659,7 +633,8 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     ...(name === 'build' ? {} : { deterministic: true }),
     // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
     ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
-    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted)
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'build' || options.full || options.artifact !== false);
 }
 
 /** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
@@ -693,6 +668,33 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
     step('test', NPX, ['vitest', 'run', '--root', 'desktop', '--maxWorkers=2']),
     step('tsc', NPX, ['tsc', '-p', 'desktop/tsconfig.json']),
     step('eslint', NPX, ['eslint', 'desktop']),
+  ] };
+}
+
+/** Paths whose change can move a module between the Ask and image-engine chunks: their sources and the chunk policy. */
+export const AGENTIC_TRIGGER_PATHS = [
+  'src/ui/automation/agentRun/', 'src/ui/canvas/agent/', 'src/lib/automation/agent/', 'src/lib/automation/generalImage/',
+  'src/automationRuntime/', 'vite.config.ts', 'scripts/chunk-policy', 'scripts/check-chunk-evaluation',
+];
+const AGENTIC_DIST = '.tmp/gate-agentic';
+
+/** The agentic build (the desktop app's) and its static import-cycle check. The web build's checks say nothing about it:
+ * the image engine is compiled out of the web build, so a cycle through it closes only here (Ask could not open in it,
+ * 2026-12-22). A scoped landing runs both steps when a source or the chunk policy above changed; `--full` always does.
+ * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
+ * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
+ * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
+ */
+export function agenticSteps(options, changed, root = ROOT) {
+  if (options.only) return { lines: [], steps: [] };
+  const trigger = changed?.find(file => !INFRASTRUCTURE_TEST_FILE.test(file) && AGENTIC_TRIGGER_PATHS.some(path => matches(file, path)));
+  const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
+  if (!reason) return { lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] };
+  // Vite runs vite.config.ts's closing hook in the check too, so both steps name the same folder and mode.
+  const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
+  return { lines: [`SELECT agentic: ${reason}`], steps: [
+    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
+    { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
   ] };
 }
 
@@ -1012,7 +1014,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   return { results, skipped: [...skipped, ...(options.stopOnRed ? cancelled : [])] };
 }
 
-export { findInstalledNode, resolveQualifiedNodeAction };
+export { findInstalledNode, importedFiles, resolveQualifiedNodeAction };
 
 /** Read the exact qualified Node version pinned by the working-set runtime contract.
  * @param {string} [root]
@@ -1060,6 +1062,11 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of scriptPlan.lines) console.log(line);
   const desktop = desktopSteps(options, changed);
   for (const line of desktop.lines) console.log(line);
+  const agentic = agenticSteps(options, changed);
+  for (const line of agentic.lines) console.log(line);
+  // The agentic steps start after the web build, so a change that selects them needs it too.
+  const artifact = options.only ? null : artifactReason(options, changed) ?? (agentic.steps.length ? 'the agentic steps follow it' : null);
+  if (!options.only) console.log(artifact ? `SELECT ${ARTIFACT_STEPS.join(', ')}: ${artifact}` : `SKIP ${ARTIFACT_STEPS.join(', ')}: no changed file reaches the production build or its checks`);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1090,7 +1097,7 @@ export async function main(argv = process.argv.slice(2)) {
   // Discovery (the related `vitest list --changed` takes 50-70 s) runs beside typecheck and build on a host that
   // shards units; fail-fast and the serial route keep discovering first.
   const overlapDiscovery = capacity.parallel && !options.failFast && !options.only;
-  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true });
+  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true, artifact: artifact !== null });
   const unitEnvironment = {
     GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
     GATE_SCOPE: options.full ? 'full' : 'scoped',
@@ -1165,12 +1172,12 @@ export async function main(argv = process.argv.slice(2)) {
       // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
       // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
       // controller waits for the source shard it replaces (planProcessShards).
-      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : shardStepAfter(shard),
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));
     return sharded;
   };
-  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => !options.only ? [
+  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => artifact ? [
     { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
   ] : [];
@@ -1179,7 +1186,7 @@ export async function main(argv = process.argv.slice(2)) {
   let rest;
   if (overlapDiscovery) {
     const artifacts = buildChecks(true, []);
-    const initial = [...checks, ...artifacts, ...desktop.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const initial = [...checks, ...artifacts, ...desktop.steps, ...agentic.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
     const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
@@ -1189,11 +1196,12 @@ export async function main(argv = process.argv.slice(2)) {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
     // Discovered first, so the static checks keep the serial order when units cannot shard.
-    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits }), ...desktop.steps];
+    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits, artifact: artifact !== null }), ...desktop.steps];
     const steps = [
       ...ordered,
       ...unitSteps.filter(step => !step.browser),
       ...artifacts,
+      ...agentic.steps,
       ...unitSteps.filter(step => step.browser),
     ].map(step => ({ ...step, overlapGroup: 'landing' }));
     rest = stopsEarly && discoveryFailures.length ? { results: [], skipped: [] }

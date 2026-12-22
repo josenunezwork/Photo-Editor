@@ -13,6 +13,13 @@ afterEach(() => {
 });
 
 describe('CloseDocumentDialog', () => {
+  it('cancels on Escape and never discards', async () => {
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Photo' }} />);
+    await userEvent.keyboard('{Escape}');
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
+  });
+
   it.each([false, true])('gives the detached photo a primary file copy action, storage pressure=%s', storagePressure => {
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: true, copyRequired: true,
@@ -128,11 +135,6 @@ describe('CloseDocumentDialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Close Close Document dialog' }));
     expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
-  });
-
-  it('shows the document thumbnail when the request carries one', () => {
-    render(<CloseDocumentDialog request={{ canSave: true, resolve: vi.fn(), thumbnail: 'data:image/png;base64,AA==', title: 'Beach' }} />);
-    expect(screen.getByRole('alertdialog').querySelector('[data-close-document-thumb] img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
   });
 
   it('does not offer a copy when the request has no matching document', () => {

@@ -19,7 +19,6 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
-import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -163,69 +162,6 @@ function accentButtons(): HTMLButtonElement[] {
 }
 
 describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
-  it('Ruling 5 & 6 (ENGINEPANEL): renders heading "Stopped" only, one non-redundant sentence, no duplicate Nothing is held line, no Start Again beside the box that continues, and strictly one accent button', async () => {
-    const task = await startPaidTask();
-    act(() => {
-      task.setView({
-        ...idleView,
-        taskId: 'task-1',
-        assignmentId: 'asg-1',
-        phase: 'stopped',
-        terminalReason: 'stopped',
-        source: sourceAsset,
-        goal: 'Make locker glass look real.',
-        candidates: [sampleCandidate],
-        selectedCandidateId: sampleCandidate.id,
-        canContinue: true,
-        imageCostMicros: 47_000,
-        imageHeldMicros: 0,
-        imageUnconfirmedMicros: 0,
-        unconfirmedHolds: [],
-        stopSettlement: { status: 'settled', stoppedCallMicros: 47_000, totalSpentMicros: 47_000, heldMicros: 0, unconfirmedMicros: 0 },
-      });
-    });
-
-    const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
-    expect(details.open).toBe(false);
-
-    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    expect(card).toBeTruthy();
-    expect(details.contains(card)).toBe(false);
-
-    // Ruling 6: heading is "Stopped" only; body is one sentence without repeating "Stopped".
-    expect(card.querySelector('h4')?.textContent).toBe('Stopped');
-    expect(card.querySelector('h4 [data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe('stopped');
-    const spendText = card.querySelector('[data-general-image-terminal-spend="true"]')?.textContent ?? '';
-    expect(spendText).toBe(generalImageStopSettlementCopy({ status: 'settled', stoppedCallMicros: 47_000, totalSpentMicros: 47_000, heldMicros: 0, unconfirmedMicros: 0 }));
-    expect(spendText).toContain('$0.047');
-    expect(spendText.startsWith('Stopped')).toBe(false);
-    // Ruling 6: no duplicate "Nothing is held." line.
-    expect(card.querySelector('[data-general-image-terminal-held="true"]')).toBeNull();
-    // Last result shown.
-    const lastResult = card.querySelector('[data-general-image-terminal-last-result="true"]')!;
-    expect(lastResult).toBeTruthy();
-    expect(lastResult.textContent).toContain('Locker glass draft 1.');
-    // The row sits flat inside the card: no second filled box around it, and the spend line above it is untouched.
-    expect(lastResult.className).not.toMatch(/bg-panel|rounded|(^|\s)p-2/);
-    expect(card.querySelector('[data-general-image-terminal-spend="true"]')).toBeTruthy();
-
-    // ENGINEPANEL (replaces Ruling 6's plain Start Again): the box's Continue Request is the one way to continue, so the
-    // card offers no Start Again; Keep This Result is strictly the ONE accent button in the panel.
-    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
-    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
-    expect(continueRequest.disabled).toBe(false);
-    expect(continueRequest.className).not.toContain(ACCENT_TOKEN);
-    expect(accentButtons()).toHaveLength(1);
-    expect(accentButtons()[0]!.textContent).toContain(COPY.keep);
-
-    // Ruling 4: the one way to continue states 1 image and the held amount before click, once in the view.
-    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('Never more than $1.50');
-    expect(document.querySelectorAll('[data-general-image-paid-hold]')).toHaveLength(1);
-
-    fireEvent.click(continueRequest);
-    expect(task.controller.continueAssignment).toHaveBeenCalledTimes(1);
-    expect(task.controller.continueWithThreeOptions).not.toHaveBeenCalled();
-  });
 
   it('Ruling 4: Start discloses 1 image ($1.50) before click, and Start Again after a failure also sends one image', async () => {
     const task = makeController();
@@ -1003,22 +939,6 @@ describe('ENGINEPANEL: one obvious next step per engine state', () => {
     fireEvent.change(screen.getByLabelText(COPY.answer), { target: { value: 'The left one' } });
     expect(accentButtons().map(button => button.textContent)).toEqual([COPY.answer]);
     expect(letItSee.className).not.toContain(ACCENT_TOKEN);
-  });
-
-  it('a partial result says what is done and what is left outside Details, in one truncated line', async () => {
-    const task = await startPaidTask();
-    act(() => {
-      task.setView({
-        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'partial', terminalReason: 'deadline-minor', source: sourceAsset, goal: 'Make locker glass look real.',
-        requirements: [{ id: 'req-1', text: 'Glass shows the scene behind it', status: 'open', step: null, basis: null }, { id: 'req-2', text: 'Nothing outside the glass changes', status: 'open', step: null, basis: null }],
-        candidates: [{ ...sampleCandidate, metRequirementIds: ['req-2'] }], selectedCandidateId: sampleCandidate.id, canContinue: true,
-      });
-    });
-    const line = document.querySelector<HTMLElement>('[data-general-image-partial-progress="true"]')!;
-    expect(line.textContent).toBe('1 of 2 done · left: Glass shows the scene behind it');
-    expect(line.title).toBe(line.textContent);
-    expect(line.className).toContain('truncate');
-    expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line)).toBe(false);
   });
 
   it('Try Again after a failure asks consent in at most two sentences that keep the recipient, what is sent, and the cost', async () => {

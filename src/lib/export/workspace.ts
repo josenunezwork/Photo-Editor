@@ -154,7 +154,7 @@ export function exportTargetValidationError(
   const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, scale);
 
   if (dimensions.width === null || dimensions.height === null) {
-    return 'Open a document before configuring export dimensions.';
+    return 'Open or create a document before configuring export dimensions.';
   }
 
   try {

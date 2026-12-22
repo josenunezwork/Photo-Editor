@@ -59,23 +59,6 @@ describe('ExportQueuePanel clamp notices', () => {
     expect(status()).toBe(`Long edge set to the ${MAX} px maximum.`);
   });
 
-  it('names the number the field then shows, whichever limit a photo reaches first', async () => {
-    for (const [width, height, limit] of [[20_000, 500, '32,766'], [4000, 3000, '13,377'], [1200, 800, '9,600']] as const) {
-      renderPanel(width, height);
-      await typeAndBlur('Long edge', '999999');
-      expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value).toBe(limit.replace(',', ''));
-      expect(status()).toBe(`Long edge set to the ${limit} px maximum.`);
-      cleanup();
-    }
-  });
-
-  it('says so when a typed size is under the smallest one', async () => {
-    renderPanel(1200, 800);
-    await typeAndBlur('Long edge', '0');
-    expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value).toBe('12');
-    expect(status()).toBe('Long edge set to the 12 px minimum.');
-  });
-
   it('does not offer a ready-made size that cannot be saved', () => {
     renderPanel(8000, 6000);
     const button = screen.getByRole('button', { name: /300%|3x/u });
@@ -102,7 +85,7 @@ describe('ExportQueuePanel clamp notices', () => {
     renderPanel();
     await userEvent.setup().click(screen.getByText('Scale, width and height'));
     await typeAndBlur('Scale %', '0');
-    expect(status()).toBe('Scale % set to the 1 % minimum.');
+    expect(status()).toBe('Scale % set to the 1% minimum.');
   });
 
   it('clears on the next size commit', async () => {

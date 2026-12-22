@@ -30,6 +30,11 @@ export const toolOptionsBarCopy = {
   maskHide: 'Hide',
   maskReveal: 'Reveal',
   maskPaintTooltip: (choice: 'Hide' | 'Reveal', black: boolean) => choice + ': paint ' + (black ? 'black' : 'white') + ' (' + SHORTCUTS.swapColors + ' swaps)',
+  quickMaskPaint: 'Quick Mask paint',
+  quickMaskSelect: 'Select',
+  quickMaskRemove: 'Remove',
+  quickMaskPaintTooltip: (choice: 'Select' | 'Remove', black: boolean) => (choice === 'Select' ? 'Add to the selection' : 'Take away from the selection')
+    + ': paint ' + (black ? 'black' : 'white') + ' (' + SHORTCUTS.swapColors + ' swaps)',
   symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */
@@ -84,7 +89,9 @@ export const toolOptionsBarCopy = {
     'wand-connectivity': 'Touching by',
     'wand-contiguous': 'Area',
     'wand-criterion': 'Select by',
+    'quick-select-sample-source': 'Sample',
     'selection-feather': 'Feather',
+    'selection-subject': 'Select',
     'magnetic-edge-source': 'Sample',
     'marquee-size': 'Size',
     'bucket-guide': 'Summary',
@@ -215,6 +222,7 @@ export const toolOptionsBarCopy = {
   smudgeRateTooltip: 'How far each stroke drags color',
   liquifySizeTooltip: 'Diameter of the liquify brush, in pixels',
   liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
+  quickSelectSizeTooltip: 'Diameter of the selection brush, in pixels',
   /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
   shapeNeedsPaint: 'Turn on Fill or Stroke to draw',
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',

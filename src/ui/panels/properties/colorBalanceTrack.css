@@ -5,3 +5,8 @@
 .color-balance-track [data-slider-range] {
   background: transparent;
 }
+
+/* A channel amount fills in its channel's colour. */
+.tinted-track [data-slider-range] {
+  background: var(--track-tint);
+}

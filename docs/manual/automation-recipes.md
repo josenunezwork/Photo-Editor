@@ -553,15 +553,17 @@ its human label, for example *Apply photo action: Denoise* or *Export social-squ
 
 | Recipe (`id`) | What it does |
 | --- | --- |
-| **Social Pack Starter** (`social-pack-starter`) | `teal-orange` look, a "Campaign headline" text layer, `sticker` layer style, then a square JPEG (`social-square`, white background) and a 2× transparent PNG (`social-retina`) |
-| **Product Cleanup White BG** (`product-cleanup-white-bg`) | `clarity-pop` look, Adaptive Equalize, Denoise, white background swatch, a cropping note, then a `marketplace-white` JPEG and a `transparent-source` PNG |
-| **Thumbnail Cover System** (`thumbnail-cover-system`) | `dramatic` look, Oil Paint, a 96 pt "BIG IDEA" title, `neon` layer style, then a `thumbnail` JPEG on black |
-| **Brand Watermark Export** (`brand-watermark-export`) | A "BRAND" watermark text layer, `soft-shadow` style, a `client-proof` JPEG, and a note to replace the placeholder with the real logo |
-| **Proof Sheet Handoff** (`proof-sheet-handoff`) | `portra-soft` look, fit to window, a half-scale `proof` WebP, and a note to copy the Editor Handoff Pack |
+| **Social Pack Starter** (`social-pack-starter`) | `vivid` look, your headline in dark letters with the white `sticker` layer style, then a square JPEG (`social-square`, white background) and a 2× transparent PNG (`social-retina`) |
+| **Product Cleanup White BG** (`product-cleanup-white-bg`) | Cuts out the product on this device, a cropping note, then a `marketplace-white` JPEG and a `transparent-source` PNG |
+| **Thumbnail Cover System** (`thumbnail-cover-system`) | `vivid` look, your title in white letters with the dark `outline` layer style, then a `thumbnail` JPEG on black |
+| **Brand Watermark Export** (`brand-watermark-export`) | Your brand name in the corner with the `sticker` layer style, a `client-proof` JPEG, and a note to replace the placeholder with the real logo |
+| **Proof Sheet Handoff** (`proof-sheet-handoff`) | `matte-fade` look, fit to window, a half-scale `proof` WebP, and a note to copy the Editor Handoff Pack |
 
-None of the built-ins declare parameters; they are meant to be run as-is, copied as JSON, or used as
-a starting shape for a custom recipe. The templated versions live in the
-[task packs](#designer-loop-packs-task-packs).
+Three of them ask for their words under **Fill In**: a headline, a title or a brand name. Each starts with an
+example you can replace. A built-in sizes and places its text to suit each photo, and shrinks a long line so
+it fits. A recipe of your own, or a copy whose text size or position you change, keeps the exact pixels you give it.
+The built-ins can also be copied as JSON or used as a starting shape for a custom recipe. More templated versions
+live in the [task packs](#designer-loop-packs-task-packs).
 
 ---
 
@@ -739,7 +741,7 @@ The bottom of the dialog says *Activity is saved on this device.* **Learn more**
 > exported photo files and provider credentials stay outside this history. Keep secrets out of recipe
 > names, notes, and variables.
 
-With no runs yet, the dialog says **No activity yet** and *Looks you run on a project appear here.* **Open Projects** takes you back to the Hub.
+With no runs yet, the dialog says **No activity yet** and *Looks you run and photos you export appear here.* **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 

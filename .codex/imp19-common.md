@@ -175,9 +175,9 @@ flagged to C (byte accounting) at merge.
 | `src/ui/dialogs/ExportDialog.tsx` | B | Bit-depth control, dialog-local state |
 | `src/ui/layout/MenuBar.tsx` | F + B + D regions | MenuBar rule above |
 | `src/ui/layout/MenuBar.test.tsx` | F (sync→async queries), then D (additive quick-mask cases) | D rebases over F's query changes; no assertion weakening |
-| `src/ui/layout/MenuBar.colorRange.test.tsx` | F | Async-query adjustments only |
-| `src/ui/layout/MenuBar.lazyDialogs.test.tsx` (new) | F | — |
-| `src/ui/layout/MenuBar.memoDeps.test.ts` | nobody | Must pass unmodified for F/B/D |
+| `MenuBar.colorRange.test.tsx` | F | Async-query adjustments only |
+| `MenuBar.lazyDialogs.test.tsx` (new) | F | — |
+| `MenuBar.memoDeps.test.ts` | nobody | Must pass unmodified for F/B/D |
 | `src/ui/dialogs/menuBarDialogs.ts` (new) | F | Orchestrator folds any new D dialog in at merge |
 | `src/lib/keymap.ts` + `keymap.test.ts` | D | `SHORTCUTS.quickMask = 'Shift+Q'`, non-command handler block, help row; additive tests |
 | `src/state/editorStore.ts` | D + C additive; E2 tail | editorStore rule above |

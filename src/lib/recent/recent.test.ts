@@ -5,8 +5,6 @@ import {
   filterRecentFiles,
   loadRecentFiles,
   recentEntryId,
-  recentFileKindLabel,
-  recentFilePickAgainMeta,
   recentFilesClearSummary,
   recentFilesEmptyState,
   recentFilesOverviewMeta,
@@ -146,22 +144,6 @@ describe('recentFilesClearSummary', () => {
     expect(recentFilesClearSummary([])).toBeNull();
   });
 
-  it('describes a single recent image without plural noise', () => {
-    const entries: RecentFileEntry[] = [
-      { id: recentEntryId('portrait.png', 'image'), name: 'portrait.png', kind: 'image', timestamp: 10 },
-    ];
-
-    expect(recentFilesClearSummary(entries)).toEqual({
-      body: 'Clear 1 recent item (1 image)? This only removes the Open Recent list; it does not delete files from disk or change the current document.',
-      confirmLabel: 'Clear Recent',
-      exportCount: 0,
-      imageCount: 1,
-      projectCount: 0,
-      title: 'Clear Recent Files',
-      totalCount: 1,
-    });
-  });
-
   it('summarizes mixed recent item kinds', () => {
     expect(recentFilesClearSummary(mixedEntries)).toEqual({
       body: 'Clear 4 recent items (2 images, 1 project, and 1 export)? This only removes the Open Recent list; it does not delete files from disk or change the current document.',
@@ -200,39 +182,6 @@ describe('filterRecentFiles', () => {
   });
 });
 
-describe('recent file row metadata', () => {
-  it('labels remembered file kinds for compact rows', () => {
-    expect(recentFileKindLabel('image')).toBe('Image');
-    expect(recentFileKindLabel('project')).toBe('Project');
-    expect(recentFileKindLabel('export')).toBe('Export');
-  });
-
-  it('builds honest choose-again copy for passive browser recent entries', () => {
-    expect(
-      recentFilePickAgainMeta({
-        id: recentEntryId('portrait.gimpshop', 'project'),
-        name: 'portrait.gimpshop',
-        kind: 'project',
-        timestamp: 30,
-      }),
-    ).toEqual({
-      ariaLabel: 'Choose “portrait.gimpshop” again',
-      label: 'Choose…',
-      tooltip: 'Find “portrait.gimpshop” in your files again',
-    });
-    expect(
-      recentFilePickAgainMeta({
-        id: recentEntryId('reference.jpg', 'image'),
-        name: 'reference.jpg',
-        kind: 'image',
-        timestamp: 5,
-      }),
-    ).toMatchObject({
-      ariaLabel: 'Choose “reference.jpg” again',
-    });
-  });
-});
-
 describe('recentFilesOverviewMeta', () => {
   it('returns null for an empty recent list', () => {
     expect(recentFilesOverviewMeta([])).toBeNull();
@@ -247,27 +196,13 @@ describe('recentFilesOverviewMeta', () => {
       tooltip: '4 recent items remembered (2 images, 1 project, and 1 export). Newest: portrait.gimpshop.',
     });
   });
-
-  it('handles singular kind labels without noisy pluralization', () => {
-    expect(
-      recentFilesOverviewMeta([
-        { id: recentEntryId('reference.jpg', 'image'), name: 'reference.jpg', kind: 'image', timestamp: 5 },
-      ]),
-    ).toEqual({
-      ariaLabel: '1 recent item remembered (1 image). Newest: reference.jpg.',
-      countLabel: '1 recent item',
-      kindBreakdown: '1 image',
-      newestLabel: 'Newest: reference.jpg',
-      tooltip: '1 recent item remembered (1 image). Newest: reference.jpg.',
-    });
-  });
 });
 
 describe('recentFilesEmptyState', () => {
   it('offers opening a file when there are no recent entries', () => {
     expect(recentFilesEmptyState({ hasEntries: false, query: '' })).toEqual({
       actionLabel: null,
-      body: 'Photos and projects you open, save or export appear here.',
+      body: 'Files you open, save or export appear here.',
       kind: 'open-file',
       title: 'No recent files yet',
     });

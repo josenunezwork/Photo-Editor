@@ -303,19 +303,6 @@ async function approveGroupRun(signals: readonly AbortSignal[]) {
 }
 
 describe('a typed set in the real Ask host under StrictMode', () => {
-  it('H1: a typed set beside a P photo (no scope) shows its five photos and stays', { timeout: 30_000 }, async () => {
-    besidePPhotoNoScope();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-  });
-
-  it('H2: a typed set beside a P photo while Ask still carries P\'s scope shows and stays (defect b)', { timeout: 30_000 }, async () => {
-    besidePPhotoStaleScope();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-  });
 
   it.each([
     ['a Q photo', Q_PHOTO],

@@ -225,8 +225,8 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
         >
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={'0 0 ' + SIZE + ' ' + SIZE} fill="none">
             {wraps
-              ? <circle cx={CENTRE} cy={CENTRE} r={TRACK_RADIUS} stroke="var(--border)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              : <path d={arcPath(min, max, TRACK_RADIUS)} stroke="var(--border)" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+              ? <circle cx={CENTRE} cy={CENTRE} r={TRACK_RADIUS} stroke="var(--control-edge)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              : <path d={arcPath(min, max, TRACK_RADIUS)} stroke="var(--control-edge)" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
             {ticks.map(angle => (
               <path key={angle} d={'M ' + point(angle, 38) + ' L ' + point(angle, 44)}
                 stroke={angle === 0 ? 'var(--text-primary)' : 'var(--text-muted)'} strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke"
@@ -246,7 +246,7 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
             style={{ transform: 'rotate(' + -sweepState.display + 'deg)' }}
           >
             <svg aria-hidden="true" className="h-full w-full" viewBox={'0 0 ' + SIZE + ' ' + SIZE} fill="none">
-              <line x1={CENTRE + 14} y1={CENTRE} x2={CENTRE + TRACK_RADIUS} y2={CENTRE} stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <line x1={CENTRE + 20} y1={CENTRE} x2={CENTRE + TRACK_RADIUS} y2={CENTRE} stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
               <circle cx={CENTRE + TRACK_RADIUS} cy={CENTRE} r="3.5" fill="var(--accent)" />
             </svg>
           </div>

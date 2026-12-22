@@ -94,7 +94,7 @@ copies are **not** redundant — reading all 23 relevant definitions (13 `isReco
 
 Two consequences make this a correctness milestone, not a tidiness one:
 
-1. **`src/lib/automation/provider/structuredOutcome.ts:113` defines `isPlainRecord` with no
+1. **`structuredOutcome.ts:113` defines `isPlainRecord` with no
    prototype check at all** — it is byte-for-byte the *weak* `isRecord`. A reader trusting the
    name gets a guard that admits `Object.create({polluted: 1})`. That is the predicted failure
    mode ("a hardening fix applied in 12 files and missed in the 13th") already realised.

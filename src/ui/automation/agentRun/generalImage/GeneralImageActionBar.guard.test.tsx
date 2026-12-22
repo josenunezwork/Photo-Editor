@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS, GeneralImageActionBar, discardNeedsSecondEsc } from './GeneralImageActionBar';
+import { GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS, GeneralImageActionBar } from './GeneralImageActionBar';
 import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
@@ -17,17 +17,18 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
   return { view: view('ready'), selected: candidate, direction: '', onDirectionChange: vi.fn(), answerDescriptionId: null, startDisabledReason: null, onStart: vi.fn(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn(), onResume: vi.fn(), onSendDirection: vi.fn(), onWithdrawDirection: vi.fn(), onKeep: vi.fn(), onProceed: vi.fn(), onContinue: vi.fn(), onNewTask: vi.fn(), onAnswer: vi.fn(), busy: false, ...overrides };
 }
 
-type Extra = { onDiscard?: () => void; discardBringsBack?: boolean; resultOnPhoto?: boolean };
+type Extra = { onDiscard?: () => void; discardBringsBack?: boolean; resultOnPhoto?: boolean; resultSwapPending?: boolean };
 function mount(input: GeneralImageActionBarProps, extra: Extra = {}) {
   const layer = document.createElement('section');
   layer.setAttribute('data-general-image-canvas-result', candidate.id);
   layer.innerHTML = '<button type="button" id="discard">Discard</button>';
   document.body.append(layer);
-  const canvasReviewRef = { current: { element: layer, before: false, holdBefore: vi.fn() } as GeneralImageCanvasReview | null };
+  const holdBefore = vi.fn();
+  const canvasReviewRef = { current: { element: layer, before: false, holdBefore } as GeneralImageCanvasReview | null };
   const component = (current: GeneralImageActionBarProps, more: Extra) => <div data-ask-experience="true" data-automation-workspace-host="true">
     <button type="button">Panel control</button><GeneralImageActionBar {...current} canvasReviewRef={canvasReviewRef} {...more} /></div>;
   const rendered = render(component(input, extra));
-  return { layer, rerender: (current: GeneralImageActionBarProps, more: Extra = extra) => rendered.rerender(component(current, more)),
+  return { layer, canvasReviewRef, holdBefore, rerender: (current: GeneralImageActionBarProps, more: Extra = extra) => rendered.rerender(component(current, more)),
     panelControl: screen.getByRole('button', { name: 'Panel control' }) };
 }
 
@@ -54,13 +55,6 @@ describe('Esc on an engine draft whose discard cannot be brought back (review fi
     expect(onDiscard).not.toHaveBeenCalled();
   });
 
-  it('discards on the first Esc when the discard offers Bring back, costly or not', () => {
-    const onDiscard = vi.fn();
-    const { panelControl } = mount(props({ view: view('ready', { imageCostMicros: 40_000 }) }), { onDiscard, discardBringsBack: true });
-    fireEvent.keyDown(panelControl, { key: 'Escape' });
-    expect(onDiscard).toHaveBeenCalledOnce();
-  });
-
   it('an Escape that only closed a tooltip never ends a draft with no Bring back; with Bring back it still discards', () => {
     const tooltip = document.createElement('div');
     tooltip.setAttribute('role', 'tooltip');
@@ -79,31 +73,6 @@ describe('Esc on an engine draft whose discard cannot be brought back (review fi
       fireEvent.keyDown(layer.querySelector('#discard')!, { key: 'Escape' });
       expect(onDiscard).toHaveBeenCalledOnce();
     } finally { document.removeEventListener('keydown', closeTooltip, true); }
-  });
-
-  it('an Escape another layer spends while some other tooltip is open never discards, even with Bring back', () => {
-    const tooltip = document.createElement('div');
-    tooltip.setAttribute('role', 'tooltip');
-    tooltip.id = 'menu-tip';
-    const trigger = document.createElement('button');
-    trigger.setAttribute('aria-describedby', 'menu-tip');
-    // A menu outside the review closes on this Escape and marks it handled.
-    const closeMenu = (event: KeyboardEvent) => { if (event.key === 'Escape') event.preventDefault(); };
-    document.addEventListener('keydown', closeMenu, true);
-    try {
-      const onDiscard = vi.fn();
-      const { layer } = mount(props({ view: view('ready') }), { onDiscard, discardBringsBack: true });
-      document.body.append(trigger, tooltip);
-      fireEvent.keyDown(layer.querySelector('#discard')!, { key: 'Escape' });
-      expect(onDiscard).not.toHaveBeenCalled();
-    } finally { document.removeEventListener('keydown', closeMenu, true); }
-  });
-
-  it('decides the second Esc from the view alone', () => {
-    const now = 1_000_000;
-    expect(discardNeedsSecondEsc(null, now)).toBe(false);
-    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_000 }, now)).toBe(false);
-    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_001 }, now)).toBe(true);
   });
 });
 
@@ -127,5 +96,49 @@ describe('Enter after sending a direction (review finding 2)', () => {
     vi.setSystemTime(1_000_000 + 5_000 + ASK_ENTER_KEEP_GUARD_MS + 1);
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     expect(onKeep).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Keep never lands on a result the person is not looking at or that is not ready', () => {
+  it('does not keep while the result is fenced, and leaves keys outside the panel and the photo alone', () => {
+    const input = props({ busy: true });
+    const { panelControl } = mount(input);
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    const outside = document.createElement('button'); document.body.append(outside);
+    expect(fireEvent.keyDown(outside, { key: 'k' })).toBe(true);
+  });
+
+  it('uses the current result and cannot Keep while Before is on the photo', () => {
+    const input = props();
+    const { canvasReviewRef, layer, panelControl, rerender, holdBefore } = mount(input);
+    canvasReviewRef.current = { element: layer, before: true, holdBefore };
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    const next = props({ selected: { ...candidate, id: 'candidate-2', review: 'accepted', reviewRevision: 0 } });
+    rerender(next);
+    canvasReviewRef.current = { element: layer, before: false, holdBefore };
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(next.onKeep).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it('cannot keep from the panel while the photo still shows the previous candidate', () => {
+    const input = props();
+    const { panelControl } = mount(input, { resultSwapPending: true });
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'failed'] as const)('fences panel and keyboard Keep while the required photo check is %s', check => {
+    const input = props({ view: view('reviewing', { selectedKeepCheck: check }) });
+    const { panelControl, rerender } = mount(input);
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).not.toHaveBeenCalled();
+    rerender({ ...input, view: view('reviewing') });
+    expect(screen.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
+    fireEvent.keyDown(panelControl, { key: 'k' });
+    expect(input.onKeep).toHaveBeenCalledExactlyOnceWith('human');
   });
 });

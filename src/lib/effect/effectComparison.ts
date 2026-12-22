@@ -243,7 +243,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
       available: false,
       effectCount: 0,
       label: 'No visible live effects',
-      scope: 'Open a document to compare live effects.',
+      scope: 'Open or create a document to compare live effects.',
       styleCount: 0,
       totalCount: 0,
     };
@@ -333,7 +333,7 @@ export function effectComparisonControlMeta(
 ): EffectComparisonControlMeta {
   const summary = effectComparisonSummary(document);
   const entryDisabledReason = !document
-    ? 'Open or create a document before comparing effects'
+    ? 'Open or create a document to compare effects'
     : !summary.available
       ? 'Add or enable an effect, layer style, or adjustment layer to compare'
       : null;

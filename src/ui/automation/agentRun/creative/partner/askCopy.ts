@@ -78,6 +78,8 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
+  brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
@@ -99,6 +101,7 @@ export const ASK_COPY = Object.freeze({
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: 'Pick one of these, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
+  nothingVisible: 'Nothing in this photo can be seen. In Layers, show a layer or set its blend mode to Normal, then ask again.',
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
   sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
@@ -569,6 +572,7 @@ export const ASK_PHOTO_TOO_LARGE = 'This photo is too large to edit on this devi
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
+  if (result.source === 'nothing-visible') return ASK_COPY.nothingVisible;
   if (result.reason === 'capacity' && !result.source) return ASK_PHOTO_TOO_LARGE;
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
   const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure I can’t edit on this device';

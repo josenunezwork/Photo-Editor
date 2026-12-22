@@ -135,7 +135,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
+      { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
+      { action: 'Open the focused document tab’s menu', shortcut: 'Shift+F10' },
     ],
   },
   {
@@ -210,6 +212,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
+      { action: 'Reselect the last selection', shortcut: SHORTCUTS.reselect },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
@@ -222,6 +225,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
       { action: 'Layer alpha to selection (replace / add / subtract / intersect)', shortcut: LAYER_ALPHA_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
     ],
   },
   {
@@ -238,6 +242,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer below', shortcut: SHORTCUTS.selectLayerBelow },
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
+      { action: 'Clip a layer to the one below it, or release it', shortcut: 'Alt+click between rows' },
+      { action: 'Expand or collapse every group', shortcut: 'Alt+click group arrow' },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
       { action: 'Move through the layer list without selecting', shortcut: LAYER_FOCUS_ONLY_SHORTCUT },
       { action: 'Add or remove the focused layer from the selection', shortcut: 'Space' },

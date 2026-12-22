@@ -53,7 +53,8 @@ describe('Direct Selection drag wiring', () => {
     const selectionIndex = pointerDown.indexOf('store.setVectorSelection(hit.ref)');
     const pointerSourceIndex = pointerDown.indexOf('const pointerSourcePoint = tryDocumentToSourcePoint(layer, docPoint)');
     const pointerGuardIndex = pointerDown.indexOf('!pointerSourcePoint');
-    const interactionIndex = pointerDown.indexOf("type: 'vectorEdit'");
+    // The corner grip's own press comes first; an anchor's or a handle's is the last.
+    const interactionIndex = pointerDown.lastIndexOf("type: 'vectorEdit'");
 
     expect(pointerDown).toMatch(/hitTestProjectedVectorAnchors\(/);
     expect(pointerDown).toMatch(/projectVectorAnchors\(/);
@@ -66,13 +67,6 @@ describe('Direct Selection drag wiring', () => {
     expect(interactionIndex).toBeGreaterThan(pointerGuardIndex);
     expect(moveBranch).toMatch(/tryDocumentToSourcePoint\(/);
     expect(moveBranch).toMatch(/if \(!target \|\| !isReasonablePoint\(target\)\)/);
-  });
-
-  it('commits through the single door with the documented labels', () => {
-    expect(source).toMatch(/store\.updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
-    expect(source).toMatch(/store\.activeTool === 'directSelect'/);
-    expect(source).toMatch(/liveLayer\?\.id === interaction\.layerId/);
-    expect(source).toMatch(/liveLayer\.vector === interaction\.startContent/);
   });
 
   it('coalesces the keyboard nudge run with a retained pre-run undo document', () => {

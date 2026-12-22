@@ -109,7 +109,9 @@ import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
   askStarterThumbnailScale,
+  draftDetailRoute,
   draftLayerCoversDocument,
+  hasDraftDetail,
   isWindowCroppedLayer,
   resolveAskDraftPreviewWindow,
   scaleAdjustmentEffectsForPreview,
@@ -119,6 +121,7 @@ import {
   windowAskDraftDocument,
   type AskDraftPreviewWindow,
   type AskDraftSelectionCache,
+  type DraftDetailRoute,
 } from './askDraftPreview';
 import {
   BACKDROP_PREVIEW_LAYER_ID,
@@ -171,7 +174,7 @@ export interface DisplacementWarpDirtyRegion {
 //   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
 //   2. Drawable Contracts and Blend Uniforms — Drawable variants and Blend If uploads define the class's render inputs.
 //   3. GPU Compositor                      — Resource ownership, mutation, compositing, presentation, readback, and cleanup share one GL lifecycle.
-// Search for "── N." to jump. Readers that parse this file as text: Compositor.agentTextResource.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Readback Exports ────────────────────────────────────────────────────────
@@ -217,6 +220,20 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
   program.setUniform('uBlendIfUnder', blendIfRangeStops(layer.blendIf.underlying));
 }
 
+/**
+ * How a group's or adjustment layer's mask is read while Free Transform places it through a quad: `shift` is where the mask
+ * already lay on the canvas, `samples` how many reads per side keep a shrunken edge smooth. Null for every other mask.
+ */
+function placedMaskSampling(layer: Layer, mapped: readonly { x: number; y: number }[], width: number, height: number): { shift: [number, number]; samples: number } | null {
+  const corner = layer.type === 'raster' ? undefined : layer.quad?.corners[0];
+  if (!corner) return null;
+  const moved = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+  const own = documentToSourcePoint(layer, { x: corner.x + moved.x, y: corner.y + moved.y });
+  const step = Math.max(Math.hypot(mapped[1]!.x - mapped[0]!.x, mapped[1]!.y - mapped[0]!.y) / width,
+    Math.hypot(mapped[3]!.x - mapped[0]!.x, mapped[3]!.y - mapped[0]!.y) / height);
+  return { shift: [layer.offset.x + own.x, layer.offset.y + own.y], samples: Math.max(1, Math.min(4, Math.ceil(step - 1e-3))) };
+}
+
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 /** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
@@ -252,6 +269,16 @@ export class Compositor {
   private askDraftSourceDocument: Document | null = null;
   private askDraftDocument: Document | null = null;
   private askDraftScale = 1;
+  /** The document of the draft on screen when it was drawn whole at photo size, by this renderer and not the child. */
+  private photoSizeDraft: Document | null = null;
+  /** Whether photo-size drafts of one document and zoom keep up with a drag. */
+  private detailDraftWatch: {
+    view: string; fence: WebGLSync | null; fencedAt: number; warming: number; slow: number;
+  } | null = null;
+  /** Below 30 frames a second, twice running, a drag is felt to lag; screen-sized drafts take over. */
+  private static readonly DETAIL_DRAFT_MAX_FRAME_MS = 33;
+  /** So slow that one drawing is enough to know. */
+  private static readonly DETAIL_DRAFT_HOPELESS_MS = 100;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private activeDocumentCoordFrame: Parameters<OpExecutor['setDocumentCoordFrame']>[0] = null;
   private askDraftRenderer: Compositor | null = null;
@@ -306,7 +333,7 @@ export class Compositor {
   private placedSourceKey = '';
   private earlierPlacedSampling = false;
   /** The layer whose box is being dragged to a new size, for the frame being drawn only. */
-  private resizingLayerId: string | null = null;
+  private resizingLayerIds: readonly string[] = [];
   /** Moves on a full invalidation only, so painting one layer does not remake the copies of the others. */
   private placedGeneration = 0;
   private readonly applyMaskProgram: Program;
@@ -314,6 +341,7 @@ export class Compositor {
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
   private quickMaskView = false;
+  private maskTint: readonly [number, number, number] = [255, 0, 0];
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -1125,14 +1153,14 @@ export class Compositor {
   }
 
   /**
-   * `resizingLayerId` names a layer whose size changes every frame. Averaging it again for each one is too slow, so
-   * this frame draws it straight from its pixels, and nothing but another such frame may reuse the composite.
+   * `resizing` names the layer or layers whose size changes every frame. Averaging them again for each one is too slow, so
+   * this frame draws them straight from their pixels, and nothing but another such frame may reuse the composite.
    */
-  render(document: Document, viewport: Viewport, canvasSize: CanvasSize, resizingLayerId: string | null = null): void {
-    if (resizingLayerId !== null) {
-      this.resizingLayerId = resizingLayerId;
+  render(document: Document, viewport: Viewport, canvasSize: CanvasSize, resizing: string | readonly string[] | null = null): void {
+    if (resizing !== null) {
+      this.resizingLayerIds = typeof resizing === 'string' ? [resizing] : resizing;
       try { this.render(document, viewport, canvasSize); } finally {
-        this.resizingLayerId = null;
+        this.resizingLayerIds = [];
         this.cachedRevision = -1;
       }
       return;
@@ -1163,11 +1191,77 @@ export class Compositor {
     return shouldPreviewAtViewport(document, viewport, canvasSize, this.caps.maxTextureSize, previousWindow);
   }
 
-  /** Render an isolated, screen-sized draft without changing document-owned resources. */
+  /**
+   * Render a draft without changing the document's pixels: an isolated, screen-sized copy, or for sharpening effects
+   * the photo's own size, so it looks as the kept picture will ({@link draftDetailRoute}).
+   */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
-    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
-    child.render(preview, adjustedViewport, canvasSize);
-    this.finishAskDraft(document, preview, scale, window);
+    const route = this.affordableDetailRoute(document, viewport, canvasSize);
+    if (route === 'photo') {
+      this.render(document, viewport, canvasSize);
+      this.photoSizeDraft = document;
+    } else {
+      const { child, preview, adjustedViewport, scale, window } = route === 'window'
+        ? this.prepareAskDraft(document, viewport, canvasSize, true)
+        : this.prepareAskDraft(document, viewport, canvasSize);
+      child.render(preview, adjustedViewport, canvasSize);
+      this.finishAskDraft(document, preview, scale, window);
+    }
+    if (route !== 'screen') this.watchDetailDraft();
+  }
+
+  /** {@link draftDetailRoute}, or the screen-sized draft once this device has fallen behind on this photo and zoom. */
+  private affordableDetailRoute(document: Document, viewport: Viewport, canvasSize: CanvasSize): DraftDetailRoute {
+    if (!hasDraftDetail(document)) return 'screen';
+    const route = draftDetailRoute(document, viewport, canvasSize, this.caps.maxTextureSize);
+    if (route === 'screen') return route;
+    const view = `${document.id}@${viewport.zoom}`;
+    if (this.detailDraftWatch?.view !== view) {
+      this.dropDetailDraftFence();
+      this.detailDraftWatch = { view, fence: null, fencedAt: 0, warming: 2, slow: 0 };
+      return route;
+    }
+    this.awaitDetailDraft(this.detailDraftWatch);
+    return this.detailDraftWatch.slow >= 2 ? 'screen' : route;
+  }
+
+  /**
+   * Lets the photo-size draft before this one finish. Left alone the browser queues about six, and the picture then
+   * trails the pointer by 60 to 130 ms; waiting costs the page only what one drawing takes beyond a display frame.
+   * With nothing else queued the wait is also that drawing's true cost, which decides whether this device keeps up.
+   */
+  private awaitDetailDraft(watch: NonNullable<Compositor['detailDraftWatch']>): void {
+    if (!watch.fence) return;
+    const gl = this.gl;
+    const finished = gl.getSyncParameter(watch.fence, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (!finished) {
+      // Reading a pixel is the one call that waits for the GPU in every browser; `finish` may return at once.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    }
+    const cost = finished ? 0 : performance.now() - watch.fencedAt;
+    // The first drafts of a view also make its textures and programs, so they are not judged.
+    if (watch.warming > 0) {
+      watch.warming -= 1;
+    } else {
+      if (cost > Compositor.DETAIL_DRAFT_HOPELESS_MS) watch.slow = 2;
+      else watch.slow = cost > Compositor.DETAIL_DRAFT_MAX_FRAME_MS ? watch.slow + 1 : 0;
+    }
+    this.dropDetailDraftFence();
+  }
+
+  private watchDetailDraft(): void {
+    const watch = this.detailDraftWatch;
+    if (!watch || watch.fence || typeof this.gl.fenceSync !== 'function') return;
+    watch.fence = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    watch.fencedAt = performance.now();
+  }
+
+  private dropDetailDraftFence(): void {
+    const watch = this.detailDraftWatch;
+    if (!watch?.fence) return;
+    this.gl.deleteSync(watch.fence);
+    watch.fence = null;
   }
 
   /**
@@ -1177,14 +1271,25 @@ export class Compositor {
    */
   renderDraftComparison(document: Document, viewport: Viewport, canvasSize: CanvasSize, split: number): void {
     const start = performance.now();
-    const { child, preview, adjustedViewport, scale, window } = this.prepareAskDraft(document, viewport, canvasSize);
+    const route = this.affordableDetailRoute(document, viewport, canvasSize);
+    if (route === 'photo') {
+      this.renderComparison(document, viewport, canvasSize, split);
+      this.photoSizeDraft = document;
+      this.watchDetailDraft();
+      return;
+    }
+    const { child, preview, adjustedViewport, scale, window } = route === 'window'
+      ? this.prepareAskDraft(document, viewport, canvasSize, true)
+      : this.prepareAskDraft(document, viewport, canvasSize);
     const windowSplit = effectComparisonWindowSplit(split, window);
     child.renderComparison(preview, adjustedViewport, canvasSize, windowSplit);
     this.finishAskDraft(document, preview, scale, window);
+    if (route !== 'screen') this.watchDetailDraft();
     pushPerfSample(this.perf, performance.now() - start);
   }
 
-  private prepareAskDraft(document: Document, viewport: Viewport, canvasSize: CanvasSize): {
+  /** `photoSize` draws the visible part at the photo's own scale instead of the screen's ({@link draftDetailRoute}). */
+  private prepareAskDraft(document: Document, viewport: Viewport, canvasSize: CanvasSize, photoSize = false): {
     adjustedViewport: Viewport;
     child: Compositor;
     preview: Document;
@@ -1197,7 +1302,7 @@ export class Compositor {
     if (this.askDraftDocument && this.askDraftSourceDocument?.id !== document.id) {
       this.releaseAskDraftResources();
     }
-    const scale = askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
+    const scale = photoSize ? 1 : askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
     const window = resolveAskDraftPreviewWindow(document, scale, viewport, canvasSize, this.askDraftWindow);
     const preview = this.askDraftModelCache?.source === document && this.askDraftModelCache.window === window
       ? this.askDraftModelCache.preview
@@ -1209,6 +1314,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1367,6 +1473,7 @@ export class Compositor {
 
   private finishAskDraft(document: Document, preview: Document, scale: number, window: AskDraftPreviewWindow): void {
     const documentChanged = this.askDraftSourceDocument !== document;
+    this.photoSizeDraft = null;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
@@ -1412,6 +1519,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1610,6 +1718,7 @@ export class Compositor {
         }
       : { ...viewport, zoom: previewZoom };
     child.render(preview, adjustedViewport, canvasSize);
+    this.photoSizeDraft = null;
     this.askDraftSourceDocument = document;
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
@@ -1657,6 +1766,7 @@ export class Compositor {
    * when retained draft VRAM exceeds the 128 MiB cap.
    */
   private deactivateOrReleaseAskDraft(document: Document): void {
+    this.photoSizeDraft = null;
     if (this.backdropPreviewActive) {
       this.clearBackdropPreviewResources();
     }
@@ -1711,6 +1821,8 @@ export class Compositor {
   }
 
   private releaseAskDraftResources(): void {
+    this.photoSizeDraft = null;
+    this.dropDetailDraftFence();
     this.clearBackdropPreviewResources();
     const child = this.askDraftRenderer;
     if (child) {
@@ -1919,6 +2031,11 @@ export class Compositor {
   }
 
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
+    if (this.photoSizeDraft) {
+      return rect
+        ? this.captureCompositeRectSample(this.photoSizeDraft, rect, 65_536)
+        : this.captureCompositeSample(this.photoSizeDraft, maxEdge);
+    }
     const document = this.askDraftDocument, child = this.askDraftRenderer, window = this.askDraftWindow;
     if (!document || !child || this.askDraftActive === false) throw new Error('No draft is displayed.');
     if (!rect) {
@@ -2522,7 +2639,7 @@ export class Compositor {
     const lutDigestKey = document.lutAssets
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
-    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerId ?? ''}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerIds.join(',')}:${selectionKey}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
@@ -2924,6 +3041,7 @@ export class Compositor {
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskViewMode > 1) this.presentProgram.setUniform('uMaskTint', [this.maskTint[0] / 255, this.maskTint[1] / 255, this.maskTint[2] / 255]);
       if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
         this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
@@ -3292,6 +3410,14 @@ export class Compositor {
     this.displayPyramid = null;
     this.ops.dispose();
     this.quad.destroy();
+  }
+
+  /**
+   * False when the graphics card refused anything since the last call, usually for want of memory: a refused upload
+   * leaves a blank layer and throws nothing. Waits for the GPU, so ask once per layer, not per draw.
+   */
+  uploadsSucceeded(): boolean {
+    return glBatchClean(this.gl) && !this.isContextLost();
   }
 
   isContextLost(): boolean {
@@ -5903,6 +6029,13 @@ export class Compositor {
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
 
+  /** The color, in sRGB bytes, both mask overlays paint hidden areas with. */
+  setMaskTint(rgb: readonly [number, number, number]): void {
+    if (this.maskTint === rgb) return;
+    this.maskTint = rgb;
+    this.invalidateComparisonCapture();
+  }
+
   /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
   setQuickMaskView(active: boolean): void {
     if (this.quickMaskView === active) {
@@ -5916,7 +6049,8 @@ export class Compositor {
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
     const properties = layer.maskProperties ?? {};
-    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0);
+    // Only a Free Transform preview gives a group or adjustment layer a quad (`mappedMaskLayer`).
+    const documentAlignedMove = layer.type !== 'raster' && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0 || Boolean(layer.quad));
     const cached = this.processedMasks?.get(layer.id);
     if (!documentAlignedMove && !properties.inverted && !properties.feather && (properties.density ?? 1) === 1 && !properties.offset?.x && !properties.offset?.y) {
       if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
@@ -5951,6 +6085,10 @@ export class Compositor {
       this.maskPropertiesProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.maskPropertiesProgram.setUniform('uSize', [width, height]);
       this.maskPropertiesProgram.setUniform('uSourceToMask', homographyToColumnMajor(transform, this.homographyScratch));
+      const placing = placedMaskSampling(layer, mapped, width, height);
+      this.maskPropertiesProgram.setUniform('uPlaced', { kind: 'int', value: placing ? 1 : 0 });
+      this.maskPropertiesProgram.setUniform('uShift', placing ? placing.shift : [0, 0]);
+      this.maskPropertiesProgram.setUniform('uSamples', { kind: 'int', value: placing ? placing.samples : 1 });
       this.maskPropertiesProgram.setUniform('uDensity', properties.density ?? 1);
       this.maskPropertiesProgram.setUniform('uInverted', { kind: 'int', value: properties.inverted ? 1 : 0 });
       this.quad.drawFullscreen(this.maskPropertiesProgram);
@@ -5958,6 +6096,29 @@ export class Compositor {
       return result.texture;
     } catch (error) { this.pool.release(result); throw error; }
     finally { if (blurred) this.ops.release(blurred); }
+  }
+
+  /**
+   * Writes a group's or adjustment layer's mask as it is placed now into the mask itself, on the canvas grid, so the
+   * layer needs no placement of its own. Density, feather and invert stay settings. False when nothing was written.
+   */
+  bakeMaskPlacement(layer: Layer): boolean {
+    const raw = this.resources.getMask(layer.id);
+    if (!raw || layer.type === 'raster') return false;
+    this.materializeLazyBackupsForSource(layer.id);
+    const drop = () => {
+      const cached = this.processedMasks.get(layer.id);
+      if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layer.id); }
+    };
+    drop();
+    const offset = layer.maskProperties?.offset;
+    const placed = this.withScissorDisabled(() => this.buildProcessedMask({ ...layer, maskProperties: offset ? { offset } : undefined }, raw, 'bake'));
+    if (placed === raw) return false;
+    try { this.copyTexture(placed, raw); } finally { drop(); }
+    this.maskMoved(layer.id);
+    this.bumpLayerSourceRevision(layer.id);
+    this.invalidate();
+    return true;
   }
 
   readEffectiveMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal, canRead?: () => boolean): Promise<ReadbackPixels | null> {
@@ -7442,7 +7603,7 @@ export class Compositor {
         return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
           sourceRevision,
           maskTexture: rawMask,
-          effectsKey: this.resizingLayerId === layer.id ? `${effectsKey}|resizing` : effectsKey,
+          effectsKey: this.resizingLayerIds.includes(layer.id) ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
         });
       }
@@ -7470,7 +7631,7 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
-    const size = layerIsDocument || this.earlierPlacedSampling || this.resizingLayerId === layer.id || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
+    const size = layerIsDocument || this.earlierPlacedSampling || this.resizingLayerIds.includes(layer.id) || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
     if (!size) return this.drawLayerPixels(base, target, layerTexture, mask, layer, document, layerIsDocument, clipBase);
     const maskKey = mask ? `${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` : '';
     // Replays scissor in document space, but the copy is made and reused in the layer's own.

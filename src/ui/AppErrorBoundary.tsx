@@ -185,24 +185,20 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
+        className="fixed inset-0 z-dialog flex items-center justify-center bg-app p-6 text-primary"
         role="alert"
       >
         <div className="w-[min(480px,100%)] rounded-dialog bg-elevated p-5 shadow-dialog">
           <BrokenFrame />
           <h1 className="text-[15px] font-semibold leading-5 text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
-          <p
-            aria-atomic="true"
-            aria-live="polite"
-            className={copyMessage ? 'mt-3 text-[12px] leading-4 text-secondary' : 'sr-only'}
-            role="status"
-          >
-            <span data-diagnostic-copy-generation={this.state.copyGeneration} key={this.state.copyGeneration}>
-              {copyMessage}
-            </span>
-          </p>
           <div className="mt-4 flex items-center justify-end gap-2">
+            {/* Beside the buttons, so the centred card keeps its size and Reload stays under the pointer. */}
+            <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 text-[12px] leading-4 text-secondary" role="status">
+              <span data-diagnostic-copy-generation={this.state.copyGeneration} key={this.state.copyGeneration}>
+                {copyMessage}
+              </span>
+            </p>
             <button
               className={BUTTON_GHOST_LARGE}
               onClick={this.handleCopy}

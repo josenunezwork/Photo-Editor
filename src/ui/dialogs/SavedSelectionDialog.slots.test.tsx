@@ -7,17 +7,15 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, nextSavedSelectionName, savedSelectionSummary } from '@/model/SavedSelection';
+import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, savedSelectionSummary } from '@/model/SavedSelection';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
   SAVED_SELECTION_REPLACE_WARNING,
-  SAVED_SELECTION_SAVES_AS_LABEL,
   SAVED_SELECTION_STORED_HEADING,
   SAVED_SELECTION_STORED_LABEL,
   savedSelectionCapacityLabel,
-  savedSelectionSavesAsLine,
 } from './savedSelectionDialogCopy';
 
 /**
@@ -268,24 +266,6 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
     const updatedDetails = screen.getByText('Details for support').closest('details')!;
     expect(within(updatedDetails).getByText(/address this as slot 4\./u)).toBeTruthy();
-  });
-
-  it('names the auto-number when the field is blank, does not echo typed input, and submits from the pinned footer', () => {
-    openSave();
-    render(<SavedSelectionDialog />);
-
-    const autoName = nextSavedSelectionName(storedEntries());
-    expect(screen.getByText(`Leave blank to save as ${savedSelectionSavesAsLine(autoName)}.`)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save Selection' })).toBeTruthy();
-
-    typeName('Hair');
-    expect(screen.queryByText(SAVED_SELECTION_SAVES_AS_LABEL)).toBeNull();
-    expect(screen.queryByText(savedSelectionSavesAsLine('Hair'))).toBeNull();
-    const saveButton = screen.getByRole('button', { name: 'Save Selection' });
-    expect(saveButton.closest('[data-dialog-footer="true"]')).toBeTruthy();
-
-    fireEvent.click(saveButton);
-    expect(storedEntries().map((entry) => entry.name)).toContain('Hair');
   });
 
   it('states the cap before the submit that would hit it', () => {

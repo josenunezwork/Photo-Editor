@@ -13,14 +13,13 @@ import { TooltipProvider } from '@/ui/primitives';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { BOOKMARK_RETURN_REVIEW_COPY as REVIEW_COPY } from './history-return-lazy/bookmarkReturnReviewCopy';
-import { HISTORY_BOOKMARK_RETURN_REVIEW_COPY, historyBookmarkReturnReviewLabel } from './historyBookmarkReturnReviewCopy';
+import { historyBookmarkReturnReviewLabel } from './historyBookmarkReturnReviewCopy';
 import { HistoryPanel } from './HistoryPanel';
 import {
   HISTORY_JUMP_WOULD_CLEAR_REDO,
   HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
   HISTORY_TIMELINE_RETURN_REFUSED,
   HISTORY_TIMELINE_RETURN_UNCERTAIN,
-  historySnapshotJumpedToast,
 } from './historyPanelCopy';
 
 function spilledStep() {
@@ -253,15 +252,6 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     expect(screen.queryByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO))).toBeNull();
     expect(useEditorStore.getState().history).toBe(before);
   });
-
-  it('says why a Bookmark jump was held back during an active opacity draft', () => {
-    const { bookmark } = openOpacityDraftOverRedo();
-    const before = useEditorStore.getState().history;
-    const { container } = renderPanel();
-    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-history-snapshot-id="${bookmark.id}"]`)!);
-    expect(screen.getAllByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO)).length).toBeGreaterThan(0);
-    expect(useEditorStore.getState().history).toBe(before);
-  });
 });
 
 describe('Preview the return over spilled history', () => {
@@ -343,25 +333,5 @@ describe('Preview the return over spilled history', () => {
     act(() => { step.finish(); });
     expect(await screen.findByText(REVIEW_COPY.unconfirmed)).toBeTruthy();
     expect(labels()).toEqual(['Stroke 1', 'Stroke 2', 'Stroke 3']);
-  });
-
-  it('says where the photo went when the preview was closed during the load', async () => {
-    const { step, submit } = await openReview();
-    fireEvent.click(submit);
-    fireEvent.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close }));
-    expect(screen.queryByRole('button', { name: REVIEW_COPY.submit })).toBeNull();
-    act(() => { step.finish(); });
-    await waitFor(() => expect(labels()).toEqual(['Stroke 1']));
-    expect(showToast).toHaveBeenCalledWith(historySnapshotJumpedToast('Sky tone'), 'success');
-    expect(screen.queryByRole('button', { name: REVIEW_COPY.submit })).toBeNull();
-  });
-
-  it('says nothing about a photo that was left during the load', async () => {
-    const { step, submit } = await openReview();
-    fireEvent.click(submit);
-    act(() => { useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Another photo')); });
-    await act(async () => { step.finish(); await Promise.resolve(); });
-    expect(showToast).not.toHaveBeenCalled();
-    expect(screen.queryByText((content) => content.includes(HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE))).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
-  PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
+  PROJECT_PHOTO_TITLE_LIMIT, projectStageOfFilter, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
   type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
   type ProjectPhotoShape, type ProjectPhotoSize,
 } from './projectPhotoQueryModel';
@@ -17,7 +17,7 @@ import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import type { ProjectGridToolsLayout } from './useProjectTitleRow';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
-import { PROJECT_PHOTO_QUICK_FILTERS, projectPhotoActiveFilters, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
+import { LOOK_LABELS, PROJECT_PHOTO_QUICK_FILTERS, projectPhotoActiveFilters, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
@@ -106,8 +106,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const dateErrorId = useId();
   const count = projectPhotoShownCount(shown, total);
   // The search field shows its own words, and the open drawer shows its own pressed chips.
-  const quickKeys = new Set(expanded ? PROJECT_PHOTO_QUICK_FILTERS.filter(filter => projectPhotoQuickFilterPressed(query, filter))
+  const quickKeys = new Set<string>(expanded ? PROJECT_PHOTO_QUICK_FILTERS.filter(filter => projectPhotoQuickFilterPressed(query, filter))
     .flatMap(filter => Object.keys(filter.on)) : []);
+  // The overview row shows its own pressed stage; a chip row for it would move the grid under that press.
+  const stage = projectStageOfFilter(query.lookState);
+  if (stage && stage !== 'blocked') quickKeys.add('lookState');
   const activeChips = projectPhotoActiveFilters(query).filter(filter => filter.key !== 'title' && !quickKeys.has(filter.key));
   const lookStateOptions = query.lookState === 'left-alone'
     ? [...LOOK_STATE_OPTIONS, { value: 'left-alone', label: COPY.leftAloneLook }]
@@ -115,7 +118,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       ? [...LOOK_STATE_OPTIONS, { value: 'usual-choice', label: COPY.usualChoiceLook }]
       : query.lookState === 'changed-since-export'
         ? [...LOOK_STATE_OPTIONS, { value: 'changed-since-export', label: COPY.changedSinceExport }]
-        : LOOK_STATE_OPTIONS;
+        : query.lookState !== 'any' && projectStageOfFilter(query.lookState)
+          ? [...LOOK_STATE_OPTIONS, { value: query.lookState, label: LOOK_LABELS[query.lookState] }]
+        : query.lookState === 'destination'
+          ? [...LOOK_STATE_OPTIONS, { value: 'destination', label: COPY.destinationPhotos }]
+          : LOOK_STATE_OPTIONS;
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {
@@ -132,12 +139,12 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="min-w-0 space-y-2 [container-type:inline-size]" data-project-photo-query="true" ref={barRef}>
+    <div className="min-w-0 space-y-2" data-project-photo-query="true" ref={barRef}>
       <FoldMotion of={barRef} open={expanded} />
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
       <div className={`flex flex-wrap items-center gap-y-2 ${gridControls === 'compact' ? 'gap-x-2' : 'gap-x-4'}`} data-project-grid-toolbar="true">
-        <div className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'min-w-[160px] max-w-[240px] flex-[1_1_160px]'}`}>
+        <div className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'w-[240px] min-w-[160px] shrink'}`}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <label className="sr-only" htmlFor={titleId}>{COPY.titleLabel}</label>
           <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" className={SEARCH_CLASS} data-project-photo-title="true" id={titleId} maxLength={PROJECT_PHOTO_TITLE_LIMIT}

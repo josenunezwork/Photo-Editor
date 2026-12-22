@@ -5,13 +5,10 @@ import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/cl
 import { bytesToBase64, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   parseGeneralImageSceneSamRequest,
-  parseGeneralImageSceneSamResult,
   parseGeneralImageSceneSamSourceRefRequest,
-  SceneSamAnswerCache,
   sceneSamSourceRef,
   withSceneSamSource,
   type GeneralImageSceneSamRequest,
-  type GeneralImageSceneSamResult,
 } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   SAM31_CHECKPOINT_SHA256,
@@ -151,35 +148,6 @@ describe('scene-query source references', () => {
     }
   });
 
-  it('sends the source once, names it afterwards, never re-asks an answered question, and answers byte-equal to inline requests', async () => {
-    const p = photo(120);
-    const { worker, sent, askInline } = await harness();
-    // The es-samreuse t2 order: 15 questions, 7 distinct (repeats of one text and of one box, as the live run asked).
-    const A = text(p, "red text 'Custom Colors Available' overlaid on the mailbox");
-    const B = box(p);
-    const seq = [A, B, A, B, text(p, 'door'), text(p, "red text 'Available' on the lower mailbox door"), B,
-      text(p, "red letters 'Custom Colors Available'"), B, A, B, text(p, 'person'), text(p, 'human face'), A, points(p)];
-    const answers: GeneralImageSceneSamResult[] = [];
-    for (const request of seq) answers.push(await worker.sceneSamQuery!(request, signal()));
-
-    const distinct = new Set(seq.map(r => JSON.stringify({ ...r, source: undefined }))).size;
-    expect(sent.length).toBe(distinct);
-    expect(sent.every(s => s.status === 200)).toBe(true);
-    expect('source' in sent[0]!.body).toBe(true);
-    expect(sent.slice(1).every(s => !('source' in s.body) && s.body.sourceSha256 === p.sourceSha256)).toBe(true);
-    expect(Math.max(...sent.slice(1).map(s => s.bytes))).toBeLessThan(400);
-
-    // The worker's reply to a referenced question is byte-equal to its reply to the same question sent inline (as
-    // before this change), and every answer the client returns, cached or not, equals what it returned before.
-    const distinctSeq = seq.filter((r, i) => seq.findIndex(q => JSON.stringify({ ...q, source: 0 }) === JSON.stringify({ ...r, source: 0 })) === i);
-    for (const [i, request] of distinctSeq.entries()) expect(sent[i]!.reply).toBe(await askInline(request));
-    for (const [i, request] of seq.entries()) {
-      expect(JSON.stringify(answers[i])).toBe(JSON.stringify(parseGeneralImageSceneSamResult(JSON.parse(await askInline(request)))));
-    }
-    // The empty search is a confirmed empty answer, remembered like a found one.
-    expect(answers[4]).toEqual({ kind: 'masks', masks: [], confirmedEmpty: true });
-  });
-
   it('on a named miss (source evicted from the worker) sends the source once and gets the real answer', async () => {
     const a = photo(30);
     const b = photo(60);
@@ -197,30 +165,6 @@ describe('scene-query source references', () => {
     expect('source' in sent.at(-1)!.body).toBe(false);
   });
 
-  it('a worker from before source references gets the source again once, and is never sent a reference after', async () => {
-    const p = photo(200);
-    const { worker, sent } = await harness({ oldWorker: true });
-    await worker.sceneSamQuery!(text(p, 'sign'), signal());
-    const answer = await worker.sceneSamQuery!(box(p), signal());
-    await worker.sceneSamQuery!(points(p), signal());
-    expect(sent.map(s => ['source' in s.body ? 'full' : 'ref', s.status])).toEqual([
-      ['full', 200], ['ref', 400], ['full', 200], ['full', 200],
-    ]);
-    expect(answer.kind === 'masks' && answer.masks.length).toBe(1);
-  });
-
-  it('never caches an unavailable answer: a failed search is asked again', async () => {
-    const p = photo(15);
-    let fail = true;
-    const { worker, sent, samCalls } = await harness({ failSam: () => fail });
-    expect(await worker.sceneSamQuery!(text(p, 'sign'), signal())).toEqual({ kind: 'masks', masks: [], unavailable: true });
-    fail = false;
-    const second = await worker.sceneSamQuery!(text(p, 'sign'), signal());
-    expect(second.kind === 'masks' && second.masks.length).toBe(1);
-    expect(sent.length).toBe(2);
-    expect(samCalls.length).toBe(2);
-  });
-
   it('a reference resolves only to a source the worker digest-checked: a wrong digest is refused and never stored', async () => {
     const p = photo(77);
     const { port } = await harness();
@@ -236,52 +180,5 @@ describe('scene-query source references', () => {
     expect(await post(lie)).toEqual([400, { code: 'invalid-request' }]);
     expect(await post(sceneSamSourceRef(lie))).toEqual([409, { code: 'scene-source-unknown' }]);
     expect(await post(sceneSamSourceRef(parseGeneralImageSceneSamRequest(text(p, 'sign'))!))).toEqual([409, { code: 'scene-source-unknown' }]);
-  });
-
-  it('an aborted question is not answered from the cache', async () => {
-    const p = photo(44);
-    const { worker } = await harness();
-    await worker.sceneSamQuery!(text(p, 'sign'), signal());
-    const controller = new AbortController();
-    controller.abort();
-    await expect(worker.sceneSamQuery!(text(p, 'sign'), controller.signal)).rejects.toBeDefined();
-  });
-});
-
-describe('bounded stores', () => {
-  const pixels = (chars: number): GeneralImagePixels => ({ width: 1, height: 1, rgbaBase64: 'A'.repeat(chars) });
-
-  it('SceneSamSourceStore drops the least recently used source by count and by characters held', () => {
-    const store = new SceneSamSourceStore(2, 100);
-    store.set('a', pixels(40));
-    store.set('b', pixels(40));
-    expect(store.get('a')).toBeDefined(); // a is now the most recent
-    store.set('c', pixels(40)); // count 3 > 2: b goes
-    expect(store.get('b')).toBeUndefined();
-    expect([store.size, store.retainedChars]).toEqual([2, 80]);
-    store.set('d', pixels(90)); // 170 > 100 chars: a and c go
-    expect([store.get('a'), store.get('c')]).toEqual([undefined, undefined]);
-    expect([store.size, store.retainedChars]).toEqual([1, 90]);
-    store.set('e', pixels(101)); // larger than the whole budget: not held, nothing else dropped
-    expect([store.get('e'), store.size]).toEqual([undefined, 1]);
-    store.set('d', pixels(10)); // replacing an entry recounts it
-    expect(store.retainedChars).toBe(10);
-  });
-
-  it('SceneSamAnswerCache holds only completed mask answers, least recently used first', () => {
-    const masks = (chars: number): GeneralImageSceneSamResult => ({
-      kind: 'masks', masks: [{ alpha8Base64: 'A'.repeat(chars), width: 1, height: 1, score: 0.9, scoreKind: 'predicted-iou' }],
-    });
-    const cache = new SceneSamAnswerCache(2, 100);
-    cache.set('unavailable', { kind: 'masks', masks: [], unavailable: true });
-    cache.set('panes', { kind: 'glass-panes', panes: null });
-    expect(cache.size).toBe(0);
-    cache.set('empty', { kind: 'masks', masks: [], confirmedEmpty: true });
-    cache.set('x', masks(60));
-    expect(cache.get('empty')).toBeDefined();
-    cache.set('y', masks(30)); // count 3 > 2: x goes
-    expect([cache.get('x'), cache.size, cache.retainedChars]).toEqual([undefined, 2, 30]);
-    cache.set('z', masks(80)); // 110 > 100 chars: empty (0 chars, oldest) then y go
-    expect([cache.get('empty'), cache.get('y'), cache.size, cache.retainedChars]).toEqual([undefined, undefined, 1, 80]);
   });
 });

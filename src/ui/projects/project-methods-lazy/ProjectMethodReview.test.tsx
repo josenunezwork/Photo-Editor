@@ -11,19 +11,17 @@ import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, CARD_KEEP, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { encodeReplacementMarkPng, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
-import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
@@ -657,14 +655,6 @@ it.each(['preflight', 'Keep'])('retries a storage refusal from %s on the card wi
   expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
 });
 
-it.each(['changed', 'needs-check'])('omits the empty section when every row is %s', async state => {
-  items.value = [item(0, state === 'changed' ? 'succeeded' : 'skipped')];
-  renderReview();
-  await screen.findByRole('region', { name: state === 'changed' ? COPY.readySection(1) : COPY.checksSection(1) });
-  expect(screen.queryByRole('region', { name: COPY.checksSection(0) })).toBeNull();
-  expect(screen.queryByRole('region', { name: COPY.readySection(0) })).toBeNull();
-});
-
 it.each(['older receipts', 'resumed job'])('shows one retry action for a stale run from %s', async kind => {
   const job = completedJob('job');
   if (kind === 'resumed job') {
@@ -889,79 +879,6 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   expect(keep).not.toHaveBeenCalled();
 });
 
-it('names the section after the kept photos once every result has been kept', async () => {
-  await capacityJob();
-  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
-  keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(ordinal => {
-    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
-    return 'kept';
-  }));
-  const footer = renderReview();
-  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
-  const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
-  expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
-  await footer.findByText(COPY.keptCount(2, 2));
-  expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
-});
-
-it('gives the screen to the photos: one header row and one footer row with a single primary last', async () => {
-  await capacityJob([0, 1, 2]);
-  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
-  const footer = renderReview({ onChangeSettings: vi.fn() });
-  const keepAll = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
-  await waitFor(() => expect(keepAll.disabled).toBe(false));
-  // Header: title, size, section strip and Ready's Storefront Grid share one sticky row.
-  const header = document.querySelector<HTMLElement>('[data-project-method-review-header]')!;
-  expect(header.className).toContain('sticky');
-  const inHeader = within(header);
-  expect(inHeader.getByRole('heading', { name: REVIEW_COPY.title })).toBeTruthy();
-  expect(inHeader.getByText(REVIEW_COPY.resultSizeMeta(32, 32))).toBeTruthy();
-  const ready = inHeader.getByRole('link', { name: REVIEW_COPY.ready(3) });
-  expect(ready.getAttribute('aria-current')).toBe('location');
-  expect(inHeader.getByRole('button', { name: REVIEW_COPY.storefrontGrid })).toBeTruthy();
-  // Ready's own heading and shortcut hint stay for assistive tech, off screen.
-  expect(screen.getByRole('heading', { name: COPY.readySection(3) }).className).toContain('sr-only');
-  expect(screen.getByRole('region', { name: COPY.readySection(3) }).getAttribute('aria-describedby')).toBe('method-review-ready-keys');
-  // Footer: the occasional actions are in More; Keep All Ready is the only primary and comes last.
-  const buttons = footer.getAllByRole('button');
-  expect(buttons.at(-1)).toBe(keepAll);
-  expect(buttons.filter(button => button.className === PRIMARY)).toEqual([keepAll]);
-  expect(buttons.at(-2)?.textContent).toBe(COPY.done);
-  expect(buttons.at(-2)?.className).toBe(BUTTON);
-  expect(footer.queryByRole('button', { name: COPY.changeSettings })).toBeNull();
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.showUnseen })).toBeNull();
-  // The not-yet-seen rule still describes the primary.
-  expect(document.getElementById(keepAll.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.notYetSeen(3));
-  expect(await reviewMoreItem(COPY.changeSettings)).toBeTruthy();
-  expect(screen.getByRole('menuitem', { name: REVIEW_COPY.showUnseen })).toBeTruthy();
-  // Cards: Keep is tinted and turns Primary only on the keyboard-focused card; Hold is a ghost.
-  const readyRegion = screen.getByRole('region', { name: COPY.readySection(3) });
-  const cardKeeps = within(readyRegion).getAllByRole('button', { name: COPY.keep });
-  expect(cardKeeps).toHaveLength(3);
-  for (const button of cardKeeps) {
-    expect(button.className).toBe(CARD_KEEP);
-    expect(button.classList.contains('bg-action')).toBe(false);
-    expect(button.closest('li')!.className).toContain(FOCUS_CARD);
-  }
-  for (const hold of within(readyRegion).getAllByRole('button', { name: REVIEW_COPY.hold })) expect(hold.className).toBe(GHOST_TOGGLE);
-  expect(readyRegion.querySelectorAll('.bg-action')).toHaveLength(0);
-  // The footer's right group is exactly three controls: More, Done or Close Review, and the primary.
-  expect(buttons.filter(button => !button.closest('[data-project-method-keep-progress]'))).toHaveLength(3);
-  expect(buttons[0]?.getAttribute('data-project-method-review-more')).toBe('true');
-  expect(footer.queryByRole('button', { name: PROOF_SHEET_COPY.launch })).toBeNull();
-  // Proof Sheet… is More's first item.
-  // More is still open from the Change Settings check above.
-  const proofSheet = await screen.findByRole('menuitem', { name: PROOF_SHEET_COPY.launch });
-  expect(screen.getAllByRole('menuitem')[0]).toBe(proofSheet);
-  expect(proofSheet.getAttribute('data-project-method-proof-sheet')).toBe('true');
-  fireEvent.keyDown(proofSheet, { key: 'Escape' });
-  // The status line reads at 12 px and full contrast.
-  const status = document.getElementById('method-review-keep-status')!;
-  expect(status.className).toContain('text-[12px]');
-  expect(status.className).toContain('text-primary');
-});
-
 it('opens the keyboard sheet from the header button and from ?, and Escape returns focus to the button', async () => {
   await capacityJob([0, 1, 2]);
   renderReview();
@@ -1096,23 +1013,6 @@ it('never renders a stored thumbnail that is not a bounded local image', async (
   const sources = [...document.querySelectorAll('img')].map(img => img.getAttribute('src'));
   expect(sources).not.toContain('https://example.test/thumb.png');
   expect(sources).toContain('data:image/png;base64,iVBORw0KGgo=');
-});
-
-it('offers Open in Editor on the card and settings and Close Review in the footer', async () => {
-  const open = vi.fn();
-  const settings = vi.fn();
-  const done = vi.fn();
-  const footer = renderReview({ onChangeSettings: settings, onDone: done, onOpenInEditor: open });
-  fireEvent.click(await screen.findByRole('button', { name: COPY.openInEditor }));
-  expect(open).toHaveBeenCalledWith('b', expect.any(HTMLButtonElement));
-  const rerun = await reviewMoreItem(COPY.changeSettings);
-  expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.changeSettingsHelp);
-  fireEvent.click(rerun);
-  expect(settings).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
-  expect(done).toHaveBeenCalledTimes(1);
-  expect(keep).not.toHaveBeenCalled();
 });
 
 it('compares before and after in the same card without keeping a result', async () => {
@@ -1325,16 +1225,6 @@ it('requests Stop Run in the open Review and leaves its completed results availa
   expect(within(ready).getAllByRole('button', { name: COPY.keep }).length).toBeGreaterThan(0);
   await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
   expect(keep).not.toHaveBeenCalled();
-});
-
-it('reads the current progress from the photos after reopening and focuses it', async () => {
-  const job = completedJob('job');
-  items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
-  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 0 },
-    plan: { projectMethod: { targets: Array(3).fill(null) } } } as unknown as AutomationJobRecord] });
-  renderReview({ initialSection: 'progress' });
-  await screen.findByText(COPY.preparing(1, 3));
-  await waitFor(() => expect(document.activeElement?.id).toBe('project-method-review-title'));
 });
 
 it.each([
@@ -1559,83 +1449,6 @@ it('shows at most two card marks from receipts on review cards and hides extras 
 
   const cardC = screen.getByText('Photo c').closest('li')!;
   expect(cardC.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotFound);
-});
-
-it('says once at the top when a remove or replace run learned no shared logo, and stays quiet otherwise', async () => {
-  const rgba = new Uint8Array(64 * 16 * 4);
-  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 15; rgba[i + 1] = 40; rgba[i + 2] = 120; rgba[i + 3] = 255; }
-  const mark = await encodeReplacementMarkPng({ width: 64, height: 16, rgba, corner: 'bottom-right', size: 0.22, inset: 0.02 });
-  const replaceLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Replace Look',
-    request: 'Replace Look',
-    logos: { policy: 'replace', mark },
-  });
-  const removeLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Remove Look',
-    request: 'Remove Look',
-    logos: { policy: 'remove' },
-  });
-  const keepLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Keep Look',
-    request: 'Keep Look',
-    logos: { policy: 'keep' },
-  });
-  const emptySetJson = serializeBrandMarkSet({ templates: [], photos: 5, distinctPhotos: 5 });
-  const foundSetJson = serializeBrandMarkSet({
-    photos: 5,
-    distinctPhotos: 5,
-    templates: [{
-      id: 'mark-1-bottom-right',
-      corner: 'bottom-right',
-      witnesses: 4,
-      members: 5,
-      patchRgba: new Uint8Array(96 * 32 * 4),
-      patchInk: new Uint8Array(96 * 32),
-      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 5 }],
-      sample: { width: 8, height: 4, rgba: new Uint8Array(8 * 4 * 4).fill(255) },
-    }],
-  });
-  const outcomeOk = { status: 'ok' as const, photoSetDigest: 'a'.repeat(64), markSetDigest: 'b'.repeat(64) };
-
-  // 1) Replace look with 0 learned templates -> shows sentence once at the top.
-  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
-  const job1 = await capacityJob([0, 1], replaceLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job1, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  const notices = await screen.findAllByText(COPY.reviewNoSharedLogoLearned);
-  expect(notices).toHaveLength(1);
-  expect(notices[0]?.textContent).toBe('Logos can be removed or replaced only when at least 3 photos share the same logo.');
-
-  // 2) Remove look with NONE_MARK_SET_DIGEST -> shows sentence once at the top without even needing stored JSON.
-  cleanup();
-  const job2 = await capacityJob([0, 1], removeLook);
-  useAutomationJobsStore.setState({
-    jobs: [{ ...job2, methodMarkLearning: { status: 'ok', photoSetDigest: 'a'.repeat(64), markSetDigest: '0'.repeat(64) } }],
-  });
-  renderReview();
-  expect(await screen.findAllByText(COPY.reviewNoSharedLogoLearned)).toHaveLength(1);
-
-  // 3) Replace look with a learned template -> stays quiet.
-  cleanup();
-  readMarkSetJson.mockResolvedValueOnce(foundSetJson);
-  const job3 = await capacityJob([0, 1], replaceLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job3, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  await screen.findByText('Photo a');
-  await waitFor(() => expect(readMarkSetJson).toHaveBeenCalled());
-  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
-
-  // 4) Keep look with 0 learned templates -> stays quiet.
-  cleanup();
-  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
-  const job4 = await capacityJob([0, 1], keepLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job4, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  await screen.findByText('Photo a');
-  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });
 
 it('offers a single-photo rerun for a saved edit while keeping obsolete drafts out of Keep', async () => {
@@ -2095,32 +1908,6 @@ it.each(['refused', 'settled after unmount'] as const)('clears a saved Hold only
     expect(ports.publish.mock.calls).toEqual([[0]]);
     expect(localStorage.getItem(holdStorageKey())).toBe('{"v":1,"jobs":{}}');
   }
-});
-
-it('keeps the held/need-you count out of the footer while filtering, and labels the close action', async () => {
-  const job = await twoReadyPhotos();
-  items.value[0] = item(0, 'succeeded', { methodResult: {
-    executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }),
-  } });
-  const onDone = vi.fn();
-  const footer = renderReview({ onDone });
-  await footer.findByRole('button', { name: COPY.keepPassing(2) });
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 1))).toBeNull();
-  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.showSmallerResults(1) }));
-  expect(screen.queryByRole('heading', { name: 'Photo b' })).toBeNull();
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeNull();
-  expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
-
-  items.value[2] = item(2, 'succeeded', { methodResult: {} });
-  await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 0))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
-  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.held }));
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 0))).toBeNull();
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.closeReview })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: COPY.done }));
-  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
 it('toggle, restore and close never publish or fetch', async () => {

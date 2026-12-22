@@ -243,14 +243,14 @@ guard hash, and restored source hashes. The scratch orchestration source is
 
 - `src/engine/Compositor.adjustmentMasks.parity.browser.test.ts`
 - `src/engine/documentGeometryResources.browser.test.ts`
-- `src/lib/automation/agent/creative/candidateCorrectionDocumentV1.advanced.parity.browser.test.ts`
+- `candidateCorrectionDocumentV1.advanced.parity.browser.test.ts`
 - `src/lib/automation/agent/creative/candidateCorrectionDocumentV1.parity.browser.test.ts`
-- `src/lib/automation/agent/creative/candidateCorrectionDocumentV1.provisional.parity.browser.test.ts`
+- `candidateCorrectionDocumentV1.provisional.parity.browser.test.ts`
 - `src/lib/automation/agent/creative/candidateDerivationDirectionsV1.parity.browser.test.ts`
 - `src/lib/automation/agent/creative/candidateDerivationSeriesV1.parity.browser.test.ts`
-- `src/lib/automation/agent/creative/cp00GraphHistory.parity.browser.test.ts`
-- `src/lib/automation/agent/creative/creativeCorrectionResources.parity.browser.test.ts`
-- `src/lib/automation/agent/creative/instrumentDerivationV1.parity.browser.test.ts`
+- `cp00GraphHistory.parity.browser.test.ts`
+- `creativeCorrectionResources.parity.browser.test.ts`
+- `instrumentDerivationV1.parity.browser.test.ts`
 - `src/lib/referenceImages/canonicalization.browser.test.ts`
 - `src/lib/text/text.browser.test.ts`
 - `src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts`

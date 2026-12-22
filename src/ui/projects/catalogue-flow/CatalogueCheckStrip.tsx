@@ -540,7 +540,7 @@ export function CatalogueNeedYou({
         return row ? [{ ordinal, refId: row.documentRefId, reason: 'source-enlargement-required' as const, outcome: choice }] : [];
       }));
       setLast(null);
-      setMessage({ text: NEED_YOU_CHOICES_COPY.done(choice, outcome.promoted.length, outcome.stillNeedYou), ...(outcome.promoted.length ? {} : { alert: true as const }) });
+      setMessage({ text: NEED_YOU_CHOICES_COPY.done(choice, outcome.promoted.length, outcome.stillNeedYou, outcome.why), ...(outcome.promoted.length ? {} : { alert: true as const }) });
     } finally {
       choosingNow.current = false;
       setChoosing(null);

@@ -136,7 +136,8 @@ expected. Only *resizing* is superseded by the quad.
 
 **Tool:** Free Transform (`Cmd/Ctrl+T`, or Edit ▸ Free Transform).
 
-Free Transform targets the **active raster layer** and requires it to be unlocked. Text layers count
+Free Transform targets the **active raster layer** and requires it to be unlocked, or a group or
+several selected layers as one (see [A group or several layers](#a-group-or-several-layers)). Text layers count
 as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked pixel layer
 to transform."*
 
@@ -184,6 +185,28 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
 you see while dragging is the real compositor output, not an approximation.
 
+### A group or several layers
+
+Select a group, or two or more layers, and press `Cmd/Ctrl+T`. One frame surrounds everything that can
+move, measured by the artwork and not by the empty layer around it.
+
+- Corners, sides, the rotate handles and a drag inside the frame work as they do for one layer, with
+  the same **Shift** and **Alt**. Every layer moves, scales or turns about the shared frame, so the
+  spaces between layers scale too, and each layer keeps its own angle.
+- Text and shapes stay editable. Text that is scaled evenly is set again at its new size when you let
+  go, so it stays sharp. Text with a mask, a clipped layer or a perspective is stretched instead.
+- A layer that is tilted inside the set and stretched in one direction leans, as it would on paper. It
+  is stored as a perspective until the stretch is undone.
+- Linked masks and layer styles follow. A group's own linked mask goes along; turning, scaling or
+  flipping it rewrites the mask at its new place, and Undo restores the earlier mask exactly. Past the
+  old canvas edge the mask goes on as it was at that edge, so turning a group and back hides nothing new.
+- Locked and hidden layers stay where they are. The options bar says how many, for example
+  `1 locked layer stays put`.
+- One release is one Undo step, and **Esc** during a drag puts every layer back.
+- A frame you turned stays turned while you keep working on the same layers, so a side still stretches
+  along its own direction and **Angle** shows the turn. Changing one of the layers makes it upright again.
+- **Distort** and the plain box drag away from the frame work on one layer only.
+
 ### Perspective specifics
 
 Once a layer carries a perspective quad:
@@ -222,12 +245,18 @@ ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster
 With Free Transform the bar also has four buttons: rotate the layer 90° left or right, and flip it
 horizontally or vertically. Each press is one undoable step.
 
+For a group or several selected layers, Free Transform shows **X**, **Y**, **Angle**, **W** and **H** of
+the shared frame with the same four buttons. The group pill above is what Move shows.
+**Layer ▸ Transform** and the Layers-panel row menu turn and flip the whole set as well, about the middle
+of its frame, so a flipped group keeps its place while its layers swap sides.
+
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
 
 - **X**, **Y**, **W**, **H**, **Angle** and **Scale** fields for the active layer. Drag a name to change
   its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
-  Group and adjustment layers show one sentence here instead.
+  A group shows **X**, **Y**, **W**, **H** and **Angle** for the frame around its layers, with buttons to
+  turn and flip it. An adjustment layer shows one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
 - Buttons to rotate 90° left or right, reset the transform, and flip horizontally or vertically.
 - **Relative to** — **Canvas** or **Selection**. It sets what **Fit**, **Fill**, **Crop**,
@@ -298,7 +327,7 @@ in an important way:
   width and height, so a non-square layer will visibly stick out past its former box. Undo restores
   the previous angle.
 - The layer **flips** mirror the artwork about its own middle, so paint, shapes and text stay where
-  they are; **Image ▸ Flip** mirrors about the canvas. The layer's stored texture *and* its mask are
+  they are; **Image ▸ Flip Horizontal** and **Image ▸ Flip Vertical** mirror about the canvas. The layer's stored texture *and* its mask are
   mirrored on the GPU. Undo re-applies the same flip, which restores the original pixels exactly.
 
 Both require an unlocked raster layer.
@@ -320,6 +349,12 @@ Both require an unlocked raster layer.
 below, and the bar used to echo it in fragments cut mid-word.
 
 The strip's bottom line names the ratio the box is locked to.
+
+**Overlay** chooses the lines drawn over the box: **Thirds**, **Grid**, **Diagonal**, **Golden ratio** or **None**. While the
+photo turns, a finer grid is always drawn to level it against.
+
+Picking another tool puts the open box away, so that tool never works under it; **Hand** and **Zoom** leave it up. Come
+back to Crop and the box is there as you left it, unless the photo has changed.
 
 **Straighten** in the crop strip turns the crop up to 45° either way. Dragging just outside a corner of the box, or
 anywhere off the photo, turns it by hand (**Shift** stops every 15°). Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
@@ -431,9 +466,9 @@ read on this device.
 
 Canvas Size changes the document's frame without resampling anything.
 
-Every numeric field in this chapter's dialogs applies its value when you press **Enter** or leave the
-field, not while you are still typing, and the committed value is clamped into the field's own
-minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
+Every numeric field in this chapter's dialogs takes its value when you press **Enter** or leave the
+field, and the committed value is clamped into the field's own
+minimum and maximum. The other figures and the result already follow while you type. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
 - **Canvas size** sets the new **Width** and **Height**, from 1 px to 16,384 px, or this device's own limit when
@@ -448,7 +483,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   figure with its own unit (`50%`, `1200px`, `8 in`).
 - **Shape** extends the shorter side to **Square**, **4:5** or **16:9**. It never crops, and it can follow a
   margin: add 200 px, then choose Square.
-- **New space** appears when the canvas grows: **Transparent**, **White**, **Background** (the Background
+- **New space** can be chosen once the canvas grows: **Transparent**, **White**, **Background** (the Background
   color), or **Edge color**, the most typical color along the edges that grow, read on this device. A
   color goes on its own locked layer, **Canvas Fill**, under the photo, so see-through areas of the
   photo show it too. Hide or delete that layer to take the color away later.
@@ -485,9 +520,9 @@ To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **E
 
 - **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
 - **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
-  ratio captured when the dialog opened.
+  photo's own ratio; turning it back on keeps the shape the fields show then.
 - **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
-  print size, shown only once the target size differs from the document's. The resolution itself does
+  print size, and follows the figure as you type it. The resolution itself does
   not change. A line below says what happens to detail when shrinking or enlarging; there is one
   method for each, so there is nothing to choose.
 
@@ -511,7 +546,7 @@ its shape and flat regions absorb the change. Either axis can grow or shrink.
 - **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
 - **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- **New size**, as in Image Size, likewise shown only when the size changes. With more than one layer
+- **New size**, as in Image Size. With more than one layer
   it is followed by *Combines all layers into one.*
 
 Three things about this command are important and easy to be surprised by:
@@ -620,7 +655,9 @@ These are stated so you do not go looking:
 - **No destructive "bake perspective into pixels" command.** A quad stays editable metadata forever,
   or you Reset it.
 
-- **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
+- **No Distort for a group or several layers.** Move, scale, turn and flip them together; distort them
+  one at a time.
+- **No perspective, skew, or quad stored on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
 - **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
 - **No protect/remove masking for Content-Aware Scale.**

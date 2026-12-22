@@ -2065,6 +2065,21 @@ describe('editorStore guides', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('adds a grid of guides as one step, leaving out the ones already there', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addGuide('vertical', 50);
+    const lines = [{ orientation: 'vertical', position: 50 }, { orientation: 'horizontal', position: 25 }, { orientation: 'horizontal', position: 40 }] as const;
+    const steps = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().addGuides(lines)).toBe(2);
+    expect(documentGuides()).toHaveLength(3);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    expect(useEditorStore.getState().addGuides(lines)).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    useEditorStore.getState().undo();
+    expect(documentGuides()).toHaveLength(1);
+  });
+
   it('moves guides with clamping and skips missing or unchanged moves', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     const guideId = useEditorStore.getState().addGuide('horizontal', 20);
@@ -3202,8 +3217,8 @@ describe('editorStore colors', () => {
 
     useEditorStore.getState().resetColors();
 
-    expect(useEditorStore.getState().foregroundColor).toBe('#f2f2f4');
-    expect(useEditorStore.getState().backgroundColor).toBe('#17171a');
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+    expect(useEditorStore.getState().backgroundColor).toBe('#ffffff');
   });
 
   it('tracks normalized recent foreground and background colors', () => {
@@ -5226,7 +5241,7 @@ describe('editorStore.duplicateActiveLayer', () => {
 });
 
 describe('editorStore.setAllGroupsCollapsed', () => {
-  it('collapses and expands every group through undoable history', () => {
+  it('collapses and expands every group outside History', () => {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
     const groupA = createGroupLayer({ collapsed: false, id: 'group-a', name: 'Group A', width: 10, height: 10 });
     const groupB = createGroupLayer({ collapsed: true, id: 'group-b', name: 'Group B', width: 10, height: 10 });
@@ -5238,18 +5253,11 @@ describe('editorStore.setAllGroupsCollapsed', () => {
 
     expect(layerByName('Group A').collapsed).toBe(true);
     expect(layerByName('Group B').collapsed).toBe(true);
-    const collapseUndoStack = useEditorStore.getState().history.undoStack;
-    expect(collapseUndoStack[collapseUndoStack.length - 1]?.label).toBe('Collapse all groups');
-
-    useEditorStore.getState().undo();
-    expect(layerByName('Group A').collapsed).toBe(false);
-    expect(layerByName('Group B').collapsed).toBe(true);
 
     useEditorStore.getState().setAllGroupsCollapsed(false);
     expect(layerByName('Group A').collapsed).toBe(false);
     expect(layerByName('Group B').collapsed).toBe(false);
-    const expandUndoStack = useEditorStore.getState().history.undoStack;
-    expect(expandUndoStack[expandUndoStack.length - 1]?.label).toBe('Expand all groups');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('does not push history when every group already matches the requested state', () => {
@@ -5275,7 +5283,7 @@ describe('editorStore.setAllGroupsCollapsed', () => {
     useEditorStore.getState().setAllGroupsCollapsed(true);
     expect(layerByName('Empty').collapsed).toBe(false);
     expect(layerByName('Populated').collapsed).toBe(true);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
 

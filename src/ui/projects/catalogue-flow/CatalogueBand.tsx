@@ -57,6 +57,8 @@ export interface CatalogueDelivery {
   readonly record: LastExport | null;
   /** Each photo's last written file names per export directory from this device's record. */
   readonly writtenNames?: ExportWrittenNames;
+  /** Photos that would come out the same as they were last written. */
+  readonly sameContent?: ReadonlySet<string>;
 }
 
 /**
@@ -76,9 +78,11 @@ export function useCatalogueDelivery(
   const exportRecord = useExportRecord(project, documents);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, lookStates, exportRecord.sameContent]);
-  const record = exportRecord.last;
+  // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
+  const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
+  const { sameContent } = exportRecord;
   const writtenNames = exportRecord.writtenNames;
-  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}) } : null, [changed, receipt, record, writtenNames]);
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}), ...(sameContent.size ? { sameContent } : {}) } : null, [changed, receipt, record, sameContent, writtenNames]);
 }
 
 // In the export review's chunk: it loads when the person asks for the list, never with the band.
@@ -134,7 +138,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
 /** Stages whose line names the last export, where "Show Files" sits beside it. */
 const LAST_EXPORT_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['delivered', 'changed-since-export']);
 
-/** One small status dot per Details row; the waiting row carries its own dot. */
+/** One small status dot per Details row; the waiting row carries its own dot. A stopped or failed export's row matches the band's attention glyph. */
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
 /** Sections whose content the band heads itself; the others bring their own heading. */
@@ -179,8 +183,10 @@ export interface CatalogueBatch {
   readonly failedAt?: readonly number[];
 }
 
-const COUNT_IN_WORDS = /(\d+)\s+of\s+(\d+)/;
-const MEASURING_IN_WORDS = /^(\d+)\s+drafts?\s+·\s+(\d+)\s+measured at full size/;
+// The line groups its thousands (`countText`), so a count read back from it drops the commas.
+const COUNT_IN_WORDS = /([\d,]+)\s+of\s+([\d,]+)/;
+const MEASURING_IN_WORDS = /^([\d,]+)\s+drafts?\s+·\s+([\d,]+)\s+measured at full size/;
+const readCount = (text: string | undefined) => Number((text ?? '').replaceAll(',', ''));
 const ACTIVE_PROGRESS_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['importing', 'exporting', 'keeping', 'running']);
 
 function catalogueBandLiveInput(
@@ -212,7 +218,7 @@ function catalogueBandLiveInput(
   if (model.stage === 'ready') {
     const measuring = MEASURING_IN_WORDS.exec(model.headline);
     if (measuring) {
-      const drafts = Number(measuring[1]), measured = Number(measuring[2]);
+      const drafts = readCount(measuring[1]), measured = readCount(measuring[2]);
       if (drafts > 0) return { phase: 'ready:measuring', text: defaultText, progress: Math.min(1, measured / drafts), throttle: true };
     }
   }
@@ -230,7 +236,7 @@ export function catalogueBatchFromModel(model: CatalogueStage): CatalogueBatch |
   if (!['importing', 'exporting', 'keeping', 'running'].includes(model.stage)) return null;
   const match = COUNT_IN_WORDS.exec(model.headline);
   if (!match) return null;
-  const done = Number(match[1]), total = Number(match[2]);
+  const done = readCount(match[1]), total = readCount(match[2]);
   return total > 0 && done >= 0 ? { done: Math.min(done, total), total } : null;
 }
 
@@ -299,7 +305,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           // A failed photo stands a little taller than the rest, so it reads by shape as well as colour.
           return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={3}
             data-segment={state}
-            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--border-control)',
+            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--control-track)',
               opacity: live ? 0.45 : 1, transition: 'fill var(--mo-swap) var(--ease-out)' }}>
             {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </rect>;
@@ -312,7 +318,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
             </mask>
           </defs>
           <g mask={`url(#${mask})`}>
-            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
+            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--control-track)' }} />
             {/* Full width, slid left by what remains, as `ProgressFill` is; the frame clips it. */}
             <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
               style={{ transform: `translateX(${String((done / total - 1) * TRACK_WIDTH)}px)`, fill: tone, transition: 'transform var(--motion-base) var(--ease-out)' }} />
@@ -329,7 +335,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
 const SPLIT_PARTS = [
   { key: 'ready', className: 'bg-success' },
   { key: 'held', className: 'bg-warn' },
-  { key: 'settled', className: 'bg-accent-muted' },
+  { key: 'settled', className: 'bg-muted' },
   { key: 'todo', className: '' },
 ] as const;
 
@@ -344,7 +350,7 @@ function RunSplitTrack({ split }: Readonly<{ split: CatalogueRunSplit }>) {
   return <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded-full" data-catalogue-band-split="true"
     style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
     {SPLIT_PARTS.map(part => <span key={part.key} className={`h-full min-w-0 ${part.className}`} data-split-part={part.key} data-split-count={counts[part.key]}
-      style={{ flexGrow: counts[part.key], flexBasis: 0, background: part.key === 'todo' ? 'var(--border-control)' : undefined,
+      style={{ flexGrow: counts[part.key], flexBasis: 0, background: part.key === 'todo' ? 'var(--control-track)' : undefined,
         transition: still ? 'none' : 'flex-grow var(--motion-base) var(--ease-out)' }} />)}
   </span>;
 }
@@ -750,10 +756,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-dialog max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
-                {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
+                {DETAIL_DOT[key] ? <span aria-hidden="true" data-detail-dot={key} className={`mt-1.5 size-2 shrink-0 rounded-full ${key === 'export-run' && model.stage === 'export-problem' ? 'bg-warn' : DETAIL_DOT[key]}`} /> : null}
                 <div className="min-w-0 flex-1" data-detail-body>
                   {DETAIL_HEADING[key] ? <h3 className={DETAIL_HEADING_CLASS}>{DETAIL_HEADING[key]}</h3> : null}
                   {details[key]}

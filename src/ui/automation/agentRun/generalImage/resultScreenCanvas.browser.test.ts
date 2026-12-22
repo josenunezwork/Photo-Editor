@@ -149,18 +149,19 @@ function insidePhoto(stage: Stage, workspace: Readonly<{ width: number; height: 
 }
 
 function difference(a: Uint8Array, b: Uint8Array) {
-  let sum = 0, count = 0, large = 0;
+  let sum = 0, count = 0, large = 0, rounded = 0, beyondRounding = 0;
   for (let i = 0; i < a.length; i += 4) {
     for (let c = 0; c < 3; c += 1) {
       const d = Math.abs(a[i + c]! - b[i + c]!);
       sum += d; count += 1;
       if (d > 2) large += 1;
+      if (d === 1) rounded += 1; else beyondRounding += d;
     }
   }
-  return { mean: sum / count, largeShare: large / count };
+  return { mean: sum / count, largeShare: large / count, roundedShare: rounded / count, meanBeyondRounding: beyondRounding / count };
 }
 
-interface Seen { readonly mean: number; readonly largeShare: number; readonly drawnOnCanvas: boolean; readonly sharpImageShown: boolean; readonly refused: readonly string[]; readonly fallbacks: readonly string[] }
+interface Seen { readonly mean: number; readonly largeShare: number; readonly roundedShare: number; readonly meanBeyondRounding: number; readonly drawnOnCanvas: boolean; readonly sharpImageShown: boolean; readonly refused: readonly string[]; readonly fallbacks: readonly string[] }
 
 /** The shown result against the same canvas after Keep, inside the photo, under the real policy. */
 async function compare(dpr: number, spec: Spec): Promise<Seen> {
@@ -170,6 +171,11 @@ async function compare(dpr: number, spec: Spec): Promise<Seen> {
     if (spec.again) {
       await stage.page.evaluate(() => (window as unknown as { __stage: { keepAndAskAgain: () => Promise<void> } }).__stage.keepAndAskAgain());
       await settle(stage.page);
+    }
+    // From 100% the full-size part follows the preview. A busy machine needs longer for it than settle's fixed wait, and
+    // the comparison would then read the blurrier preview.
+    if (spec.route === 'scaled' && spec.zoom >= 1) {
+      await stage.page.waitForSelector('[data-general-image-screen-result~="native"]', { state: 'attached', timeout: 60_000 });
     }
     const clip = insidePhoto(stage, spec.workspace);
     // Only the picture is compared: the action bar over it goes with Keep.
@@ -201,7 +207,12 @@ function exact(seen: Seen) {
   expect(seen.refused).toEqual([]);
   expect(seen.fallbacks).toEqual([]);
   expect(seen.drawnOnCanvas).toBe(true);
-  expect(seen.mean).toBeLessThan(0.1);
+  // Two draws may round a channel to neighbouring levels. A graphics card hardly does; the software renderer CI uses does
+  // so for 11.3% of them at 0.5x, all by exactly one level, which put a plain mean over its limit on every run. One level
+  // is therefore counted apart, and only up to a share: a shift of the whole picture by one level still fails. Another
+  // variant left on screen differs by three levels and fails the other two limits.
+  expect(seen.meanBeyondRounding).toBeLessThan(0.01);
+  expect(seen.roundedShare).toBeLessThan(0.2);
   expect(seen.largeShare).toBeLessThan(0.001);
 }
 

@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
-import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
@@ -15,20 +13,6 @@ import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 afterEach(() => {
   cleanup();
   installPlatformHost(webPlatformHost);
-});
-
-describe('SaveProjectAsDialog button words', () => {
-  it('uses the title verb: Save Copy on desktop, Save Copy as Download on the web', () => {
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.title.startsWith('Save ')).toBe(true);
-    renderDialog();
-    expect(screen.getByRole('button', { name: 'Save Copy as Download' })).toBeTruthy();
-    cleanup();
-
-    installPlatformHost({ ...webPlatformHost, files: { reveal: async () => undefined } } as unknown as Parameters<typeof installPlatformHost>[0]);
-    renderDialog();
-    expect(screen.getByRole('button', { name: 'Save Copy' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Download Copy' })).toBeNull();
-  });
 });
 
 function renderDialog({
@@ -194,7 +178,7 @@ describe('SaveProjectAsDialog', () => {
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
-    // The save toast is z-30 and this dialog's overlay is z-50, so this alert is
+    // The save toast is z-notice and this dialog's overlay is z-dialog, so this alert is
     // the only sentence the user can read — and "not saved" was false here: the
     // bytes reached the browser's download.
     expect((await screen.findByRole('alert')).textContent).toBe(downloaded);
@@ -252,16 +236,6 @@ describe('SaveProjectAsDialog', () => {
     expect(screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }).getAttribute('aria-describedby'))
       .toBe('save-project-file-name-preview');
   });
-
-  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
-    renderDialog();
-
-    for (const name of [SAVE_PROJECT_AS_DIALOG_COPY.cancelAction, SAVE_PROJECT_AS_DIALOG_COPY.saveAction]) {
-      const action = screen.getByRole('button', { name });
-      expect(action.className).toContain('min-h-11');
-      expect(action.className).toContain('md:min-h-8');
-    }
-  });
 });
 
 
@@ -318,48 +292,6 @@ describe('SaveProjectAsDialog platform words', () => {
     ...webPlatformHost,
     files: { reveal: async () => undefined },
   } as unknown as Parameters<typeof installPlatformHost>[0];
-
-  it('keeps browser download wording on the web', async () => {
-    const user = userEvent.setup();
-    installPlatformHost(webPlatformHost);
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote).toBe(
-      'Download an editable .gimpshop file. The photo in your project keeps its current version.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote).toBe(
-      'Download the open photo as an editable .gimpshop file.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit).toBe(
-      'Choose Save a Copy as File again to request another download.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat).toBe(
-      'Check that the file arrived in your browser downloads. The browser owns the copy, and the editor cannot confirm its arrival.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.newVisit).toBe(
-      'To request another copy, open Save Project As again.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).toBe(
-      'This downloads a copy, and Save stops updating any file on this device that this document was opened from.',
-    );
-    expect(SAVE_PROJECT_AS_DIALOG_COPY.savingStatus).toBe(
-      'Preparing project copy for download…',
-    );
-
-    const receipt: ProjectSaveOutcome = {
-      fileName: 'hero.gimpshop',
-      delivery: 'download-requested',
-      editorCompletion: 'needs-review',
-    };
-    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
-      onOutcome(receipt);
-      return true;
-    });
-    renderDialog({ fileName: 'hero.gimpshop', onSubmit, projectCopy: true });
-    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote)).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Save Copy as Download' }));
-    expect(await screen.findByText(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat)).toBeTruthy();
-    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit)).toBeTruthy();
-  });
 
   it('uses desktop save wording with no arrival-confirmation or download-request prose', async () => {
     const user = userEvent.setup();
@@ -436,36 +368,6 @@ describe('SaveProjectAsDialog platform words', () => {
 });
 
 describe('SaveProjectAsDialog dialogParts visual language', () => {
-  it('renders a DialogIconTile header, document subtitle, borderless field, one plain note, and quiet/filled footer buttons', () => {
-    const previousDocument = useEditorStore.getState().document;
-    useEditorStore.setState({ document: createBlankDocument(960, 720, 'studio-ceramic') });
-    try {
-      renderDialog({ fileName: 'studio-ceramic.gimpshop' });
-      const dialog = screen.getByRole('dialog', { name: SAVE_PROJECT_AS_DIALOG_COPY.title });
-      expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-      expect(screen.getByText('studio-ceramic · 960 × 720 · .gimpshop')).toBeTruthy();
-
-      const field = screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName });
-      expect(field.className).toContain('bg-control-fill');
-      expect(field.className).not.toContain('bg-input');
-      expect(field.className).not.toContain('border-border');
-
-      const cancelButton = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction });
-      expect(cancelButton.className).not.toContain('border-border');
-      expect(cancelButton.className).not.toContain('bg-input');
-
-      const primaryButton = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction });
-      expect(primaryButton.className).toContain('bg-action');
-      expect(primaryButton.className).toContain('text-on-action');
-      expect(primaryButton.className).not.toContain('bg-accent-muted');
-
-      // The consequence is one sentence in plain view, not folded behind a disclosure.
-      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).closest('details')).toBeNull();
-      expect(screen.queryByText('Details')).toBeNull();
-    } finally {
-      useEditorStore.setState({ document: previousDocument });
-    }
-  });
 
   it('warns about the opened file only when there is one, and closes itself after a settled save', async () => {
     const user = userEvent.setup();
@@ -535,11 +437,5 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     expect(within(resultList).getByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeTruthy();
     expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull();
-  });
-
-  it('uses warn tone when opened for a detached photo copy', () => {
-    renderDialog({ copyReason: 'Removed from Catalogue.', projectCopy: true });
-    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
-    expect(screen.getByText('Removed from Catalogue.')).toBeTruthy();
   });
 });

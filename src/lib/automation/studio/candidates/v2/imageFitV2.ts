@@ -22,7 +22,7 @@
  *
  * At `focalPm = (5000, 5000)` and `fit: 'cover'` this reduces, term for term and
  * in the same floating-point association, to `coverCropStudioRgba8V1`.
- * `imageFitV2.test.ts` asserts byte-identity rather than similarity, because
+ * Keep it byte-identical rather than similar, because
  * "the V2 path resamples slightly differently" is the kind of drift nobody finds
  * until a golden render moves.
  *

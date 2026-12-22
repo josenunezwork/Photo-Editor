@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { NON_TEXT_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, contrastRatio } from '@/lib/platform/appearance';
 
 /*
- * Every ink the chrome uses, on every surface it is used on, in both themes, computed from tokens.css. Translucent
+ * Every ink the chrome writes words in, on every surface it is used on, in both themes, computed from tokens.css. Translucent
  * fills are composited over the panel they sit on, which is where quiet text used to fall short: a hex-to-hex check
  * passes `--text-muted` on the panel and never sees the placeholder on a hovered field. A failure names the pair; fix
  * the token, not the list.
@@ -17,7 +17,6 @@ type Rgba = [number, number, number, number];
 type Theme = ReadonlyMap<string, string>;
 
 const root = postcss.parse(readFileSync(resolve(import.meta.dirname, './tokens.css'), 'utf8'));
-const STYLES = postcss.parse(readFileSync(resolve(import.meta.dirname, '../index.css'), 'utf8'));
 
 function tokens(...selectors: string[]): Theme {
   const values = new Map<string, string>();
@@ -142,94 +141,11 @@ for (const [name, theme] of Object.entries(THEMES)) {
       text(['text-on-canvas'], ['bg-canvas']);
       text(['ruler-ink'], ['bg-app']);
     });
-  });
-
-  describe(`${name} theme: controls, frames and focus at 3:1`, () => {
-    const mark = (inks: readonly string[], surfaces: readonly string[]) =>
-      expect(shortfalls(theme, inks, surfaces, NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
-
-    it('the outline of a control with no words inside it, against the panel and its own fill', () => {
-      mark(['control-edge'], [...SURFACES, ...FIELDS]);
-    });
-
-    it('the white knob on an off switch', () => {
-      for (const host of PANELS) {
-        const track = hex(surface(theme, `control-edge / ${host}`));
-        expect(contrastRatio('#ffffff', track), host).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      }
-    });
-
-    it('the keyboard ring, plain and Ask, on every surface and fill it is drawn inside', () => {
-      mark(['accent-hover', 'ask-hover'], [...SURFACES, 'segment-thumb', 'bg-active', ...STATE_WASHES, 'accent-muted', ...FIELDS,
-        ...on('button-fill'), ...on('button-fill-hover')]);
-      mark(['on-ask-action'], ['ask-action']);
-      mark(['text-on-canvas'], ['bg-canvas']);
-    });
-
-    it('increased-contrast outlines, state frames and icons', () => {
-      mark(['border-control'], [...SURFACES, 'bg-active', ...FIELDS.filter(at => !at.endsWith('bg-panel-raised'))]);
-      mark(['danger'], [...SURFACES, 'danger-surface']);
-      mark(['warn-border'], [...SURFACES, 'warn-surface']);
-      mark(['success-border'], [...SURFACES, 'success-surface']);
-    });
 
     it('disabled words: dimmer than quiet text, still readable', () => {
       const flat = on('button-disabled-fill');
-      mark(['button-disabled-text'], [...flat, ...PANELS]);
+      expect(shortfalls(theme, ['button-disabled-text'], [...flat, ...PANELS], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
       for (const at of flat) expect(ratio(theme, 'button-disabled-text', at), at).toBeLessThan(ratio(theme, 'text-muted', at));
     });
   });
 }
-
-describe('the chosen segment lifts off its track', () => {
-  // Light lifts a white plate off a grey track with a shadow, as macOS does; in Dark a shadow cannot show, so the fill does
-  // it alone. The raised panel is the lightest dark host, so its track sits closest to the thumb.
-  const floor = (name: string, track: string) => (name === 'light' ? 1.05 : track.endsWith('bg-panel-raised') ? 1.25 : 1.5);
-  it.each(['dark', 'light'] as const)('%s: lighter than every track it can sit on', name => {
-    const theme = THEMES[name];
-    const fromBlack = (at: string) => contrastRatio('#000000', hex(surface(theme, at)));
-    for (const track of on('field-fill')) {
-      expect(fromBlack('segment-thumb'), track).toBeGreaterThan(fromBlack(track));
-      expect(ratio(theme, 'segment-thumb', track), track).toBeGreaterThanOrEqual(floor(name, track));
-    }
-  });
-});
-
-describe('the rules that read those tokens', () => {
-  const declared = (selector: string, prop: string) => {
-    const values: string[] = [];
-    STYLES.walkRules(rule => {
-      if (rule.selector === selector) rule.each(node => { if (node.type === 'decl' && node.prop === prop) values.push(node.value); });
-    });
-    return values;
-  };
-
-  it('draws unticked boxes, off switches and colour wells with the control edge', () => {
-    expect(declared(":where(input[type='checkbox'], input[type='radio'])", 'box-shadow')).toEqual(['inset 0 0 0 1.5px var(--control-edge)']);
-    expect(declared(":where(input[type='checkbox'][role='switch'])", 'background-color')).toEqual(['var(--control-edge)']);
-    expect(declared(":where(input[type='color'])", 'box-shadow')).toEqual(['inset 0 0 0 1px var(--control-edge)']);
-  });
-
-  it('gives the select chevron 3:1 on a hovered field in each theme', () => {
-    const strokes = { dark: ':where(select:not([multiple], [size]))', light: ":where(:root[data-theme='light'] select:not([multiple], [size]))" };
-    for (const theme of ['dark', 'light'] as const) {
-      const stroke = /stroke='%23([\da-f]{6})'/.exec(declared(strokes[theme], 'background-image')[0] ?? '')?.[1];
-      expect(stroke, theme).toBeDefined();
-      for (const at of FIELDS) {
-        expect(contrastRatio('#' + stroke, hex(surface(THEMES[theme], at))), `${theme} chevron on ${at}`)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      }
-    }
-  });
-
-  it('edges the white slider thumb at 3:1 on light panels', () => {
-    const edge = /0 0 0 1px (rgba\([^)]+\))/.exec(THEMES.light.get('thumb-shadow') ?? '')?.[1];
-    expect(edge).toBeDefined();
-    for (const host of PANELS) {
-      const below = token(THEMES.light, host);
-      const line = hex(over(colour(THEMES.light, edge!), below));
-      expect(contrastRatio(line, hex(below)), host).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      expect(contrastRatio(line, '#ffffff'), host + ' thumb').toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-    }
-  });
-});

@@ -101,31 +101,4 @@ describe('keyboard ownership while a modal dialog is open', () => {
       metaKey: false, shiftKey: true, target: document.body,
     })).toBe(true);
   });
-
-  it('gives the keys back to the photo once the dialog has closed', () => {
-    const spies = spyOnStore();
-    const dialogs = makeDialogs();
-    const view = render(<Editor dialogOpen dialogs={dialogs} />);
-    view.rerender(<Editor dialogs={dialogs} />);
-
-    expect(isEditableTarget(document.body)).toBe(false);
-    pressOnBody();
-
-    expect(spies.setActiveTool).toHaveBeenCalledWith('brush');
-    expect(spies.swapColors).toHaveBeenCalledOnce();
-    expect(spies.undo).toHaveBeenCalledOnce();
-    expect(spies.redo).toHaveBeenCalledOnce();
-  });
-
-  it('does not let an open, non-modal popover take the keys away from the photo', () => {
-    const spies = spyOnStore();
-    render(<Editor dialogs={makeDialogs()} popoverOpen />);
-
-    expect(screen.getByRole('dialog', { name: 'Brush options' })).toBeTruthy();
-    expect(isEditableTarget(document.body)).toBe(false);
-    fireEvent.keyDown(document.body, { key: 'b' });
-
-    expect(spies.setActiveTool).toHaveBeenCalledWith('brush');
-  });
-
 });

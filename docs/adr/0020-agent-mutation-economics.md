@@ -107,7 +107,7 @@ enough evidence to raise a safety cap.
 
 ## Evidence
 
-`src/lib/automation/agent/agentMutationEconomics.test.ts` parses real closed
+`agentMutationEconomics.test.ts` parses real closed
 tool proposals and asserts their classifier side effects and resulting mutation
 counts. Existing protocol tests independently pin the constants, closed tool
 side-effect table, request-budget clamping, and post-mutation visual-evidence

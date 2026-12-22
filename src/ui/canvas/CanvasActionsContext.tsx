@@ -124,6 +124,8 @@ export interface NewDocumentRequest {
 export interface InteractiveExportRequest extends ExportRequest {
   /** No dialog showed this size: save the largest one that fits instead of failing, and say it was reduced. */
   reduceToFit?: true;
+  /** The Export Image dialog shows each file's outcome itself, so the finish notice goes to the panel with no card behind it. */
+  outcomeShown?: true;
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;
@@ -192,6 +194,8 @@ export interface OpenImageFileOptions {
   recordRecent?: boolean;
   /** The image came from the clipboard, so `pastePlacement` decides where it lands. */
   pasted?: boolean;
+  /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */
+  placeWithin?: number;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
@@ -324,6 +328,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
   openDocumentInTab: (document: Document, title: string) => Promise<void>;
+  /** Open an unsaved copy of a tab's document in a new tab, bringing that tab forward first. */
+  duplicateDocumentTab?: (tabId: string) => Promise<void>;
   /** Capture the active document's exact GPU resources into a durable Library snapshot. */
   captureLibrarySnapshot: (
     fidelity: SnapshotFidelity,

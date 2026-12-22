@@ -1,3 +1,4 @@
+import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -367,7 +368,7 @@ export interface RectDragSession {
   priorRect?: RectShape;
 }
 
-interface RectInteraction {
+export interface RectInteraction {
   type: 'marquee' | 'crop';
   angle?: number;
   constrain?: boolean;
@@ -411,6 +412,8 @@ export interface TransformInteraction {
    * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
    */
   pendingPressClient?: LocalPoint;
+  /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
+  set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
 }
 
 /*
@@ -469,6 +472,8 @@ export interface ShapeInteraction {
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
+  /** What the box can land on, read at the press. */
+  snapLines: readonly SnapLine[];
 }
 
 /**
@@ -516,7 +521,8 @@ export interface VectorEditInteraction {
   readonly pointerId: number;
   readonly layerId: string;
   readonly ref: VectorAnchorRef;
-  readonly kind: VectorHandleKind;
+  /** `radius` is a corner grip of a drawn rectangle; its `ref` names the corner, not an anchor. */
+  readonly kind: VectorHandleKind | 'radius';
   readonly startContent: VectorContent;
   readonly grabOffset: PointShape;
   /** Latched once Alt is observed mid-drag: the handle stays independent for the rest of the gesture. */
@@ -531,7 +537,8 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
-  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
+  /** `press` is the unsnapped point: a click with no drag puts its text exactly there. */
+  | { type: 'text-placement'; pointerId: number; press: LocalPoint; start: LocalPoint; current: LocalPoint; rect: RectShape; snapLines: readonly SnapLine[] }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction

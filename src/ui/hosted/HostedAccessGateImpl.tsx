@@ -844,7 +844,7 @@ function HostedBlockingOverlay({ announcement, children }: { announcement: strin
     <div
       aria-label="Hosted access required"
       aria-modal="true"
-      className="fixed inset-0 z-40 bg-app"
+      className="fixed inset-0 z-cover bg-app"
       onKeyDown={(event) => {
         trapModalTabKey(event, overlayRef.current);
       }}
@@ -955,7 +955,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
         </div>
         <DialogDetails summary="What gets erased">
           <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
-            Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
+            Erase removes the in-memory editor, recovery snapshots, automation history, presets, each project’s export destinations, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
           </p>
         </DialogDetails>
       </div>

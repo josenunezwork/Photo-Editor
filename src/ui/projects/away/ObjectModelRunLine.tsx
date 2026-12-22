@@ -16,7 +16,8 @@ export function heldWithoutObjectModel({ failure }: HeldRow): boolean {
 }
 
 /**
- * Under the results of a run the person started after Not Now: how many photos wait because the look model is not here,
+ * Under the results of a run the person started after Not Now, or that nobody was asked about because every photo read as
+ * plain (then a held photo brings the question itself): how many photos wait because the look model is not here,
  * with `Download…` as the way back to the question, and then, until the next Apply, that the look can be applied again.
  * `held` is the run's photos that still need a check.
  */

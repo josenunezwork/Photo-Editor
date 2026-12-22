@@ -4,7 +4,12 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { planGeneralImageExpansion } from '@/lib/automation/generalImage/framing';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageServiceRequest,
+  type GeneralImageModelRequest,
+} from '@/lib/automation/generalImage/types';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
@@ -13,6 +18,7 @@ import { createOpenAIImageService } from './openAIImageService';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner } from './paidImageCall';
 import recorded from './__fixtures__/openai-images/edits.json';
+import { evaluateGeneralImageMinimumVisibleChange } from './modelContract';
 
 const hold = 500_000;
 const pricingBasis = 'OpenAI Images v1 gpt-image-2.6-sunburst Standard USD per million tokens: $5 text input, $8 image input, $30 image output';
@@ -288,4 +294,250 @@ describe('standalone OpenAI Images v1 service', () => {
     });
     expect(fetcher).toHaveBeenCalledOnce();
   });
+});
+
+describe('openAIImageService.paidReturn', () => {
+  const side = 128;
+  const padding = (1024 - side) / 2;
+  const source = new Uint8Array(side * side * 4);
+  const clean = new Uint8Array(source.length);
+  const mask = new Uint8Array(source.length);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const at = (y * side + x) * 4;
+    const tone = Math.round(115 + 31 * Math.sin(x * 0.59 + y * 0.44) + 23 * Math.cos(x * 0.26 - y * 0.8));
+    clean.set([tone, tone - 10, tone - 18, 255], at);
+    const marked = x >= 46 && x < 82 && y >= 46 && y < 82 && !(x === 46 && y === 59);
+    if (marked) mask[at + 3] = 255;
+    source.set(marked && x >= 49 && x < 79 && y >= 49 && y < 79 ? [210, 13, 40, 255] : clean.subarray(at, at + 4), at);
+  }
+
+  function asset(role: 'source' | 'mask', bytes: Uint8Array): GeneralImageAsset {
+    return { id: role, name: role, role, ...encodeGeneralImagePixels(side, side, bytes)! };
+  }
+
+  function adapter(shift: number, toneOffset: number, rawNeighbour: boolean) {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const image = (init?.body as FormData).get('image[]') as File;
+      const uploaded = await decodePngPixels(new Uint8Array(await image.arrayBuffer()));
+      expect([uploaded.width, uploaded.height]).toEqual([1024, 1024]);
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        const from = (y * side + Math.max(0, Math.min(side - 1, x - shift))) * 4;
+        const at = ((y + padding) * 1024 + x + padding) * 4;
+        for (let c = 0; c < 3; c++) uploaded.data[at + c] = clean[from + c]! + toneOffset;
+        if (rawNeighbour && x === 45 && y === 59) uploaded.data.set([240, 40, 45, 255], at);
+      }
+      return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(uploaded)).toString('base64') }] });
+    });
+    return {
+      fetcher,
+      run: () => createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 }).imageEdit({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: 'paid-return', intentEpoch: 0, prompt: 'Remove the printed mark. Continue the adjacent textured surface.',
+        source: asset('source', source), mask: asset('mask', mask), maxCostMicros: 500_000,
+      }, new AbortController().signal),
+    };
+  }
+
+  it.each([
+    { name: 'aligned truth', shift: 0, toneOffset: 0, rawNeighbour: false },
+    { name: 'two-pixel carrier shift', shift: 2, toneOffset: 0, rawNeighbour: false },
+    { name: 'mild exposure drift', shift: 0, toneOffset: 5, rawNeighbour: false },
+    { name: 'tampered exterior neighbour', shift: 0, toneOffset: 0, rawNeighbour: true },
+  ])('routes $name through registration, ring calibration, spill checking and pixel lock', async ({ shift, toneOffset, rawNeighbour }) => {
+    const { fetcher, run } = adapter(shift, toneOffset, rawNeighbour);
+    const result = await run();
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(result.measurements).toMatchObject({ carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0 });
+    expect(result.measurements.driftCalibrationPixels).toBeGreaterThan(0);
+    if (shift) expect(result.measurements.registrationShiftX).toBeCloseTo(shift, 1);
+    if (toneOffset) expect(result.measurements.driftDeltaEOutsideAfter).toBeLessThan(result.measurements.driftDeltaEOutsideBefore!);
+    const bytes = decodeGeneralImagePixels(result.pixels)!;
+    let outsideChanges = 0;
+    let insideError = 0;
+    let insideSamples = 0;
+    for (let at = 0; at < bytes.length; at += 4) {
+      expect(bytes[at + 3]).toBe(source[at + 3]);
+      if (!mask[at + 3]) {
+        if (bytes[at] !== source[at] || bytes[at + 1] !== source[at + 1] || bytes[at + 2] !== source[at + 2]) outsideChanges++;
+      } else {
+        for (let channel = 0; channel < 3; channel++) insideError += Math.abs(bytes[at + channel]! - clean[at + channel]!);
+        insideSamples += 3;
+      }
+    }
+    expect(outsideChanges).toBe(0);
+    expect(insideError / insideSamples).toBeLessThan(3);
+  });
+
+  it.each([false, true])('executes the crop-only removal check with invented detail=%s', async invented => {
+    const width = 590, height = 590;
+    const marked = new Uint8Array(width * height * 4);
+    const edit = new Uint8Array(marked.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const ink = x >= 270 && x < 320 && y >= 274 && y < 306;
+      marked.set(ink ? [207, 13, 23, 255] : [133, 133, 133, 255], at);
+      if (x >= 248 && x < 342 && y >= 248 && y < 342) edit[at + 3] = 255;
+    }
+    const make = (role: 'source' | 'mask', data: Uint8Array): GeneralImageAsset =>
+      ({ name: role, id: role, role, ...encodeGeneralImagePixels(width, height, data)! });
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      const file = form.get('image[]') as File;
+      const guideFile = form.get('mask') as File;
+      const raw = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+      const guide = await decodePngPixels(new Uint8Array(await guideFile.arrayBuffer()));
+      for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
+        const at = (y * raw.width + x) * 4;
+        if (guide.data[at + 3] !== 0) continue;
+        const tone = invented && x >= 470 && x < 555 && y >= 470 && y < 555 ? 20 : 133;
+        raw.data.set([tone, tone, tone, 255], at);
+      }
+      return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(raw)).toString('base64') }] });
+    });
+    const result = createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 }).imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'crop-only', intentEpoch: 0, source: make('source', marked), mask: make('mask', edit),
+      prompt: 'Remove the printed mark and continue the adjacent surface.', cropOnly: true, quality: 'low', maxCostMicros: 500_000,
+    }, new AbortController().signal);
+    if (invented) {
+      await expect(result).rejects.toMatchObject({ dispatch: 'sent', reason: 'protected-product-check-failed', receipt: { costStatus: 'upper-bound' } });
+    } else {
+      await expect(result).resolves.toMatchObject({ measurements: { hallucinationChecksRun: 1, isolatedEdgeComponents: 0, outsideFeatherMaxDelta: 0 } });
+    }
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('sends carrier-sized clean-plate positive prompts on OpenAI cropOnly without double-wrapping and rejects invalid patchKind', async () => {
+    const width = 590, height = 590;
+    const marked = new Uint8Array(width * height * 4);
+    const edit = new Uint8Array(marked.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const ink = x >= 270 && x < 320 && y >= 274 && y < 306;
+      marked.set(ink ? [207, 13, 23, 255] : [133, 133, 133, 255], at);
+      if (x >= 248 && x < 342 && y >= 248 && y < 342) edit[at + 3] = 255;
+    }
+    const make = (role: 'source' | 'mask', data: Uint8Array): GeneralImageAsset =>
+      ({ name: role, id: role, role, ...encodeGeneralImagePixels(width, height, data)! });
+    const prompts: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      prompts.push(String(form.get('prompt')));
+      const file = form.get('image[]') as File;
+      const guideFile = form.get('mask') as File;
+      const raw = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+      const guide = await decodePngPixels(new Uint8Array(await guideFile.arrayBuffer()));
+      for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
+        const at = (y * raw.width + x) * 4;
+        if (guide.data[at + 3] !== 0) continue;
+        raw.data.set([133, 133, 133, 255], at);
+      }
+      return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(raw)).toString('base64') }] });
+    });
+    const service = createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 });
+    const { paidPatchPrompt } = await import('./paidPatchPrompt');
+    const preformatted = paidPatchPrompt('Replace old badge with BrandY.', { kind: 'clean-plate', width: 256, height: 256 });
+    const req = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'crop-clean-plate', intentEpoch: 0,
+      source: make('source', marked), mask: make('mask', edit),
+      prompt: preformatted, cropOnly: true as const, quality: 'low' as const, maxCostMicros: 500_000,
+    };
+    await expect(service.imageEdit({ ...req, patchKind: 'bad-kind' as unknown as 'clean-plate' }, new AbortController().signal)).rejects.toMatchObject({
+      kind: 'input', dispatch: 'notSent', reason: 'invalid-input',
+    });
+    expect(prompts).toHaveLength(0);
+
+    await expect(service.imageEdit({ ...req, patchKind: 'clean-plate' }, new AbortController().signal)).resolves.toMatchObject({
+      measurements: { outsideFeatherMaxDelta: 0 },
+    });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.length).toBeLessThanOrEqual(400);
+    expect(prompts[0]).toContain('Edit this photograph in place to return the 1024x1024 px photograph.');
+    expect(prompts[0]).toContain('leaving the reconstructed surface blank.');
+    expect(prompts[0]).not.toContain('(256x256 px)');
+    expect(prompts[0]).not.toContain('BrandY');
+    expect((prompts[0]!.match(/Edit this photograph in place to return the/gu) ?? []).length).toBe(1);
+  });
+});
+
+describe('openAIImageAlpha', () => {
+const sourceBytes = Uint8Array.from([120, 140, 160, 127, 80, 100, 120, 255]);
+const request: GeneralImageServiceRequest = {
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'alpha', intentEpoch: 0,
+  source: { id: 'source', name: 'Source', role: 'source', ...encodeGeneralImagePixels(2, 1, sourceBytes)! },
+  mask: null, prompt: 'Change the lighting.', maxCostMicros: 500_000,
+};
+
+describe('OpenAI straight-alpha carrier decode', () => {
+  it('flags an empty transparent addition using the existing measured critic check', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init!.body as FormData;
+      const uploaded = await decodePngPixels(new Uint8Array(await (form.get('image[]') as Blob).arrayBuffer()));
+      const mask = await decodePngPixels(new Uint8Array(await (form.get('mask') as Blob).arrayBuffer()));
+      for (let i = 0; i < uploaded.data.length; i += 4) {
+        if (mask.data[i + 3] === 0) uploaded.data.set([255, 0, 255, 0], i);
+        else uploaded.data[i + 3] = 255;
+      }
+      return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(uploaded)).toString('base64') }] });
+    });
+    const service = createOpenAIImageService({ apiKey: 'fixture', maxCostMicrosPerCall: 500_000, fetcher });
+    const result = await service.imageEdit({ ...request, prompt: 'Add a badge inside the selected area.',
+      mask: { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, Uint8Array.from([0, 0, 0, 255, 0, 0, 0, 0]))! },
+    }, new AbortController().signal);
+    const output = decodeGeneralImagePixels(result.pixels)!;
+    expect(output).toEqual(sourceBytes);
+    expect(result.measurements.providerAlphaPixels).toBe(1);
+    let changedPixels = 0, absoluteDelta = 0;
+    for (let i = 0; i < output.length; i += 4) {
+      let delta = 0;
+      for (let c = 0; c < 3; c++) delta += Math.abs(output[i + c]! - sourceBytes[i + c]!);
+      absoluteDelta += delta;
+      if (delta > 0) changedPixels++;
+    }
+    const review: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'empty-addition', intentEpoch: 0, role: 'critic',
+      routingPolicyId: 'policy', routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 0,
+      planAllowed: false, goal: 'Add a badge inside the selected area.', assets: [], journal: [], previews: [],
+      feedback: '', shareEvidence: true, remainingInspections: 0, observations: [], userDirections: [], previousProgram: null,
+      remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [], step: 1,
+      browserMeasurement: { totalPixels: 2, changedPixels, meanAbsoluteDelta: absoluteDelta / 6, maxOutsideMaskDelta: 0, opaquePixels: 1 },
+    };
+    expect(evaluateGeneralImageMinimumVisibleChange(review)).toMatchObject({ belowMinimum: true, reason: 'zero changed pixels' });
+    console.info('empty addition: 1 adapter normalization, 1 existing critic flag; no new refusal guard');
+  });
+  it.each([false, true])('flattens invisible RGB before composition, streaming=%s', async streaming => {
+    const outputs: Uint8Array[] = [];
+    const results = [];
+    for (const transparent of [true, false]) {
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+        const form = init!.body as FormData;
+        const uploaded = await decodePngPixels(new Uint8Array(await (form.get('image[]') as Blob).arrayBuffer()));
+        for (let i = 0; i < uploaded.data.length; i += 4) {
+          if (transparent) uploaded.data.set([255, 0, 255, 0], i);
+          else uploaded.data[i + 3] = 255;
+        }
+        const b64_json = Buffer.from(encodeRgba8Png(uploaded)).toString('base64');
+        return streaming ? new Response([
+          { type: 'image_edit.partial_image', partial_image_index: 0, b64_json },
+          { type: 'image_edit.completed', b64_json },
+        ].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+          : Response.json({ data: [{ b64_json }] });
+      });
+      const service = createOpenAIImageService({ apiKey: 'fixture', maxCostMicrosPerCall: 500_000, fetcher });
+      const partial = vi.fn((frame: { pixels: Parameters<typeof decodeGeneralImagePixels>[0] }) => outputs.push(decodeGeneralImagePixels(frame.pixels)!));
+      const result = await service.imageEdit(request, new AbortController().signal, streaming ? partial : undefined);
+      expect(fetcher).toHaveBeenCalledOnce();
+      if (streaming) expect(partial).toHaveBeenCalledOnce();
+      expect(result.measurements.providerAlphaPixels).toBe(transparent ? 1024 * 1024 : 0);
+      expect(decodeGeneralImagePixels(result.pixels)).toEqual(sourceBytes);
+      results.push(result);
+    }
+    const withoutCount = (measurements: Readonly<Record<string, number>>) => {
+      const { providerAlphaPixels: _count, ...rest } = measurements;
+      return rest;
+    };
+    expect(results[0]!.pixels).toEqual(results[1]!.pixels);
+    expect(withoutCount(results[0]!.measurements)).toEqual(withoutCount(results[1]!.measurements));
+    if (streaming) expect(outputs).toEqual([sourceBytes, sourceBytes]);
+    console.info(`alpha adapter path: ${streaming ? 4 : 2} decoded frames`);
+  });
+});
 });

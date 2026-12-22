@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   Move,
   MousePointerSquareDashed,
+  SquareDashed,
   RotateCcw,
   RotateCw,
   Search,
@@ -23,7 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
-import { Brush, Eraser, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
+import { Brush, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
 import {
   Fragment,
   memo,
@@ -228,7 +229,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 //   2. History panel orchestration — Timeline navigation, thumbnail requests, bookmarks, and dialogs share one document-scoped lifecycle.
 //   3. Snapshot and action controls — Toast helpers and supporting controls present bookmark, action, and memory state.
 //   4. Timeline rows and visuals — Roving focus, preview, thumbnail, and phase rendering stay with each history row.
-// Search for "── N." to jump. Readers that parse this file as text: ../automation/shared/qr1ExhaustiveDeps.behavior.test.ts, panelDialogActionTargets.contract.test.ts, historyPanelCopy.policy.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Panel contracts and annotations ───────────────────────────────────────
@@ -591,6 +592,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
+  const historyFindToggleRef = useRef<HTMLButtonElement>(null);
   const toggleHistoryFind = () => {
     if (historyFindVisible) {
       // Closing Find must not leave an invisible filter narrowing the timeline.
@@ -1283,6 +1285,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div className="ml-auto flex items-center gap-0.5">
           {historyFindBelowThreshold ? (
             <HistoryFindToggle
+              buttonRef={historyFindToggleRef}
               controls={historyFindRegionId}
               disabled={historySearchDisabled && !historyFindVisible}
               disabledTooltip={historySearchMeta.tooltip}
@@ -1392,6 +1395,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             disabledTooltip={historySearchMeta.tooltip}
             inputRef={historySearchInputRef}
             label={historySearchMeta.ariaLabel}
+            onKeyDown={(event) => {
+              // A box the magnifier opened closes on Escape once empty, back to the magnifier; an always-shown box blurs.
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || historySearch || !historyFindBelowThreshold) return;
+              event.preventDefault();
+              event.stopPropagation();
+              toggleHistoryFind();
+              historyFindToggleRef.current?.focus();
+            }}
             onChange={changeHistorySearch}
             onClear={() => setHistorySearch('')}
             placeholder={HISTORY_SEARCH_PLACEHOLDER}
@@ -1704,7 +1715,7 @@ function HistoryBookmarks({
     : HISTORY_SNAPSHOT_CREATE_LABEL;
   const createButtonClass = clsx(
     'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]',
-    createDisabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+    createDisabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
   );
 
   return (
@@ -2132,7 +2143,7 @@ function HistoryActionButton({
 }) {
   const actionClassName = clsx(
     HISTORY_SMALL_ACTION_CLASS,
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+    disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
   );
 
   return (
@@ -2158,12 +2169,14 @@ function HistoryActionButton({
  * filter, so a hidden box never narrows the timeline.
  */
 function HistoryFindToggle({
+  buttonRef,
   controls,
   disabled,
   disabledTooltip,
   expanded,
   onToggle,
 }: {
+  buttonRef: RefObject<HTMLButtonElement>;
   controls: string;
   disabled: boolean;
   disabledTooltip: string;
@@ -2183,11 +2196,12 @@ function HistoryFindToggle({
         className={clsx(
           HISTORY_SMALL_ACTION_CLASS,
           expanded && 'bg-accent-surface text-primary',
-          disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+          disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
         )}
         onClick={() => {
           if (!disabled) onToggle();
         }}
+        ref={buttonRef}
         type="button"
       >
         <Search aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2454,8 +2468,9 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
     return Layers;
   }
 
+  // The Layers panel's add-mask button; the Eraser's glyph made a mask step read as an erase.
   if (icon === 'mask') {
-    return Eraser;
+    return SquareDashed;
   }
 
   if (icon === 'adjustment') {

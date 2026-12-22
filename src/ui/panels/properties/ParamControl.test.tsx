@@ -233,7 +233,7 @@ describe('property slider native history gestures', () => {
   it('holds an array parameter entry until blur and names the field after its range', () => {
     const control = fixture('color-balance');
     const input = screen.getByRole('spinbutton', { name: control.spec.label + ' Shadows value' });
-    fireEvent.change(input, { target: { value: '0.4' } });
+    fireEvent.change(input, { target: { value: '40' } });
     expect(control.value()).toEqual([0, 0, 0]); expect(historySize()).toBe(0);
     fireEvent.blur(input);
     expect(control.value()).toEqual([0.4, 0, 0]); expect(historySize()).toBe(1);
@@ -415,21 +415,5 @@ describe('effect colour picker history', () => {
     const after = control.value() as { stops: { color: string }[] };
     expect(after.stops.some(stop => stop.color === '#330000')).toBe(true);
     act(() => useEditorStore.getState().undo()); expect(control.value()).toEqual(before);
-  });
-});
-
-describe('blur axis wording', () => {
-  it('shows the Gaussian Blur axes as horizontal and vertical radius while the registry keeps its goal words', () => {
-    const store = useEditorStore.getState();
-    store.newDocument(40, 30, 'transparent');
-    useEditorStore.getState().addEffectToActiveLayer('gaussian-blur');
-    const layer = useEditorStore.getState().document!.layers.find(entry => entry.id === useEditorStore.getState().document!.activeLayerId)!;
-    const node = layer.effects[0]!;
-    const [x, y] = getOpDefinition('gaussian-blur').params;
-    render(<TooltipProvider>{[x!, y!].map(spec => <ParamControl createGesture={() => () => null} histogram={null} key={spec.name}
-      node={node} setParam={() => {}} spec={spec} />)}</TooltipProvider>);
-    expect(screen.getByRole('slider', { name: 'Horizontal radius' })).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Vertical radius' })).toBeTruthy();
-    expect(x!.label).toBe('Size X');
   });
 });

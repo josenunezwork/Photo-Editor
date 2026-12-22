@@ -289,7 +289,7 @@ const CULL_ICON_BUTTON_CLASS =
 // Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
 // above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
 const CULL_ARROW_BUTTON_CLASS =
-  'absolute inset-y-0 z-10 my-auto !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:opacity-40 [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
+  'absolute inset-y-0 z-10 my-auto !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:opacity-dim [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 
@@ -393,6 +393,8 @@ export function CullMode() {
   documentsRef.current = documents;
   const rememberPosition = cullRequest?.source === 'library' && cullRequest.rememberPosition === true;
 
+  const startPhotoId = cullRequest?.source === 'library' ? cullRequest.startPhotoId : undefined;
+
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
@@ -409,11 +411,13 @@ export function CullMode() {
   const [selection, setSelection] = useState<CullSelection>(() => {
     const savedId = rememberPosition && projectId ? readProjectGridView(projectId).cullPhotoId : undefined;
     const savedIndex = savedId === undefined ? -1 : documents.findIndex((ref) => ref.id === savedId);
-    const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
+    const startIndex = startPhotoId === undefined ? -1 : documents.findIndex((ref) => ref.id === startPhotoId);
+    const index = startIndex >= 0 ? startIndex : savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
     return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
   });
   /** One line in place of the keys under the photo, until the next key or move: where Cull picked up, or what a key just did. */
   const [note, setNote] = useState<string | null>(() => rememberPosition && projectId !== null && selection.index > 0
+    && documents[selection.index]?.id !== startPhotoId
     && documents[selection.index]?.id === readProjectGridView(projectId).cullPhotoId ? cullResumedNote(selection.index + 1) : null);
   // Synchronous selection mirror so rapid keypress bursts between renders always target the next photo.
   const selectionRef = useRef<CullSelection>(selection);
@@ -1565,6 +1569,10 @@ export function CullMode() {
     const focused = comparison === null || comparison.side === side;
     const focusLabel = cullFocusPhoto(side, photo.title);
     const zoom = isReference ? referenceZoom : challengerZoom;
+    // The header's buttons show only the focused photo's marks.
+    const marked = displayDocuments.find((ref) => ref.id === photo.id) ?? photo;
+    const paneFlag = documentFlag(marked);
+    const paneRating = documentRating(marked);
     const heading = comparison ? (
       <div className={`flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 ${focused ? 'bg-accent-surface' : 'bg-elevated'}`}>
         <button
@@ -1581,6 +1589,13 @@ export function CullMode() {
           <span className="shrink-0 font-medium">{sideLabel}</span>
           <span className="truncate">{photo.title}</span>
         </button>
+        {paneFlag || paneRating !== null ? (
+          <span className="flex shrink-0 items-center gap-1.5 px-1 text-[12px] text-secondary" data-cull-pane-marks={side}>
+            {paneRating !== null ? <span className="numeric">{`${paneRating.toString()}★`}</span> : null}
+            {paneFlag === 'pick' ? <><Check aria-hidden="true" className="h-3.5 w-3.5 text-accent" />Pick</> : null}
+            {paneFlag === 'reject' ? <><X aria-hidden="true" className="h-3.5 w-3.5 text-danger" />Reject</> : null}
+          </span>
+        ) : null}
         {isReference ? null : (
           <Tooltip content={CULL_COMPARE_PIN_HINT} letterKeys side="bottom">
             <button
@@ -1627,7 +1642,7 @@ export function CullMode() {
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
       // Focus rests here between keys, so no ring: P or X would otherwise frame the whole screen.
-      className="absolute inset-0 z-40 flex flex-col bg-app outline-none"
+      className="absolute inset-0 z-cover flex flex-col bg-app outline-none"
       data-cull-mode="true"
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
@@ -1722,6 +1737,7 @@ export function CullMode() {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
         <div className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
+          {/* `!`: the photo's flag still shows on the end band, where the buttons are disabled and would lose their fill. */}
           <Tooltip content="Flag as pick (P)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
@@ -1730,7 +1746,7 @@ export function CullMode() {
               className={
                 'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
-                  ? 'bg-accent-surface-strong text-primary'
+                  ? '!bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-pick="true"
@@ -1750,7 +1766,7 @@ export function CullMode() {
               className={
                 'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
-                  ? 'bg-danger-surface-strong text-primary'
+                  ? '!bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-reject="true"
@@ -1844,7 +1860,7 @@ export function CullMode() {
               align="end"
               aria-label={CULL_SHORTCUTS_LABEL}
               collisionPadding={8}
-              className="z-50 w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-dialog w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-cull-key-legend="true"
               onPointerDown={(event) => event.stopPropagation()}
               sideOffset={8}
@@ -2019,6 +2035,7 @@ export function CullMode() {
       <CullFilmstrip
         documents={displayDocuments}
         currentIndex={safeIndex}
+        comparedId={comparison ? (comparison.side === 'reference' ? challenger : reference)?.id : undefined}
         interactionBlocked={filmstripBlocked}
         persistencePending={closing}
         selectIndex={selectIndex}

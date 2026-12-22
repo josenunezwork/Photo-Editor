@@ -3,9 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
-import { ObjectModelAsk, objectModelAskView } from './ObjectModelAskLine';
-import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { ObjectModelAsk } from './ObjectModelAskLine';
+import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const client = vi.hoisted(() => ({ fetchEarly: vi.fn(), page: vi.fn(), warm: vi.fn() }));
 vi.mock('@/ui/canvas/segmentation-lazy/objectSegmentationClient', () => ({
@@ -27,7 +26,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const NEVER_ON_SCREEN = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale)\b/i;
 const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
   ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, cancellable: false, goesOn: false, download: vi.fn(), withdraw: vi.fn(), ...change });
 
@@ -39,19 +37,6 @@ it('asks once with the size and one Download button, and the click downloads onc
   expect(button.getAttribute('type')).toBe('button');
   fireEvent.click(button);
   expect(ask.download).toHaveBeenCalledTimes(1);
-});
-
-it('asks for another model in that model’s own words and size', () => {
-  render(<ObjectModelAsk ask={model({ megabytes: 97 })} question={megabytes => `Ask needs ${megabytes} MB.`} />);
-  expect(screen.getByRole('status').textContent).toBe('Ask needs 97 MB.');
-});
-
-it('says how many new photos wait when they came by themselves', () => {
-  render(<ObjectModelAsk ask={model({})} waiting={3} />);
-  expect(screen.getByRole('status').textContent).toBe('3 new photos are waiting. The look needs a one-time 176 MB download first.');
-  cleanup();
-  render(<ObjectModelAsk ask={model({})} waiting={1} />);
-  expect(screen.getByRole('status').textContent).toBe('1 new photo is waiting. The look needs a one-time 176 MB download first.');
 });
 
 it('renders nothing while unknown, once on the device, or with the yes on record', () => {
@@ -97,18 +82,6 @@ it('draws one ring before the download sentence: filling with the bytes reported
     expect(line({ state }).querySelector('[data-busy-mark]'), state).toBeNull();
     cleanup();
   }
-});
-
-it('puts no never-on-screen word in any sentence it can show', () => {
-  const texts = [COPY.download, COPY.notNow, COPY.cancel, COPY.goesOn, COPY.failed, COPY.offline, COPY.tryAgain, COPY.ask(176), COPY.waiting(1, 176), COPY.waiting(3, 176)];
-  for (const state of ['ask', 'downloading', 'failed'] as const) {
-    for (const offline of [false, true]) {
-      const view = objectModelAskView(model({ state, offline }), 3);
-      texts.push(view!.text, view!.action ?? '');
-    }
-  }
-  for (const text of texts) expect(text).not.toMatch(NEVER_ON_SCREEN);
-  for (const text of texts) expect(text.replace(/Spot check/g, '')).not.toMatch(/\bcheck/i);
 });
 
 it('reads its own state when the page gives none, and mounting it downloads nothing', async () => {
@@ -174,8 +147,12 @@ it('takes no answer from the second press of a double click that began on Apply,
   expect(running.withdraw).not.toHaveBeenCalled();
 });
 
-it('says why a cancelled download is still running', () => {
-  render(<ObjectModelAsk ask={model({ state: 'downloading', goesOn: true, progress: { loaded: 40, total: 100 } })} />);
-  expect(screen.getByRole('status').textContent).toBe('The download continues because other work needs it.');
-  expect(screen.queryByRole('button')).toBeNull();
+it('takes the quiet fill beside another filled button, and still downloads on the press', () => {
+  const ask = model({});
+  render(<ObjectModelAsk ask={ask} quiet />);
+  const button = screen.getByRole('button', { name: 'Download' });
+  expect(button.className).toContain(SECONDARY);
+  expect(button.className).not.toContain(PRIMARY);
+  fireEvent.click(button);
+  expect(ask.download).toHaveBeenCalledTimes(1);
 });

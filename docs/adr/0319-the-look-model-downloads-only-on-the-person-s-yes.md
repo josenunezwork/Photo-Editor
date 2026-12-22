@@ -35,12 +35,19 @@ This changes nothing about what leaves the device: the request carries no photo 
 | Review: prepare drafts for a group, save a margin mark to the look | the person | nothing is staged for that photo or saved; asks |
 | Project page: Keep Own Size, Smaller Result | the person | the photo stays needing the person; asks under the row |
 | Ask: Save Look | the person | cannot save; asks; Try Again is offered after the download |
-| A look's run on the project page | the person | asked before the first run; after Not Now, runs without it and holds the photos that need it |
+| A look's run on the project page | the person | asked before the first run, unless every photo was read as plain (below); after Not Now, runs without it and holds the photos that need it |
 | Runs an agent started, and resumed runs | not a press | no question and no download; the photos are held for a check |
 | Remembered fixes applied in the background | nobody | stops before asking the worker; the photos stay needing the person |
 | Warming a stored model | the page | reads the stored copy only |
 
 A photo the plain-background separation can answer never asks for the model, so it gets no question.
+
+**The project page leaves the question out when no photo can need the model** (added by lane mb-s17-a, 2026-12-22, same
+delegation). In a project of at most 24 photos, the page reads each photo on this device with the run's own
+plain-background step. If that step alone finds the product on all of them, and the look and the learned logos leave the
+photos' pixels as they are, the suggested look is tried and applied without the question. This is not a yes: nothing is
+recorded, nothing is fetched early, and the worker still refuses the download. Any doubt, error or a read that takes too
+long asks as before. If a photo of such a run is held for the model after all, the question appears under its results.
 
 The Not Now before a project-page run is kept in memory only, until the person presses **Download…** or leaves the
 project page. It is never a yes: the run's requests meet the same worker, which still refuses the download.

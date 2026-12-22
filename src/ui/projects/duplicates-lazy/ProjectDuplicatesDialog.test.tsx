@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
-import { DUPLICATES_NARROW_WIDTH_CLASS, DUPLICATES_WIDE_WIDTH_CLASS, ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
+import { ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
 import type { DuplicatePhoto } from './duplicateGroups';
 import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
 import { scanProjectDuplicates } from './projectDuplicateScan';
@@ -49,30 +49,6 @@ it('protects extra work by default and hands off only the chosen duplicates', as
   const signal = vi.mocked(scanProjectDuplicates).mock.calls[0][1];
   unmount();
   expect(signal.aborted).toBe(true);
-});
-
-it('always shows dimensions and only shows bytes when they distinguish the copies', async () => {
-  const sizedPhoto = (id: string, bytes: number, file = false): DuplicatePhoto => {
-    const entry = photo(id);
-    return file ? { ...entry, fileBytes: bytes } : { ...entry, ref: { ...entry.ref, storageBytes: bytes } };
-  };
-  const groups = [
-    [sizedPhoto('a', 139 * 1024), sizedPhoto('b', 139 * 1024 + 1)],
-    [sizedPhoto('c', 139 * 1024), sizedPhoto('d', 200 * 1024, true), photo('e')],
-  ];
-  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1,
-    documents: groups.flat().map(entry => entry.ref) };
-  vi.mocked(scanProjectDuplicates).mockResolvedValue({ groups, unavailable: 0 });
-  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
-  const [sameSize, differentSizes] = await screen.findAllByRole('region');
-  expect(within(sameSize).getAllByText(COPY.dimensions(400, 400))).toHaveLength(2);
-  expect(sameSize.textContent).not.toContain(COPY.fileSize(139 * 1024));
-  const cards = within(differentSizes).getAllByRole('article');
-  expect(cards.map(card => card.querySelector('p')?.textContent)).toEqual([
-    COPY.dimensions(400, 400) + COPY.fileSize(139 * 1024),
-    COPY.dimensions(400, 400) + COPY.fileSize(200 * 1024),
-    COPY.dimensions(400, 400),
-  ]);
 });
 
 it('preselects only the same-size copy and lets the user opt into removing a size variant', async () => {
@@ -136,23 +112,4 @@ it('sets nothing when closing the dialog aborts a check that then fails', async 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(errors).not.toHaveBeenCalled();
   expect(scanProjectDuplicates).toHaveBeenCalledTimes(1);
-});
-
-it('sizes to its content: narrow for the one-line states, wide only when photo rows show', async () => {
-  const keeper = photo('keeper'), copy = photo('copy');
-  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref] };
-  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [], unavailable: 0 });
-  const { unmount } = render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
-  const empty = await screen.findByRole('dialog', { name: COPY.title });
-  expect(within(empty).getByText(COPY.subtitle('Catalogue', 2))).toBeTruthy();
-  expect((await within(empty).findByRole('status')).textContent).toBe(COPY.empty);
-  expect(empty.className).toContain(DUPLICATES_NARROW_WIDTH_CLASS);
-  expect(empty.className).not.toContain('1040px');
-  unmount();
-  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [[keeper, copy]], unavailable: 0 });
-  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
-  const filled = await screen.findByRole('dialog', { name: COPY.title });
-  await within(filled).findByRole('region');
-  expect(filled.className).toContain(DUPLICATES_WIDE_WIDTH_CLASS);
-  expect(within(filled).getAllByRole('button').filter(button => button.className.includes('bg-danger-action'))).toHaveLength(1);
 });

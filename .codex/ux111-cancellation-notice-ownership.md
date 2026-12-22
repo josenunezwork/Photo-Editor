@@ -47,7 +47,7 @@ insertions and 10 deletions.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts
+npm test -- AutomationJobsDialog.cancel.test.tsx AutomationJobsDialog.focus.test.tsx src/ui/automation/jobs/AutomationJobsDialog.test.ts
 npm run verify:quick
 npm run gate
 ```

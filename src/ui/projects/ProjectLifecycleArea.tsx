@@ -15,10 +15,11 @@ import { Spot } from '@/ui/primitives/Spot';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
+import { projectSizeText } from './projectDetailCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
-import { pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
+import { linkedPhotoCount, pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
@@ -107,7 +108,7 @@ function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
   return floating
-    ? <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center" data-project-lifecycle-float="true">{bar}</div>
+    ? <div className="pointer-events-none absolute inset-x-4 bottom-[max(1rem,var(--hub-notice-lift,0px))] z-[25] flex justify-center" data-project-lifecycle-float="true">{bar}</div>
     : bar;
 }
 
@@ -228,9 +229,9 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-busy={pendingIds.size > 0} aria-label={COPY[view]} data-activity-clearance="true" ref={section}>
-    {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
+    {restored ? <p className="mb-2 mt-1 text-[12px] font-medium text-primary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
-    {inView.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
+    {inView.length > 0 ? <p className="max-w-3xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {findOffered ? <div className="mt-4 flex items-center gap-3">
       <label className="relative w-[240px]">
@@ -317,7 +318,7 @@ function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycl
   const when = formatRecentRelativeTime(timestamp);
   // The hub's Stored size measure; a legacy photo whose size was never recorded leaves the figure out.
   const bytes = count > 0 ? projectLocalStorageBytes(project) : null;
-  const size = bytes === null ? null : formatBytes(bytes);
+  const size = bytes === null ? null : projectSizeText(formatBytes(bytes), linkedPhotoCount(project.documents), count);
   return view === 'deleted' ? COPY.deletedMeta(count, when, size) : COPY.archivedMeta(count, when, size);
 }
 

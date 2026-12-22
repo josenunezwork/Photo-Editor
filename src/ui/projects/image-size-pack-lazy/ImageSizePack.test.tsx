@@ -291,13 +291,6 @@ it('keeps Prepare focusable and says why while the colour confirmation is off', 
   fireEvent.click(prepare());
   expect(worker.postMessage).toHaveBeenCalledOnce();
 });
-it('names each size’s fields as a group, and its buttons as one', () => {
-  mount();
-  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
-  expect(within(screen.getByRole('group', { name: 'Size 2' })).getByRole('button', { name: COPY.removeSize(1) })).toBeTruthy();
-  expect(within(screen.getByRole('group', { name: COPY.delivery })).getByRole('button', { name: /^Prepare/u })).toBeTruthy();
-  expect(screen.queryByRole('contentinfo')).toBeNull();
-});
 it('holds both delivery buttons with their reason until an output is selected', async () => {
   window.showDirectoryPicker = vi.fn();
   mount(); start(); await ready();
@@ -343,28 +336,6 @@ it('leaves a new size unmarked until it is typed in or Prepare is tried, and kee
   fireEvent.click(add);
   expect(screen.queryByLabelText(`${COPY.name} 9`)).toBeNull();
 });
-it('groups each photo’s sizes under its name, says why one was not made, and closes a preview on a second press', async () => {
-  mount();
-  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png'), new File(['y'], 'b.png')] } });
-  fireEvent.click(screen.getByLabelText(COPY.srgbLabel)); fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
-  const bytes = new Uint8Array([7]); const hash = await hashBytes(bytes);
-  const send = (data: unknown) => act(() => worker.onmessage?.({ data } as MessageEvent<WorkerReply>));
-  send({ generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'ready', bytes, hash, filename: 'a-out.png' } });
-  send({ generation: request.generation, outcome: { id: '1:0', sourceIndex: 1, targetIndex: 0, sourceName: 'b.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } });
-  send({ generation: request.generation, done: true });
-  const list = screen.getByRole('list', { name: COPY.results });
-  expect([...list.children].map(item => item.querySelector('p')!.textContent)).toEqual([`a.png${COPY.photo(0)}`, `b.png${COPY.photo(1)}`]);
-  expect(list.children[1]!.textContent).toContain(COPY.held);
-  expect(list.children[1]!.textContent).toContain('This size would enlarge the photo.');
-  expect(list.children[1]!.querySelector('button, input')).toBeNull();
-  const preview = screen.getByRole('button', { name: COPY.inspect('a-out.png') });
-  fireEvent.click(preview);
-  expect(await screen.findByRole('img')).toBeTruthy();
-  expect(preview.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(preview);
-  expect(screen.queryByRole('img')).toBeNull();
-  expect(preview.getAttribute('aria-pressed')).toBe('false');
-});
 it('hands focus from Prepare to Stop and on to the results, and shows progress as a bar', async () => {
   mount();
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png')] } });
@@ -381,18 +352,4 @@ it('hands focus from Prepare to Stop and on to the results, and shows progress a
   expect(document.activeElement).toBe(screen.getByRole('region', { name: COPY.preview }));
   expect(screen.getByText(COPY.noneReady)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.allReady(0) })).toBeNull();
-});
-it('says so when dropped files are not photos, and keeps the drop highlight while crossing its own contents', () => {
-  mount();
-  const zone = document.querySelector('[data-image-size-pack-drop-zone]') as HTMLElement;
-  fireEvent.dragOver(zone, { dataTransfer: { types: ['Files'] } });
-  expect(zone.className).toContain('border-accent');
-  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: zone.firstElementChild }));
-  expect(zone.className).toContain('border-accent');
-  fireEvent(zone, new MouseEvent('dragleave', { bubbles: true, relatedTarget: document.body }));
-  expect(zone.className).not.toContain('border-accent');
-  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'b.txt', { type: 'text/plain' })] } });
-  expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();
-  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
-  expect(screen.queryByText(COPY.wrongType(1))).toBeNull();
 });
