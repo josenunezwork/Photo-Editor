@@ -6816,7 +6816,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    altHoldRef.current = null;
+    // A drag whose release never arrived must not take over this press.
+    endBrushResize(false);
+    if (pickerDragRef.current?.pointerId === event.pointerId) pickerDragRef.current = null;
     lassoTracePressRef.current = null;
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();

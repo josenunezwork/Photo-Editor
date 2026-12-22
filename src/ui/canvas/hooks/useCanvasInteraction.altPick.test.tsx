@@ -496,6 +496,13 @@ describe('Alt+Click temporary Eyedropper while painting and filling', () => {
       expect(result.current.state.brushResizeTextRef.current).toBeNull();
       expect(result.current.state.brushCursorRef.current).toEqual({ x: 10, y: 10 });
       unmount();
+
+      // The next thing the canvas hears may be a new press instead.
+      const again = start('brush', RIGHT);
+      act(() => again.result.current.onPointerDown(makePointer('pointerdown', 20, 30)));
+      act(() => again.result.current.onPointerMove(makePointer('pointermove', 60, 30, { buttons: 1 })));
+      expect(brush()).toEqual({ brushSize: 70, brushHardness: 61 });
+      again.unmount();
     });
   });
 });
