@@ -4743,7 +4743,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const shown = clip
           ? combineSelectionsOwned(clip, selection, 'intersect', currentDocument.width, currentDocument.height)
           : selection;
-        return { exact: true, selection: shown, sourceKey: source.sourceKey };
+        return shown ? { exact: true, selection: shown, sourceKey: source.sourceKey } : null;
       }
 
       const layerSpec = sample.source === 'document' || !layer
