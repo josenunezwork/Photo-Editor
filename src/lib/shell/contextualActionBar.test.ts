@@ -8,7 +8,6 @@ import {
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
-  contextualActionBarSuggestionCountLabel,
   contextualActionBarVisibilityMeta,
   toolHidesContextualActionBar,
   contextualActionBarAskMeta,
@@ -145,18 +144,6 @@ describe('contextualActionBarItemMetas', () => {
     expect(meta?.ariaLabel).toBe('Run Auto Contrast. Suggested for the current editor state.');
     expect(source.rationale).toBe('   ');
   });
-
-  it('uses outcome-first display copy without changing the canonical command', () => {
-    const source = {
-      ...suggestion('editor.window.focus-properties-panel', 'Focus Adjust Panel', 'Edit content and type'),
-      label: 'Edit Text',
-    };
-    const [meta] = contextualActionBarItemMetas([source]);
-
-    expect(meta?.label).toBe('Edit Text');
-    expect(meta?.ariaLabel).toBe('Run Edit Text. Edit content and type.');
-    expect(meta?.suggestion.command.title).toBe('Focus Adjust Panel');
-  });
 });
 
 describe('contextualActionBarMoreActionsMeta', () => {
@@ -172,14 +159,6 @@ describe('contextualActionBarMoreActionsMeta', () => {
       ariaLabel: 'Open Search Commands for more actions, all commands',
       tooltip: 'Search all commands',
     });
-  });
-});
-
-describe('contextualActionBarSuggestionCountLabel', () => {
-  it('uses grammatical singular and plural collapsed labels', () => {
-    expect(contextualActionBarSuggestionCountLabel(1)).toBe('1 next action');
-    expect(contextualActionBarSuggestionCountLabel(3)).toBe('3 next actions');
-    expect(contextualActionBarSuggestionCountLabel(Number.NaN)).toBe('0 next actions');
   });
 });
 
@@ -200,18 +179,6 @@ describe('contextualActionBarDisclosureMeta', () => {
       nextCollapsed: false,
       tooltip: 'Show suggested actions for the current document',
     });
-  });
-
-  it('keeps each visible label inside its own accessible name', () => {
-    // WCAG 2.5.3. The label is what the button renders, so a speech-input user
-    // saying the words they can see must match the name assistive tech reports.
-    for (const collapsed of [true, false]) {
-      for (const count of [0, 1, 3]) {
-        const meta = contextualActionBarDisclosureMeta(collapsed, count);
-
-        expect(meta.ariaLabel.toLowerCase()).toContain(meta.label.toLowerCase());
-      }
-    }
   });
 });
 

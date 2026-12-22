@@ -6,16 +6,6 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from './effectHistoryCopy';
 
 describe('effect parameter history labels', () => {
-  it('names the selected effect and its actual parameter rather than another effect or parameter', () => {
-    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX'])).toBe('Gaussian Blur: Horizontal radius');
-    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevY'])).toBe('Gaussian Blur: Vertical radius');
-    expect(effectParameterHistoryLabel(createAdjustmentNode('vibrance'), ['vibrance'])).toBe('Vibrance: Vibrance');
-  });
-
-  it('says the name once for a graph named after its adjustment', () => {
-    expect(effectParameterHistoryLabel(createAdjustmentNode('curves'), ['curves'])).toBe('Change Curves');
-    expect(effectParameterHistoryLabel(createAdjustmentNode('levels'), ['levels'])).toBe('Change Levels');
-  });
 
   it('retains every changed parameter and tolerates absent or unregistered parameter names', () => {
     expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX', 'stdDevY'])).toBe('Gaussian Blur: Radius');

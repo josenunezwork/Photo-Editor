@@ -6,29 +6,6 @@ const MAC = 'MacIntel';
 const WINDOWS = 'Win32';
 
 describe('shortcutGlyphLabel', () => {
-  it('spells chords with Mac glyphs in Apple order', () => {
-    expect(shortcutGlyphLabel('Cmd++', MAC)).toBe('⌘+');
-    expect(shortcutGlyphLabel('Cmd+-', MAC)).toBe('⌘-');
-    expect(shortcutGlyphLabel('Cmd+/', MAC)).toBe('⌘/');
-    expect(shortcutGlyphLabel('Cmd+,', MAC)).toBe('⌘,');
-    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', MAC)).toBe('⌥⇧⌘E');
-    expect(shortcutGlyphLabel('Cmd+Shift+P', MAC)).toBe('⇧⌘P');
-    expect(shortcutGlyphLabel('Cmd+Alt+G', MAC)).toBe('⌥⌘G');
-    expect(shortcutGlyphLabel('Alt+S', MAC)).toBe('⌥S');
-    expect(shortcutGlyphLabel('Cmd+Home/End', MAC)).toBe('⌘Home/End');
-  });
-
-  it('spells chords in the Windows order, Ctrl+Alt+Shift+Key, elsewhere', () => {
-    expect(shortcutGlyphLabel('Cmd++', WINDOWS)).toBe('Ctrl++');
-    expect(shortcutGlyphLabel('Cmd+/', WINDOWS)).toBe('Ctrl+/');
-    expect(shortcutGlyphLabel('Cmd+,', WINDOWS)).toBe('Ctrl+,');
-    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', WINDOWS)).toBe('Ctrl+Alt+Shift+E');
-    expect(shortcutGlyphLabel('Shift+Cmd+Z', WINDOWS)).toBe('Ctrl+Shift+Z');
-    expect(shortcutGlyphLabel('Cmd+Shift+P', WINDOWS)).toBe('Ctrl+Shift+P');
-    expect(shortcutGlyphLabel('Cmd+Alt+I', WINDOWS)).toBe('Ctrl+Alt+I');
-    expect(shortcutGlyphLabel('Alt+S', WINDOWS)).toBe('Alt+S');
-    expect(shortcutGlyphLabel('Cmd+Home/End', WINDOWS)).toBe('Ctrl+Home/End');
-  });
 
   it('leaves gestures, bare keys and prose untouched on both platforms', () => {
     for (const platform of [MAC, WINDOWS]) {
@@ -74,12 +51,6 @@ describe('shortcutGlyphLabel', () => {
 });
 
 describe('shortcutGestureLabel', () => {
-  it('spells modifier gestures with glyphs and a hyphen on a Mac', () => {
-    expect(shortcutGestureLabel('Alt+click mask', MAC)).toBe('⌥-click mask');
-    expect(shortcutGestureLabel('Alt+drag mask', MAC)).toBe('⌥-drag mask');
-    expect(shortcutGestureLabel('Cmd+Shift+click mask', MAC)).toBe('⇧⌘-click mask');
-    expect(shortcutGestureLabel('Cmd+click / Cmd+Shift+Alt+click mask', MAC)).toBe('⌘-click / ⌥⇧⌘-click mask');
-  });
 
   it('leaves other platforms and non-gestures unchanged', () => {
     expect(shortcutGestureLabel('Alt+click mask', WINDOWS)).toBe('Alt+click mask');

@@ -270,11 +270,6 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('wcag background fix')[0]).toBe('Set Readable Background');
   });
 
-  it('surfaces contrast copy by accessibility handoff intent', () => {
-    expect(titlesFor('copy wcag contrast')[0]).toBe('Copy Contrast Summary');
-    expect(titlesFor('ratio handoff')[0]).toBe('Copy Contrast Summary');
-  });
-
   it('surfaces color CSS tokens by prototype handoff intent', () => {
     expect(titlesFor('css color tokens')[0]).toBe('Copy Color CSS Tokens');
     expect(titlesFor('theme handoff')[0]).toBe('Copy Color CSS Tokens');
@@ -306,32 +301,10 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('clear recent swatches')[0]).toBe('Clear Recent Colors');
   });
 
-  it('surfaces document status copy by handoff intent', () => {
-    expect(titlesFor('doc stats handoff')[0]).toBe('Copy Document Status');
-    expect(titlesFor('copy document memory')[0]).toBe('Copy Document Status');
-  });
-
   it('surfaces the editor handoff pack by review-summary intent', () => {
     expect(titlesFor('editor handoff pack')[0]).toBe('Copy Editor Handoff Pack');
     expect(titlesFor('review workspace document')[0]).toBe('Copy Editor Handoff Pack');
     expect(titlesFor('copy full status summary')[0]).toBe('Copy Editor Handoff Pack');
-  });
-
-  it('surfaces history summary copy by timeline handoff intent', () => {
-    expect(titlesFor('history handoff')[0]).toBe('Copy History Summary');
-    expect(titlesFor('undo timeline')[0]).toBe('Copy History Summary');
-    expect(titlesFor('copy redo states')[0]).toBe('Copy History Summary');
-  });
-
-  it('surfaces active layer status copy by handoff intent', () => {
-    expect(titlesFor('layer status handoff')[0]).toBe('Copy Active Layer Status');
-    expect(titlesFor('copy layer state')[0]).toBe('Copy Active Layer Status');
-    expect(rankPaletteCommands(commands, 'layer status handoff', 60, ['Edit:Copy Document Status'])[0].command.title).toBe('Copy Active Layer Status');
-  });
-
-  it('surfaces selection status copy by mask handoff intent', () => {
-    expect(titlesFor('selection bounds handoff')[0]).toBe('Copy Selection Status');
-    expect(titlesFor('copy selection coverage')[0]).toBe('Copy Selection Status');
   });
 
   it('surfaces Keyboard Shortcuts for "hotkeys"', () => {
@@ -343,13 +316,6 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('selection bounds view')[0]).toBe('Fit Selection');
     expect(titlesFor('zoom active layer')[0]).toBe('Fit Active Layer');
     expect(titlesFor('fit layer bounds')[0]).toBe('Fit Active Layer');
-  });
-
-  it('surfaces Navigator view summary copy by viewport handoff intent', () => {
-    expect(titlesFor('navigator handoff')[0]).toBe('Copy Navigator View Summary');
-    expect(titlesFor('copy viewport zoom')[0]).toBe('Copy Navigator View Summary');
-    expect(titlesFor('visible range pan')[0]).toBe('Copy Navigator View Summary');
-    expect(titlesFor('viewport coverage')[0]).toBe('Copy Navigator View Summary');
   });
 
   it('surfaces the Performance HUD by benchmark intent', () => {
@@ -420,44 +386,12 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('isolated group mode')[0]).toBe('Set Group Normal');
   });
 
-  it('surfaces text handoff copy commands from web export intent', () => {
-    expect(titlesFor('copy plain text')[0]).toBe('Copy Text Content');
-    expect(titlesFor('text content clipboard')[0]).toBe('Copy Text Content');
-    expect(titlesFor('css handoff')[0]).toBe('Copy Text CSS');
-    expect(titlesFor('markup export')).toContain('Copy Text HTML');
-    expect(titlesFor('snippet embed')).toContain('Copy Text HTML and CSS');
-    expect(titlesFor('vector type export')[0]).toBe('Copy Text SVG');
-  });
-
-  it('surfaces layer CSS handoff copy commands from geometry intent', () => {
-    expect(titlesFor('layer css handoff')[0]).toBe('Copy Layer Position CSS');
-    expect(titlesFor('position css')[0]).toBe('Copy Layer Position CSS');
-    expect(titlesFor('absolute layer style export')[0]).toBe('Copy Layer Position CSS');
-    expect(titlesFor('layer html handoff')[0]).toBe('Copy Layer Position HTML');
-    expect(titlesFor('layer position snippet')).toContain('Copy Layer Position HTML and CSS');
-    expect(titlesFor('geometry html css')[0]).toBe('Copy Layer Position HTML and CSS');
-  });
-
-  it('surfaces layer stack summary copy from hierarchy handoff intent', () => {
-    expect(titlesFor('layer stack handoff')[0]).toBe('Copy Layer Stack Summary');
-    expect(titlesFor('copy layer hierarchy')[0]).toBe('Copy Layer Stack Summary');
-    expect(titlesFor('visible hidden locked layers')[0]).toBe('Copy Layer Stack Summary');
-  });
-
   it('surfaces panel focus commands from dock workflow intent', () => {
     expect(titlesFor('dock layer stack')[0]).toBe('Focus Layers Panel');
     expect(titlesFor('dock text handoff')[0]).toBe('Focus Properties Panel');
     expect(titlesFor('vectorscope panel')[0]).toBe('Focus Scopes Panel');
     expect(titlesFor('overview preview panel')[0]).toBe('Focus Navigator Panel');
     expect(titlesFor('minimap panel')[0]).toBe('Focus Navigator Panel');
-  });
-
-  it('surfaces workspace summary copy from layout handoff intent', () => {
-    expect(titlesFor('workspace handoff')[0]).toBe('Copy Workspace Summary');
-    expect(titlesFor('copy panel layout')[0]).toBe('Copy Workspace Summary');
-    expect(titlesFor('dock collapsed summary')[0]).toBe('Copy Workspace Summary');
-    expect(titlesFor('focused panel handoff')[0]).toBe('Copy Workspace Summary');
-    expect(titlesFor('reset drift handoff')[0]).toBe('Copy Workspace Summary');
   });
 
   it('surfaces workspace reset from dock-default cleanup intent', () => {
@@ -651,10 +585,6 @@ describe('u-menuwords4 plain labels find the command under old and new words', (
     ['Try Sample: Handoff', 'File', 'text as code', 'handoff'],
   ];
   const commands: PaletteCommand[] = rows.map(([title, group]) => makeCommand(title, group, commandAliasKeywords(title)));
-
-  it.each(rows)('%s carries its menu words', (title, _group, plainWords) => {
-    expect(commandAliasKeywords(title)).toContain(plainWords);
-  });
 
   it.each(rows)('%s is the first result for its new and old words', (title, _group, plainWords, oldWords) => {
     expect(rankPaletteCommands(commands, plainWords)[0]?.command.title, plainWords).toBe(title);

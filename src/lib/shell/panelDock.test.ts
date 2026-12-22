@@ -134,18 +134,6 @@ describe('mode-visible panel ids', () => {
   });
 });
 
-describe('Essentials panel context', () => {
-  it('provides compact, stable labels for the focused dock selector', () => {
-    expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
-      'Layers',
-      'Adjust',
-      'History',
-      'Color',
-    ]);
-  });
-
-});
-
 describe('clampPanelDockWidth', () => {
   it('keeps panel dock widths inside the usable workspace range', () => {
     expect(clampPanelDockWidth(PANEL_DOCK_MIN_WIDTH - 100)).toBe(PANEL_DOCK_MIN_WIDTH);

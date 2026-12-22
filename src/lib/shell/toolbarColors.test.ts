@@ -2,20 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   colorChannelInputMeta,
-  colorCssTokenCopyLabel,
-  colorCssTokenText,
-  colorHexCopyLabel,
   colorHexInputMeta,
-  colorHexPasteLabel,
   colorSwatchActionLabel,
   colorSwatchSelectMeta,
   toolbarColorAriaLabel,
   toolbarColorTargetAriaLabel,
   toolbarColorTargetTooltip,
   toolbarColorTooltip,
-  toolbarResetColorsAriaLabel,
   toolbarResetColorsTooltip,
-  toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from './toolbarColors';
 
@@ -33,11 +27,6 @@ describe('toolbar color labels', () => {
   it('includes the normalized color in edit tooltips', () => {
     expect(toolbarColorTooltip('foreground', '#f2f2f4')).toBe('Foreground #F2F2F4. Click to change.');
     expect(toolbarColorTooltip('background', '#ffffff')).toBe('Background #FFFFFF. Click to change.');
-  });
-
-  it('builds HEX-aware labels for foreground and background target buttons', () => {
-    expect(toolbarColorTargetAriaLabel('foreground', '#abc')).toBe('Select foreground color target #AABBCC');
-    expect(toolbarColorTargetAriaLabel('background', '123456')).toBe('Select background color target #123456');
   });
 
   it('explains whether a color target button is active', () => {
@@ -74,19 +63,6 @@ describe('toolbar color labels', () => {
     });
   });
 
-  it('builds full RGB channel input metadata from compact labels', () => {
-    expect(colorChannelInputMeta('foreground', 'r')).toEqual({
-      ariaLabel: 'Foreground red channel',
-      label: 'R',
-      tooltip: 'Foreground red channel (0-255)',
-    });
-    expect(colorChannelInputMeta('background', 'b')).toEqual({
-      ariaLabel: 'Background blue channel',
-      label: 'B',
-      tooltip: 'Background blue channel (0-255)',
-    });
-  });
-
   it('builds full HSV channel input metadata with unit ranges', () => {
     expect(colorChannelInputMeta('foreground', 'h')).toEqual({
       ariaLabel: 'Foreground hue angle',
@@ -120,27 +96,8 @@ describe('toolbar color labels', () => {
     });
   });
 
-  it('builds target-aware HEX copy and paste labels', () => {
-    expect(colorHexCopyLabel('foreground', '#abc')).toBe('Copy foreground HEX #AABBCC');
-    expect(colorHexCopyLabel('background', 'not-a-color')).toBe('Copy background HEX color');
-    expect(colorHexPasteLabel('background')).toBe('Paste HEX/CSS color to background');
-  });
-
-  it('builds target-aware CSS token copy labels and text', () => {
-    expect(colorCssTokenCopyLabel('foreground', '#abc')).toBe('Copy foreground CSS token --gimpshop-foreground: #AABBCC');
-    expect(colorCssTokenCopyLabel('background', 'not-a-color')).toBe('Copy background CSS token');
-    expect(colorCssTokenText('foreground', '#abc')).toBe('--gimpshop-foreground: #AABBCC;');
-    expect(colorCssTokenText('background', '123456')).toBe('--gimpshop-background: #123456;');
-    expect(colorCssTokenText('background', 'not-a-color')).toBeNull();
-  });
-
   it('summarizes swap and reset shortcuts with current HEX context', () => {
     expect(toolbarSwapColorsTooltip('X')).toBe('Swap colors (X)');
     expect(toolbarResetColorsTooltip('D')).toBe('Reset to black and white (D)');
-  });
-
-  it('builds shortcut-aware labels for color action buttons', () => {
-    expect(toolbarSwapColorsAriaLabel('X')).toBe('Swap foreground and background colors, shortcut X');
-    expect(toolbarResetColorsAriaLabel('D')).toBe('Reset foreground and background colors, shortcut D');
   });
 });

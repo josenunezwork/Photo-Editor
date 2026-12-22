@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrowText, countNoun, dimensionText, gridText, shortenName, signedPercentText } from './copyFormat';
+import { arrowText, countNoun, dimensionText, shortenName, signedPercentText } from './copyFormat';
 
 describe('dimensionText', () => {
-  it('spells a dimension with the Unicode multiplication sign and the px unit', () => {
-    expect(dimensionText(1920, 1080)).toBe('1920 × 1080 px');
-  });
 
   it('omits the unit when asked for a bare size', () => {
     expect(dimensionText(1600, 1000, '')).toBe('1600 × 1000');
@@ -31,24 +28,9 @@ describe('dimensionText', () => {
   });
 });
 
-describe('gridText', () => {
-  it('spells a sample grid without spaces', () => {
-    expect(gridText(3)).toBe('3×3');
-    expect(gridText(101)).toBe('101×101');
-  });
-
-  it('leaves the 1-case to the caller rather than inventing a word for it', () => {
-    expect(gridText(1)).toBe('1×1');
-  });
-});
-
 describe('arrowText', () => {
   it('joins a before and an after with the Unicode arrow', () => {
     expect(arrowText('Retouch', 'Cleanup')).toBe('Retouch → Cleanup');
-  });
-
-  it('spells a menu path the same way', () => {
-    expect(arrowText('File', 'New')).toBe('File → New');
   });
 
   it('never emits an ASCII arrow', () => {

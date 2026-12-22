@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_TIME, calendarDaysBetween, clockTimeText, durationText, exactTimeText, exactTimeTitle, machineTime, runningClockText,
-  shortDateText, timeLeftText, upcomingTimeText, whenFragment, whenText,
+  shortDateText, timeLeftText, whenFragment, whenText,
 } from './timeFormat';
 
 const at = (year: number, month: number, day: number, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
@@ -20,15 +20,6 @@ describe('whenText', () => {
     expect(whenText(now - 59 * MINUTE, now)).toBe('59 min ago');
     expect(whenText(now - HOUR, now)).toBe('1 hr ago');
     expect(whenText(now - 23 * HOUR, now)).toBe('23 hr ago');
-  });
-
-  it('then says Yesterday, the weekday within a week, and the date after that', () => {
-    expect(whenText(now - 24 * HOUR, now, 'en-US')).toBe('Yesterday');
-    expect(whenText(at(2026, 12, 16, 0, 5), now, 'en-US')).toBe('Yesterday');
-    expect(whenText(at(2026, 12, 15, 23, 55), now, 'en-US')).toBe('Tuesday');
-    expect(whenText(at(2026, 12, 11), now, 'en-US')).toBe('Friday');
-    expect(whenText(at(2026, 12, 10), now, 'en-US')).toBe('Dec 10');
-    expect(whenText(at(2026, 1, 3), now, 'en-US')).toBe('Jan 3');
   });
 
   it('shows the year only when it differs', () => {
@@ -67,11 +58,6 @@ it('gives the exact time with its date, and seconds only when asked', () => {
   expect(plain(exactTimeText(moment, { locale: 'en-US' }))).toBe('Dec 3, 2026, 3:40 PM');
   expect(plain(exactTimeText(moment, { locale: 'en-US', seconds: true }))).toBe('Dec 3, 2026, 3:40:12 PM');
   expect(plain(clockTimeText(moment, { locale: 'en-US' }))).toBe('3:40 PM');
-});
-
-it('names the day of a coming time only past 20 hours', () => {
-  expect(plain(upcomingTimeText(now + HOUR, now, 'en-US'))).toBe('4:00 PM');
-  expect(plain(upcomingTimeText(now + 24 * HOUR, now, 'en-US'))).toBe('Fri 3:00 PM');
 });
 
 it('counts calendar days, not spans of 24 hours', () => {

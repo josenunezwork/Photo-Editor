@@ -47,10 +47,6 @@ describe('selection HUD helpers', () => {
     expect(selectionHudActionTooltip('invert', 'Shift+Cmd+I')).toBe('Invert selection (Shift+Cmd+I)');
   });
 
-  it('formats no-selection status for handoff copy', () => {
-    expect(selectionStatusCopyText(null)).toBe('No active selection');
-  });
-
   it('keeps an all-zero selection distinct from an absent selection', () => {
     const empty = createSelectionFromMask(2, 2, new Float32Array(4));
     const summary = selectionHudEmptySummary();

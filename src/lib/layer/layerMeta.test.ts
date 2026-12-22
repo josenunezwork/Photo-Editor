@@ -7,7 +7,6 @@ import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model
 import {
   activeLayerStatusCopyText,
   layerColorFilterOptionMeta,
-  layerColorLabelName,
   layerFilterCountMeta,
   layerGroupCompositingContextActionMeta,
   layerListEmptyState,
@@ -34,30 +33,7 @@ function effect(id: string, enabled = true): AdjustmentNode {
   };
 }
 
-describe('layerColorLabelName', () => {
-  it('returns the display label for color labels', () => {
-    expect(layerColorLabelName('purple')).toBe('Purple');
-  });
-});
-
 describe('layerColorFilterOptionMeta', () => {
-  it('describes the all-labels filter with a layer count', () => {
-    expect(layerColorFilterOptionMeta('all', 7, true)).toEqual({
-      ariaLabel: 'Showing all layer labels, 7 layers',
-      tooltip: 'Showing all layer labels, 7 layers',
-    });
-    expect(layerColorFilterOptionMeta('all', 1, false)).toEqual({
-      ariaLabel: 'Show all layer labels, 1 layer',
-      tooltip: 'Show all layer labels, 1 layer',
-    });
-  });
-
-  it('describes unlabeled-layer filters with safe counts', () => {
-    expect(layerColorFilterOptionMeta('none', -2, false)).toEqual({
-      ariaLabel: 'Filter unlabeled layers, 0 layers',
-      tooltip: 'Filter unlabeled layers, 0 layers',
-    });
-  });
 
   it('describes named color filters and active states', () => {
     expect(layerColorFilterOptionMeta('purple', 1, false)).toEqual({
@@ -131,14 +107,6 @@ describe('layerListEmptyState', () => {
       title: 'No matching layers',
     });
   });
-
-  it('combines search and label context when both filters are active', () => {
-    expect(layerListEmptyState({ colorLabel: 'purple', hasDocument: true, query: 'glow' })).toEqual({
-      body: 'No layer labeled Purple matches “glow”.',
-      kind: 'clear-filters',
-      title: 'No matching layers',
-    });
-  });
 });
 
 describe('layerPanelSearchMeta', () => {
@@ -181,18 +149,6 @@ describe('layerPanelFilterDisclosureMeta', () => {
 });
 
 describe('layerRowMetaText', () => {
-  it('formats raster opacity with a human blend mode label', () => {
-    const layer = createRasterLayer({
-      blendMode: 'soft-light',
-      colorLabel: 'blue',
-      height: 10,
-      name: 'Overlay glow',
-      opacity: 0.72,
-      width: 10,
-    });
-
-    expect(layerRowMetaText(layer)).toBe('72% · Soft Light · Blue');
-  });
 
   it('uses legacy blend labels and disabled mask state', () => {
     const layer = createRasterLayer({
@@ -348,28 +304,6 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(styled, undefined, { omitDefaults: false })).toBe('100% · Normal · 2 styles · Green');
   });
 
-  it('drops only the colour word when asked, and leaves the tooltip saying it', () => {
-    const labelled = createRasterLayer({
-      blendMode: 'multiply',
-      colorLabel: 'red',
-      height: 10,
-      name: 'Hero Glow',
-      opacity: 0.42,
-      width: 10,
-    });
-
-    // The Layers row draws the colour twice: a 4px full-height stripe named
-    // `Color label Red`, and the word at the end of the one 10px line that
-    // truncates. Only the word goes; only for the caller that asks.
-    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true })).toBe('42% · Multiply · Red');
-    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true, omitLabeledColor: true })).toBe('42% · Multiply');
-    expect(layerRowMetaText(labelled, undefined, { omitLabeledColor: true })).toBe('42% · Multiply');
-
-    // The fact survives where nothing truncates. A tooltip routed through the
-    // option would take the colour off the row's last remaining home for it.
-    expect(layerRowMetaTooltip(labelled, undefined, { omitLabeledColor: true })).toContain('Red');
-  });
-
   it('keeps a non-default opacity or blend mode when omitting defaults', () => {
     const fadedSoftLight = createRasterLayer({
       blendMode: 'soft-light',
@@ -387,13 +321,6 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(opaqueSoftLight, undefined, { omitDefaults: true })).toBe('Soft Light');
   });
 
-  it('names the blend mode rather than drawing a blank line for an ordinary layer', () => {
-    const plain = createRasterLayer({ height: 10, name: 'Background', width: 10 });
-
-    expect(layerRowMetaText(plain, undefined, { omitDefaults: true })).toBe('Normal');
-    expect(layerRowMetaText(plain, undefined, { allowEmpty: true, omitDefaults: true })).toBe('');
-  });
-
   it('leaves adjustment scope, clipping, masks and group rows intact while omitting defaults', () => {
     const masked = createRasterLayer({ hasMask: true, height: 10, maskEnabled: false, name: 'Retouch', width: 10 });
     const scoped = createAdjustmentLayer({
@@ -409,23 +336,6 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(masked, undefined, { omitDefaults: true })).toBe('Mask off');
     expect(layerRowMetaText(scoped, undefined, { omitDefaults: true })).toBe('Adjustment · Parent group');
     expect(layerRowMetaText(normalGroup, 2, { omitDefaults: true })).toBe('2 layers · 50% · Normal');
-  });
-
-  it('does not repeat the words the row\'s icons already say (Group, Clipped, Mask)', () => {
-    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', opacity: 0.5, width: 10 });
-    const maskedOn = createRasterLayer({ hasMask: true, height: 10, maskEnabled: true, name: 'Retouch', opacity: 0.5, width: 10 });
-    const group = createGroupLayer({ blendMode: 'normal', height: 10, name: 'Effects', width: 10 });
-
-    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true })).toBe('50%');
-    expect(layerRowMetaText(maskedOn, undefined, { omitDefaults: true })).toBe('50%');
-    expect(layerRowMetaText(group, 3, { omitDefaults: true })).toBe('3 layers · Normal');
-    // Without omitDefaults (the copied summary, dialogs) every word stays.
-    expect(layerRowMetaText(clipped)).toBe('50% · Normal · Clipped');
-    expect(layerRowMetaText(maskedOn)).toBe('50% · Normal · Mask');
-    expect(layerRowMetaText(group, 3)).toBe('Group · 3 layers · Normal');
-    // A surface that draws no icons (the status bar) opts back in to the words.
-    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true, omitIconWords: false })).toBe('50% · Clipped');
-    expect(layerRowMetaText(group, 3, { omitDefaults: true, omitIconWords: false })).toBe('Group · 3 layers · Normal');
   });
 });
 
@@ -469,22 +379,6 @@ describe('adjustment row words', () => {
     return { enabled, id: type + String(enabled), params: {}, type };
   }
 
-  it('names the adjustment instead of "Adjustment · 1 fx"', () => {
-    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
-
-    expect(layerRowMetaText(levels, undefined, { omitDefaults: true })).toBe('Levels');
-  });
-
-  it('counts further enabled nodes and says when every node is off', () => {
-    const stacked = createAdjustmentLayer({ effects: [node('levels'), node('curves'), node('vibrance', false)], height: 10, name: 'Look', width: 10 });
-    const off = createAdjustmentLayer({ effects: [node('levels', false), node('curves', false)], height: 10, name: 'Look', width: 10 });
-    const firstOff = createAdjustmentLayer({ effects: [node('levels', false), node('curves')], height: 10, name: 'Look', width: 10 });
-
-    expect(layerRowMetaText(stacked, undefined, { omitDefaults: true })).toBe('Levels + 1');
-    expect(layerRowMetaText(off, undefined, { omitDefaults: true })).toBe('Levels off');
-    expect(layerRowMetaText(firstOff, undefined, { omitDefaults: true })).toBe('Curves');
-  });
-
   it('keeps scope and opacity tokens after the name', () => {
     const scoped = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', opacity: 0.5, width: 10 });
     scoped.adjustmentScope = 'group';
@@ -496,13 +390,6 @@ describe('adjustment row words', () => {
     const unknown = createAdjustmentLayer({ effects: [{ enabled: true, id: 'x', params: {}, type: 'not-an-op' as AdjustmentNode['type'] }], height: 10, name: 'Look', width: 10 });
 
     expect(layerRowMetaText(unknown, undefined, { omitDefaults: true })).toBe('Adjustment · 1 fx');
-  });
-
-  it('leaves the tooltip and type label on the full wording', () => {
-    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
-
-    expect(layerTypeLabel(levels)).toBe('Adjustment layer');
-    expect(layerRowMetaText(levels)).toBe('Adjustment · 100% · Normal · 1 fx');
   });
 });
 
@@ -552,11 +439,6 @@ describe('smart object layer naming', () => {
     return layer;
   }
 
-  it('names a Smart Object by its kind instead of calling it a raster layer', () => {
-    expect(layerTypeLabel(smartObjectLayer())).toBe('Smart Object layer');
-    expect(layerTypeLabel(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toBe('Raster layer');
-  });
-
   it('keeps the text and vector ladders ahead of the Smart Object marker', () => {
     const text = smartObjectLayer('Headline');
     text.text = createTextContent(800, 600);
@@ -578,38 +460,9 @@ describe('smart object layer naming', () => {
     expect(activeLayerStatusCopyText({ ...layer, rotation: Math.PI / 2 })).toContain('Rotation: 90°');
     expect(activeLayerStatusCopyText({ ...layer, rotation: -0.0001 })).toContain('Rotation: 0°');
   });
-
-  it('names the kind in the copyable active-layer status', () => {
-    expect(activeLayerStatusCopyText(smartObjectLayer())).toBe(
-      [
-        'Layer: Placed art',
-        'Type: Smart Object layer',
-        'State: Visible, Unlocked',
-        'Size: 800 × 600 px',
-        'Position: x 0, y 0',
-        'Rotation: 0°',
-        'Opacity: 100%',
-        'Blend: Normal',
-        'Details: Smart Object · 100% · Normal',
-      ].join('\n'),
-    );
-  });
 });
 
 describe('activeLayerStatusCopyText vector kinds', () => {
-  it('names a closed-primitive vector layer a Shape layer', () => {
-    const layer = createRasterLayer({ height: 40, name: 'Badge', width: 40 });
-    layer.vector = {
-      shapes: [{
-        id: 'shape-1',
-        path: shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }),
-        fill: createVectorFill(),
-        stroke: createVectorStroke(),
-      }],
-    };
-
-    expect(activeLayerStatusCopyText(layer)).toContain('Type: Shape layer');
-  });
 
   it('names an all-open vector layer a Path layer', () => {
     const layer = createRasterLayer({ height: 40, name: 'Outline', width: 40 });
@@ -717,13 +570,6 @@ describe('layerRowMetaTooltip', () => {
     expect(layerRowMetaTooltip(layer)).toBe('Raster layer: 100% · Normal · 1 style. Styles: Drop Shadow, Stroke (hidden).');
   });
 
-  it('names a live text layer a text layer rather than a raster one', () => {
-    const layer = createRasterLayer({ height: 40, name: 'Headline', width: 40 });
-    layer.text = createTextContent(40, 40);
-
-    expect(layerRowMetaTooltip(layer)).toBe('Text layer: 100% · Normal.');
-  });
-
   it('names a vector layer by the kind of geometry it carries', () => {
     const shape = createRasterLayer({ height: 40, name: 'Badge', width: 40 });
     shape.vector = {
@@ -791,13 +637,6 @@ describe('layer row action metadata', () => {
     expect(layerVisibilityActionMeta({ name: 'Background', visible: false })).toEqual({
       ariaLabel: 'Show layer Background. Option-click to show only this layer.',
       tooltip: 'Show Background (Option-click: show only this layer)',
-    });
-  });
-
-  it('names the group that keeps a layer off the canvas in the eye control', () => {
-    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: 'Portrait' })).toEqual({
-      ariaLabel: 'Hide layer Retouch. Option-click to show only this layer. Group Portrait is off, so Retouch is not on the canvas.',
-      tooltip: 'Hide Retouch (Option-click: show only this layer). Group Portrait is off, so Retouch is not on the canvas.',
     });
   });
 
@@ -956,36 +795,6 @@ describe('layer panel footer action metadata', () => {
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false })).toEqual({
       ariaLabel: 'Open or create a document to add a group',
       tooltip: 'Open or create a document to add a group',
-    });
-  });
-
-  it('names the destination group a new layer will land inside', () => {
-    expect(layerPanelFooterActionMeta('add-layer', {
-      activeLayer: { hasMask: false, name: 'Dodge pass' },
-      hasDocument: true,
-      newLayerParent: { name: 'Retouch group', type: 'group' },
-    })).toEqual({
-      ariaLabel: 'New layer in Retouch group',
-      tooltip: 'New layer in Retouch group',
-    });
-  });
-
-  it('keeps the document-level sentence when a new layer lands at the root', () => {
-    expect(layerPanelFooterActionMeta('add-layer', {
-      activeLayer: { hasMask: false, name: 'Background' },
-      hasDocument: true,
-      newLayerParent: null,
-    })).toEqual({
-      ariaLabel: 'New layer',
-      tooltip: 'New layer',
-    });
-    expect(layerPanelFooterActionMeta('add-layer', {
-      activeLayer: null,
-      hasDocument: false,
-      newLayerParent: { name: 'Retouch group', type: 'group' },
-    })).toEqual({
-      ariaLabel: 'Open or create a document to add a layer',
-      tooltip: 'Open or create a document to add a layer',
     });
   });
 

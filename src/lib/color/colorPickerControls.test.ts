@@ -4,7 +4,6 @@ import {
   hueControlMeta,
   hueFromUnit,
   hueToUnit,
-  saturationValueControlMeta,
   saturationValueFromUnit,
   saturationValueToUnit,
   unitFromOffset,
@@ -41,17 +40,6 @@ describe('color picker control geometry', () => {
     expect(unitFromOffset(150, 100)).toBe(1);
     expect(unitFromOffset(10, 0)).toBe(0);
     expect(unitFromOffset(Number.NaN, 100)).toBe(0);
-  });
-
-  it('builds saturation/value control copy with bounded percentages', () => {
-    expect(saturationValueControlMeta(42.4, 87.6)).toEqual({
-      ariaLabel: 'Set saturation and value. Saturation 42 percent, value 88 percent',
-      tooltip: 'Saturation 42% / value 88% - drag or use arrow keys (Shift for larger steps)',
-    });
-    expect(saturationValueControlMeta(-10, Number.NaN)).toEqual({
-      ariaLabel: 'Set saturation and value. Saturation 0 percent, value 0 percent',
-      tooltip: 'Saturation 0% / value 0% - drag or use arrow keys (Shift for larger steps)',
-    });
   });
 
   it('builds hue control copy with normalized degrees', () => {

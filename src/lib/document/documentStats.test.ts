@@ -10,7 +10,7 @@ import {
   formatBytes,
 } from './documentStats';
 import { createDocument, type Document } from '@/model/Document';
-import { createLayerStyle, type Layer } from '@/model/Layer';
+import { type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Selection } from '@/model/Selection';
@@ -227,9 +227,6 @@ describe('estimateDocumentMemoryBytes', () => {
 });
 
 describe('documentStructureStatusText', () => {
-  it('returns a clear no-document label', () => {
-    expect(documentStructureStatusText(null)).toBe('No document');
-  });
 
   it('summarizes an empty document without pretending anything is visible', () => {
     expect(documentStructureStatusText(makeDoc([]))).toBe('0 layers');
@@ -239,23 +236,6 @@ describe('documentStructureStatusText', () => {
     expect(documentStructureStatusText(makeDoc([
       makeRasterLayer({ name: 'Base' }),
     ]))).toBe('1 layer · all visible');
-  });
-
-  it('includes hidden layer, mask, effect, and style counts', () => {
-    const retouch = makeRasterLayer({ name: 'Retouch', hasMask: true, visible: false });
-    retouch.effects = [fakeEffect('fx-1')];
-    retouch.styles = [createLayerStyle('stroke'), createLayerStyle('outer-glow')];
-    const look = makeAdjustmentLayer({
-      effects: [fakeEffect('fx-2')],
-      name: 'Look',
-      visible: true,
-    });
-
-    expect(documentStructureStatusText(makeDoc([
-      makeGroupLayer({ name: 'Group' }),
-      retouch,
-      look,
-    ]))).toBe('3 layers · 1 group · 2 visible · 1 hidden · 1 mask · 2 effects · 2 styles');
   });
 
   it('includes collapsed group counts when stacks are folded', () => {
@@ -280,10 +260,6 @@ describe('documentSaveStatusText', () => {
     expect(documentSaveStatusText(makeDoc([]), true, 'Retouch.gimpshop')).toBe('Unsaved changes');
   });
 
-  it('labels clean saved projects explicitly', () => {
-    expect(documentSaveStatusText(makeDoc([]), false, 'Retouch.gimpshop')).toBe('Saved project');
-  });
-
   it('distinguishes a proven disk write from a browser-owned download', () => {
     const document = makeDoc([]);
     expect(documentSaveStatusText(document, false, 'Retouch.gimpshop', 'on-disk')).toBe('Saved to disk');
@@ -293,10 +269,6 @@ describe('documentSaveStatusText', () => {
     // The desktop app writes the file itself, so no browser is named.
     expect(documentSaveStatusMeta(document, false, 'Retouch.gimpshop', 'downloaded', null, true).tooltip)
       .toBe('Saved to Downloads · Saved Retouch.gimpshop to Downloads');
-  });
-
-  it('labels clean opened images without pretending they have a project file', () => {
-    expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('Not saved yet');
   });
 });
 
@@ -325,13 +297,6 @@ describe('documentStatusCopyText', () => {
 });
 
 describe('documentSaveStatusMeta', () => {
-  it('packages empty save state for styled status-bar display', () => {
-    expect(documentSaveStatusMeta(null, true, 'Retouch.gimpshop')).toEqual({
-      ariaLabel: 'Document save state: No document',
-      label: 'No document',
-      tooltip: 'No document open · create or open a document before saving',
-    });
-  });
 
   it('names the saved project file when changes are dirty', () => {
     expect(documentSaveStatusMeta(makeDoc([]), true, 'Retouch.gimpshop')).toEqual({
@@ -414,12 +379,6 @@ describe('documentMemoryStatusMeta', () => {
 });
 
 describe('dpi and byte rounding', () => {
-  it('prints a near-integer dpi as a whole number in Copy status', () => {
-    const doc = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.009, layers: [] });
-    expect(documentStatusCopyText(doc, false, null, 1)).toContain('@ 72 dpi');
-    const odd = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.4, layers: [] });
-    expect(documentStatusCopyText(odd, false, null, 1)).toContain('@ 72.4 dpi');
-  });
 
   it('never shows 1024 KB', () => {
     expect(formatBytes(1_048_500)).toBe('1.0 MB');

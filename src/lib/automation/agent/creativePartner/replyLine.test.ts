@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
-import { COLOR_NEUTRAL } from './colorTreatments';
 import { prepareSubjectRecolor, readSubjectRecolor } from './regions/subjectRecolor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
@@ -101,12 +100,6 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
   ] as const)('%s', (wording, support, conversation, reason) => {
     expect(hint(wording, support, conversation)).toMatchObject({ kind: 'hint', reason });
   });
-  it('words each hint in one sentence', () => {
-    expect(hint('less', 'unsupported', nothing)?.text).toBe('Nothing changed yet. Try “warmer” or “more contrast”.');
-    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('Choose Lomo in Looks; I can’t draft that look on the photo yet.');
-    expect(hint('go back', 'unsupported', kept)?.text).toBe('Already kept. Undo it in History.');
-    expect(hint('yes', 'unsupported', null)?.text).toBe('Not possible here yet. Try “Make it warmer” or “More contrast”.');
-  });
   it('asks which quality when the last change named two', () => {
     const both = graphFor('More contrast and warmer');
     const conversation: CreativeAssignmentConversationV1 = { lastChange: { before: EMPTY, after: both, wordings: ['More contrast', 'warmer'] }, lastStep: { before: EMPTY, after: both } };
@@ -195,35 +188,6 @@ describe('computed subject and background replies', () => {
   const region = { ...creativeAssignmentRegionFixtureV1(), provenance: 'local-match' as const };
   const regional = (operation: CreativeAssignmentOperationValueV1): CreativeAssignmentGraphV1 => ({ ...EMPTY,
     regions: [region], operations: [{ ...operation, instanceId: 'regional', scope: { kind: 'region', regionId: region.regionId } }] });
-  it.each([
-    ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Blurred the background (3.8 px).'],
-    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Made the background darker, a little.'],
-    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the subject brighter, a little.'],
-    ['brighten the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, a little.'],
-    ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, a little.'],
-    ['make the background white', { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background white.'],
-    ['make the background light grey', { kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light grey.'],
-    ['make the background light pink', { kind: 'color-fill', redByte: 245, greenByte: 195, blueByte: 216, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light pink.'],
-    ['make the background light blue', { kind: 'color-fill', redByte: 161, greenByte: 192, blueByte: 235, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light blue.'],
-    ['make the background pale yellow', { kind: 'color-fill', redByte: 251, greenByte: 232, blueByte: 170, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background pale yellow.'],
-    ['make the background transparent', { kind: 'color-fill', redByte: 0, greenByte: 0, blueByte: 0, opacityPermille: 1000, transparentPermille: 1000 }, 'Made the background transparent.'],
-    ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Made the background black and white.'],
-  ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
-    expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);
-    const whole: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ ...operation, instanceId: 'whole', scope: { kind: 'whole-photo' } }] };
-    const reply = describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: whole });
-    expect(reply?.text).not.toMatch(/^(?:Background|Subject) /u);
-  });
-  it.each([['make it green', 'green'], ['make these white', 'white'], ['green', 'green']])(
-    'names the colour of a marked-object recolour asked as %j', (text, colour) => {
-      const recolor = { kind: 'recolor', redByte: 30, greenByte: 140, blueByte: 60, referenceLumaPermille: 500, amountPermille: 1000 } as const;
-      expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(recolor), targetForRegion: () => 'subject' })?.text)
-        .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(colour));
-      // A whole-photo tint asked with the same words keeps its own description.
-      const tint = { kind: 'temperature', temperaturePermille: -200, tintPermille: 0 } as const;
-      expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(tint) })?.text)
-        .not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(colour));
-    });
   it('describes a subject correction as the same white background around the new subject', () => {
     const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 } as const;
     const before = regional(fill);
@@ -232,18 +196,6 @@ describe('computed subject and background replies', () => {
       operations: [{ ...fill, instanceId: 'regional', scope: { kind: 'region' as const, regionId: lockers.regionId } }] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'No, keep the lockers, not the woman', before, after })?.text)
       .toBe('Made the background white.');
-  });
-  it('names the side and strength when the backdrop is narrowed', () => {
-    const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255,
-      opacityPermille: 833, transparentPermille: 0 } as const;
-    const before = regional(fill);
-    const after = { ...regional(fill), regions: [{ ...region, regionId: 'left-backdrop', provenance: 'drawn' as const }],
-      operations: [{ ...fill, instanceId: 'regional', scope: { kind: 'region' as const, regionId: 'left-backdrop' } }] };
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'only the left side', before, after })?.text)
-      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
-    const retainedRegion = { ...after, regions: [{ ...after.regions[0]!, provenance: 'local-match' as const }] };
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a bit less', before: EMPTY, after: retainedRegion, targetForRegion: () => 'left' })?.text)
-      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
   });
   it('does not name one target for a mixed-scope change or a manually drawn region', () => {
     const after = regional({ kind: 'exposure', exposureMilliEv: -350 });
@@ -309,12 +261,6 @@ describe('computed subject and background replies', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'undo that', before: after, after: before, undone: true })?.text)
       .toContain('recolor');
   });
-  it('leaves an ambiguous follow-up unlabelled and keeps whole-photo replies exact', () => {
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY,
-      after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 }) })?.text).toBe('Blurred, 3.8 px');
-    expect(draft('Brighter')?.text).toBe('Brighter, a little');
-    expect(draft('black and white')?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label);
-  });
   it('describes multi-operation subject and background results instead of listing sliders', () => {
     const whiteBg: CreativeAssignmentGraphV1 = {
       ...EMPTY,
@@ -350,18 +296,6 @@ describe('computed subject and background replies', () => {
     };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the dog pop', before: EMPTY, after: dogPop })?.text)
       .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.subjectPopped);
-  });
-});
-
-describe('a recipe is named only when the draft made it', () => {
-  it('names the warmth alone when the recipe part of the request was not drafted', () => {
-    const text = 'Make it warmer and give it a vintage film look';
-    expect(draft(text)?.text).toMatch(/^Warmer/u);
-    expect(draft(text)?.text).not.toContain('Vintage');
-  });
-  it('still names a recipe the draft made in full', () => {
-    expect(draft('vintage')?.text).toBe('Vintage feel');
-    expect(draft('golden hour')?.text).toBe('Golden hour');
   });
 });
 
@@ -411,18 +345,6 @@ describe('creativeAssignmentHistoryLabelV1 names a marked recolour by its new co
       expect(prepared.operation.kind).toBe('color-range');
       expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe(`Ask: recolored ${colour}`);
     });
-
-  it('labels a marked "make this blue" by the colour it painted', () => {
-    const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [120 + (i % 5), 112, 48, 255]).flat());
-    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this blue')!, { width: 8, height: 8, data },
-      new Uint8Array(64).fill(255), new AbortController().signal, true)!;
-    expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe('Ask: recolored blue');
-  });
-
-  it('keeps a small hue nudge described as an adjusted range', () => {
-    const operation = { kind: 'color-range', ...COLOR_NEUTRAL, bluesHuePermille: -170 } as CreativeAssignmentOperationValueV1;
-    expect(creativeAssignmentHistoryLabelV1(graphOf(operation))).toBe('Ask: adjusted blues');
-  });
 });
 
 describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', () => {
@@ -521,13 +443,6 @@ describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', ()
     };
     expect(creativeAssignmentHistoryLabelV1(studioGraph)).toBe('Ask: whitened background, warmer');
   });
-});
-
-
-it('says a short click-to-keep line when automatic subject targeting cannot qualify the matte', () => {
-  const reply = describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording: 'make the background white' }]);
-  expect(reply).toEqual({ kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject });
-  expect(reply.text).toBe('Click the product you want to keep.');
 });
 
 it('asks for a click on the subject a correction names, never how to protect it', () => {

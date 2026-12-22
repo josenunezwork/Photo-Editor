@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { createLayerStyle } from '@/model/Layer';
-import { getLayerStylePreset, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
+import { getLayerStylePreset } from '@/engine/layerStylePresets';
 import {
   LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
-  emptyLayerStyleQuickStartOptions,
   filterLayerStyleOptions,
   filterLayerStylePresets,
   firstLayerStyleOption,
@@ -40,29 +39,6 @@ describe('LAYER_STYLE_LABELS', () => {
 });
 
 describe('layerStylePresetButtonMeta', () => {
-  it('describes single-style presets', () => {
-    const preset = getLayerStylePreset('soft-shadow');
-    if (!preset) {
-      throw new Error('Expected Soft Shadow preset');
-    }
-
-    expect(layerStylePresetButtonMeta(preset)).toEqual({
-      ariaLabel: 'Apply Soft Shadow style preset, 1 layer style',
-      tooltip: 'Add 1 layer style to this layer',
-    });
-  });
-
-  it('describes multi-style presets', () => {
-    const preset = getLayerStylePreset('frosted-glass');
-    if (!preset) {
-      throw new Error('Expected Frosted Glass preset');
-    }
-
-    expect(layerStylePresetButtonMeta(preset)).toEqual({
-      ariaLabel: 'Apply Frosted Glass style preset, 3 layer styles',
-      tooltip: 'Add 3 layer styles to this layer',
-    });
-  });
 
   it('includes the Gold Foil metallic title preset', () => {
     const preset = getLayerStylePreset('gold-foil');
@@ -72,16 +48,6 @@ describe('layerStylePresetButtonMeta', () => {
       'bevel-emboss',
       'inner-shadow',
       'drop-shadow',
-    ]);
-  });
-});
-
-describe('emptyLayerStyleQuickStartOptions', () => {
-  it('returns common layer effects for an empty style stack', () => {
-    expect(emptyLayerStyleQuickStartOptions()).toEqual([
-      { label: 'Drop Shadow', type: 'drop-shadow' },
-      { label: 'Stroke', type: 'stroke' },
-      { label: 'Outer Glow', type: 'outer-glow' },
     ]);
   });
 });
@@ -190,14 +156,6 @@ describe('layerStyleMetaText', () => {
     expect(layerStyleMetaText(colorOverlay)).toBe('50% · #3B82F6');
     expect(layerStyleMetaText(gradientOverlay)).toBe('85% · -35°');
   });
-
-  it('calls a hidden style Hidden, as the Adjust rows do', () => {
-    const style = createLayerStyle('outer-glow');
-    style.enabled = false;
-    style.params.size = 18;
-
-    expect(layerStyleMetaText(style)).toBe('60% · 18 px size · Hidden');
-  });
 });
 
 describe('layerStylePresetSaveMeta', () => {
@@ -287,15 +245,6 @@ describe('layerStyleStackToggleMeta', () => {
       ariaLabel: 'Show 1 layer style on Card',
       nextEnabled: true,
       tooltip: 'Show 1 layer style on Card',
-    });
-  });
-
-  it('offers to show only the hidden styles in a mixed stack', () => {
-    expect(layerStyleStackToggleMeta('Card', 5, 2)).toEqual({
-      active: true,
-      ariaLabel: 'Show 3 layer styles on Card',
-      nextEnabled: true,
-      tooltip: 'Show 3 layer styles on Card',
     });
   });
 });

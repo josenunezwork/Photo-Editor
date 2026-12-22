@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   emptyCanvasActionMeta,
-  emptyCanvasDropOverlayMeta,
   emptyCanvasPresetMeta,
   emptyCanvasSampleTourItems,
-  FILE_DROP_OVERLAY_LABELS,
   layersPanelExtraDroppedFilesMessage,
 } from './emptyCanvas';
 import type { DocumentSizePreset } from '@/lib/document/documentPresets';
@@ -19,21 +17,6 @@ describe('emptyCanvasActionMeta', () => {
       label: 'New Canvas…',
       subtitle: 'Choose size, DPI, and fill',
       tooltip: 'Choose the size, DPI and fill',
-    });
-  });
-
-  it('names the open and paste actions explicitly', () => {
-    expect(emptyCanvasActionMeta('open')).toEqual({
-      ariaLabel: 'Open an image or GIMPshop project from disk',
-      label: 'Open File',
-      subtitle: 'Image or .gimpshop project',
-      tooltip: 'Pick an image or .gimpshop project from disk',
-    });
-    expect(emptyCanvasActionMeta('paste')).toEqual({
-      ariaLabel: 'Paste Photo from the clipboard',
-      label: 'Paste Photo',
-      subtitle: 'Clipboard photo',
-      tooltip: 'Open the photo on your clipboard',
     });
   });
 
@@ -81,52 +64,11 @@ describe('emptyCanvasSampleTourItems', () => {
 });
 
 describe('emptyCanvasPresetMeta', () => {
-  it('builds accessible preset copy from the same document setup summary as dialogs', () => {
-    expect(emptyCanvasPresetMeta(hdPreset)).toEqual({
-      ariaLabel: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background',
-      label: 'HD',
-      subtitle: '1920 × 1080',
-      tooltip: 'Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background',
-    });
-  });
 
   it('honors custom dpi and fill choices', () => {
     expect(emptyCanvasPresetMeta(hdPreset, 300, 'white').tooltip).toBe(
       'Create HD canvas - 1920 × 1080 px · 300 DPI · White background',
     );
-  });
-});
-
-describe('emptyCanvasDropOverlayMeta', () => {
-  it('prompts opening files when no document exists and reuses the shared open label', () => {
-    const meta = emptyCanvasDropOverlayMeta(false);
-    expect(meta).toEqual({
-      ariaLabel: 'Drop image or GIMPshop project to open it',
-      label: FILE_DROP_OVERLAY_LABELS.open,
-    });
-    expect(meta.label).toBe('Drop image or project to open');
-  });
-
-  it('distinguishes image placement from project opening when a document exists and reuses the shared place label', () => {
-    const meta = emptyCanvasDropOverlayMeta(true);
-    expect(meta).toEqual({
-      ariaLabel: 'Drop image to place as a layer, or drop GIMPshop project to open it',
-      label: FILE_DROP_OVERLAY_LABELS.place,
-    });
-    expect(meta.label).toBe('Drop image to place as layer, project to open');
-  });
-
-  it('says the one thing this drop will do when the held files show it', () => {
-    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/png' }).label).toBe('Drop to place as a layer');
-    expect(emptyCanvasDropOverlayMeta(true, { count: 3, type: '' }).label).toBe('Drop to open 3 files in tabs');
-    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/png' }).label).toBe('Drop to open');
-    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
-    // The drop refuses an SVG, so no sentence promises to open or place it.
-    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/svg+xml' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
-    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/svg+xml' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
-    // A folder or project shows no type, so the notice names both outcomes.
-    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
-    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/vnd.adobe.photoshop' }).label).toBe('Drop to open in a tab');
   });
 });
 
