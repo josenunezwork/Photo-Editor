@@ -186,6 +186,23 @@ describe('InlineTextEditor deferred mount', () => {
     } finally { getContext.mockRestore(); host.remove(); }
   });
 
+  it('finds a strip that mounts after the editor in the same commit', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    function EditorThenStrip() {
+      const host = useRef<HTMLDivElement>(null);
+      return <>
+        <InlineTextEditor ariaLabel="Edit text" controlsHost={host} fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
+          onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={vi.fn()}
+          text={{ ...createTextContent(400, 300), content: 'Title', boxWidth: 200, boxHeight: 80 }} value="Title" zoom={1} />
+        <div data-testid="strip" ref={host} />
+      </>;
+    }
+    try {
+      render(<EditorThenStrip />);
+      expect(screen.getByTestId('strip').contains(screen.getByRole('button', { name: inlineTextBoxCopy.fit }))).toBe(true);
+    } finally { getContext.mockRestore(); }
+  });
+
   it('extends a point-text input over every newly typed line', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     try {

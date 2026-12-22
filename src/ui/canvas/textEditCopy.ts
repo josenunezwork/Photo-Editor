@@ -66,8 +66,8 @@ export const inlineTextStripCopy = {
 };
 
 export const inlineTextBoxCopy = {
-  overflow: 'Text overflows this box.',
-  fit: 'Fit box to text',
+  overflow: 'Text doesn’t fit',
+  fit: 'Fit Box',
   resize: 'Resize text box',
   width: 'Text box width',
   height: 'Text box height',
