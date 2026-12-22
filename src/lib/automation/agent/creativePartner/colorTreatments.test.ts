@@ -49,12 +49,12 @@ describe('named colour treatments', () => {
     const dramaticSky = draft('make the sky more dramatic').graph;
     expect(dramaticSky.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 320 }]);
     const dramaticReply = describeCreativeAssignmentDraftReplyV1({ text: 'make the sky more dramatic', before: empty, after: dramaticSky })?.text ?? '';
-    expect(dramaticReply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+32 %'));
+    expect(dramaticReply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+32%'));
     expect(draft('richer blues and greener grass').graph.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250, greensSaturationPermille: 250 }]);
     const combined = draft('golden hour with bluer sky').graph;
     expect(combined.operations.map(op => op.kind)).toEqual(['exposure', 'temperature', 'vibrance', 'color-range']);
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'golden hour with bluer sky', before: empty, after: combined })?.text)
-      .toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+25 %'));
+      .toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+25%'));
     expect(draft('richer blues and tone down the blues').graph).toEqual(empty);
   });
   it('enforces native bounds, exact fields and an unchanged model carry', () => {
