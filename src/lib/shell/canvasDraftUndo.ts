@@ -21,21 +21,38 @@ interface CanvasDraftPort {
   readonly stepBack: () => void;
 }
 
+/** Transform Selection's box can open over a path the tools have not finished, so each keeps its own steps. */
+type CanvasDraftOwner = 'tools' | 'transform-selection';
+
+interface OwnedDraft {
+  port: CanvasDraftPort | null;
+  draft: CanvasDraft | null;
+  steps: { readonly mark: unknown; readonly time: number }[];
+}
+
 let clock = 0;
 const editTimes = new WeakMap<Command, number>();
-let port = null as CanvasDraftPort | null;
-let draft = null as CanvasDraft | null;
-let steps: { readonly mark: unknown; readonly time: number }[] = [];
+const owned: Record<CanvasDraftOwner, OwnedDraft> = {
+  tools: { port: null, draft: null, steps: [] },
+  'transform-selection': { port: null, draft: null, steps: [] },
+};
 let label = null as string | null;
 const listeners = new Set<() => void>();
 
-const draftIsNewest = () => {
+/** The draft whose newest step is newer than the last document edit and every other draft's. */
+const newestDraft = (): OwnedDraft | null => {
   const edit = useEditorStore.getState().history.undoStack.at(-1);
-  return port !== null && draft !== null && (steps.at(-1)?.time ?? 0) > ((edit && editTimes.get(edit)) ?? 0);
+  let time = (edit && editTimes.get(edit)) ?? 0;
+  let newest = null as OwnedDraft | null;
+  for (const own of Object.values(owned)) {
+    const stepTime = own.steps.at(-1)?.time ?? 0;
+    if (own.port && own.draft && stepTime > time) { newest = own; time = stepTime; }
+  }
+  return newest;
 };
 
 const refreshLabel = () => {
-  const next = draftIsNewest() ? draft!.label : null;
+  const next = newestDraft()?.draft?.label ?? null;
   if (next === label) return;
   label = next;
   listeners.forEach((listener) => listener());
@@ -49,48 +66,50 @@ useEditorStore.subscribe((state, previous) => {
   refreshLabel();
 });
 
-function timeDraft(next: CanvasDraft | null, steppedBack: boolean): void {
-  if (!next || next.kind !== draft?.kind) steps = [];
+function timeDraft(own: OwnedDraft, next: CanvasDraft | null, steppedBack: boolean): void {
+  if (!next || next.kind !== own.draft?.kind) own.steps = [];
   const marks = next?.points ?? (next ? [next.mark] : []);
   if (next?.points) {
     // A shorter draft that starts elsewhere is a new one.
-    if (marks.length < steps.length && marks[0] !== steps[0]!.mark) steps = [];
-    steps.length = Math.min(steps.length, marks.length);
+    if (marks.length < own.steps.length && marks[0] !== own.steps[0]!.mark) own.steps = [];
+    own.steps.length = Math.min(own.steps.length, marks.length);
     marks.forEach((mark, index) => {
-      if (steps[index]?.mark !== mark) steps[index] = { mark, time: ++clock };
+      if (own.steps[index]?.mark !== mark) own.steps[index] = { mark, time: ++clock };
     });
-  } else if (next && steps.at(-1)?.mark !== next.mark) {
+  } else if (next && own.steps.at(-1)?.mark !== next.mark) {
     // Stepping back returns to an earlier state, which keeps the time it was made.
-    const earlier = steppedBack ? steps.map((step) => step.mark).lastIndexOf(next.mark) : -1;
-    if (earlier >= 0) steps.length = earlier + 1;
-    else steps.push({ mark: next.mark, time: ++clock });
+    const earlier = steppedBack ? own.steps.map((step) => step.mark).lastIndexOf(next.mark) : -1;
+    if (earlier >= 0) own.steps.length = earlier + 1;
+    else own.steps.push({ mark: next.mark, time: ++clock });
   }
-  draft = next;
+  own.draft = next;
   refreshLabel();
 }
 
-/** The canvas reports every change of its draft, and `null` when there is none. */
-export function noteCanvasDraft(next: CanvasDraft | null): void {
-  timeDraft(next, false);
+/** The owner reports every change of its draft, and `null` when there is none. */
+export function noteCanvasDraft(next: CanvasDraft | null, owner: CanvasDraftOwner = 'tools'): void {
+  timeDraft(owned[owner], next, false);
 }
 
-export function registerCanvasDraftUndo(next: CanvasDraftPort): () => void {
-  port = next;
+export function registerCanvasDraftUndo(port: CanvasDraftPort, owner: CanvasDraftOwner = 'tools'): () => void {
+  const own = owned[owner];
+  own.port = port;
   refreshLabel();
   return () => {
-    if (port !== next) return;
-    port = null;
+    if (own.port !== port) return;
+    own.port = null;
     refreshLabel();
   };
 }
 
-/** Takes the draft one step back when that step is newer than the last document edit; false leaves Undo to History. */
+/** Takes the newest draft one step back when that step is newer than the last document edit; false leaves Undo to History. */
 export function undoCanvasDraft(): boolean {
-  if (!port) return false;
-  timeDraft(port.read(), false);
-  if (!draftIsNewest()) return false;
+  for (const own of Object.values(owned)) if (own.port) timeDraft(own, own.port.read(), false);
+  const own = newestDraft();
+  if (!own?.port) return false;
+  const { port } = own;
   port.stepBack();
-  timeDraft(port.read(), true);
+  timeDraft(own, port.read(), true);
   return true;
 }
 

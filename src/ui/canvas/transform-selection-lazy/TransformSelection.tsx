@@ -18,6 +18,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { closeTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
 
@@ -81,7 +82,27 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
-  const change = (next: SelectionTransformBox) => { setBox(next); setOutside(false); };
+  // The newest box, or null once it is let go; Undo reads it before React renders again.
+  const live = useRef<SelectionTransformBox | null>(box);
+  const change = (next: SelectionTransformBox) => { live.current = next; setBox(next); setOutside(false); };
+  /** Escape and Undo in a drag take back that drag alone, as for every other drag on the canvas; otherwise the box closes. */
+  const stepBack = () => {
+    if (drag.current) { change(drag.current.box); drag.current = null; return; }
+    live.current = null;
+    closeTransformSelection();
+  };
+  const stepBackRef = useRef(stepBack);
+  useLayoutEffect(() => {
+    stepBackRef.current = stepBack;
+    noteCanvasDraft({ kind: 'transform-selection', label: COPY.title, mark: box }, 'transform-selection');
+  });
+  useEffect(() => {
+    const release = registerCanvasDraftUndo({
+      read: () => live.current && { kind: 'transform-selection', label: COPY.title, mark: live.current },
+      stepBack: () => stepBackRef.current(),
+    }, 'transform-selection');
+    return () => { release(); noteCanvasDraft(null, 'transform-selection'); };
+  }, []);
   const apply = () => {
     if (selectionTransformIsIdentity(bounds, box)) { closeTransformSelection(); return; }
     const result = transformSelectionMask(source, box);
@@ -151,19 +172,18 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     // Space pans and Cmd with + − 0 1 zooms as ever; every other key would act on the photo under an open box.
     if (event.key === ' ' || event.key === 'Tab' || (command && /^[-+=_01]$/u.test(event.key))) return;
     if (event.target instanceof HTMLButtonElement && event.key === 'Enter') { event.stopPropagation(); return; }
+    // The editor's own Undo and Redo weigh this box against the document's edits.
+    if (command && event.key.toLowerCase() === 'z') return;
     if (event.nativeEvent.isComposing || event.key === 'Shift' || event.key === 'Alt') return;
     event.stopPropagation();
     const step = event.shiftKey ? 10 : 1;
     const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
     const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
     if (dx || dy) { event.preventDefault(); if (!drag.current) change({ ...box, cx: box.cx + dx, cy: box.cy + dy }); return; }
-    if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); if (!drag.current) change(selectionTransformBox(bounds)); return; }
     if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !drag.current) apply(); return; }
     if (event.key !== 'Escape') { if (command) event.preventDefault(); return; }
     event.preventDefault();
-    // Escape in a drag takes back that drag alone, as it does for every other drag on the canvas.
-    if (drag.current) { change(drag.current.box); drag.current = null; return; }
-    closeTransformSelection();
+    stepBack();
   };
 
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([hx, hy]) => toScreen(selectionTransformPoint(box, hx!, hy!)));

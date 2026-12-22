@@ -242,7 +242,8 @@ Puts a box around the outline so you can place it by hand. Only the selection ch
 - Drag inside the box to move it, a handle to scale it, and outside the box to turn it.
 - While scaling, **Shift** keeps the proportions and **Alt/Option** scales from the center. While turning, **Shift**
   holds to steps of 15°. While moving, **Shift** keeps to one axis.
-- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** puts it back where it started.
+- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** closes the box,
+  unless you edited the photo after you last changed it: then that edit goes first.
 - **Enter**, a double-click inside or **Apply** commits one History step, `Transform selection`. **Esc** or
   **Cancel** leaves the selection as it was, and so does changing tools.
 

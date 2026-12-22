@@ -6,6 +6,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { openTransformSelection, useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import { canvasDraftUndoLabel, noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { TransformSelection } from './TransformSelection';
 import { TRANSFORM_SELECTION_COPY as COPY } from './transformSelectionCopy';
 
@@ -61,5 +62,56 @@ describe('Transform Selection', () => {
   it('ends when the selection it describes is gone', () => {
     act(() => store().selectNone());
     expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+  });
+
+  it('is closed by Undo before the edit made ahead of it', () => {
+    const before = store().document?.selection;
+    const steps = store().history.undoStack.length;
+    fireEvent.keyDown(box(), { key: 'ArrowRight' });
+    expect(canvasDraftUndoLabel()).toBe(COPY.title);
+    act(() => { expect(undoCanvasDraft()).toBe(true); });
+    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+    expect(canvasDraftUndoLabel()).toBeNull();
+    expect(undoCanvasDraft()).toBe(false);
+    expect(store().document?.selection).toBe(before);
+    expect(store().history.undoStack).toHaveLength(steps);
+  });
+
+  it('stays open while Undo takes back an edit made under it', () => {
+    fireEvent.keyDown(box(), { key: 'ArrowRight' });
+    act(() => store().addGuide('horizontal', 5));
+    expect(canvasDraftUndoLabel()).toBeNull();
+    expect(undoCanvasDraft()).toBe(false);
+    act(() => store().undo());
+    expect(box()).toBeTruthy();
+    act(() => { expect(undoCanvasDraft()).toBe(true); });
+    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+  });
+
+  it('goes before the older points of a path left unfinished under it', () => {
+    act(() => store().selectNone());
+    act(() => store().undo());
+    let points: unknown[] = [{}];
+    const path = () => (points.length ? { kind: 'pen', label: 'Path point', points } : null);
+    const release = registerCanvasDraftUndo({ read: path, stepBack: () => { points = []; } });
+    noteCanvasDraft(path());
+    act(() => openTransformSelection());
+    expect(canvasDraftUndoLabel()).toBe(COPY.title);
+    act(() => { undoCanvasDraft(); });
+    expect(points).toHaveLength(1);
+    expect(canvasDraftUndoLabel()).toBe('Path point');
+    act(() => { undoCanvasDraft(); });
+    expect(points).toHaveLength(0);
+    release();
+  });
+
+  it('leaves the Undo and Redo keys to the editor and keeps every other key', () => {
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent) => heard.push(event.key);
+    window.addEventListener('keydown', listen);
+    fireEvent.keyDown(box(), { key: 'z', metaKey: true });
+    fireEvent.keyDown(box(), { key: '5' });
+    window.removeEventListener('keydown', listen);
+    expect(heard).toEqual(['z']);
   });
 });
