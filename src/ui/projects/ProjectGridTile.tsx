@@ -46,6 +46,8 @@ export interface ProjectGridTileHost {
   quickLook: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
+  /** True while photos are being ticked, when Space ticks one. */
+  selecting?: () => boolean;
   /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
   menuMarks?: (photo: LibraryDocumentRef) => ProjectMenuMarks;
   /** Flags the selection when the photo belongs to it, otherwise just this photo. Null clears the flag. */

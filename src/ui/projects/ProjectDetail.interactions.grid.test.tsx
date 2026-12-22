@@ -670,24 +670,24 @@ describe('photo manager grid', () => {
     const familiesRegion = await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
     expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(2, 5, 1))).toBeTruthy();
 
-    // Filter to "Smaller than 1000 px": large variants disappear, Door Engraving shrinks from 3 to 2 (so Make These Consistent hides),
-    // and the 1 remaining locker photo moves to Not grouped instead of staying a 1-photo family.
+    // Filter to "Smaller than 1000 px": large variants disappear, Door Engraving shows 2 of its 3 (so Make These Consistent hides),
+    // and the locker keeps its product with 1 of 2 shown: a filter hides photos, it does not regroup them.
     fireEvent.click(screen.getByRole('button', { name: `${PROJECT_PHOTO_QUERY_COPY.under1000} 3` }));
 
     await waitFor(() => {
-      expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(1, 2, 1))).toBeTruthy();
+      expect(within(familiesRegion).getByText(PRODUCT_FAMILY_COPY.summary(2, 3, 0))).toBeTruthy();
     });
     expect(document.querySelector('[data-project-doc-tile="d-large-3"]')).toBeNull();
     expect(document.querySelector('[data-project-doc-tile="l-large-2"]')).toBeNull();
     expect(document.querySelector('[data-project-doc-tile="room-large"]')).toBeNull();
-    expect(within(familiesRegion).queryByRole('region', { name: 'Models 61362 – 62362' })).toBeNull();
 
     const doorRow = within(familiesRegion).getByRole('region', { name: 'Door Engraving' });
-    const notGroupedRow = within(familiesRegion).getByRole('region', { name: 'Not grouped' });
+    const lockerRow = within(familiesRegion).getByRole('region', { name: 'Models 61362 – 62362' });
     expect(within(doorRow).queryByRole('button', { name: PRODUCT_FAMILY_COPY.makeFamilyConsistentLabel('Door Engraving') })).toBeNull();
-    expect(notGroupedRow.textContent).toContain('01-61362GY-A_f1.jpg');
+    expect(lockerRow.textContent).toContain('01-61362GY-A_f1.jpg');
+    expect(lockerRow.textContent).toContain(PRODUCT_FAMILY_COPY.productPhotos(1, 2));
 
-    // Cull opens on the 3 visible photos in displayed grouped order (Door Engraving pair, then Not grouped).
+    // Cull opens on the 3 visible photos in displayed grouped order (Door Engraving pair, then the locker).
     await user.click(document.querySelector<HTMLButtonElement>('[data-cull-open="true"]')!);
     expect(useLibraryStore.getState().cullRequest).toMatchObject({
       projectId: shown.id,

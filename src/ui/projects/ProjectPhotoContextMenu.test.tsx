@@ -137,3 +137,11 @@ it('offers Photo Info for one photo and not for a selection', async () => {
   expect(await screen.findByRole('menuitem', { name: /Rename Photos/ })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /Photo Info/ })).toBeNull();
 });
+
+it.each([[true, 'Space'], [false, null]])('names Space beside Quick Look only while Space opens it (%s)', async (opens, key) => {
+  const user = userEvent.setup();
+  render(<ProjectPhotoContextMenu disabled={false} onRename={vi.fn()} onOpen={vi.fn()} onQuickLook={vi.fn()} quickLookKey={opens}><button>Photo</button></ProjectPhotoContextMenu>);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  const row = await screen.findByRole('menuitem', { name: name => name.startsWith(COPY.quickLook) });
+  expect(row.textContent).toBe(COPY.quickLook + (key ?? ''));
+});

@@ -70,6 +70,8 @@ export const PROJECT_GRID_COPY = {
     ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
     ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'], ['⌘Z', 'Undo'],
   ],
+  /** Added to them in By Product. */
+  keyboardByProduct: [['G', 'Make a product from the selection']],
 };
 
 /** The word for a photo's look state: the grid's caption and Photo Info say the same one. */

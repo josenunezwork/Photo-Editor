@@ -59,9 +59,9 @@ export function ProjectGridViewControls({
 }
 
 /** One key per line. Spans, because a tooltip's content is copied into the button's description. */
-function ProjectGridShortcutList() {
+function ProjectGridShortcutList({ byProduct }: { byProduct: boolean }) {
   return <span className="grid grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 py-0.5" data-project-grid-shortcuts="true">
-    {COPY.keyboard.map(([key, does]) => <Fragment key={key}>
+    {[...COPY.keyboard, ...(byProduct ? COPY.keyboardByProduct : [])].map(([key, does]) => <Fragment key={key}>
       <span><span className={KEY_CAP}>{key}</span>{' '}</span>
       <span className="text-secondary">{does}{' '}</span>
     </Fragment>)}
@@ -69,10 +69,10 @@ function ProjectGridShortcutList() {
 }
 
 /** The grid's keyboard hints, opened by activating the button as well as by hovering or focusing it. */
-export function ProjectGridShortcutsButton() {
+export function ProjectGridShortcutsButton({ byProduct = false }: { byProduct?: boolean }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return (
-    <Tooltip content={<ProjectGridShortcutList />} side="bottom"
+    <Tooltip content={<ProjectGridShortcutList byProduct={byProduct} />} side="bottom"
       open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
       <button aria-label={COPY.shortcuts} className={PROJECT_HEADER_GHOST_ICON}
         type="button" onClick={event => {
