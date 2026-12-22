@@ -33,8 +33,8 @@ function attempt(delivery: 'on-disk' | 'download-requested', folderName?: string
   return { destination, documentRevision: 42, pending: false, nativeResult: true, rejected: false, refusal: null,
     outcome: { fileName: 'Product.gimpshop', delivery, editorCompletion: 'complete', byteSize, savedAt, ...(folderName ? { folderName } : {}) } };
 }
-function mount(onClose = vi.fn()) { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
-  savepointLabel="Saved revision" savedProjectName="Product.gimpshop" />); }
+function mount(onClose = vi.fn(), savedProjectName: string | null = 'Product.gimpshop') { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
+  savepointLabel="Saved revision" savedProjectName={savedProjectName} />); }
 beforeEach(() => { vi.clearAllMocks(); mocks.destination.mockReturnValue(destination); mocks.attempt.mockReturnValue(attempt('on-disk', 'Catalogue')); });
 afterEach(cleanup);
 
@@ -171,14 +171,34 @@ describe('project save details', () => {
   });
   it('explains how to save when there has been no attempt', () => {
     mocks.attempt.mockReturnValue(null);
-    mount();
+    mount(undefined, null);
     expect(screen.getByText(COPY.noAttempt)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+  });
+  it('never calls an opened project file unsaved before its first save here', () => {
+    mocks.attempt.mockReturnValue(null);
+    mount();
+    expect(screen.queryByText(COPY.noAttempt)).toBeNull();
+    expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
+    expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
+  });
+  it('says unsaved changes, not saved, once edits follow a save', () => {
+    const previousDirty = useEditorStore.getState().dirty;
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText('Product.gimpshop · unsaved changes')).toBeTruthy();
+      expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: COPY.saveAgain })).toBeNull();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
   });
   it('has one filled primary, Save Project As as a footer link, no footer Close, and a header × that closes', () => {
     mocks.attempt.mockReturnValue(null);
     const onClose = vi.fn();
-    const view = mount(onClose);
+    const view = mount(onClose, null);
     expect(screen.getByRole('dialog').getAttribute('data-tone')).toBe('tool');
     expect(screen.getByText(COPY.subtitle(destination.fileName!, 'unsaved'))).toBeTruthy();
     const footerButtons = [...screen.getByRole('button', { name: COPY.save }).parentElement!.querySelectorAll('button')];

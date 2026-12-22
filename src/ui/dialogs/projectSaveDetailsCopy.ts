@@ -24,9 +24,11 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   historical: (savedRevision: number, currentRevision: number | null | undefined): string | null =>
     currentRevision === savedRevision ? null : 'This describes an earlier save. Edits made since then are not in that file.',
   noAttempt: 'This document has not been saved yet.',
+  /** An opened project file already has a saved version, so "not saved yet" would be untrue. */
+  noAttemptOpened: 'Not saved since you opened it.',
   /** Header line under the title: the file and where its save stands. */
-  subtitle: (fileName: string, state: 'unsaved' | 'saving' | 'review' | 'saved'): string =>
-    `${fileName} · ${state === 'unsaved' ? 'not saved yet' : state === 'saving' ? 'saving' : state === 'review' ? 'check the file' : 'saved'}`,
+  subtitle: (fileName: string, state: 'unsaved' | 'opened' | 'edited' | 'saving' | 'review' | 'saved'): string =>
+    `${fileName} · ${state === 'unsaved' ? 'not saved yet' : state === 'opened' ? 'no unsaved changes' : state === 'edited' ? 'unsaved changes' : state === 'saving' ? 'saving' : state === 'review' ? 'check the file' : 'saved'}`,
   statusLabel: 'Save status',
   pending: 'Saving is still in progress. Closing these details does not cancel it.',
   missingReceipt: 'The app couldn’t confirm this save finished. A failed write may still have changed the opened file. Check the file before saving again.',

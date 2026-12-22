@@ -33,6 +33,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const [saveAsName, setSaveAsName] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const liveDocument = useEditorStore((state) => state.document);
+  const dirty = useEditorStore((state) => state.dirty);
   const projects = useLibraryStore((state) => state.projects);
   useProjectCollectionSaveStore((state) => state.epoch);
   useProjectDocumentLinkStore((state) => state.epoch);
@@ -152,11 +153,13 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     || wasShortened(attempt?.refusal ?? attempt?.outcome?.reason, 2048)
     || (savedProjectName !== null && savedProjectName.length > 1024);
   const fileName = attempt ? attempt.outcome?.fileName ?? attempt.destination.fileName : destination?.fileName ?? null;
-  const saveState = !attempt ? 'unsaved' : pending ? 'saving' : repeatNeedsReview ? 'review' : 'saved';
+  // Edits made after a save, or after opening a project file, outrank the save that came before them.
+  const saveState = pending ? 'saving' : repeatNeedsReview ? 'review'
+    : !attempt && savedProjectName === null ? 'unsaved' : dirty ? 'edited' : attempt ? 'saved' : 'opened';
   const stateTone: DialogFactTone = saveState === 'saved' ? 'success' : saveState === 'review' ? 'warn' : 'muted';
   const facts: DialogFact[] = !attempt
     ? [
-      { label: COPY.noAttempt, tone: 'muted' },
+      { label: savedProjectName === null ? COPY.noAttempt : COPY.noAttemptOpened, tone: 'muted' },
       ...(destination?.fileName ? [{ label: COPY.fileName, value: destination.fileName, glyph: FileText }] : []),
       { label: savepointLabel, glyph: History },
     ]
@@ -230,7 +233,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
         <button type="button" className={linkButtonClass} aria-disabled={pending} onClick={() => { void openSaveAs(); }}>{COPY.saveAs}</button>
         <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}
           aria-describedby={!pending && !canSave ? reviewBoxId : undefined} title={!pending && !canSave ? COPY.saveAgainGated : undefined}>
-          {pending ? COPY.saving : attempt ? COPY.saveAgain : COPY.save}
+          {pending ? COPY.saving : attempt && saveState !== 'edited' ? COPY.saveAgain : COPY.save}
         </button>
       </div>
     </div>
