@@ -10,6 +10,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -400,6 +401,7 @@ it('settles a replaced preparation on its own request without leaving a stale pr
 it.each([
   "Document is 8495 × 5663 px, above this GPU's 8192 px texture limit.",
   'This device supports up to 8192 px per side. Try a smaller copy.',
+  imageSizeLimitCopy('Document', 9_000, 6_000, 8_192),
 ])('requires the smaller-version action after a size refusal and never lets Keep All choose it (%s)', async (sizeError) => {
   storage.available = Infinity;
   storage.materialize.mockResolvedValue(new File(['pixels'], 'smaller.png', { type: 'image/png' }));
