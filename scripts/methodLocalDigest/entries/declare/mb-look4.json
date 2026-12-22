@@ -1,6 +1,0 @@
-{
-  "lane": "mb-look4",
-  "files": ["src/lib/automation/agent/creativePartner/setFramingCopy.ts"],
-  "kind": "equivalent",
-  "reason": "Copy only: one word of plainBackgroundRequired becomes US spelling ('background color', not 'background colour'). Only askSetBackgroundRgb throws it, and only when fill.preserveBackground is set; both fills methodLocalRunner.ts builds for a saved Look omit that field, and askSetToProjectLook.ts refuses to turn such an Ask fill into a Look, so no saved Look can reach it. The Ask set preview worker matches the error against the same constant and shows it as the photo's note. The checks, thrown error type, pixels, holds and proof are unchanged."
-}
