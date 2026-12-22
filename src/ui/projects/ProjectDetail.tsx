@@ -4426,6 +4426,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
             onQuickLookPhoto={grid.openQuickLook}
+            onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}
             onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
             onSelectGroup={(groupPhotos, selected) => { if (!working) selection.setGroupSelected(groupPhotos, selected); }}
