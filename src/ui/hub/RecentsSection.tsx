@@ -11,7 +11,7 @@ import {
 } from '@/lib/library/projectExportActivity';
 
 import {
-  formatRecentRelativeTime,
+  formatRecentExactTime,
   formatRecentWhen,
   recentAssetHasHandle,
   recentLibraryHandle,
@@ -59,13 +59,13 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
       <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${status === 'complete' ? 'text-success' : 'text-warn'}`} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-1 text-[12px] font-medium text-primary">
-          <span className="truncate">{project ? project.name : EXPORT_COPY.unavailableProject}</span>
+          <span className="truncate" title={project?.name}>{project ? project.name : EXPORT_COPY.unavailableProject}</span>
           {archived ? <span className="shrink-0 font-normal text-muted">· {EXPORT_COPY.archived}</span> : null}
         </span>
         <span className="block break-words text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
         {detail ? <span className="block break-words text-[11px] text-secondary">{detail}</span> : null}
       </span>
-      <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
+      <span className="numeric shrink-0 text-[11px] text-muted" title={formatRecentExactTime(receipt.at) ?? undefined}>{formatRecentWhen(receipt.at)}</span>
     </>
   );
   const row = 'flex w-full min-w-0 items-center gap-2 rounded bg-panel px-2.5 py-2 text-left';
@@ -92,7 +92,7 @@ function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectE
 
   return (
     <section aria-labelledby="recents-project-exports" className="mt-8">
-      <div className={DIALOG_SECTION_LABEL_CLASS} id="recents-project-exports">{EXPORT_COPY.heading}</div>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-project-exports">{EXPORT_COPY.heading}</h2>
       <div className="mt-0.5 text-[11px] text-secondary">{EXPORT_COPY.description}</div>
       <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
         {visibleReceipts.map(receipt => <ProjectExportRow key={receipt.id} projects={projects} receipt={receipt} />)}
@@ -175,7 +175,7 @@ export function RecentsSection({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</div>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</h2>
       <div
         className="mt-3 grid gap-x-6 gap-y-8"
         data-recents-grid="true"

@@ -54,6 +54,9 @@ it('opens only a live project from its receipt and does nothing else', () => {
 
   const buttons = screen.getAllByRole('button', { name: /^Open .+ · / });
   expect(buttons).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: EXPORT_COPY.heading })).toBeTruthy();
+  // The row shows a rounded time; the exact one is on hover.
+  expect(screen.getAllByText('Just now').every(time => /\d/.test(time.title))).toBe(true);
   expect(screen.getAllByText(EXPORT_COPY.unavailableProject)).toHaveLength(2);
   expect(screen.queryByText('New Shelf')).toBeNull();
   fireEvent.click(buttons[0]!);
