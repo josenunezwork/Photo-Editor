@@ -116,7 +116,7 @@ describe('project method proof and Save', () => {
       store.put({ ...methodRow, futureBuildField: 'from-newer-tab' });
     });
     const withUnknownKey = await rows();
-    expect(await readSavedProjectMethods('project')).toBeNull();
+    expect(await readSavedProjectMethods('project')).toEqual({ methods: [], unreadableMethodIds: [context.version.methodId] });
     expect(await rows()).toEqual(withUnknownKey);
 
     const v7Definition = {

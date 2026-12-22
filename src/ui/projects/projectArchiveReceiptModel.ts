@@ -39,7 +39,7 @@ export function projectArchiveReceiptFilename(manifest: ProjectArchiveManifest):
 
 /** Keeps every captured row or none; visible rows never supply the native totals. */
 export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, byteCount: number,
-  extras: Pick<ProjectBackupExtras, 'looksLeftOut' | 'looksUnread'> & { readonly fieldsLeftOut?: boolean } = { looksLeftOut: [], looksUnread: false }): ProjectArchiveReceipt {
+  extras: Pick<ProjectBackupExtras, 'looksLeftOut' | 'looksUnread'> & { readonly unreadableLooks?: number; readonly fieldsLeftOut?: boolean } = { looksLeftOut: [], looksUnread: false }): ProjectArchiveReceipt {
   const filename = projectArchiveReceiptFilename(manifest);
   let textUnits = RECEIPT_VOCABULARY_UNITS + filename.length + manifest.project.name.length;
   let snapshotCount = 0;
@@ -64,6 +64,7 @@ export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, b
     snapshotCount, originalFileCount, detailsAvailable, rows, requestStatus: 'ready',
     contents: backupContentsLines(manifest),
     leftOut: [...extras.looksLeftOut.map(PROJECT_BACKUP_COPY.lookLeftOut), ...(extras.looksUnread ? [PROJECT_BACKUP_COPY.looksUnread] : []),
+      ...(extras.unreadableLooks ? [PROJECT_BACKUP_COPY.unreadableLooks(extras.unreadableLooks)] : []),
       ...(extras.fieldsLeftOut ? [PROJECT_BACKUP_COPY.fieldsLeftOut] : [])],
   };
 }

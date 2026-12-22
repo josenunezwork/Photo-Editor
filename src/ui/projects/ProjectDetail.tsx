@@ -254,7 +254,7 @@ import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsM
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
-import type { ProjectMenuOpener } from './projectMenuOpener';
+import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
@@ -262,6 +262,7 @@ import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { useProjectSnapshotOpenWorkflow } from './useProjectSnapshotOpenWorkflow';
 import { useProjectVersionReviewWorkflow } from './useProjectVersionReviewWorkflow';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
+import { UNREADABLE_PHOTOS_COPY, unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 import type { VersionReviewTarget } from '@/ui/projects/version-review-lazy/versionReviewModel';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { useProjectSourceRecoveryWorkflow } from './useProjectSourceRecoveryWorkflow';
@@ -366,6 +367,7 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
+const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
 const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/deliverables-lazy/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
@@ -440,12 +442,6 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
 export const EMPTY_PROJECT_PRIMARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropTitle;
 export const EMPTY_PROJECT_SECONDARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropBody;
 export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
-
-/** Kept out of projectMenuOpener.ts, whose code loads with the popovers. */
-function pressProjectMenuOpener({ openRef, pressedRef }: ProjectMenuOpener): void {
-  if (openRef.current) openRef.current();
-  else if (pressedRef) pressedRef.current = true;
-}
 
 /**
  * Project automation snapshots the selected project documents for its review
@@ -701,6 +697,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
+  const unreadableRefusal = unreadablePhotosRefusal(project);
   const activeDocument = useEditorStore((state) => state.document);
   // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
   const photoBorrowed = useEditorStore((state) => state.automationDocumentIsolationActive);
@@ -1041,8 +1038,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveExportTriggerRef = useRef<HTMLButtonElement>(null);
   const hotFolderOpenRef = useRef<(() => void) | null>(null);
   const scheduleOpenRef = useRef<(() => void) | null>(null);
-  const hotFolderOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: hotFolderOpenRef, menuTriggerRef: archiveExportTriggerRef, pressedRef: { current: false } }), []);
-  const scheduleOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: scheduleOpenRef, menuTriggerRef: archiveExportTriggerRef, pressedRef: { current: false } }), []);
+  const hotFolderOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: hotFolderOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
+  const scheduleOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: scheduleOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1659,8 +1656,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
   const reportNotesFailure = useCallback(() => {
-    actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
-  }, [actions]);
+    actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  }, [actions, unreadableRefusal]);
 
   const handleNotesChange = (value: string) => {
     const clamped = value.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
@@ -1864,6 +1861,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const confirmDelete = async () => {
     if (deleteBusy) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    if (unreadableRefusal) throw new ConfirmDialogRefusal(unreadableRefusal);
     setDeleteBusy(true);
     try {
       await deleteProject(project.id);
@@ -1905,7 +1903,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     try {
       await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
     } catch {
-      actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
+      actions.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -1942,7 +1940,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
     } catch {
       if (request.phase === 'capturing' || (addCurrentRequestRef.current === request && shownProjectIdRef.current === request.projectId)) {
-        actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
+        actions.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
       }
     } finally {
       if (addCurrentRequestRef.current === request) {
@@ -2232,7 +2230,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
     } catch {
       if (request.current()) {
-        setRejectRemovalError(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed);
+        setRejectRemovalError(unreadableRefusal ?? PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed);
       }
     } finally {
       setRejectRemovalProgress(null);
@@ -2521,6 +2519,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, []);
 
   const beginIngest = useCallback((route: ProjectImportRoute): DetailIngestOwner | null => {
+    if (unreadableRefusal) { actions?.showToast(unreadableRefusal, 'info'); return null; }
     if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return null;
     const owner: DetailIngestOwner = {
       controller: new AbortController(),
@@ -2536,7 +2535,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     setIngestPhase('preparing');
     setIngestProgress(null);
     return owner;
-  }, [cardIngest, importResults, project.id]);
+  }, [actions, cardIngest, importResults, project.id, unreadableRefusal]);
 
   // One summary at the end: what the scan left out travels with the result, and becomes toasts only when no result can show.
   const publishImport = useCallback((owner: DetailIngestOwner, settlement: ProjectImportSettlement): boolean => {
@@ -3460,11 +3459,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // These two start unattended work; their header buttons show only while on.
     ...(hotFolderAvailable() ? [{
       key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
-      onSelect: () => pressProjectMenuOpener(hotFolderOpener),
+      onSelect: () => openFromProjectMenu(hotFolderOpenRef),
     }] : []),
     ...(scheduleRunAvailable() ? [{
       key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
-      onSelect: () => pressProjectMenuOpener(scheduleOpener),
+      onSelect: () => openFromProjectMenu(scheduleOpenRef),
     }] : []),
     {
       key: 'brand-kits', label: PROJECT_DETAIL_COPY.brandKits, dataAttribute: 'data-project-brand-kits',
@@ -3513,7 +3512,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
     detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined, refused: working || ingestBusy,
-    onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [
     {
@@ -3916,7 +3915,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                   onClick={() => {
                                     if (working) return;
                                     void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
-                                      actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
+                                      actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
                                     });
                                   }}
                                   type="button"
@@ -4194,8 +4193,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               }
             }}
             ref={detailTitleRef}
-            readOnly={rename.readOnly}
-            title={rename.view?.name ?? project.name}
+            readOnly={rename.readOnly || unreadableRefusal !== null}
+            title={unreadableRefusal ?? rename.view?.name ?? project.name}
             value={rename.view?.name ?? project.name}
           />
           {hasPhotos ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary" data-project-detail-count="true">
@@ -4251,7 +4250,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 const projectId = project.id;
                 const name = project.name;
                 const previous = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.colorTag ?? null;
-                const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');
+                const colorFailed = () => actions?.showToast(unreadableRefusal ?? PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');
                 void setProjectColor(projectId, colorTag).then(() => {
                   const key = `project-color:${projectId}`;
                   actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {
@@ -4336,6 +4335,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       </div>
 
+      {project.unreadablePhotos?.length ? <Suspense fallback={null}><UnreadablePhotosNotice key={project.id} photos={project.unreadablePhotos} readable={project.documents.length} /></Suspense> : null}
       {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
         jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away}
         shown={triageResult ? null : !photoQuery.active ? 'added' : projectPhotoQueryActive({ ...photoQuery.query, lookState: 'any' }) ? null : shownStage}
@@ -4582,13 +4582,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
-      {project.documents.length > 0 && project.documents.length < 3 && !ingestBusy ? (
+      {project.documents.length > 0 && project.documents.length < 3 && !ingestBusy && !unreadableRefusal ? (
         <p className={`${BAND_LINE_PACKED} mt-2`}>
           <span>{PROJECT_DETAIL_COPY.lookNeedsMore(3 - project.documents.length)}</span>
           <button className={TEXT_LINK} onClick={() => void handleAddFiles()} type="button">{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
         </p>
       ) : null}
-      {project.documents.length === 0 ? (
+      {project.documents.length === 0 ? unreadableRefusal ? null : (
         <div
           className={`relative mt-3 flex flex-col items-center rounded-panel border border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-dialog border-accent bg-panel-raised' : 'border-control bg-panel'}`}
           data-project-documents-empty="true"

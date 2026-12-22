@@ -342,3 +342,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0342 | [A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy](0342-a-16-bit-photo-stays-16-bit-in-the-project-file.md) |
 | 0343 | [A project knows its destinations, and what each one has](0343-a-project-knows-its-destinations-and-what-each-one-has.md) |
 | 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
+| 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |
+| 0346 | [Show stored data this version cannot read, and let a person remove a look or collection of it](0346-show-stored-data-this-version-cannot-read-and-let-a-person.md) |

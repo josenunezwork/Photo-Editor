@@ -114,6 +114,8 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
  */
 const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
 
+/** For a photo record this build cannot read; also read in the copy the backup opens as, so it names the original project. */
+const UNREADABLE_PHOTO_REASON = 'The version of GIMPshop that made this backup can’t read this photo. It is still in the original project.';
 /** Matched by `projectArchiveExcludedReason`, which adds the way out; also shown as they are when the file is imported. */
 const UNWRITABLE_DOCUMENT_REASONS = {
   size: 'It is too large for a file that opens again.',
@@ -169,6 +171,8 @@ export interface ProjectArchiveManifest {
     colorTag?: ProjectColorTag;
     createdAt: number;
     updatedAt: number;
+    /** Some saved looks could not be put in the file. */
+    looksLeftOut?: boolean;
   };
   documents: ProjectArchiveDocumentEntry[];
   excluded: ProjectArchiveExclusion[];
@@ -197,7 +201,7 @@ export interface BuildProjectArchiveOptions {
    * for Ask, decisions, and these parts kept outside the Library record. Only Back Up Project sets it. Without it the
    * file holds none of them, because a portable file may be handed to someone else.
    */
-  fullBackup?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  fullBackup?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
   /** Called with the photos finished so far, included or left out. */
   onProgress?: (done: number, total: number) => void;
   /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
@@ -358,6 +362,9 @@ export async function buildProjectArchiveWithManifest(
     }
   }
 
+  for (const photo of project.unreadablePhotos ?? []) {
+    excluded.push({ title: photo.title?.slice(0, 256) ?? 'Untitled photo', reason: UNREADABLE_PHOTO_REASON });
+  }
   options.onProgress?.(project.documents.length, project.documents.length);
   return finishProjectArchive(writer, {
     name: project.name,
@@ -366,6 +373,7 @@ export async function buildProjectArchiveWithManifest(
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     ...(options.fullBackup ? projectDetailsForArchive(project, options.fullBackup) : {}),
+    ...(options.fullBackup?.looksLeftOut ? { looksLeftOut: true } : {}),
   }, documents, excluded);
 }
 

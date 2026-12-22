@@ -9,23 +9,26 @@ export interface ProjectMenuOpener {
   /** Filled by the popover with its one opener; the menu item calls it. */
   readonly openRef: MutableRefObject<(() => void) | null>;
   readonly menuTriggerRef: RefObject<HTMLButtonElement>;
-  /** True while a press waits for the popover, whose code loads after the page. It opens as soon as it is there. */
-  readonly pressedRef?: MutableRefObject<boolean>;
+}
+
+/** Menu picks made before their lazily loaded popover mounted. */
+const waiting = new WeakSet<ProjectMenuOpener['openRef']>();
+
+/** Opens the popover, or remembers the pick so the popover opens as soon as it has loaded. */
+export function openFromProjectMenu(openRef: ProjectMenuOpener['openRef']): void {
+  if (openRef.current) openRef.current();
+  else waiting.add(openRef);
 }
 
 export function useProjectMenuOpener(opener: ProjectMenuOpener | undefined, setOpen: (open: boolean) => void) {
   const fromMenu = useRef(false);
   const openRef = opener?.openRef;
-  const pressedRef = opener?.pressedRef;
   useEffect(() => {
     if (!openRef) return;
     openRef.current = () => { fromMenu.current = true; setOpen(true); };
-    if (pressedRef?.current) {
-      pressedRef.current = false;
-      openRef.current();
-    }
+    if (waiting.delete(openRef)) openRef.current();
     return () => { openRef.current = null; };
-  }, [openRef, pressedRef, setOpen]);
+  }, [openRef, setOpen]);
   return {
     /** The header button opened it: its focus returns there as before. */
     onOpenChange: (next: boolean) => { if (next) fromMenu.current = false; setOpen(next); },

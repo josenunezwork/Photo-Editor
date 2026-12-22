@@ -215,7 +215,7 @@ async function list(projectId: string, onUnreadable?: (collectionId: string) => 
   for (const id of ids) {
     try { const snapshot = await read(projectId, id); if (snapshot) result.push(snapshot); } catch (error) { failures.push({ id, error }); }
   }
-  if (failures.length && !result.length) throw failures[0]!.error;
+  if (failures.length && !result.length && !onUnreadable) throw failures[0]!.error;
   for (const { id } of failures) onUnreadable?.(id);
   return Object.freeze(result);
 }

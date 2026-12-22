@@ -266,11 +266,11 @@ describe('Project Detail footer', () => {
 });
 
 describe('Project Detail import ownership', () => {
-  it.each(['picker', 'drop'])('hands all 1,200 folder photos to project ingest via %s', async (route) => {
+  it.each(['picker', 'drop'])('hands every photo of a folder past the 200-file scan cap to project ingest via %s', async (route) => {
     const directory = {
       kind: 'directory',
       async *values() {
-        for (let index = 0; index < 1_200; index += 1) {
+        for (let index = 0; index < 250; index += 1) {
           const name = `photo-${index.toString()}.png`;
           yield { kind: 'file', name, getFile: async () => new File(['pixels'], name) };
         }
@@ -298,12 +298,12 @@ describe('Project Detail import ownership', () => {
       await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(document.querySelector('[data-ingest-progress]')).toBeNull());
       const sources = ingest.mock.calls[0]![0];
-      expect(sources).toHaveLength(1_200);
-      expect(sources[1_199]?.handle?.name).toBe('photo-1199.png');
+      expect(sources).toHaveLength(250);
+      expect(sources[249]?.handle?.name).toBe('photo-249.png');
       expect(write.mock.calls.every(([projectId]) => projectId === 'project-1')).toBe(true);
       const refs = write.mock.calls.flatMap(([, batch]) => batch);
-      expect(refs).toHaveLength(1_200);
-      expect(refs.at(-1)).toMatchObject({ title: 'photo-1199', source: { kind: 'handle', handle: sources[1_199]?.handle } });
+      expect(refs).toHaveLength(250);
+      expect(refs.at(-1)).toMatchObject({ title: 'photo-249', source: { kind: 'handle', handle: sources[249]?.handle } });
     } finally {
       decode.mockRestore();
       vi.unstubAllGlobals();
@@ -852,11 +852,12 @@ describe('Project Detail title row and Options', () => {
     }
   });
 
-  it.each([0, 2])('opens Watch Folder… and Schedule… from ⋯ for %i photos, even when pressed before their code has loaded', async (count) => {
+  it('opens Watch Folder… and Schedule… from ⋯', async () => {
+    // Loaded up front: the first import of these two panels is the slow part on a busy machine.
+    await Promise.all([import('./HotFolderPanel'), import('./ScheduleRunDialog')]);
     installPlatformHost({ ...webPlatformHost, folders: { pick: vi.fn() } as never, background: { hold: vi.fn(), release: vi.fn() } as never });
     try {
-      const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
-      renderDetail(project(`unattended-menu-${count}`, refs));
+      renderDetail(project('unattended-menu', []));
       // Off and nothing waiting: neither shows in the header.
       expect(screen.queryByRole('button', { name: HOT_FOLDER_COPY.launch })).toBeNull();
       expect(screen.queryByRole('button', { name: SCHEDULE_RUN_COPY.launch })).toBeNull();

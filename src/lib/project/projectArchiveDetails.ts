@@ -84,6 +84,8 @@ export interface ProjectArchiveUnread {
   marks: number;
   /** Other record fields. */
   fields: number;
+  /** The backup was made without some of the project's saved looks. */
+  looksLeftOut?: boolean;
 }
 
 export function emptyUnread(detailsVersion: unknown): ProjectArchiveUnread {
@@ -162,6 +164,7 @@ export function parseProjectDetails(project: Record<string, unknown>, unread: Pr
     unread.looks = rows ? rows.length - kept.length : 1;
     if (kept.length > 0) details.looks = kept;
   }
+  if (project.looksLeftOut === true) unread.looksLeftOut = true;
   const { record, leftOut } = parseArchiveRecord('project', project.record);
   if (record) details.record = record;
   unread.fields += leftOut;
