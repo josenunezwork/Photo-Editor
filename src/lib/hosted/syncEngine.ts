@@ -14,7 +14,9 @@
  *
  * ## Model (see the IMP7 design brief)
  * - Feature name in all bookkeeping is **Cloud backup** — semantics are
- *   last-write-wins by client `updatedAt`, at project granularity.
+ *   last-write-wins by client `updatedAt` for the project's own fields. The photo
+ *   list is merged: `sync.acknowledgedDocuments` tells a photo deleted elsewhere from
+ *   one the other side never saw, and a never-seen photo is kept, in both directions.
  * - A server `rev` counter detects that the remote advanced since our last pull.
  *   On a push we compare `rev`: if it drifted and the remote is newer we adopt
  *   the remote (a pull); if it drifted but we are newer we overwrite and record
@@ -55,6 +57,7 @@ import type {
   LibraryDocumentRef,
   LibraryProject,
   LibraryProjectSyncMeta,
+  LibrarySyncAcknowledgedDocument,
 } from '@/lib/library/types';
 import type {
   ProjectMutationResult,
@@ -386,6 +389,56 @@ function sameRemoteDocumentMetadata(left: RemoteDocumentMeta, right: RemoteDocum
     && left.rating === right.rating && left.flag === right.flag;
 }
 
+/** Photo id → the saved pixels held when both sides last agreed (see `LibrarySyncAcknowledgedDocument`). */
+type Acknowledged = ReadonlyMap<string, string | null | undefined>;
+
+/** `null` when nothing usable was recorded: then no photo may be treated as deleted elsewhere. */
+function readAcknowledged(sync: LibraryProjectSyncMeta | undefined): Acknowledged | null {
+  // Stored data another build may have written; the record guard does not check this field.
+  const entries: unknown = sync?.acknowledgedDocuments;
+  if (!Array.isArray(entries)) return null;
+  const acknowledged = new Map<string, string | null | undefined>();
+  for (const entry of entries as Array<Partial<LibrarySyncAcknowledgedDocument> | null>) {
+    if (typeof entry?.id === 'string') acknowledged.set(entry.id, entry.tileDocumentId);
+  }
+  return acknowledged;
+}
+
+function heldTileId(ref: LibraryDocumentRef): string | null {
+  return ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null;
+}
+
+/** After a completed push both sides hold exactly these photos. */
+function acknowledgePushed(documents: readonly LibraryDocumentRef[]): LibrarySyncAcknowledgedDocument[] {
+  return documents.map((ref) => ({ id: ref.id, tileDocumentId: heldTileId(ref) }));
+}
+
+/**
+ * After reading `row`: every photo in it is acknowledged, but the pixels held here are only ever
+ * carried over, never re-stamped, so an edit the cloud has not seen still shows as one.
+ */
+function acknowledgeRow(row: RemoteProjectRow, prior: Acknowledged | null): LibrarySyncAcknowledgedDocument[] {
+  return row.documents.map((doc) => {
+    const tileDocumentId = prior?.has(doc.id) ? prior.get(doc.id) : null;
+    return tileDocumentId === undefined ? { id: doc.id } : { id: doc.id, tileDocumentId };
+  });
+}
+
+/** Whether this device edited the photo's pixels after both sides last agreed on them. */
+function editedSinceAgreed(ref: LibraryDocumentRef, acknowledged: Acknowledged | null): boolean {
+  const agreed = acknowledged?.get(ref.id);
+  return ref.source.kind === 'snapshot' && typeof agreed === 'string' && agreed !== ref.source.tileDocumentId;
+}
+
+/** Whether a local photo missing from the cloud copy holds work the cloud never received. */
+function cloudNeverHeld(ref: LibraryDocumentRef, acknowledged: Acknowledged | null): boolean {
+  // A placeholder only ever described the cloud's photo; it has no pixels to lose.
+  if (ref.source.kind === 'placeholder') return false;
+  if (!acknowledged?.has(ref.id)) return true;
+  const agreed = acknowledged.get(ref.id);
+  return ref.source.kind === 'snapshot' && agreed !== undefined && agreed !== ref.source.tileDocumentId;
+}
+
 // ── 3. Account-bound Sync Engine ──────────────────────────────────────────────
 
 export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
@@ -401,6 +454,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     runner: Promise<void> | null;
     busyToken: symbol | null;
     remoteFence: ProjectBackupFenceV2 | null;
+    /** This device's last commit, for when a local edit during it kept the durable record from being written. */
+    committed: { readonly rev: number; readonly acknowledged: Acknowledged } | null;
   }
 
   const owners = new Map<string, ProjectOperationOwner>();
@@ -419,6 +474,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         runner: null,
         busyToken: null,
         remoteFence: null,
+        committed: null,
       };
       owners.set(projectId, owner);
     }
@@ -546,6 +602,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner.pendingBackup = false;
     owner.pendingRefresh = undefined;
     owner.remoteFence = null;
+    owner.committed = null;
     clearTimer(projectId);
     owner.busyToken = null;
     store.setSyncBusy(projectId, null);
@@ -561,11 +618,18 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       applyRemoteCullMetadata(merged, doc);
       return merged;
     });
+    const acknowledged = readAcknowledged(fresh.sync);
+    const remoteIds = new Set(row.documents.map((doc) => doc.id));
+    const unsent = fresh.documents.filter((ref) => !remoteIds.has(ref.id) && cloudNeverHeld(ref, acknowledged));
+    documents.push(...unsent);
+    const mustPush = unsent.length > 0 || documents.some((ref) => editedSinceAgreed(ref, acknowledged));
     const merged: LibraryProject = {
       ...fresh,
       name: row.name,
       notes: row.notes,
-      updatedAt: row.updatedAtMs,
+      // Later than the row while photos are still to upload: the server refuses different content
+      // under the same stamp, and a later stamp is what makes other devices take them.
+      updatedAt: mustPush ? Math.max(now(), row.updatedAtMs + 1) : row.updatedAtMs,
       documents,
       sync: {
         enabled: true,
@@ -573,6 +637,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         remoteRev: row.rev,
         lastError: null,
         replacedRemoteAt: null,
+        acknowledgedDocuments: acknowledgeRow(row, acknowledged),
       },
     };
     applyColorTag(merged, row.colorTag);
@@ -582,9 +647,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   /**
    * REMOTE-WINS reconcile: adopts the remote row's metadata onto `local`,
    * reconciling documents by id (kept local refs keep their source/analytics but
-   * adopt the remote title; remote-only docs become placeholder refs; local refs
-   * absent remotely are dropped and their snapshots cascade-deleted). Records the
-   * remote `rev` and clears any error/replaced flag.
+   * adopt the remote title; remote-only docs become placeholder refs). A local photo
+   * absent remotely is dropped, and its pixels deleted after a short grace, only when
+   * the cloud copy once held it as it is here; otherwise it stays and a push follows.
+   * Records the remote `rev` and clears any error/replaced flag.
    */
   async function pullRemote(
     fence: ProjectSyncFenceV1,
@@ -595,7 +661,45 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const result = await store.adoptRemote(fence, (fresh) => (
       ownerIsCurrent(owner, generation) ? buildRemoteProject(fresh, row) : fresh
     ));
-    if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
+    if (ownerIsCurrent(owner, generation)) {
+      if (api.mutations && result.status === 'changed' && result.project.updatedAt > row.updatedAtMs) {
+        owner.pendingBackup = true;
+      }
+      store.publishMutation(result);
+    }
+    return result;
+  }
+
+  /**
+   * Adds photos another device backed up that this one has never seen, before a push that would
+   * otherwise publish a list without them: the cloud would drop them, then so would their own device.
+   * `remoteRev` stays behind on purpose, so the push still reports that it replaced a newer copy.
+   */
+  async function adoptUnseenDocuments(
+    fence: ProjectSyncFenceV1,
+    row: RemoteProjectRow,
+    unseen: readonly RemoteDocumentMeta[],
+    acknowledged: Acknowledged | null,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<ProjectSyncMutationResultV1> {
+    const result = await store.adoptRemote(fence, (fresh) => (ownerIsCurrent(owner, generation) ? {
+      ...fresh,
+      updatedAt: Math.max(now(), fresh.updatedAt + 1, row.updatedAtMs + 1),
+      documents: [...fresh.documents, ...unseen.map(placeholderRefFromRemote)],
+      sync: {
+        enabled: true,
+        syncedAt: fresh.sync?.syncedAt ?? null,
+        remoteRev: fresh.sync?.remoteRev ?? null,
+        lastError: fresh.sync?.lastError ?? null,
+        replacedRemoteAt: fresh.sync?.replacedRemoteAt ?? null,
+        acknowledgedDocuments: acknowledgeRow(row, acknowledged),
+      },
+    } : fresh));
+    if (ownerIsCurrent(owner, generation)) {
+      owner.pendingBackup = true;
+      store.publishMutation(result);
+    }
     return result;
   }
 
@@ -643,6 +747,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   async function push(
     local: LibraryProject,
     remote: RemoteProjectRow | null,
+    acknowledged: Acknowledged | null,
     owner: ProjectOperationOwner,
     generation: number,
     fence: ProjectSyncFenceV1,
@@ -657,6 +762,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const priorDocuments = new Map((remote?.documents ?? []).map((document) => [document.id, document] as const));
     const snapshotDocs = local.documents.filter((ref) => ref.source.kind === 'snapshot');
     const archives = new Map<string, { bytes: Uint8Array; sha256: string }>();
+    const editedElsewhere = new Set<string>();
     for (let index = 0; index < snapshotDocs.length; index += 1) {
       const ref = snapshotDocs[index];
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
@@ -683,7 +789,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         throw new Error(`“${ref.title}” is too large to back up.`);
       }
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
-      archives.set(ref.id, { bytes: archive, sha256: await projectArchiveSha256(archive) });
+      const sha256 = await projectArchiveSha256(archive);
+      const prior = priorDocuments.get(ref.id)?.archive;
+      if (prior?.version === 'v2' && prior.sha256 !== sha256
+        && acknowledged?.get(ref.id) === ref.source.tileDocumentId) {
+        // Untouched here since both sides agreed, so the different cloud pixels are another device's edit.
+        editedElsewhere.add(ref.id);
+      } else {
+        archives.set(ref.id, { bytes: archive, sha256 });
+      }
     }
 
     // Local reads carry stored thumbnails as references; the backup carries the thumbnails themselves.
@@ -692,6 +806,14 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     for (const document of row.documents) {
       const localDocument = localDocuments.get(document.id);
       const predecessor = priorDocuments.get(document.id);
+      if (predecessor && editedElsewhere.has(document.id)) {
+        // These describe the archive that stays, not the older pixels held here.
+        document.width = predecessor.width;
+        document.height = predecessor.height;
+        document.layerCount = predecessor.layerCount;
+        document.thumbnail = predecessor.thumbnail;
+        continue;
+      }
       if (localDocument?.source.kind !== 'placeholder'
         || localDocument.source.reason !== 'remote-pending' || !predecessor?.archive) continue;
       if (!sameRemoteDocumentMetadata(document, predecessor)) {
@@ -791,9 +913,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         } else if (archive && prior?.version === 'v2'
           && prior.sha256 === archive.sha256 && prior.byteLength === archive.bytes.length) {
           doc.archive = prior;
-        } else if (doc.archive && localDocument?.source.kind === 'placeholder'
-          && localDocument.source.reason === 'remote-pending') {
-          // A remote-pending placeholder's exact predecessor archive was
+        } else if (doc.archive && (editedElsewhere.has(doc.id) || (localDocument?.source.kind === 'placeholder'
+          && localDocument.source.reason === 'remote-pending'))) {
+          // Another device's edit stays as it is. A remote-pending placeholder's exact predecessor archive was
           // preflighted above; keep it during unrelated metadata pushes.
         } else {
           delete doc.archive;
@@ -870,7 +992,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (api.mutations) owner.pendingBackup = true;
       return false;
     }
-    if (authority.project.sync?.remoteRev !== row.rev) {
+    const acknowledged = readAcknowledged(authority.project.sync);
+    if (authority.project.sync?.remoteRev !== row.rev || acknowledged === null) {
+      const heldHere = new Set(authority.project.documents.map((ref) => ref.id));
       const result = await store.commitSyncMeta(authority.fence, {
         ...authority.project.sync,
         enabled: true,
@@ -878,6 +1002,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         remoteRev: row.rev,
         lastError: null,
         replacedRemoteAt: authority.project.sync?.replacedRemoteAt ?? null,
+        // A photo in the row but not here stays unlisted, so the next push takes it in instead of dropping it.
+        acknowledgedDocuments: acknowledged === null
+          ? row.documents.filter((doc) => heldHere.has(doc.id)).map((doc) => ({ id: doc.id }))
+          : acknowledgeRow(row, acknowledged)
+            .filter((entry) => heldHere.has(entry.id) || acknowledged.has(entry.id)),
       });
       if (!ownerIsCurrent(owner, generation)) return false;
       store.publishMutation(result);
@@ -916,6 +1045,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
               && replay.request.expected.rev !== local.sync?.remoteRev
               ? now()
               : local.sync?.replacedRemoteAt ?? null,
+            acknowledgedDocuments: acknowledgePushed(local.documents),
           });
           if (!ownerIsCurrent(owner, generation)) return false;
           store.publishMutation(result);
@@ -961,7 +1091,17 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         }
         replaced = true;
       }
-      const pushed = await push(local, remote, owner, generation, fence);
+      const acknowledged = remote && owner.committed?.rev === remote.rev
+        ? owner.committed.acknowledged : readAcknowledged(local.sync);
+      const heldHere = new Set(local.documents.map((ref) => ref.id));
+      const unseen = (remote?.documents ?? []).filter((doc) => !heldHere.has(doc.id)
+        // With no record, only a copy that has not moved since this device wrote it proves a delete made here.
+        && (acknowledged ? !acknowledged.has(doc.id) : replaced));
+      if (remote && unseen.length > 0) {
+        await adoptUnseenDocuments(fence, remote, unseen, acknowledged, owner, generation);
+        return false;
+      }
+      const pushed = await push(local, remote, acknowledged, owner, generation, fence);
       if (pushed.retryOperation) return true;
       if (pushed.conflictFence) {
         owner.remoteFence = pushed.conflictFence;
@@ -969,12 +1109,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       }
       const { rev, noOp } = pushed;
       if (!ownerIsCurrent(owner, generation)) return false;
+      const acknowledgedDocuments = acknowledgePushed(local.documents);
+      owner.committed = { rev, acknowledged: new Map(acknowledgedDocuments.map((entry) => [entry.id, entry.tileDocumentId])) };
       const result = await store.commitSyncMeta(fence, {
         enabled: true,
         syncedAt: now(),
         remoteRev: rev,
         lastError: null,
         replacedRemoteAt: noOp ? local.sync?.replacedRemoteAt ?? null : (replaced ? now() : null),
+        acknowledgedDocuments,
       });
       if (!ownerIsCurrent(owner, generation)) return false;
       store.publishMutation(result);
@@ -1422,6 +1565,33 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     }
   }
 
+  /** Records downloaded pixels as the cloud's own; if this fails, a later remote delete only keeps the photo. */
+  async function acknowledgeDownloaded(
+    projectId: string,
+    documentId: string,
+    tileDocumentId: string | null,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<void> {
+    if (!tileDocumentId || !ownerIsCurrent(owner, generation)) return;
+    try {
+      const authority = await store.readAuthority(projectId);
+      if (authority.status !== 'enabled' || !ownerIsCurrent(owner, generation)) return;
+      const { documents, sync } = authority.project;
+      const ref = documents.find((candidate) => candidate.id === documentId);
+      if (!sync || !ref || heldTileId(ref) !== tileDocumentId || !readAcknowledged(sync)?.has(documentId)) return;
+      const result = await store.commitSyncMeta(authority.fence, {
+        ...sync,
+        acknowledgedDocuments: sync.acknowledgedDocuments?.map((entry) => (
+          entry.id === documentId ? { id: documentId, tileDocumentId } : entry
+        )),
+      });
+      if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
+    } catch {
+      // The download itself is already durable.
+    }
+  }
+
   async function recoverDocument(projectId: string, documentId: string): Promise<{
     outcome: ProjectSourceRecoveryOutcome; rejection?: unknown;
   }> {
@@ -1488,6 +1658,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         transfer.outcome = transfer.attachedTileId
           ? { status: 'confirmed', tileDocumentId: transfer.attachedTileId }
           : { status: 'uncertain' };
+        await acknowledgeDownloaded(projectId, documentId, transfer.attachedTileId, owner, generation);
       } catch (error) {
         if (transfer.attachedTileId || (transfer.attachmentAttempted && !transfer.attachmentResolved)) {
           transfer.outcome = { status: 'uncertain', ...(transfer.attachedTileId ? { tileDocumentId: transfer.attachedTileId } : {}) };
@@ -1500,6 +1671,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             const authority = await store.readAuthority(projectId);
             if (authority.status === 'enabled' && ownerIsCurrent(owner, generation)) {
               const result = await store.commitSyncMeta(authority.fence, {
+                ...authority.project.sync,
                 enabled: true,
                 syncedAt: authority.project.sync?.syncedAt ?? null,
                 remoteRev: authority.project.sync?.remoteRev ?? null,
