@@ -144,8 +144,8 @@ describe('Project Detail view controls', () => {
     const user = userEvent.setup();
     renderDetail(project());
     const shortcuts = screen.getByRole('button', { name: PROJECT_GRID_COPY.shortcuts });
-    const tips = () => screen.findByRole('tooltip', { name: PROJECT_GRID_COPY.keyboard });
-    expect(screen.queryByText(PROJECT_GRID_COPY.keyboard)).toBeNull();
+    const tips = () => screen.findByRole('tooltip', { name: PROJECT_GRID_COPY.keyboard.map(row => row.join(' ')).join(' ') });
+    expect(screen.queryByRole('tooltip')).toBeNull();
     await user.hover(shortcuts);
     expect(await tips()).toBeTruthy();
     await user.click(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }));

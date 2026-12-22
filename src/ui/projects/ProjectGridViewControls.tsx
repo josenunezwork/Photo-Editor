@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Keyboard } from 'lucide-react';
 import { Switch, Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { KEY_CAP } from './projectButtonStyles';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 /** A segmented choice inside the View popover: the pressed one takes the accent surface. */
@@ -57,11 +58,21 @@ export function ProjectGridViewControls({
   </Popover.Root>;
 }
 
+/** One key per line. Spans, because a tooltip's content is copied into the button's description. */
+function ProjectGridShortcutList() {
+  return <span className="grid grid-cols-[auto_auto] items-center gap-x-3 gap-y-1 py-0.5" data-project-grid-shortcuts="true">
+    {COPY.keyboard.map(([key, does]) => <Fragment key={key}>
+      <span><span className={KEY_CAP}>{key}</span>{' '}</span>
+      <span className="text-secondary">{does}{' '}</span>
+    </Fragment>)}
+  </span>;
+}
+
 /** The grid's keyboard hints, opened by activating the button as well as by hovering or focusing it. */
 export function ProjectGridShortcutsButton() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return (
-    <Tooltip content={<span className="block max-w-64 leading-5">{COPY.keyboard}</span>} side="bottom"
+    <Tooltip content={<ProjectGridShortcutList />} side="bottom"
       open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
       <button aria-label={COPY.shortcuts} className={PROJECT_HEADER_GHOST_ICON}
         type="button" onClick={event => {
