@@ -35,6 +35,27 @@ describe('no-op writes keep object identity', () => {
     expect(state.viewport).toBe(actual);
   });
 
+  it('viewport: measuring the same canvas box again keeps the canvasSize object; a new pixel ratio does not', () => {
+    let state = { document: createBlankDocument(200, 100, 'V'), viewport: { zoom: 1, panX: 5, panY: 7 },
+      canvasSize: { width: 1, height: 1, dpr: 1 }, measuredCanvasSize: null, pendingInitialFit: false, viewportFollowsCanvas: false } as ViewportSliceState;
+    const set = (partial: Partial<ViewportSliceState> | ((s: ViewportSliceState) => Partial<ViewportSliceState>)) => {
+      state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+    };
+    const slice = createViewportSlice({ set, assertWorkspaceMutationAllowed: vi.fn() });
+    slice.setCanvasSize({ width: 400, height: 300, dpr: 1, fitInsets: { top: 10, bottom: 0 } });
+    const { canvasSize, viewport } = state;
+    slice.setCanvasSize({ width: 400, height: 300, dpr: 1 });
+    slice.setCanvasSize({ width: 400, height: 300, dpr: 1, fitInsets: { top: 10, bottom: 0 } });
+    expect(state.canvasSize).toBe(canvasSize);
+    slice.setCanvasSize({ width: 400, height: 300, dpr: 2 });
+    expect(state.canvasSize).toMatchObject({ width: 400, height: 300, dpr: 2, fitInsets: { top: 10, bottom: 0 } });
+    expect(state.viewport).toBe(viewport);
+    state = { ...state, pendingInitialFit: true };
+    slice.setCanvasSize({ width: 400, height: 300, dpr: 2 });
+    expect(state.pendingInitialFit).toBe(false);
+    expect(state.viewportFollowsCanvas).toBe(true);
+  });
+
   it('channels: re-selecting the current row keeps target and view objects', () => {
     let state: ChannelsSliceState = { channelTarget: ALL_CHANNELS_TARGETED, channelView: ALL_CHANNELS_VISIBLE };
     const slice = createChannelsSlice<ChannelsSliceState>({

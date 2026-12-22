@@ -77,6 +77,12 @@ function viewportOrSame(current: Viewport, next: Viewport): Viewport {
   return sameViewport(current, next) ? current : next;
 }
 
+function sameCanvasSize(left: InsetCanvasSize, right: InsetCanvasSize): boolean {
+  return left.width === right.width && left.height === right.height && left.dpr === right.dpr
+    && sameCanvasInsets(left.fitInsets, right.fitInsets)
+    && (left.transientFitBottom ?? 0) === (right.transientFitBottom ?? 0);
+}
+
 function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Viewport {
   // The observer can publish a collapsed box mid-layout (the dock swapping to a
   // sheet, the chrome remounting); the pan is expressed against the last box
@@ -229,11 +235,13 @@ export function createViewportSlice<State extends ViewportSliceState>(
     setCanvasSize: (nextCanvasSize) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
-        const canvasSize = {
+        const merged = {
           ...nextCanvasSize,
           fitInsets: nextCanvasSize.fitInsets ?? state.canvasSize.fitInsets,
           transientFitBottom: nextCanvasSize.transientFitBottom ?? state.canvasSize.transientFitBottom,
         };
+        // The observer repeats boxes; the same box keeps its object so no `canvasSize` subscriber wakes for it.
+        const canvasSize = sameCanvasSize(state.canvasSize, merged) ? state.canvasSize : merged;
         const measured = hasMeasuredCanvas(canvasSize);
         const shouldFit = state.pendingInitialFit && state.document !== null && measured;
         const previous = state.measuredCanvasSize ?? state.canvasSize;

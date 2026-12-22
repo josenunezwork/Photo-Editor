@@ -240,6 +240,7 @@ import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
+import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
@@ -3791,8 +3792,10 @@ export function CanvasView() {
     observer.observe(container);
     syncCanvasStageSize();
     window.addEventListener('resize', syncCanvasStageSize);
+    const stopPixelRatioWatch = watchDevicePixelRatio(syncCanvasStageSize);
 
     return () => {
+      stopPixelRatioWatch();
       observer.disconnect();
       window.removeEventListener('resize', syncCanvasStageSize);
     };
