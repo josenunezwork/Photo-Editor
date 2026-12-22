@@ -82,4 +82,11 @@ describe('CommandPalette search', () => {
     fireEvent.keyDown(cards[0]!, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(input());
   });
+
+  it('heads the Essentials suggestions with one title and says each reason once', () => {
+    renderPalette([blur], { experienceMode: 'essentials', contextualSuggestions: [{ command: blur, rationale: 'Soften the photo.' }] });
+    const section = screen.getByRole('region', { name: 'Suggested next actions' });
+    expect(section.textContent).toBe('Suggested nextGaussian BlurSoften the photo.Filter');
+    expect(section.querySelector('[title]')).toBeNull();
+  });
 });

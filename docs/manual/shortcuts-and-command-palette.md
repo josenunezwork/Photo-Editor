@@ -59,7 +59,7 @@ card grid instead of a result list:
 
 Each card names the real command, gives a one-line reason, and shows the command's group — plus its
 shortcut when it has one.
-The badge on the right reads *N ready*. Press **↓** to step into the cards and the arrow keys to move
+Press **↓** to step into the cards and the arrow keys to move
 between them (**↑** from the first returns to the search box), use **Tab**, or start typing to switch
 straight to the full searchable list. The footer says so: *Arrow keys to choose, Enter to run*.
 

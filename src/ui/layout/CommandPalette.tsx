@@ -801,38 +801,23 @@ export function CommandPalette({
                       : 'Suggested next actions'}
                   className="border-b border-hairline px-3 py-3"
                 >
-                  <div className="mb-2 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
-                        <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
-                        {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-4 text-muted">
-                        {showStarterHome
-                          ? 'Open a file, create a canvas, or explore the guided sample.'
-                          : showFreshCanvasHome
-                            ? 'Choose a creative starting point. These stay ready until you add content.'
-                          : 'Based on the current document. Choose one, or describe a different outcome above.'}
-                      </p>
-                    </div>
-                    <span className="numeric shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] text-accent">
-                      {contextualSuggestions.length} ready
-                    </span>
+                  <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+                    <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
+                    {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {contextualSuggestions.map((suggestion) => (
                       <button
                         aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
-                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-[background,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-control-fill-hover"
+                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
                         onClick={() => runCommand(suggestion.command)}
-                        title={suggestion.rationale}
                         type="button"
                       >
                         <span className="flex w-full min-w-0 items-start justify-between gap-2">
                           <span className="truncate text-[12px] font-medium text-primary">{commandPaletteDisplayTitle(suggestion.command)}</span>
-                          <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ease-pro group-hover:translate-x-0.5 group-hover:text-accent-hover" />
+                          <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-colors duration-150 ease-pro group-hover:text-accent-hover" />
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
                         <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[11px] text-muted">
