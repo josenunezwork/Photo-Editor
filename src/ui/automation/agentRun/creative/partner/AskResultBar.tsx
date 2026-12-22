@@ -358,7 +358,12 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     {isNewest && part.onRemove ? <button type="button" data-ask-result-part-remove={part.key}
       aria-label={PARTS_COPY.removePart(part.name)} title={PARTS_COPY.removePart(part.name)}
       aria-disabled={removeDisabled || undefined}
-      onClick={() => { if (!removeDisabled) part.onRemove?.(); }}
+      onClick={() => {
+        if (removeDisabled) return;
+        part.onRemove?.();
+        // The × that took focus leaves with the part; the request box gets it, as removing a reference photo does.
+        document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
+      }}
       className="btn btn-ghost focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
       <svg aria-hidden="true" focusable="false" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
         <path d={ASK_BARE_CROSS_PATH} />

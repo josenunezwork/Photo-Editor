@@ -46,7 +46,7 @@ export const REGION_REVIEW_COPY = Object.freeze({
   'sky-estimate': 'Sky Estimate (Experimental)',
   skinExplanation: 'Skin is an estimate of skin pixels. It does not identify the whole face.',
   skyExplanation: 'Sky is an experimental top-edge estimate. Inspect its boundary carefully.',
-  keyboardRefinement: 'Use arrow keys to move the brush, Shift for larger steps, and Space to paint. Escape cancels an unfinished stroke before leaving refinement.',
+  keyboardRefinement: 'Use arrow keys to move the brush, Shift for larger steps, and Space to paint. Esc cancels an unfinished stroke before leaving refinement.',
 });
 
 export function regionSupportCopy(edited: number, feathered: number): string {

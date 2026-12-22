@@ -37,7 +37,7 @@ function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHa
       panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
       showPanels: true,
       showPixelGrid: false,
-      showRulers: true,
+      showRulers: false,
       showPerfHud: false,
     },
     ...overrides,
@@ -96,7 +96,7 @@ describe('editorHandoffPayload', () => {
         panelWidth: 352,
         showPanels: true,
         showPixelGrid: true,
-        showRulers: false,
+        showRulers: true,
         showPerfHud: true,
       },
     }));
@@ -111,7 +111,7 @@ describe('editorHandoffPayload', () => {
     expect(payload.text).toContain('Selection status\nNo active selection');
     expect(payload.text).toContain('History summary\nDocument: Campaign poster');
     expect(payload.text).toContain('Panel width: 352 px (default 288 px)');
-    expect(payload.text).toContain('Reset drift: restore width; collapse Navigator; show rulers; hide pixel grid; hide performance HUD');
+    expect(payload.text).toContain('Reset drift: restore width; collapse Navigator; hide rulers; hide pixel grid; hide performance HUD');
     expect(payload.text).toContain('Pixel grid: On');
     expect(payload.text).toContain('Performance HUD: Shown');
   });

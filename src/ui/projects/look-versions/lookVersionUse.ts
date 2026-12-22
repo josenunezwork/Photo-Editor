@@ -38,6 +38,20 @@ const isDraft = (item: AutomationJobItem) => item.status === 'succeeded' && Bool
  */
 export async function readLookVersionUse(projectId: string, methodId: string,
   database?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, LookVersionUse> | null> {
+  return (await readLookRuns(projectId, methodId, database))?.use ?? null;
+}
+
+/**
+ * Per photo whose kept result came from this look: the content digest of the version that made it, chosen exactly as
+ * `readLookVersionUse` counts kept photos. Null when the runs cannot be read. Reads only; writes nothing.
+ */
+export async function readLookKeptPhotos(projectId: string, methodId: string,
+  database?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, string> | null> {
+  return (await readLookRuns(projectId, methodId, database))?.keptWith ?? null;
+}
+
+async function readLookRuns(projectId: string, methodId: string, database?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>)
+  : Promise<{ readonly use: ReadonlyMap<string, LookVersionUse>; readonly keptWith: ReadonlyMap<string, string> } | null> {
   try {
     // Loaded on demand so the Looks screen does not carry the jobs store until it asks.
     const jobs = database ?? (await import('@/lib/automation/project/jobs/database')).automationJobsDatabase;
@@ -80,7 +94,7 @@ export async function readLookVersionUse(projectId: string, methodId: string,
     for (const digest of digests) use.set(digest, { kept: 0, drafts: 0, running: running.has(digest) });
     for (const digest of keptWith.values()) use.get(digest)!.kept++;
     for (const digest of draftWith.values()) use.get(digest)!.drafts++;
-    return use;
+    return { use, keptWith };
   } catch { return null; }
 }
 
@@ -88,5 +102,16 @@ export async function readLookVersionUse(projectId: string, methodId: string,
 export function keptToRedo(use: ReadonlyMap<string, LookVersionUse>, newestDigest: string, sameButName?: ReadonlySet<string>): number {
   let total = 0;
   for (const [digest, entry] of use) if (digest !== newestDigest && !sameButName?.has(digest)) total += entry.kept;
+  return total;
+}
+
+/** Of `ids`, the photos kept with a version other than `appliedDigest` or a `sameButName` digest: what applying it redoes. */
+export function keptToRedoAmong(keptWith: ReadonlyMap<string, string>, ids: readonly string[], appliedDigest: string,
+  sameButName?: ReadonlySet<string>): number {
+  let total = 0;
+  for (const id of new Set(ids)) {
+    const digest = keptWith.get(id);
+    if (digest !== undefined && digest !== appliedDigest && !sameButName?.has(digest)) total++;
+  }
   return total;
 }

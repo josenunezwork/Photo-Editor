@@ -52,7 +52,7 @@ describe('workspace slice', () => {
     slice.setZenMode(true);
     expect(get()).toMatchObject({ activeTool: 'brush', foregroundColor: '#123456', showPixelGrid: true, zenMode: true });
     slice.resetWorkspace();
-    expect(get()).toMatchObject({ showPixelGrid: false, zenMode: false, showRulers: true, showPanels: true });
+    expect(get()).toMatchObject({ showPixelGrid: false, zenMode: false, showRulers: false, showPanels: true });
   });
 
   it('ships the clone source disarmed, and round-trips the arming flag', () => {

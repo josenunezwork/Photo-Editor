@@ -1,7 +1,7 @@
 export const WHITE_BALANCE_PICK_COPY = {
   button: 'Pick neutral point on photo',
   buttonUnavailable: 'Works on image and adjustment layers once they have loaded',
-  help: 'Click a neutral grey or off-white area on the photo to set Temperature and Tint. Escape cancels.',
+  help: 'Click a neutral grey or off-white area on the photo to set Temperature and Tint. Esc cancels.',
   strongColour: 'Pick a neutral grey or off-white area — this spot has too strong a colour to correct.',
   clipped: 'Pick a mid-tone neutral grey or off-white area — this spot is clipped.',
   dark: 'Pick a mid-tone neutral grey or off-white area — this spot is too dark.',

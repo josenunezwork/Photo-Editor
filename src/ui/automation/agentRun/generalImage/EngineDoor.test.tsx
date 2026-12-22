@@ -120,6 +120,33 @@ describe('openEngineDoor', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
     anchor.remove();
   });
+
+  it('Esc returns focus to the control that opened the door, not the page body', async () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    act(() => openEngineDoor(anchor));
+    const door = await screen.findByRole('dialog', { name: COPY.title });
+    await waitFor(() => expect(door.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(anchor));
+    anchor.remove();
+  });
+
+  it('Esc with the opening control gone puts focus in Ask\'s request box', async () => {
+    const anchor = document.createElement('button');
+    const composer = document.createElement('textarea');
+    composer.setAttribute('data-ask-composer', 'true');
+    document.body.append(anchor, composer);
+    act(() => openEngineDoor(anchor));
+    const door = await screen.findByRole('dialog', { name: COPY.title });
+    await waitFor(() => expect(door.contains(document.activeElement)).toBe(true));
+    anchor.remove();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+    composer.remove();
+  });
 });
 
 describe('the door as a popover', () => {

@@ -57,8 +57,28 @@ describe('persisted ruler and pixel-grid preferences', () => {
     expect(JSON.parse(localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY) ?? 'null')).toEqual({ showRulers: true, showPixelGrid: false });
 
     useEditorStore.getState().resetWorkspace();
-    expect(useEditorStore.getState()).toMatchObject({ showRulers: true, showPixelGrid: false });
+    expect(useEditorStore.getState()).toMatchObject({ showRulers: false, showPixelGrid: false });
+    expect(JSON.parse(localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY) ?? 'null')).toEqual({ showRulers: false, showPixelGrid: false });
+  });
+
+  it('starts with rulers hidden when nothing is stored, and writes nothing until a toggle', async () => {
+    const { useEditorStore } = await freshEditorStore();
+
+    expect(useEditorStore.getState()).toMatchObject({ showRulers: false, showPixelGrid: false });
+    expect(localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY)).toBeNull();
+
+    useEditorStore.getState().toggleRulers();
+    expect(useEditorStore.getState().showRulers).toBe(true);
     expect(JSON.parse(localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY) ?? 'null')).toEqual({ showRulers: true, showPixelGrid: false });
+  });
+
+  it('reads a stored choice to show rulers as-is and never rewrites it at boot', async () => {
+    const stored = JSON.stringify({ showRulers: true, showPixelGrid: false });
+    localStorage.setItem(CANVAS_VIEW_PREFERENCES_KEY, stored);
+    const { useEditorStore } = await freshEditorStore();
+
+    expect(useEditorStore.getState().showRulers).toBe(true);
+    expect(localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY)).toBe(stored);
   });
 
   it('falls back to defaults for malformed or unavailable preference storage', async () => {
@@ -66,7 +86,7 @@ describe('persisted ruler and pixel-grid preferences', () => {
       localStorage.clear();
       localStorage.setItem(CANVAS_VIEW_PREFERENCES_KEY, raw);
       const { useEditorStore } = await freshEditorStore();
-      expect(useEditorStore.getState(), raw).toMatchObject({ showRulers: true, showPixelGrid: false });
+      expect(useEditorStore.getState(), raw).toMatchObject({ showRulers: false, showPixelGrid: false });
     }
 
     localStorage.clear();
@@ -74,7 +94,7 @@ describe('persisted ruler and pixel-grid preferences', () => {
       throw new Error('storage unavailable');
     });
     const { useEditorStore } = await freshEditorStore();
-    expect(useEditorStore.getState()).toMatchObject({ showRulers: true, showPixelGrid: false });
+    expect(useEditorStore.getState()).toMatchObject({ showRulers: false, showPixelGrid: false });
   });
 });
 

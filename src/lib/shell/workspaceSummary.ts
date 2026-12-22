@@ -82,7 +82,7 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
     resetSummary.collapsedPanelLabels.length > 0 ? 'expand ' + formatPanelList(resetSummary.collapsedPanelLabels) : null,
     resetSummary.expandedPanelLabels.length > 0 ? 'collapse ' + formatPanelList(resetSummary.expandedPanelLabels) : null,
     resetSummary.restoresEssentialPanel ? 'open Layers in Focus Dock' : null,
-    resetSummary.restoresRulers ? 'show rulers' : null,
+    resetSummary.restoresRulers ? 'hide rulers' : null,
     resetSummary.restoresGuides ? 'show guides' : null,
     resetSummary.restoresGuideSnapping ? 'enable guide snapping' : null,
     resetSummary.restoresPixelGrid ? 'hide pixel grid' : null,

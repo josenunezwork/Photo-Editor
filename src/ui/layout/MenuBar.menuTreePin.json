@@ -2487,7 +2487,7 @@
           {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
-            "checked": true,
+            "checked": false,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -5360,7 +5360,7 @@
           {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
-            "checked": true,
+            "checked": false,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -8176,7 +8176,7 @@
           {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
-            "checked": true,
+            "checked": false,
             "commandId": "editor.view.toggle-rulers"
           },
           {

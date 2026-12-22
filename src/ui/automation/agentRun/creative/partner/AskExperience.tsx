@@ -1720,7 +1720,7 @@ export function AskExperience(props: AskExperienceProps) {
       {essentials ? null : <details data-ask-keys="true" className="text-[12px] leading-5">
         <summary className="focus-ring flex h-7 w-full cursor-pointer list-none items-center justify-between rounded px-2 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [&::-webkit-details-marker]:hidden">{ASK_COPY.keys}
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-secondary transition-transform duration-150 [details[data-ask-keys][open]_&]:rotate-90" /></summary>
-        <dl className="mt-1 grid px-2 grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
+        <dl className="mt-1 grid px-2 grid-cols-[fit-content(7.5rem)_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
           {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutGlyphLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
         </dl>
       </details>}

@@ -5,6 +5,7 @@ import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExpe
 import { MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
 import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
+import { DEFAULT_SHOW_RULERS } from '@/lib/shell/canvasViewDefaults';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { startingTextFontSize } from '@/model/Layer';
@@ -195,20 +196,20 @@ interface CanvasViewPreferences {
 }
 
 function loadCanvasViewPreferences(): CanvasViewPreferences {
-  if (typeof window === 'undefined') return { showRulers: true, showPixelGrid: false };
+  if (typeof window === 'undefined') return { showRulers: DEFAULT_SHOW_RULERS, showPixelGrid: false };
 
   try {
     const raw = window.localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY);
-    if (!raw) return { showRulers: true, showPixelGrid: false };
+    if (!raw) return { showRulers: DEFAULT_SHOW_RULERS, showPixelGrid: false };
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return { showRulers: true, showPixelGrid: false };
+    if (typeof parsed !== 'object' || parsed === null) return { showRulers: DEFAULT_SHOW_RULERS, showPixelGrid: false };
     const preferences = parsed as Partial<CanvasViewPreferences>;
     return {
-      showRulers: typeof preferences.showRulers === 'boolean' ? preferences.showRulers : true,
+      showRulers: typeof preferences.showRulers === 'boolean' ? preferences.showRulers : DEFAULT_SHOW_RULERS,
       showPixelGrid: typeof preferences.showPixelGrid === 'boolean' ? preferences.showPixelGrid : false,
     };
   } catch {
-    return { showRulers: true, showPixelGrid: false };
+    return { showRulers: DEFAULT_SHOW_RULERS, showPixelGrid: false };
   }
 }
 
@@ -356,7 +357,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setCompareEffectsSplit: (split) => { assertWorkspaceMutationAllowed(); set((state) => { if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) return {}; const compareEffectsSplit = normalizeEffectComparisonSplit(split); return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit }; }); },
     setCompareEffectsPeek: (compareEffectsPeek) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsPeek === state.compareEffectsPeek || (compareEffectsPeek && !effectComparisonSummary(state.document).available) ? {} : { compareEffectsPeek }); },
     setEffectSoloTarget: (target) => { assertWorkspaceMutationAllowed(); set((state) => { if (!target) return state.effectSoloTarget === null ? {} : { effectSoloTarget: null }; if (state.effectSoloTarget?.documentId === target.documentId && state.effectSoloTarget.layerId === target.layerId && state.effectSoloTarget.nodeId === target.nodeId) return {}; return state.document && state.selectedEffectId === target.nodeId && effectSoloTargetAvailable(state.document, target) ? { effectSoloTarget: target } : {}; }); },
-    resetWorkspace: () => { assertWorkspaceMutationAllowed(); set((state) => { const collapsedPanels = state.experienceMode === 'pro' ? { ...state.collapsedPanels } : state.collapsedPanels; const activeEssentialPanel = state.experienceMode === 'essentials' ? DEFAULT_ACTIVE_ESSENTIAL_PANEL : state.activeEssentialPanel; if (state.experienceMode === 'pro') for (const panel of visiblePanelDockPanelIds(state.experienceMode)) collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel]; persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH); persistPanelLayout(activeEssentialPanel, collapsedPanels, true); persistCanvasViewPreferences({ showRulers: true, showPixelGrid: false }); resetPanelDockAuxiliaryPrefs(); return { activeEssentialPanel, collapsedPanels, panelWidth: PANEL_DOCK_DEFAULT_WIDTH, showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: true, showPerfHud: false, zenMode: false, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null }; }); },
+    resetWorkspace: () => { assertWorkspaceMutationAllowed(); set((state) => { const collapsedPanels = state.experienceMode === 'pro' ? { ...state.collapsedPanels } : state.collapsedPanels; const activeEssentialPanel = state.experienceMode === 'essentials' ? DEFAULT_ACTIVE_ESSENTIAL_PANEL : state.activeEssentialPanel; if (state.experienceMode === 'pro') for (const panel of visiblePanelDockPanelIds(state.experienceMode)) collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel]; persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH); persistPanelLayout(activeEssentialPanel, collapsedPanels, true); persistCanvasViewPreferences({ showRulers: DEFAULT_SHOW_RULERS, showPixelGrid: false }); resetPanelDockAuxiliaryPrefs(); return { activeEssentialPanel, collapsedPanels, panelWidth: PANEL_DOCK_DEFAULT_WIDTH, showRulers: DEFAULT_SHOW_RULERS, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: true, showPerfHud: false, zenMode: false, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null }; }); },
   };
   registerRecentColorBridge({
     read: () => ports.get().recentColors ?? [],

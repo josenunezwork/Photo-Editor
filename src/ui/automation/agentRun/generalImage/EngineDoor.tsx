@@ -21,6 +21,7 @@ import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CHECK_MIN_MS, ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
+import { returnEngineDoorFocus } from './engineDoorFocus';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
@@ -315,7 +316,8 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
         className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
-        onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}>
+        onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}
+        onCloseAutoFocus={event => returnEngineDoorFocus(event, anchor)}>
         <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />
       </Popover.Content>
     </Popover.Portal>
