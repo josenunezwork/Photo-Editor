@@ -20,7 +20,7 @@ import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
 
@@ -223,17 +223,6 @@ export function PreferencesDialog({
             </PreferenceRow>
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
-          <div className="rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
-          </div>
-        </section>
         <section aria-labelledby="preferences-ask-heading" className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-ask-heading">{COPY.askHeading}</div>
           <div className="divide-y divide-hairline rounded-floating bg-control-fill">
@@ -265,6 +254,16 @@ export function PreferencesDialog({
             ) : null}
           </div>
         </section>
+        <DialogDetails summary={COPY.advanced}>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+          </div>
+        </DialogDetails>
       </div>
     </Dialog>
     {accountsOpen ? (

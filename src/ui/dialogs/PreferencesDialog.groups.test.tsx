@@ -72,7 +72,6 @@ describe('PreferencesDialog groups', () => {
 
     expect(screen.getAllByRole('region')).toEqual([
       screen.getByRole('region', { name: 'General' }),
-      screen.getByRole('region', { name: 'Editor' }),
       screen.getByRole('region', { name: 'Ask' }),
     ]);
   });
@@ -93,11 +92,7 @@ describe('PreferencesDialog groups', () => {
     renderPreferences();
 
     expect(screen.queryByRole('region', { name: 'Mode' })).toBeNull();
-    const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(within(workspace).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
-      'Show pixel grid',
-    ]);
     const ask = screen.getByRole('region', { name: 'Ask' });
     expect(within(ask).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
       'Show Ask when a photo opens',
@@ -127,6 +122,16 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getByRole('button', { name: /^Close Preferences/u })).toBeTruthy();
     fireEvent.click(done);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps the pixel grid in a closed Advanced fold after Ask', () => {
+    renderPreferences();
+    const fold = screen.getByText('Advanced').closest('details')!;
+    expect(fold.open).toBe(false);
+    expect(fold.previousElementSibling).toBe(screen.getByRole('region', { name: 'Ask' }));
+    fireEvent.click(screen.getByText('Advanced'));
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByRole('switch', { name: 'Show pixel grid' })).toBeTruthy();
   });
 
   it('leaves Close alone in the footer', () => {
@@ -243,7 +248,7 @@ describe('PreferencesDialog dialogParts language', () => {
     // The headings below say it; a subtitle repeating them was removed.
     expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
-    for (const name of ['General', 'Editor', 'Ask']) {
+    for (const name of ['General', 'Ask']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).toContain('text-[11px]');
       expect(heading.className).toContain('font-semibold');
@@ -264,6 +269,7 @@ describe('PreferencesDialog dialogParts language', () => {
   it('draws the workspace toggles as aligned switch rows with the switch at the left', () => {
     renderPreferences();
 
+    fireEvent.click(screen.getByText('Advanced'));
     const gridInput = screen.getByRole('switch', { name: 'Show pixel grid' });
     const grid = gridInput.closest('label');
     expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');

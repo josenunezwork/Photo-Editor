@@ -10,7 +10,8 @@ export const PREFERENCES_COPY = Object.freeze({
   themeFollowing: (resolved: 'dark' | 'light') =>
     resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
   askHeading: 'Ask',
-  workspaceHeading: 'Editor',
+  /** The fold for settings most people never change. */
+  advanced: 'Advanced',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
   /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
