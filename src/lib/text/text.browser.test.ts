@@ -214,6 +214,44 @@ describe('browser text raster layout parity', () => {
     });
   });
 
+  it('keeps a line in place when an edit recolors part of it, and paints saved mixed text as before', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
+        const place = await (0, eval)('import("/src/lib/text/textLinePlace.ts")') as typeof import('./textLinePlace');
+        const width = 260; const height = 140;
+        const inkTop = (text: TextContent) => {
+          const pixels = module.renderTextToPixels(text, width, height);
+          for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3]! > 127) return y;
+          return -1;
+        };
+        return [24, 32, 48].map((fontSize) => {
+          const plain: TextContent = { content: 'Hn Hn', fontFamily: 'Arial', fontSize, color: '#ffffff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 10, y: 30 };
+          const runs = [{ start: 0, end: 1, style: { color: '#ff0044' } }];
+          // What a file saved before this edit rule holds: the same origin with runs beside it.
+          const saved: TextContent = { ...plain, runs };
+          const recolored = place.keepTextLinesInPlace(plain, { ...plain, runs });
+          const cleared = place.keepTextLinesInPlace(recolored, { ...recolored, runs: undefined });
+          const savedAgain = place.keepTextLinesInPlace(saved, { ...saved, runs: [{ start: 0, end: 2, style: { color: '#00ff44' } }] });
+          const boxed: TextContent = { ...plain, boxWidth: 200, boxHeight: 80, overflow: 'clip' };
+          return {
+            fontSize, plain: inkTop(plain), saved: inkTop(saved), recolored: inkTop(recolored), cleared: inkTop(cleared),
+            clearedY: cleared.y, savedAgainY: savedAgain.y, boxedY: place.keepTextLinesInPlace(boxed, { ...boxed, runs }).y,
+          };
+        });
+      });
+      for (const entry of result) {
+        expect(entry.recolored).toBe(entry.plain);
+        expect(entry.cleared).toBe(entry.plain);
+        expect(entry.clearedY).toBe(30);
+        // Stored text paints as it always has: an eighth of the type size lower, at its own origin.
+        expect(entry.saved - entry.plain).toBe(entry.fontSize / 8);
+        expect(entry.savedAgainY).toBe(30);
+        expect(entry.boxedY).toBe(30);
+      }
+    });
+  });
+
   it('records how far the legacy top placement sits from an ascent-derived alphabetic baseline', async () => {
     await withPage(async (page) => {
       const measured = await page.evaluate(() => {

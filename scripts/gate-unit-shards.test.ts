@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { balanceFiles, DEFAULT_PROCESS_SHARDS, estimateSourceShard, loadAwareProcessShards, planProcessShards, planUnitShards, shardCapacity, shardStepAfter, validateUnitReport } from './gate-unit-shards.mjs';
+import { balanceFiles, DEFAULT_PROCESS_SHARDS, durationLines, estimateSourceShard, loadAwareProcessShards, loadUnitDurations, planProcessShards, planUnitShards, shardCapacity, shardStepAfter, validateUnitReport } from './gate-unit-shards.mjs';
 import { runSteps } from './gate.mjs';
 
 const roots: string[] = [];
@@ -154,6 +154,37 @@ it('keeps the single-phase plan without a load-aware reduction or a source shard
   expect(planProcessShards(processes, { process: 8, configuredProcess: 8, sourceWorkers: 6 }, sources, durations).map(shard => shard.files)).toEqual(single);
   expect(planProcessShards(processes, { process: 3, configuredProcess: 8, sourceWorkers: 6 }, [], durations).map(shard => shard.files)).toEqual(balanceFiles(processes, 3, durations));
   expect(planProcessShards(processes, { process: 3, configuredProcess: 8 }, [], durations).every(shard => !shard.after)).toBe(true);
+});
+
+it('splits process files evenly by count, and says so, when no durations file exists', () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'gate-durations-')); roots.push(root);
+  // A Vitest results cache naming a few files must not stand in for the missing file.
+  const cache = resolve(root, 'node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709');
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(resolve(cache, 'results.json'), JSON.stringify({ results: [[':scripts/p000.test.ts', { duration: 90_000 }]] }));
+  const durations = loadUnitDurations(root);
+  expect(durations).toEqual({});
+  expect(durationLines(durations)).toEqual([expect.stringContaining('evenly by count')]);
+  const inventory = [
+    ...Array.from({ length: 1200 }, (_, index) => ({ file: `src/s${index}.test.ts`, projectName: 'isolated-source' })),
+    ...Array.from({ length: 805 }, (_, index) => `scripts/p${String(index).padStart(3, '0')}.test.ts`).map(file => ({ file, projectName: `process-boundaries:${file}` })),
+  ];
+  const selected = inventory.map(row => row.file);
+  for (const capacity of [{ source: 2, process: 8, parallel: true, sourceWorkers: 6 }, { source: 2, process: 3, configuredProcess: 8, parallel: true, sourceWorkers: 6 }]) {
+    const plan = planUnitShards(inventory, selected, capacity, () => '', durations);
+    const counts = plan.filter(shard => shard.id.startsWith('process-')).map(shard => shard.files.length);
+    expect(counts).toHaveLength(8);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    expect(plan.flatMap(shard => shard.files).sort()).toEqual([...selected].sort());
+  }
+});
+
+it('weighs a file without a recorded duration as a typical one, so a partial record does not pile files up', () => {
+  const files = Array.from({ length: 800 }, (_, index) => `p${String(index).padStart(3, '0')}`);
+  const durations = Object.fromEntries(files.slice(0, 40).map((file, index) => [file, 1000 + index * 100]));
+  const counts = balanceFiles(files, 8, durations).map(group => group.length);
+  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(10);
+  expect(durationLines(durations)).toEqual([]);
 });
 
 it('drops a late controller that nothing is left for rather than planning an empty shard', () => {

@@ -67,7 +67,7 @@ import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from '.
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
-import { readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
+import { noteAskAreaClickPick, readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -1008,6 +1008,37 @@ export function AskAreaCanvasOverlay({
     setQuickPick(null);
     setAskAreaFinding(true);
     setAskAreaPickWarning(null);
+    // A Send held for this click takes over from the request the click was answering: the mark then lands as a plain
+    // mark, because landing for that request would send its words by itself.
+    let detached = false;
+    const usable = () => {
+      const live = getAskAreaRawState();
+      return !abort.signal.aborted && (detached || !(startedInToolMode !== 'idle' && live.toolMode === 'idle') && live.pendingRequest === pendingConfirm);
+    };
+    const pickEnded = noteAskAreaClickPick({
+      lands: () => {
+        const doc = useEditorStore.getState().document;
+        return usable() && doc?.id === binding.documentId && (boxFallback !== null || doc.revision === binding.revision);
+      },
+      held: () => {
+        if (pendingConfirm === null || detached) return;
+        detached = true;
+        pickForRef.current = { documentId: binding.documentId, revision: binding.revision, armed: false };
+        cancelAskAreaPendingRequest();
+        setAskAreaFinding(true);
+      },
+      cancel: () => {
+        abort.abort();
+        if (pickAbortRef.current === abort) {
+          pickAbortRef.current = null;
+          setFindingAt(null);
+          setQuickPick(null);
+          setAskAreaFinding(false);
+        }
+        clearAskMarkedArea(useEditorStore.getState().document);
+      },
+    });
+    abort.signal.addEventListener('abort', pickEnded, { once: true });
     let refused = false;
     let noPixels = false;
     let warning = null as AskAreaPickWarning | null;
@@ -1039,8 +1070,9 @@ export function AskAreaCanvasOverlay({
       ...(excludePeople ? { excludePeople } : {}),
     })
       .then((mask) => {
-        const live = getAskAreaRawState();
-        if (abort.signal.aborted || (startedInToolMode !== 'idle' && live.toolMode === 'idle') || live.pendingRequest !== pendingConfirm) return;
+        // Before the area is read below: a held Send had set it aside.
+        pickEnded();
+        if (!usable()) return;
         if (noPixels) {
           withoutPixels();
           return;
@@ -1087,6 +1119,7 @@ export function AskAreaCanvasOverlay({
         composerRef?.current?.focus({ preventScroll: true });
       })
       .finally(() => {
+        pickEnded();
         if (pickAbortRef.current === abort) {
           pickAbortRef.current = null;
           setFindingAt(null);
