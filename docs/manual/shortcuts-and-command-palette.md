@@ -283,9 +283,9 @@ Its tooltip is *Clear recent commands*.
 ## The keyboard-shortcuts cheat sheet
 
 Press **?** (Shift+/) or **F1** from anywhere, or choose **Help ▸ Keyboard Shortcuts**. The dialog
-detects which screen you are on (**Editor**, **Ask**, **Projects**, **Project Hub**, **Quick Look**,
+detects which screen you are on (**Editor**, **Ask**, **Project photos**, **Project Hub**, **Quick Look**,
 **Checking photos**, or **Review**) and opens with focus already in a **Search shortcuts** field. A
-context switcher lets you browse **Editor**, **Ask**, and **Projects** (plus the active screen if
+context switcher lets you browse **Editor**, **Ask**, and **Project photos** (plus the active screen if
 different), and the subtitle and search counter report how many rows are shown for that context.
 Searching checks both the action name and the key chord, so
 `Cmd+E` and `merge` both find Merge Down; matching a section title shows that whole section.
@@ -293,8 +293,8 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 `option` finds the ones it prints as **Alt**. A single character is read as a key (`b` finds Brush and
 Color Balance), and several words match in any order.
 
-With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
-**Clear Search** button. Close it with **Close**, **Esc**, or the **×** button.
+With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
+another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
 
 Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive

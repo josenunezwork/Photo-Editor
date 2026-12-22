@@ -22,7 +22,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
-import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
+import { SHORTCUT_SHEET_COPY, TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'editor', label: 'Editor' },
@@ -33,6 +33,10 @@ const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
 const KEY_CAP_CLASS =
   'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-[5px] bg-control-fill px-1.5 py-0.5 '
   + 'font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';
+
+const EMPTY_STATE_BUTTON_CLASS =
+  `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary `
+  + 'transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 
 /** A pure pointer or touch gesture with no keyboard key: shown as muted plain text rather than a key chip. */
 export const isGestureShortcut = (shortcut: string) => /^(Release|Drag|Click|Double-click|Pinch)\b/.test(shortcut);
@@ -158,6 +162,18 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   const totalShortcutCount = countShortcutRows(SHORTCUT_SHEET_SECTIONS);
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
 
+  // Nothing here, but the key may belong to another screen: "rate" is a project-photo key however hard the editor is searched.
+  const elsewhere = useMemo(() => {
+    if (pinned || filteredSections.length > 0) return null;
+    for (const item of BROWSE_CONTEXT_ITEMS) {
+      const other = item.value as ShortcutContext;
+      if (other === context) continue;
+      const count = countShortcutRows(filterShortcutSections(sheetSections(other), shortcutSearch));
+      if (count > 0) return { context: other, count };
+    }
+    return null;
+  }, [context, filteredSections, pinned, shortcutSearch]);
+
   const contextSwitcherItems = useMemo<ToggleGroupItem[]>(() => {
     if (BROWSE_CONTEXT_ITEMS.some((item) => item.value === detectedContext)) {
       return [...BROWSE_CONTEXT_ITEMS];
@@ -192,6 +208,12 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   const clearShortcutSearch = () => {
     searchRef.current?.focus({ preventScroll: true });
     setShortcutSearch('');
+  };
+
+  const showElsewhere = (next: ShortcutContext) => {
+    // The button leaves with the empty state, so hand focus to the field first.
+    searchRef.current?.focus({ preventScroll: true });
+    setSelectedContext(next);
   };
 
   const renderSection = (section: ShortcutHelpSection) => (
@@ -284,16 +306,27 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
         {emptyState ? (
           <DialogEmptyState
             action={
-              <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
-                onClick={clearShortcutSearch}
-                type="button"
-              >
-                {emptyState.actionLabel}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {elsewhere ? (
+                  <button
+                    className={EMPTY_STATE_BUTTON_CLASS}
+                    onClick={() => showElsewhere(elsewhere.context)}
+                    type="button"
+                  >
+                    {SHORTCUT_SHEET_COPY.showElsewhere(elsewhere.count, SHORTCUT_CONTEXT_LABELS[elsewhere.context])}
+                  </button>
+                ) : null}
+                <button
+                  className={EMPTY_STATE_BUTTON_CLASS}
+                  onClick={clearShortcutSearch}
+                  type="button"
+                >
+                  {emptyState.actionLabel}
+                </button>
+              </div>
             }
             icon={Search}
-            message={emptyState.body}
+            message={elsewhere ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
           />
         ) : (
           <div className="cq-grid-pair grid items-start gap-x-6 gap-y-5 pb-2 pr-1">
