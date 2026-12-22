@@ -16,10 +16,11 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from './startSectionCopy';
-import { HUB_QUIET_BUTTON, HubPhotoEntry } from './HubPhotoEntry';
+import { HubPhotoEntry } from './HubPhotoEntry';
 
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
 
@@ -132,7 +133,7 @@ export function StartSection({
           blank: (
             /* Opens tabs and makes no project, so it sits with the other ways to start without one. */
             <Tooltip content={folderMeta.tooltip} side="top">
-              <button aria-label={folderMeta.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
+              <button aria-label={folderMeta.ariaLabel} className={BUTTON_GHOST} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
                 <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>{folderMeta.actionLabel}</span>
               </button>
@@ -183,11 +184,11 @@ export function StartSection({
           </div>
           ),
           catalogue: <>
-            <button className={HUB_QUIET_BUTTON} onClick={() => setMarketplaceOpen(true)} type="button">
+            <button className={BUTTON_GHOST} onClick={() => setMarketplaceOpen(true)} type="button">
               <Store aria-hidden="true" className="h-3.5 w-3.5" />
               <span>{START_SECTION_COPY.marketplaceAction}</span>
             </button>
-            <button className={HUB_QUIET_BUTTON} onClick={() => setImageSizePackOpen(true)} type="button">
+            <button className={BUTTON_GHOST} onClick={() => setImageSizePackOpen(true)} type="button">
               <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
               <span>{START_SECTION_COPY.imageSizes}</span>
             </button>

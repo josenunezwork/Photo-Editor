@@ -45,14 +45,14 @@ export interface HubPhotoEntryProps {
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
 const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
-export const HUB_QUIET_BUTTON = `${BUTTON_GHOST} gap-2`;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
 function MoreGroup({ title, children, after }: { title: string; children: ReactNode; after?: ReactNode }) {
   return (
     <section aria-label={title}>
       <h3 className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>{title}</h3>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+      {/* Pulled left by the ghost padding, so icons sit under the heading and level with the size cards. */}
+      <div className="-ml-3 flex flex-wrap items-center gap-1">{children}</div>
       {after}
     </section>
   );
@@ -208,14 +208,14 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
               {more ? <>
                 {onNewProject ? (
                   <Tooltip content={START_SECTION_COPY.projectsDescription} side="bottom">
-                    <button className={HUB_QUIET_BUTTON} data-start-new-project="true" onClick={onNewProject} type="button">
+                    <button className={BUTTON_GHOST} data-start-new-project="true" onClick={onNewProject} type="button">
                       <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.newProject}</span>
                     </button>
                   </Tooltip>
                 ) : null}
                 {canImportFromPhotos() ? (
                   <Tooltip content={PHOTOS_IMPORT_COPY.tooltip} side="bottom">
-                    <button className={HUB_QUIET_BUTTON} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
+                    <button className={BUTTON_GHOST} data-start-import-photos="true" onClick={(event) => importPhotos(event.nativeEvent)} type="button" {...WARM}>
                       <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{PHOTOS_IMPORT_COPY.label}</span>
                     </button>
                   </Tooltip>
@@ -227,13 +227,13 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           <MoreGroup title={FIRST_RUN_COPY.groupBlankCanvas} after={moreGroups?.presets}>
             {more ? <>
               <Tooltip content={blank.tooltip} side="bottom">
-                <button aria-label={blank.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onOpenNewDocumentSetup} type="button" {...WARM}>
+                <button aria-label={blank.ariaLabel} className={BUTTON_GHOST} onClick={onOpenNewDocumentSetup} type="button" {...WARM}>
                   <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" /><span>{blank.label}</span>
                 </button>
               </Tooltip>
             </> : null}
             {more ? (
-              <button aria-label={paste.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onPasteImage} type="button" {...WARM}>
+              <button aria-label={paste.ariaLabel} className={BUTTON_GHOST} onClick={onPasteImage} type="button" {...WARM}>
                 <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
               </button>
             ) : null}
@@ -243,7 +243,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           {onCreateSample || moreGroups?.samples ? (
             <MoreGroup title={FIRST_RUN_COPY.groupSamples} after={moreGroups?.samples}>
               {more && onCreateSample ? (
-                <button aria-label={sampleDocument.ariaLabel} className={HUB_QUIET_BUTTON} onClick={onCreateSample} type="button" {...WARM}>
+                <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
                   <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
                 </button>
               ) : null}
