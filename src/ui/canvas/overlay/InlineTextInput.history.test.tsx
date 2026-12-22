@@ -168,6 +168,8 @@ it('drops only the drag of the text box in progress, then steps the typing befor
   });
   act(() => { live.box!.changeLayout({ x: x + 9 }, 'start'); live.box!.changeLayout({ x: x + 20 }, 'move'); });
   press('z', { metaKey: true });
+  // The button is still down, so a drag that went on would move the text again.
+  if (held) act(() => { live.box!.changeLayout({ x: x + 30 }, 'move'); });
   release();
   expect([live.edit!.currentText.x, field().value]).toEqual([x, 'HelloX']);
   press('z', { metaKey: true });
