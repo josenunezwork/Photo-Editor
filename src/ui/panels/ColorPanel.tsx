@@ -95,7 +95,7 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 type ColorTarget = 'foreground' | 'background';
 
 /** While a mask is the edit target the panel shows the black and white pair painting uses. */
-export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colours are black and white.';
+export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colors are black and white.';
 
 const COLOR_SWATCHES = [
   '#000000',
@@ -1515,7 +1515,7 @@ function ColorSwatchGrid({
 
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
-      <div className="mb-2 text-[11px] text-secondary">{label}</div>
+      <div className={'mb-2 ' + DIALOG_SECTION_LABEL_CLASS}>{label}</div>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
