@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createDocument } from '@/model/Document';
-import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
+import { COPY, RULE_HELP, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { useEditorStore } from '@/state/editorStore';
 import { cutoutMarketplaceInput, retainMarketplaceInput, MarketplaceSubjectNotFound } from './sourceCutout';
@@ -85,7 +85,10 @@ it('shows failures before passes with exact reasons and skipped inputs', async (
   const cards = [...document.querySelectorAll('article[role=listitem]')];
   expect(cards.map(card => card.textContent)).toEqual([expect.stringContaining('bad.png'), expect.stringContaining('good.png')]);
   expect(within(cards[0] as HTMLElement).getByText(COPY.fail)).toBeTruthy();
-  expect(cards[0]?.textContent).toContain(RULE_LABELS.enlargement + ': 70 — layout scale <= 4');
+  expect(within(cards[0] as HTMLElement).getByText(RULE_HELP.enlargement).closest('details')).toBeNull();
+  const exact = within(cards[0] as HTMLElement).getByText(RULE_LABELS.enlargement + ': 70 — layout scale <= 4');
+  expect(exact.closest('details')?.querySelector('summary')?.textContent).toBe(COPY.measurements);
+  expect(cards[0]?.textContent).toContain('Amazon main image');
   expect(screen.getByText('opaque.png: ' + COPY.skipped + ' — ' + SKIP_LABELS.opaque)).toBeTruthy();
 });
 it('can add another input after Stop and identifies partial results', async () => {
@@ -443,7 +446,8 @@ it('previews a failed source and requires an explicit keep-background choice bef
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   await screen.findByRole('heading', { name: COPY.results });
   expect(screen.getByRole('button', { name: COPY.downloadKept('good-amazon-main.png') })).toBeTruthy();
-  expect(screen.getByText(source.name + ': ' + COPY.keptBackground)).toBeTruthy();
+  const keptCard = [...document.querySelectorAll<HTMLElement>('article[role=listitem]')].find(card => card.textContent!.includes(source.name))!;
+  expect(within(keptCard).getByText(COPY.keptBackground)).toBeTruthy();
   expect(vi.mocked(runMarketplaceBatchInBrowser).mock.calls[0]![0][0]!.keepBackground).toBe(true);
 });
 it.each([false, true])('offers the engine only for a saved tab setup and never auto-starts it (%s)', async connected => {

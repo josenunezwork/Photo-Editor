@@ -15,9 +15,9 @@ import { Select } from '@/ui/primitives/Select';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
-import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, X, type LucideIcon } from 'lucide-react';
+import { Check, CircleAlert, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { COPY, SHADOW_LABELS, SKIP_LABELS, marketplaceImageErrorCopy } from './marketplaceBatchCopy';
-import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
+import { exportPlan, resultCards, ruleReasons, setNotes } from './marketplaceBatchModel';
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -32,7 +32,9 @@ const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center j
 const card = (selected: boolean, unavailable = false) => 'relative flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-floating p-3 text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
   (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
-const verdictBorder = { error: 'border-danger', fail: 'border-danger', warn: 'border-warn', pass: 'border-success' } as const;
+const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
+const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;
+const profileLabel = (id: string) => ids.find(known => known === id) ? MARKETPLACE_PROFILES[id as (typeof ids)[number]].label : id;
 // Neutral glyphs per profile: no marketplace logos.
 const PROFILE_GLYPHS: Record<(typeof ids)[number], LucideIcon> = { 'amazon-main': Package, shopify: Store, ebay: Tag, walmart: ShoppingCart };
 // The guide caveat is said once for the list, naming the profiles only when it does not cover all of them.
@@ -269,12 +271,21 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       {error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
       <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className={'focus-ring ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.results}</h3>
-        {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
-        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded-floating border-l-2 bg-control-fill p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full rounded object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{marketplaceImageErrorCopy(card.image.error)}</p>}{card.output && <ul className="text-[11px] text-secondary">{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
-        <ul aria-label={COPY.results} className="text-[12px] text-secondary">{result.report.images.map(image => {
-          const entry = items.find(candidate => candidate.item.path === image.source.path);
-          return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;
-        })}</ul>
+        {setNotes(result.report.set).map(note => <p className="text-[12px] text-secondary" key={note.profileId}>{profileLabel(note.profileId)}: {note.text}</p>)}
+        <div role="list" className="grid items-start gap-2 sm:grid-cols-2">{cards.map((card, index) => {
+          const reasons = card.output ? ruleReasons(card.output.verdict) : [];
+          const kept = items.some(entry => entry.item.keepBackground && entry.item.path === card.image.source.path);
+          const Glyph = VERDICT_GLYPHS[card.verdict];
+          return <article role="listitem" data-marketplace-verdict={card.verdict} className="flex min-w-0 gap-3 rounded-floating bg-control-fill p-3" key={`${card.name}-${index}`}>
+            {card.output && urls[card.output.path] ? <img className="h-20 w-20 shrink-0 rounded bg-white object-contain" src={urls[card.output.path]} alt="" /> : <span aria-hidden="true" className="flex h-20 w-20 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
+            <div className="min-w-0 flex-1 space-y-1"><p className="break-all text-[13px] font-medium leading-tight">{card.name}</p>
+              {card.output && <p className="text-[11px] text-muted">{profileLabel(card.output.profileId)}</p>}
+              <p className="flex items-center gap-1.5 text-[12px] font-medium"><Glyph aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 ' + VERDICT_TONES[card.verdict]} strokeWidth={2} /><span>{COPY[card.verdict]}</span></p>
+              {kept && <p className="text-[11px] text-secondary">{COPY.keptBackground}</p>}
+              {card.image.error && <p className="text-[12px] text-secondary">{marketplaceImageErrorCopy(card.image.error)}</p>}
+              {reasons.length > 0 && <><ul className="space-y-0.5 text-[12px] text-secondary">{reasons.map(reason => <li key={reason.rule}>{reason.help}</li>)}</ul>
+                <DialogDetails summary={COPY.measurements}><ul className="space-y-0.5 break-words text-[11px] text-muted">{reasons.map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul></DialogDetails></>}
+            </div></article>; })}</div>
         {result.skipped.map(({ item, reason }, index) => <p className="text-[12px] text-secondary" key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p className="text-[11px] text-muted">{COPY.notChecked}</p>
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3>{result.report.summary.warned > 0 && <Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} />}{!canDownload && <p className="text-[12px] text-secondary">{result.report.summary.warned > 0 ? COPY.nonePassedButWarned : COPY.nonePassed}</p>}<div className="flex flex-wrap gap-2"><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
