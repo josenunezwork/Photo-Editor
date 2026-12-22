@@ -573,7 +573,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const adjustable = shown !== null && !nothingToShow;
   // Under Adjust, at the end of its row, once that row can open; with no Adjust it stays in the quiet row so Ask is never out of reach.
   const changeWithAskButton = onChangeWithAsk ? <button aria-disabled={committing || undefined} className={GHOST} data-catalogue-look-proposal-change-with-ask
-    onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{adjustable ? COPY.describeChangeInAsk : COPY.changeWithAsk}</button> : null;
+    onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.describeChangeInAsk}</button> : null;
   // Every photo left alone: no primary, because it would start a run on nothing.
   const nothingToRun = proposal.runCount === 0;
   const stuckHeld = !ready && step.kind === 'stuck';

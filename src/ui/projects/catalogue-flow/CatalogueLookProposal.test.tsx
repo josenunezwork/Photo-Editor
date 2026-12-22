@@ -100,7 +100,6 @@ it('offers no Change button on a page that has not given it Ask, and holds it wh
   render(panel());
   fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
   expect(screen.queryByRole('button', { name: COPY.describeChangeInAsk })).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.changeWithAsk })).toBeNull();
   cleanup();
   strip({ committing: true });
   const onChangeWithAsk = vi.fn();
@@ -110,6 +109,17 @@ it('offers no Change button on a page that has not given it Ask, and holds it wh
   expect(button.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(button);
   expect(onChangeWithAsk).not.toHaveBeenCalled();
+});
+
+it('keeps Ask in reach under one name while no Adjust can open: the quiet row holds Describe a Change in Ask', () => {
+  strip({ step: 'try' });
+  const onChangeWithAsk = vi.fn();
+  render(panel({ onChangeWithAsk }));
+  expect(document.querySelector('[data-catalogue-look-adjust]')).toBeNull();
+  const ask = screen.getByRole('button', { name: COPY.describeChangeInAsk });
+  expect(ask.parentElement!.contains(document.querySelector('[data-catalogue-look-proposal-dismiss]'))).toBe(true);
+  fireEvent.click(ask);
+  expect(onChangeWithAsk).toHaveBeenCalledWith(handoff);
 });
 
 it('keeps the Size, Background, Room and Shadow chips closed behind Adjust, and opens them as a second row on click', () => {
