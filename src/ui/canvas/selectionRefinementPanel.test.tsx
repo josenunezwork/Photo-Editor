@@ -81,6 +81,22 @@ describe('Refine Selection panel', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: COPY.radius }), { key: 'Enter' });
     expect(workflow.apply).not.toHaveBeenCalled();
   });
+  it('says nothing while the preview is ready, and one line that Apply points at while it is not', () => {
+    renderPanel('grow', 8);
+    expect(screen.queryByText('Live selection preview')).toBeNull();
+    expect(screen.queryByText(COPY.current)).toBeNull();
+    cleanup();
+    for (const [extra, text] of [[{ previewBusy: true, preview: null }, COPY.previewBusy], [{ preview: null }, COPY.previewFailed]] as const) {
+      renderPanel('grow', 8, extra);
+      expect(screen.getByRole('button', { name: COPY.apply }).getAttribute('aria-describedby')).toBe(screen.getByText(text).id);
+      cleanup();
+    }
+  });
+  it('a retired visit shows its own message, not a preview failure', () => {
+    renderPanel('grow', 8, { ready: false, preview: null, message: COPY.retired });
+    expect(screen.getByRole('status').textContent).toBe(COPY.retired);
+    expect(screen.queryByText(COPY.previewFailed)).toBeNull();
+  });
   it('keeps Preview Again on after an apply at 0 px', () => {
     renderPanel('grow', 0, { applied: true });
     expect(screen.getByRole('button', { name: COPY.previewAgain }).getAttribute('aria-disabled')).toBeNull();
