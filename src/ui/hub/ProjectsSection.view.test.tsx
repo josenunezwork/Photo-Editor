@@ -173,7 +173,7 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: 'Start with a photo' })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
-  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('A project is a set of product photos you edit together. Drop a folder here to start one.');
+  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Drop a folder of photos here to edit them as a set.');
   // The browser-may-clear caution left this screen; the first project's footer carries it.
   expect(empty.container.textContent).not.toContain(LIBRARY_STORAGE_COPY.bestEffort);
   expect(empty.container.querySelector('[data-projects-empty] p.mt-3')).toBeNull();
