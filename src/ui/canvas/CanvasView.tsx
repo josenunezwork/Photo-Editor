@@ -4638,8 +4638,6 @@ export function CanvasView() {
         ) + 0.5;
 
         const stroke = guideStrokeStyle(active, canvasInk);
-        context.lineWidth = stroke.lineWidth;
-        context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
 
         if (guide.orientation === 'vertical') {
@@ -4650,6 +4648,12 @@ export function CanvasView() {
           context.lineTo(documentLeft + documentWidth, position);
         }
 
+        // A light casing: a guide stays up while editing, so it is quieter than a drag mark.
+        context.lineWidth = stroke.lineWidth + 2;
+        context.strokeStyle = inkCasing(canvasInk, 0.35);
+        context.stroke();
+        context.lineWidth = stroke.lineWidth;
+        context.strokeStyle = stroke.strokeStyle;
         context.stroke();
       }
 
