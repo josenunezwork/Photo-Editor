@@ -920,7 +920,7 @@ export function ProjectProductFamiliesGrid({
       <div
         className={
           'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised data-[state=open]:bg-panel-raised data-[state=open]:outline data-[state=open]:outline-1 data-[state=open]:outline-secondary '
-          + (selected ? 'ring-2 ring-accent' : '') + (inHand ? ' opacity-50' : '')
+          + (selected ? 'bg-accent-surface ring-2 ring-accent hover:bg-accent-surface' : '') + (inHand ? ' opacity-50' : '')
         }
         data-product-family-lifted={inHand ? 'true' : undefined}
         aria-colindex={column + 1}
@@ -984,7 +984,7 @@ export function ProjectProductFamiliesGrid({
         style={{ width: tileSize.width, top, left }}
       >
         <div
-          className={'relative w-full overflow-hidden rounded-t bg-inset ' + (square ? '' : 'p-1')}
+          className={'relative w-full overflow-hidden rounded-t ' + (square ? '' : 'p-1')}
           style={{ height: square ? undefined : tileSize.height, aspectRatio: square ? '1 / 1' : undefined }}
         >
           <button
