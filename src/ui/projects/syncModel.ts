@@ -9,6 +9,7 @@
  */
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import type { LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
 
 /**
@@ -116,8 +117,8 @@ export function syncBadgeLabel(
 
 /**
  * The badge's `title`/tooltip text. In the `error` state this mirrors the visible
- * persisted detail rendered by `CloudBackupSection`; other states fall back to
- * the label itself. Pure.
+ * persisted detail rendered by `CloudBackupSection`, and in `synced` it gives the
+ * exact time; other states fall back to the label itself. Pure.
  */
 export function syncBadgeTitle(
   state: SyncState,
@@ -130,7 +131,8 @@ export function syncBadgeTitle(
       return lastError;
     }
   }
-  return label;
+  const exact = state === 'synced' ? exactTimeTitle(project.sync?.syncedAt) : undefined;
+  return exact ? 'Backed up · ' + exact : label;
 }
 
 /**

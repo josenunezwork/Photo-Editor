@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RecentFileEntry } from '@/lib/recent/recent';
+import { shortDateText } from '@/lib/shell/timeFormat';
 
 import {
   recentLibraryHandle,
@@ -25,45 +26,14 @@ function entry(overrides: Partial<RecentFileEntry> = {}): RecentFileEntry {
   };
 }
 
-describe('formatRecentRelativeTime', () => {
-  it('returns an em dash for non-finite timestamps', () => {
-    expect(formatRecentRelativeTime(Number.NaN, NOW)).toBe('—');
-    expect(formatRecentRelativeTime(Number.POSITIVE_INFINITY, NOW)).toBe('—');
-  });
-
-  it('reports sub-minute ages as "Just now"', () => {
-    expect(formatRecentRelativeTime(NOW - 5_000, NOW)).toBe('Just now');
-    expect(formatRecentRelativeTime(NOW, NOW)).toBe('Just now');
-  });
-
-  it('clamps future timestamps to "Just now" rather than going negative', () => {
-    expect(formatRecentRelativeTime(NOW + 10_000, NOW)).toBe('Just now');
-  });
-
-  it('singularizes and pluralizes each unit', () => {
-    expect(formatRecentRelativeTime(NOW - 60_000, NOW)).toBe('1 minute ago');
-    expect(formatRecentRelativeTime(NOW - 5 * 60_000, NOW)).toBe('5 minutes ago');
-    expect(formatRecentRelativeTime(NOW - 60 * 60_000, NOW)).toBe('1 hour ago');
-    expect(formatRecentRelativeTime(NOW - 3 * 60 * 60_000, NOW)).toBe('3 hours ago');
-    expect(formatRecentRelativeTime(NOW - 24 * 60 * 60_000, NOW)).toBe('1 day ago');
-    expect(formatRecentRelativeTime(NOW - 2 * 24 * 60 * 60_000, NOW)).toBe('2 days ago');
-    expect(formatRecentRelativeTime(NOW - 7 * 24 * 60 * 60_000, NOW)).toBe('1 week ago');
-    expect(formatRecentRelativeTime(NOW - 21 * 24 * 60 * 60_000, NOW)).toBe('3 weeks ago');
-  });
-});
-
 describe('formatRecentWhen', () => {
   const DAY = 24 * 60 * 60_000;
   const at = new Date(2026, 11, 15, 12).getTime();
-  const dated = (timestamp: number, year: boolean) => new Intl.DateTimeFormat(undefined, {
-    month: 'short', day: 'numeric', ...(year ? { year: 'numeric' as const } : {}),
-  }).format(new Date(timestamp));
 
-  it('stays relative for four weeks, then shows the date instead of counting weeks', () => {
-    expect(formatRecentWhen(at - 2 * DAY, at)).toBe('2 days ago');
-    expect(formatRecentWhen(at - 27 * DAY, at)).toBe('3 weeks ago');
-    expect(formatRecentWhen(at - 42 * DAY, at)).toBe(dated(at - 42 * DAY, false));
-    expect(formatRecentWhen(at - 400 * DAY, at)).toBe(dated(at - 400 * DAY, true));
+  it('never counts weeks: a project card and a recent file both turn to the date after a week', () => {
+    expect(formatRecentRelativeTime(at - 3 * 60 * 60_000, at)).toBe('3 hr ago');
+    expect(formatRecentRelativeTime(at - 21 * DAY, at)).toBe(shortDateText(at - 21 * DAY, at));
+    expect(formatRecentWhen(at - 21 * DAY, at)).toBe(formatRecentRelativeTime(at - 21 * DAY, at));
   });
 
   it('shows a dash rather than throwing on a time no date can hold', () => {

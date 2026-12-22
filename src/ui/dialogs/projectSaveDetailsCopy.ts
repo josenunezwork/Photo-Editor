@@ -1,4 +1,5 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -86,7 +87,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
         : 'Open or create a document to save a project.';
   },
   when: (savedAt: number): string =>
-    `Saved ${new Date(savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`,
+    `Saved ${exactTimeText(savedAt)}`,
   size: (byteSize: number): string => `Size: ${formatBytes(byteSize)}`,
   destination: (destination: Readonly<ProjectSaveDestination>): string => destination.kind === 'opened-file'
     ? 'Save targets the opened file on this device.'

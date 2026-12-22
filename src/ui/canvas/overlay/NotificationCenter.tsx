@@ -13,6 +13,7 @@ import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 /*
   CR1 — the notification bell owns its own bottom-right corner, separately from
@@ -402,7 +403,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                           </DialogDetails>
                         </div>
                       ) : null}
-                      <div className="mt-0.5 text-[11px] tabular-nums text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
+                      <div className="mt-0.5 text-[11px] tabular-nums text-secondary" title={exactTimeTitle(notification.createdAt)}>{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
                       && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (

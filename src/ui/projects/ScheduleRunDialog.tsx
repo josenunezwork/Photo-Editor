@@ -41,6 +41,7 @@ import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
+import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
@@ -213,8 +214,6 @@ export function ScheduleRunDialog({ project, opener }: { readonly project: Libra
   return host.background ? <ScheduleRunDialogBody opener={opener} project={project} /> : null;
 }
 
-const formatWhen = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const formatShortTime = (at: number): string => new Date(at).toLocaleTimeString(undefined, { timeStyle: 'short' });
 const toLocalInput = (at: number): string => {
   const d = new Date(at);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -339,13 +338,13 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     {
       value: 'tonight',
       label: tonightPreset.isNextDay ? COPY.presetTomorrowNight : COPY.presetTonight,
-      hint: formatShortTime(tonightPreset.at),
+      hint: clockTimeText(tonightPreset.at),
       icon: Moon,
     },
     {
       value: 'tomorrow',
       label: COPY.presetTomorrow,
-      hint: formatShortTime(tomorrowPreset.at),
+      hint: clockTimeText(tomorrowPreset.at),
       icon: Sunrise,
     },
     {
@@ -414,7 +413,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
 
   const runRow = (entry: ScheduledRun) => {
     const resolvedName = lookName(entry.methodId);
-    const formattedWhen = formatWhen(entry.at);
+    const formattedWhen = exactTimeText(entry.at);
     const refusal = refusalLine(entry, resolvedName);
     return (
       <li className="flex min-h-9 items-center justify-between gap-2 px-3 py-2" key={entry.id}>

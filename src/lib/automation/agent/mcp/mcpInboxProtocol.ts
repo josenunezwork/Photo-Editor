@@ -14,6 +14,7 @@
  * oversized result is refused whole rather than stored as a prefix.
  */
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { durationText } from '@/lib/shell/timeFormat';
 
 /** Statuses a parked request moves through. Closed and terminal-aware. */
 export const MCP_INBOX_STATUSES = [
@@ -338,10 +339,10 @@ export interface McpInboxArrivalViewV1 {
 
 function expiresInLabel(entry: McpInboxSnapshotEntryV1, now: number): string {
   const remainingMs = Math.max(0, entry.expiresAt - now);
-  const minutes = Math.floor(remainingMs / 60_000);
-  if (minutes >= 1) return 'Expires in ' + minutes.toString() + (minutes === 1 ? ' minute' : ' minutes');
-  const seconds = Math.floor(remainingMs / 1_000);
-  return seconds <= 0 ? 'Expiring now' : 'Expires in ' + seconds.toString() + ' seconds';
+  if (remainingMs < 1_000) return 'Expiring now';
+  // Rounded down, so it never promises more time than is left.
+  const step = remainingMs < 60_000 ? 1_000 : 60_000;
+  return 'Expires in ' + durationText(Math.floor(remainingMs / step) * step);
 }
 
 export function mcpInboxArrivalViewsV1(

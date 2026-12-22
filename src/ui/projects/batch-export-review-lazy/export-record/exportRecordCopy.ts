@@ -1,9 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 import type { ExportGapWhy } from './exportGap';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-const twoDigits = (value: number) => value.toString().padStart(2, '0');
 
 /**
  * Words for what an export leaves behind (on the export sheet) and for the list of what the last export sent out.
@@ -30,13 +28,8 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   exportAnyway: 'Export Anyway',
   leaveOut: (count: number) => count === 1 ? 'Leave It Out' : `Leave Those ${count.toString()} Out`,
 
-  /** "17 Dec, 14:05" in the device's own time; the year is added once it is not this year. */
-  when: (at: number, now: number = Date.now()) => {
-    const date = new Date(at);
-    if (Number.isNaN(date.getTime())) return '';
-    const year = date.getFullYear() === new Date(now).getFullYear() ? '' : ` ${date.getFullYear().toString()}`;
-    return `${date.getDate().toString()} ${MONTHS[date.getMonth()]!}${year}, ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
-  },
+  /** The exact date and time, or nothing for a time that cannot be read, so the title stands alone. */
+  when: (at: number) => exactTimeTitle(at) ?? '',
   title: (when: string) => when ? `Last export · ${when}` : 'Last export',
   destinations: { downloads: 'Downloads', folder: 'Folder', zip: 'ZIP' },
   summary: (files: number, destination: string) => `${countNoun(files, 'file')} · ${destination}`,

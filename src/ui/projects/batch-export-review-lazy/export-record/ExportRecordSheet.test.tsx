@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import { readFileSync } from 'node:fs';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -31,7 +32,7 @@ afterEach(cleanup);
 describe('ExportRecordSheet', () => {
   it('names when the export ran, how many files went where, and lists all 164 by file name with their photos', () => {
     show();
-    const dialog = screen.getByRole('dialog', { name: 'Last export · 17 Dec, 14:05' });
+    const dialog = screen.getByRole('dialog', { name: `Last export · ${exactTimeText(new Date(2026, 11, 17, 14, 5).getTime())}` });
     expect(within(dialog).getByText('164 files · ZIP')).toBeTruthy();
     expect(within(screen.getByRole('table')).getAllByRole('columnheader').map(header => header.textContent)).toEqual(['File', 'Photo']);
     const rows = bodyRows();

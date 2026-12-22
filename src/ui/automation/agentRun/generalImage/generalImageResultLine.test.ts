@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import {
   GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT,
-  formatGeneralImageClock,
   generalImageKeepTooltip,
   generalImageKeptRowText,
   generalImageResultLine,
@@ -262,8 +261,6 @@ describe('generalImageResultLine', () => {
     expect(line?.text).toBe('Still improving\u00A0·\u00A00:42');
     expect(line?.stop).toBe(true);
     expect(line?.chips).toEqual([]);
-    expect(formatGeneralImageClock(72_000)).toBe('1:12');
-    expect(formatGeneralImageClock(5_000)).toBe('0:05');
   });
 
   it('returns the draft-resolution note only as keepTooltip at zoom >= 100%, never as a line', () => {
@@ -292,7 +289,7 @@ describe('generalImageResultLine', () => {
       durationMs: 72_000,
     });
     expect(firstEngine.line).toBeNull();
-    expect(firstEngine.threadNote).toBe('Made by the image engine in 1:12.');
+    expect(firstEngine.threadNote).toBe('Made by the image engine in 1 min 12 s.');
 
     expect(generalImageSessionThreadNote({
       source: 'engine',
@@ -386,7 +383,7 @@ describe('generalImageResultLine', () => {
     ]);
     expect(partialPresentation.keptRowText).toBe('Kept · 2 of 3');
     expect(partialPresentation.keepTooltip).toBe(GENERAL_IMAGE_RESULT_LINE_COPY.keepTooltipDraftResolution);
-    expect(partialPresentation.threadNote).toBe('Made by the image engine in 1:12.');
+    expect(partialPresentation.threadNote).toBe('Made by the image engine in 1 min 12 s.');
 
     const improvingView = makeView({ phase: 'experimenting', startedAt: 10_000 });
     const improvingLine = generalImageResultLineFromView(improvingView, candidate, { now: 52_000 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +86,7 @@ describe('CatalogueBand: Show Files beside the last export', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: LAZY_SURFACE_COPY.retry }));
     });
-    expect(await screen.findByRole('dialog', { name: 'Last export · 17 Dec, 14:05' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: `Last export · ${exactTimeText(new Date(2026, 11, 17, 14, 5).getTime())}` })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -94,7 +95,7 @@ describe('CatalogueBand: Show Files beside the last export', () => {
       { wrapper: TooltipPrimitive.Provider });
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.showFiles }));
-    const dialog = await screen.findByRole('dialog', { name: 'Last export · 17 Dec, 14:05' });
+    const dialog = await screen.findByRole('dialog', { name: `Last export · ${exactTimeText(new Date(2026, 11, 17, 14, 5).getTime())}` });
     const rows = within(dialog).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
     expect(rows).toEqual([['a.jpg', 'Mug'], ['b.jpg', 'Cup'], ['c.jpg', 'No longer in the project']]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));

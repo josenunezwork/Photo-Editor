@@ -1,13 +1,12 @@
 import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { timeLeftText } from '@/lib/shell/timeFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { isExportFinishing, type ExportFinishing, type ExportPace } from './projectBatchExportPace';
 
 const EXPORT_ESTIMATING = 'Working out the time left…';
-const exportTimeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
-  : seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
 const exportPreparing = (title: string) => `Preparing “${shortenName(title, 24)}”…`;
-const exportPaceText = ({ secondsLeft }: ExportPace) => exportTimeLeft(secondsLeft);
+const exportPaceText = ({ secondsLeft }: ExportPace) => timeLeftText(secondsLeft * 1000);
 
 export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all photos',

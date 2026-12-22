@@ -109,7 +109,7 @@ describe('ProjectMethodCapabilitySteps', () => {
 
     // Proven counts & relative timestamp / version fallback
     expect(document.querySelector('[data-project-method-step-meta="hold-sheets-and-kits"]')?.textContent).toBe(
-      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 minutes ago')}`,
+      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 min ago')}`,
     );
     expect(document.querySelector('[data-project-method-step-meta="clear-top-heading"]')?.textContent).toBe(
       COPY.stepProvenCounts(3, 4),

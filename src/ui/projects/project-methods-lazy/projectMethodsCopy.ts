@@ -2,6 +2,7 @@ import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethod
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { whenFragment } from '@/lib/shell/timeFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import {
@@ -228,7 +229,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   stepProvenCounts: (samples: number, heldOut: number) =>
     `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'unseen test photo')}`,
   stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
-  stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
+  stepUpdatedRelative: (relative: string) => `Changed ${whenFragment(relative)}`,
   stepAddedInVersion: (version: number) => `Added in version ${version}`,
   updatingStep: 'Updating step…',
   updateStepFailed: 'Couldn’t update this step right now.',

@@ -49,7 +49,7 @@ it('formats rolling on-photo expected duration labels from the shared estimate r
   for (const [index, ms] of [32_000, 38_000, 78_000, 82_000, 86_000, 90_000, 94_000].entries()) {
     recordEngineEstimate(worker, { taskId: `task-${String(index)}`, phase: 'ready', startedAt: 1_000, imageCostMicros: 250_000, modelReceipts: [] }, 1_000 + ms);
   }
-  expect(expectedEngineDurationLabel(worker)).toBe('about\u00a01:20');
+  expect(expectedEngineDurationLabel(worker)).toBe('about\u00a01\u00a0min\u00a020\u00a0s');
   expect(expectedEngineDurationLabel(worker)).not.toContain('%');
   expect(localStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY)).toBeTruthy();
   expect(formatExpectedEngineDuration([28_000, 32_000])).toBe('about\u00a030\u00a0s');

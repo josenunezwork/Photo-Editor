@@ -1,7 +1,8 @@
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
@@ -11,7 +12,7 @@ export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
   duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
-  opened: (time: string) => `Opened ${sentenceFragment(time)}`,
+  opened: (time: string) => `Opened ${whenFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   /** While photos are selected the floating selection bar would cover the suggested look, so it waits behind one line. */
@@ -196,8 +197,7 @@ export const PROJECT_FOOTER_COPY = {
   count: projectItemCount,
   size: (bytes: string) => bytes,
   projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
-  /** The footer is one short line, so "18 minutes ago" reads "18 min ago". */
-  edited: (time: string) => `edited ${sentenceFragment(time).replace(/\b(\d+) minutes? ago\b/u, '$1 min ago')}`,
+  edited: (time: string) => `edited ${whenFragment(time)}`,
   layers: 'Layers',
   megapixels: 'Megapixels',
   created: 'Created',
@@ -348,24 +348,12 @@ export function versionHistoryLabel(title: string): string {
   return `Version history for “${title}”`;
 }
 
-const versionSavedAtFormatter = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  second: '2-digit',
-});
-
 export function projectVersionDescription(
   version: Pick<LibraryDocumentVersion, 'savedAt' | 'title'>,
   position: number,
   total: number,
 ): string {
-  const date = new Date(version.savedAt);
-  const savedAt = Number.isFinite(date.getTime())
-    ? versionSavedAtFormatter.format(date)
-    : 'Save time unavailable';
+  const savedAt = exactTimeText(version.savedAt, { seconds: true });
   const title = version.title?.trim();
   return `Version ${position.toString()} of ${total.toString()}${title ? ` · “${title}”` : ''} · ${savedAt}`;
 }

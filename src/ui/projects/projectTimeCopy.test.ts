@@ -11,8 +11,8 @@ describe('project time sentences', () => {
     expect(PROJECT_CARD_COPY.edited(justNow)).toBe('Edited just now');
     expect(PROJECT_DETAIL_COPY.opened(justNow)).toBe('Opened just now');
     const earlier = formatRecentRelativeTime(now - 2 * 60 * 60_000, now);
-    expect(PROJECT_CARD_COPY.edited(earlier)).toBe('Edited 2 hours ago');
-    expect(PROJECT_DETAIL_COPY.opened(earlier)).toBe('Opened 2 hours ago');
+    expect(PROJECT_CARD_COPY.edited(earlier)).toBe('Edited 2 hr ago');
+    expect(PROJECT_DETAIL_COPY.opened(earlier)).toBe('Opened 2 hr ago');
     expect(PROJECT_CARD_COPY.edited(formatRecentRelativeTime(NaN, now))).toBe('Edited —');
   });
 });

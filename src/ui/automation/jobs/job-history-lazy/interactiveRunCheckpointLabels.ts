@@ -1,11 +1,12 @@
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 import type { InteractiveRunCheckpointJournalRow, InteractiveRunCheckpointReviewSnapshot } from '@/ui/automation/jobs/interactiveRunCheckpointReview';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/interactiveRunCheckpointReviewCopy';
 
 // Journal and evidence labels load with the checkpoint review panel; Jobs keeps only its entry and read-failure copy.
 export function interactiveRunCheckpointDeleteSummary(updatedAt: number): string {
-  return `Delete the recovery checkpoint with stored run update ${new Date(updatedAt).toLocaleString()}?`;
+  return `Delete the recovery checkpoint with stored run update ${exactTimeText(updatedAt, { seconds: true })}?`;
 }
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -42,7 +43,7 @@ export function interactiveRunCheckpointPrerequisites(snapshot: InteractiveRunCh
 }
 
 export function interactiveRunCheckpointCaptureSummary(snapshot: InteractiveRunCheckpointReviewSnapshot): string {
-  return `Captured ${new Date(snapshot.capturedAt).toLocaleString()} · Stored run update ${new Date(snapshot.updatedAt).toLocaleString()}`;
+  return `Captured ${exactTimeText(snapshot.capturedAt, { seconds: true })} · Stored run update ${exactTimeText(snapshot.updatedAt, { seconds: true })}`;
 }
 
 export function interactiveRunCheckpointCounterSummary(snapshot: InteractiveRunCheckpointReviewSnapshot): readonly string[] {

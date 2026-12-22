@@ -66,6 +66,7 @@ import {
   type TileResourceReadSpec,
 } from './tileStore';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { whenFragment, whenText } from '@/lib/shell/timeFormat';
 
 // ── 1. Recovery contracts ─────────────────────────────────────────
 
@@ -2216,29 +2217,9 @@ export function recoverySummary(meta: SessionRecoveryMeta): string {
   return name + ' · ' + meta.width.toString() + ' × ' + meta.height.toString() + ' · ' + layers;
 }
 
-/** Relative age label for a saved session, e.g. "just now", "3 min ago", "2 hr ago". */
+/** How long ago a copy was saved, as it reads inside a sentence: "just now", "3 min ago", "yesterday", "Dec 3". */
 export function recoveryAgeLabel(savedAt: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - savedAt) / 1000));
-
-  if (seconds < 45) {
-    return 'just now';
-  }
-
-  const minutes = Math.round(seconds / 60);
-
-  if (minutes < 60) {
-    return minutes <= 1 ? '1 min ago' : minutes.toString() + ' min ago';
-  }
-
-  const hours = Math.round(minutes / 60);
-
-  if (hours < 24) {
-    return hours <= 1 ? '1 hr ago' : hours.toString() + ' hr ago';
-  }
-
-  const days = Math.round(hours / 24);
-
-  return days <= 1 ? '1 day ago' : days.toString() + ' days ago';
+  return whenFragment(whenText(savedAt, now));
 }
 
 function emptySaveResult(status: TiledRecoverySaveStatus): TiledRecoverySaveResult {

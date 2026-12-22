@@ -6,6 +6,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives
 import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 type OtherTabRefusal = keyof typeof PROJECT_PHOTO_TAB_COPY;
 
@@ -34,10 +35,8 @@ interface RestorePresentation {
 /** Cards from structured data only; a missing or invalid savedAt leaves its card out. */
 function restoreStats(target: ProjectVersionRestoreTarget): { label: string; value: string }[] {
   const stats = [{ label: 'Photo', value: target.ref.title }];
-  const date = target.savedAt === undefined ? null : new Date(target.savedAt);
-  if (date && Number.isFinite(date.getTime())) {
-    stats.push({ label: 'Version saved', value: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date) });
-  }
+  const savedAt = exactTimeTitle(target.savedAt);
+  if (savedAt) stats.push({ label: 'Version saved', value: savedAt });
   return stats;
 }
 

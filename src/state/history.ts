@@ -1,5 +1,6 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { clockTimeText } from '@/lib/shell/timeFormat';
 import { readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -963,7 +964,7 @@ export function stampHistoryCommands(entries: readonly { command: Command | null
 export function historyStepTimeLabel(command: Command | null): string | null {
   const at = command ? historyCommandSeenAt.get(command) : undefined;
   if (at === undefined) return null;
-  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return clockTimeText(at, { seconds: true });
 }
 
 /** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */

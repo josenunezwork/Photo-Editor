@@ -13,7 +13,7 @@ export const GENERAL_IMAGE_RESULT_LINE_COPY = Object.freeze({
   /** Non-breaking spaces keep the middot and clock attached on narrow bars. */
   stillImprovingWithClock: (clock: string) => `Still improving\u00A0·\u00A0${clock}`,
   keepTooltipDraftResolution: 'Draft preview — Keep applies at full size',
-  madeByEngineIn: (clock: string) => `Made by the image engine in ${clock}.`,
+  madeByEngineIn: (duration: string) => `Made by the image engine in ${duration}.`,
   checkingKeep: 'Checking whether this draft can be kept…',
   checkFailed: 'This result did not pass its checks. Try again or discard it.',
   localFallback: 'Made locally after the image service failed. Inspect any drawn objects for a convincing photographic appearance.',

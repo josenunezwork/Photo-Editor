@@ -23,6 +23,7 @@ import {
   selectedRecoveryDeletionRow,
   type SelectedRecoveryDeletionReview,
 } from '@/ui/canvas/selectedRecoveryDeletion';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 interface RecoveryIdentity {
   recordKey: string;
@@ -34,6 +35,8 @@ export interface RecoveryReviewRow {
   key: string;
   summary: string;
   age: string;
+  /** The exact save time, for the tooltip behind `age`. */
+  savedAt?: string;
   mayMissLatestEdits: boolean;
   /** Written after its document was last saved, so it holds unsaved work. */
   newerThanSave: boolean;
@@ -135,6 +138,7 @@ function rowsFor(
       key,
       summary: recoverySummary(session),
       age: recoveryAgeLabel(session.savedAt, now),
+      savedAt: exactTimeTitle(session.savedAt),
       mayMissLatestEdits: expectedCheckpoints !== undefined
         && (checkpoint.checkpointId === null || !expectedCheckpoints.includes(checkpoint.checkpointId)),
       newerThanSave: recoveryCopyNewerThanSave(session),

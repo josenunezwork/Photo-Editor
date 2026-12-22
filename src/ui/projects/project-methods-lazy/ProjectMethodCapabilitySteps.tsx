@@ -14,6 +14,7 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -277,7 +278,7 @@ export function ProjectMethodCapabilitySteps({
                   </div>
                   <p className="text-[12px] text-secondary">{binding.sentence}</p>
                   {metaLine ? (
-                    <p className="text-[11px] text-muted tabular-nums" data-project-method-step-meta={binding.capabilityId}>
+                    <p className="text-[11px] text-muted tabular-nums" data-project-method-step-meta={binding.capabilityId} title={exactTimeTitle(updatedAt)}>
                       {metaLine}
                     </p>
                   ) : null}

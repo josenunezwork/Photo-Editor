@@ -1,4 +1,5 @@
 import { generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
+import { durationText, runningClockText } from '@/lib/shell/timeFormat';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePlainNote } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_RESULT_LINE_COPY as COPY } from './generalImageResultLineCopy';
@@ -110,12 +111,6 @@ const RETIRED_INLINE = /\b(?:partial draft|keep supported changes|supported chan
 const LEADING_CHECK = /^check\s+/iu;
 const TRAILING_PART_PUNCTUATION = /[.!;]+$/u;
 const TERMINAL_PUNCTUATION = /[.!?…]$/u;
-
-/** Formats milliseconds as `m:ss` with no spaces inside the clock. */
-export function formatGeneralImageClock(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-}
 
 function collapseSpaces(text: string): string {
   return text.trim().replace(/\s+/g, ' ');
@@ -272,7 +267,7 @@ export function generalImageSessionThreadNote(
 ): string | null {
   if (input.source === 'device' || !input.isFirstEngineResult) return null;
   if (typeof input.durationMs !== 'number' || !Number.isFinite(input.durationMs) || input.durationMs < 0) return null;
-  return COPY.madeByEngineIn(formatGeneralImageClock(input.durationMs));
+  return COPY.madeByEngineIn(durationText(input.durationMs));
 }
 
 /** Kept-row summary for a partial result ("Kept · 2 of 3"), or null when all requirements were met. */
@@ -332,7 +327,7 @@ export function generalImageResultPresentation(input: GeneralImageResultLineInpu
   if (input.stillImproving) {
     const hasElapsed = typeof input.elapsedMs === 'number' && Number.isFinite(input.elapsedMs);
     const text = hasElapsed
-      ? COPY.stillImprovingWithClock(formatGeneralImageClock(input.elapsedMs))
+      ? COPY.stillImprovingWithClock(runningClockText(input.elapsedMs))
       : COPY.stillImproving;
     return {
       ...companion,

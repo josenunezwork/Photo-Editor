@@ -1,4 +1,5 @@
-import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
+import { whenFragment } from '@/lib/shell/timeFormat';
 export const PROJECT_LIFECYCLE_COPY = {
   views: 'Project views', active: 'Active', archived: 'Archived', deleted: 'Recently deleted',
   archive: 'Archive Project', unarchive: 'Unarchive', restore: 'Restore',
@@ -17,7 +18,7 @@ export const PROJECT_LIFECYCLE_COPY = {
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
   failure: 'The project could not be updated. Try again.',
   photos: (count: number) => countNoun(count, 'photo'),
-  archivedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Archived ${sentenceFragment(when)}`,
-  deletedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Deleted ${sentenceFragment(when)}`,
+  archivedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Archived ${whenFragment(when)}`,
+  deletedMeta: (count: number, when: string) => `${countNoun(count, 'photo')} · Deleted ${whenFragment(when)}`,
   deleting: 'Deleting…',
 } as const;

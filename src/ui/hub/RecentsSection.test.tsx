@@ -80,7 +80,7 @@ it('matches the Projects card grid, neutral thumbnail mat, radius, and sentence-
   expect(image.className).toContain('object-contain');
 
   const meta = container.querySelector<HTMLElement>('[data-recent-card-meta="photo"]')!;
-  expect(meta.textContent).toBe('Image · 6 hours ago');
+  expect(meta.textContent).toBe('Image · 6 hr ago');
   expect(meta.className).not.toContain('uppercase');
   // What a click asks for has its own line, so a narrow card never cuts it off or leaves a trailing dot.
   expect(meta.nextElementSibling?.textContent).toBe(COPY.pickAgainNote);

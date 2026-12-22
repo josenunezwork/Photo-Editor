@@ -1,6 +1,7 @@
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import {
   Fragment,
   Suspense,
@@ -598,16 +599,7 @@ function statusClass(status: AutomationJobStatus): string {
 }
 
 function formatTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15)
-    return 'Time unavailable';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(timestamp));
-  } catch {
-    return 'Time unavailable';
-  }
+  return exactTimeText(timestamp);
 }
 
 function artifactDescription(

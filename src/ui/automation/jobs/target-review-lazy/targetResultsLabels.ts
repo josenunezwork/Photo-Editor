@@ -1,5 +1,6 @@
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 
@@ -82,5 +83,5 @@ export function automationJobTargetResultsPageSummary(page: number, pageCount: n
 }
 
 export function automationJobTargetResultsCapturedAt(updatedAt: number): string {
-  return `Captured run update: ${new Date(updatedAt).toLocaleString()}`;
+  return `Captured run update: ${exactTimeText(updatedAt, { seconds: true })}`;
 }

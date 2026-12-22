@@ -1,12 +1,10 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { timeLeftText } from '@/lib/shell/timeFormat';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
-/** The export's pace words, so a keep and an export read their time left the same way. */
-const timeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
-  : seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
 const paceText = (pace: ExportPace | null) => pace
-  ? (pace.perMinute >= 1 ? `about ${Math.round(pace.perMinute)} a minute · ` : '') + timeLeft(pace.secondsLeft)
+  ? (pace.perMinute >= 1 ? `about ${Math.round(pace.perMinute)} a minute · ` : '') + timeLeftText(pace.secondsLeft * 1000)
   : 'Working out the time left…';
 /** "1 needs you", "2 need you": one form for the band, the live split, the grid's heading and Details. */
 const needsYou = (count: number) => `${count.toString()} need${count === 1 ? 's' : ''} you`;

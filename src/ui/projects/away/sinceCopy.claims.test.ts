@@ -190,7 +190,7 @@ describe('since copy: small and static', () => {
     const imports = [...source.matchAll(/^import (type )?[^;]*? from '([^']+)';$/gm)].map(match => ({ typeOnly: Boolean(match[1]), from: match[2] ?? '' }));
     expect(imports.length).toBeGreaterThan(0);
     const live = imports.filter(entry => !entry.typeOnly).map(entry => entry.from);
-    for (const from of live) expect(['react', './sinceCopy', '@/ui/projects/catalogue-flow/catalogueBandCopy'], from).toContain(from);
+    for (const from of live) expect(['react', './sinceCopy', '@/lib/shell/timeFormat', '@/ui/projects/catalogue-flow/catalogueBandCopy'], from).toContain(from);
     expect(source).not.toMatch(/import\(/);
   });
 });

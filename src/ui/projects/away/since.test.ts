@@ -5,7 +5,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import {
-  AWAY_MIN_MS, allNewSince, awaySummary, dateWords, newSince, noteLeft, readLeftAt, sinceFor, sinceWords, splitAwayGrid, useAwayStamp,
+  AWAY_MIN_MS, allNewSince, awaySummary, newSince, noteLeft, readLeftAt, sinceFor, sinceWords, splitAwayGrid, useAwayStamp,
 } from './since';
 
 const MIN = 60_000;
@@ -54,13 +54,13 @@ describe('sinceWords', () => {
     expect(sinceWords(at(2026, 11, 20), wednesday, 'en-GB')).toBe('since 20 Nov');
   });
 
-  it('reads across a year boundary, and adds the year only once the date is more than half a year back', () => {
+  it('reads across a year boundary, and adds the year only when it is not this year', () => {
     expect(sinceWords(at(2026, 12, 31, 23, 50), at(2027, 1, 1, 0, 30), 'en-GB')).toBe('since yesterday');
     expect(sinceWords(at(2026, 12, 29), at(2027, 1, 2), 'en-GB')).toBe('since Tuesday');
-    expect(sinceWords(at(2026, 12, 20), at(2027, 1, 2), 'en-GB')).toBe('since 20 Dec');
+    expect(sinceWords(at(2026, 12, 20), at(2027, 1, 2), 'en-GB')).toBe('since 20 Dec 2026');
     expect(sinceWords(at(2025, 12, 3), thursdayAfternoon, 'en-GB')).toBe('since 3 Dec 2025');
-    expect(dateWords(at(2026, 12, 3), thursdayAfternoon, 'en-GB')).toBe('3 Dec');
-    expect(dateWords(at(2026, 3, 3), thursdayAfternoon, 'en-GB')).toBe('3 Mar 2026');
+    expect(sinceWords(at(2026, 12, 3), thursdayAfternoon, 'en-GB')).toBe('since 3 Dec');
+    expect(sinceWords(at(2026, 3, 3), thursdayAfternoon, 'en-GB')).toBe('since 3 Mar');
   });
 
   it('names a moment and never a length of time', () => {

@@ -1,5 +1,6 @@
 import type { AutomationJobEventPayload } from '@/lib/automation/project/jobs/types';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 export const JOB_HISTORY_COPY = Object.freeze({
   title: 'Batch History',
@@ -22,7 +23,6 @@ export const JOB_HISTORY_COPY = Object.freeze({
   eventsNotRequested: 'Recorded events have not been loaded yet. Choose Load Recorded Events to read them.',
   shortened: 'Some text in this row is shortened; the omitted text is not displayed.',
   noReason: 'No reason recorded', noStart: 'Not started', noEnd: 'No end recorded',
-  invalidTime: 'Recorded time cannot be displayed',
   reason: 'Recorded Reason', started: 'Started', ended: 'Ended',
   previous: 'Previous Page', next: 'Next Page',
 });
@@ -53,8 +53,7 @@ export function jobHistoryEventMessage(payload: AutomationJobEventPayload, maxTe
 }
 
 export function jobHistoryTime(time: number): string {
-  const date = new Date(time);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : JOB_HISTORY_COPY.invalidTime;
+  return exactTimeText(time, { seconds: true });
 }
 
 export function jobHistoryCapture(kind: 'job' | 'events', time: number): string {
