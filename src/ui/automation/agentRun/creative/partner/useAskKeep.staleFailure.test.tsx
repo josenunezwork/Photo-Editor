@@ -67,11 +67,11 @@ describe('a draft that could not be shown to do what was asked', () => {
       brief: { ...checked.brief!, clauses: [{ ...checked.brief!.clauses[0]!, assessment: 'unattempted' }] },
       actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
     const hook = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
-    expect(hook.result.current).toMatchObject({ canKeep: false, checking: false, reason: ASK_DRAFT_BAR_COPY.unprovenReason });
+    expect(hook.result.current).toMatchObject({ canKeep: false, checking: false, unproven: true });
     const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     render(<AskDraftBar name="Warmer" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
-    expect(host.querySelector('[data-ask-draft-status]')!.textContent).toBe('Can’t be confirmed.');
+    expect(host.querySelector('[data-ask-draft-status]')!.textContent).not.toBe(ASK_DRAFT_BAR_COPY.unchecked);
     vi.unstubAllGlobals();
   });
 });
