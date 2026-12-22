@@ -1,7 +1,7 @@
-# Draft ADR: a deleted look goes to Recently deleted
+# ADR 0320 — A deleted look goes to Recently deleted
 
-Status: draft (lane mb-s17-c, 2026-12-22). Decided by the lane under the owner's delegation of product choices; the
-integrator numbers it. Narrows "delete by hand" in
+Status: accepted (lane mb-s17-c, 2026-12-22). Decided by the lane under the owner's delegation of product choices.
+Narrows "delete by hand" in
 [ADR 0303](0303-draft-adr-twelve-versions-of-a-look-never-dropped-while-in.md) to single versions.
 
 ## Context

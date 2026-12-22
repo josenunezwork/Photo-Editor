@@ -54,7 +54,6 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-criterion',
     'quick-select-sample-source',
     'selection-feather',
-    'selection-subject',
     'magnetic-edge-source',
     'selection-subject',
     'marquee-size',

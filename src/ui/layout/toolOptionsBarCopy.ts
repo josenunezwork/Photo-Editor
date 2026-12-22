@@ -54,7 +54,7 @@ export const toolOptionsBarCopy = {
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
-    'selection-feather', 'selection-subject', 'wand-feather', 'text-tracking', 'text-line-height',
+    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
     'gradient-reverse', 'gradient-dither', 'move-align',
   ]),
   /** The caption and group name each movable group carries inside More. */
@@ -94,7 +94,6 @@ export const toolOptionsBarCopy = {
     'selection-subject': 'Select',
     'magnetic-edge-source': 'Sample',
     'marquee-size': 'Size',
-    'selection-subject': 'Select',
     'bucket-guide': 'Summary',
     'bucket-edge': 'Edge',
     'bucket-sample-source': 'Sample',

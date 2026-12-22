@@ -19,7 +19,6 @@ import {
   RotateCcw,
   RotateCw,
   Search,
-  SquareDashed,
   ExternalLink,
   X,
   type LucideIcon,

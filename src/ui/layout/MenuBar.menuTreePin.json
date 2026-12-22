@@ -1527,12 +1527,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -4630,12 +4632,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -7525,12 +7529,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",

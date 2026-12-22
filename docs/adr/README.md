@@ -326,3 +326,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0317 | [Ask's object finder asks before it downloads its model](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md) |
 | 0318 | [Flow builds up within one stroke](0318-flow-builds-up-within-one-stroke.md) |
 | 0319 | [The look model downloads only on the person's yes, and its worker holds that rule](0319-the-look-model-downloads-only-on-the-person-s-yes.md) |
+| 0320 | [A deleted look goes to Recently deleted](0320-a-deleted-look-goes-to-recently-deleted.md) |
+| 0321 | [An unfinished path takes Undo, and folding a group is not a History step](0321-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
