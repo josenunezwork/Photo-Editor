@@ -5214,14 +5214,13 @@ export function CanvasView() {
           drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
           drawCropFrame(context, box, interaction.drag?.kind ?? null);
           const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
-          const zones = cropHandleZones(box);
-          const avoid = claimHandles({ zones, drag: held && toScreen(held) });
+          const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, zones));
+            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, cropHandleZones(box)));
           }
-          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), zones));
+          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), cropHandleZones(box)));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {

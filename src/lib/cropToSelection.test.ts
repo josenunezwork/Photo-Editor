@@ -62,7 +62,7 @@ describe('cropToSelectionSummary', () => {
 
   it('says a look mask is cut, since only photo layers keep theirs whole', () => {
     const photo = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }), hasMask: true };
-    const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 4, height: 4 });
+    const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 4, height: 4, effects: [] });
     const body = (hasMask: boolean) => cropToSelectionSummary({
       ...createDocument({ name: 'Test', width: 4, height: 4, layers: [photo, { ...look, hasMask }] }),
       selection: { id: 's', width: 4, height: 4, data: new Float32Array(16), bounds: { x: 1, y: 1, w: 2, h: 2 }, feather: 0 },

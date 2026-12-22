@@ -1,0 +1,6 @@
+{
+  "lane": "filterdialogs",
+  "files": ["src/engine/ops/registry.ts"],
+  "kind": "equivalent",
+  "reason": "Only display text changed: 16 slider parameters gained the ' px' suffix and Vignette's 'Centre X/Y' labels became 'Center X/Y'. With those two edits undone the file is byte-identical to its base. Names, ranges, steps and defaults are the same, and nothing that renders a saved Look reads a parameter's suffix or label."
+}

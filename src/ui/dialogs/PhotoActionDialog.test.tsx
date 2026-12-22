@@ -319,12 +319,25 @@ describe('PhotoActionDialog', () => {
   it.each([
     ['a held arrow key', (slider: HTMLElement) => { fireEvent.keyDown(slider, { key: 'ArrowRight' }); }, (slider: HTMLElement) => { fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
     ['a drag on its track', (slider: HTMLElement) => {
-      const root = slider.closest<HTMLElement>('[data-orientation]')!.parentElement!.closest<HTMLElement>('[data-orientation]') ?? slider.closest<HTMLElement>('[data-orientation]')!;
-      fireEvent.pointerDown(root, { button: 0, clientX: 0 });
-      fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    }, (slider: HTMLElement) => { fireEvent.lostPointerCapture(slider); fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
+      const root = slider.parentElement!.parentElement!;
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
+      fireEvent.pointerDown(root, { button: 0, clientX: 50 });
+      fireEvent.pointerMove(root, { clientX: 80 });
+    }, (slider: HTMLElement) => {
+      const root = slider.parentElement!.parentElement!;
+      fireEvent.pointerMove(root, { clientX: 90 });
+      fireEvent.pointerUp(root, { clientX: 90 });
+    }],
   ])('puts a track value back on the first Escape during %s, and closes only on the second', (_name, move, release) => {
     vi.stubGlobal('PointerEvent', class extends MouseEvent { readonly pointerId = 1; });
+    vi.stubGlobal('DOMRect', class { constructor(readonly left: number, readonly top: number, readonly width: number, readonly height: number) {} });
+    // jsdom has no pointer capture, and Radix follows a drag only while the slider holds it.
+    const proto = HTMLElement.prototype;
+    const had = { has: proto.hasPointerCapture, release: proto.releasePointerCapture, set: proto.setPointerCapture };
+    let captured = false;
+    proto.setPointerCapture = () => { captured = true; };
+    proto.hasPointerCapture = () => captured;
+    proto.releasePointerCapture = () => { captured = false; };
     try {
       const onOpenChange = vi.fn();
       let latest: EditorCommandParameters = {};
@@ -350,6 +363,7 @@ describe('PhotoActionDialog', () => {
       fireEvent.keyDown(radius(), { key: 'Escape' });
       expect(onOpenChange).toHaveBeenCalledWith(false);
     } finally {
+      Object.assign(proto, { hasPointerCapture: had.has, releasePointerCapture: had.release, setPointerCapture: had.set });
       vi.unstubAllGlobals();
     }
   });

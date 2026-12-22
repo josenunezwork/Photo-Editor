@@ -338,7 +338,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     // The History-text Details row went with filter-dialog-consequence; the History label's own
     // human wording is pinned in wholeLayerFilterParams.test.ts. What the dialog shows now is one line.
     expect(screen.getByText("Changes this layer's pixels. Undo once to put them back.")).toBeTruthy();
-    await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.patchRadius }));
+    await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.h }));
   });
 
   it('opens a photo action on its first parameter control, not on an inert wrapper', async () => {
