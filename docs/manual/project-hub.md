@@ -315,7 +315,7 @@ now says why in its tooltip:
 | **Find Duplicates…** | Scan the project for duplicate photos. |
 | **Apply Recorded Steps…** | Queues saved steps on the project's photos. Each photo the steps change is saved as a new version. |
 | **Run Automation…** | Runs an automation recorded in History on the project's photos. You review the results; no photo is saved until you export. |
-| **Project Activity…** | Opens Automation Jobs filtered to this project. |
+| **Project Activity…** | Opens **Activity** filtered to this project. |
 | **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
 | **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |

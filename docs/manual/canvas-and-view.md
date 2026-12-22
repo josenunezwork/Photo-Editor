@@ -224,7 +224,7 @@ With no document open the panel reads *Open a document to navigate it from a min
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
 the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace Remembered View** deliberately replaces the destination; **Forget View** clears it.
+centre. **Replace remembered view** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires

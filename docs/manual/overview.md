@@ -32,7 +32,7 @@ app as a "A photo editor that runs in your browser".
 The default build has no server and no upload path. There is no account, no sign-in, and no
 network request needed to edit an image. Files you open are read by the browser; pixels are
 processed on your GPU; projects you save are written back to disk by a normal browser download or
-file picker. Your project library, recent files, recovery checkpoints, undo history, on-device
+file picker. Your project library, recent files, recovery copies, undo history, on-device
 analytics, and file handles all live in browser storage on this device and are never uploaded.
 
 **Offline and installable.** The default build ships a web manifest and a service worker, so a

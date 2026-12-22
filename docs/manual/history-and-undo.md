@@ -24,7 +24,7 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **History is per document and lives in memory.** Each open tab keeps its own undo timeline, and
   switching tabs preserves it. Closing the document, or reloading the page, ends it.
 - **History is not part of your saved file.** Saving a `.gimpshop` project stores the document, not
-  its undo stack. The automatic crash-recovery checkpoint deliberately does **not** restore undo
+  its undo stack. The automatic crash-recovery copy deliberately does **not** restore undo
   history — it restores 8-bit visible raster data, masks, selection, and document metadata. Treat it
   as a crash net, not as a substitute for Save Project.
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
@@ -548,7 +548,7 @@ pruned with the notice *Removed N history bookmarks because the marked step is n
 History.*
 
 **Undo history is missing after a crash restart.**
-Also expected. The crash-recovery checkpoint restores visible 8-bit raster data, masks, selection,
+Also expected. The crash-recovery copy restores visible 8-bit raster data, masks, selection,
 and metadata, and explicitly does not restore undo history or promise float precision. A separate
 exact raw WebGL checkpoint can restore live texture precision and GPU-backed history after a
 **context loss** — but only while its state signature still matches, and that is a different event
