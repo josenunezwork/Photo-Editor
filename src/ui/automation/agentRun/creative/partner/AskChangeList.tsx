@@ -6,6 +6,7 @@ import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { reducedMotionNow } from './PartialTally';
 import { MOTION_EASE, MOTION_MS, MOTION_STAGGER_STEPS } from '@/ui/primitives/motion';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /** 1.25 screen px at 12 px on the 16-unit grid. */
 const GLYPH_STROKE = 1.25 * 16 / 12;
@@ -111,11 +112,11 @@ export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledR
           {row.note ? <span className="min-w-0 break-words text-[11px] leading-4 text-secondary">{row.note}</span> : null}
           </div>
           {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
-          {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
+          {withdraw ? <Tooltip content={ASK_COPY.withdraw} side="top"><button type="button" aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
             onClick={event => { const owner = event.currentTarget.closest('li'); withdraw(); dismiss(owner); }}
             className="focus-ring grid h-5 w-5 place-items-center rounded text-muted opacity-100 hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:text-muted [@media(hover:none)]:opacity-100">
             <CrossMark /><span className="sr-only">{ASK_COPY.withdraw}</span>
-          </button> : null}
+          </button></Tooltip> : null}
         </li>;
       })}</ul>
     </section>

@@ -11,6 +11,7 @@ import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /**
  * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.
@@ -212,12 +213,14 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
     {notSaved ? <span className="text-[12px] text-primary" role="status">{FIX_COPY.notSaved}</span> : null}
     {recorded ? <span className="text-[12px] font-medium text-primary" data-project-method-fix-recorded={recorded}>{FIX_COPY.recorded[recorded]}</span> : null}
     <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
-      <DropdownMenu.Trigger asChild>
-        <button className={ICON_GHOST} data-project-method-fix-menu="true" disabled={disabled} ref={bindTrigger} tabIndex={tabIndex} title={FIX_COPY.trigger} type="button">
-          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-          <span className="sr-only">{FIX_COPY.trigger}</span>
-        </button>
-      </DropdownMenu.Trigger>
+      <Tooltip content={FIX_COPY.trigger} side="bottom">
+        <DropdownMenu.Trigger asChild>
+          <button className={ICON_GHOST} data-project-method-fix-menu="true" disabled={disabled} ref={bindTrigger} tabIndex={tabIndex} type="button">
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+            <span className="sr-only">{FIX_COPY.trigger}</span>
+          </button>
+        </DropdownMenu.Trigger>
+      </Tooltip>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>

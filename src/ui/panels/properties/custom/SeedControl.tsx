@@ -6,6 +6,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export interface SeedControlProps {
   label: string;
@@ -94,19 +95,21 @@ export function SeedControl({ label, value, min, max, step = 1, defaultValue, cr
       <span className={field} title={'Seed ' + text}>
         <EffectNumberInput createGesture={createGesture} label={label + ' value'} max={max} min={min} step={step} value={value} exact onSet={apply} />
       </span>
-      <button type="button" aria-label={'Roll a new ' + label.toLowerCase()} aria-disabled={locked || undefined}
-        title={locked ? 'Seed locked' : 'Roll a new seed'}
-        className={button + ' text-secondary ' + (locked ? 'cursor-not-allowed opacity-45 hover:shadow-none hover:text-secondary' : 'hover:text-primary')} onClick={roll}>
-        <span className="grid place-items-center transition-transform duration-200 ease-pro motion-reduce:transition-none" data-testid="seed-dice"
-          style={{ transform: 'rotate(' + turns * 180 + 'deg)' }}>
-          <DiceGlyph />
-        </span>
-      </button>
-      <button type="button" aria-label={'Lock ' + label.toLowerCase()} aria-pressed={locked}
-        title={locked ? 'Locked: kept through Reset all and presets' : 'Keep this seed through Reset all and presets'}
-        className={button + (locked ? ' text-accent' : ' text-secondary hover:text-primary')} onClick={() => onLockedChange?.(!locked)}>
-        {locked ? <Lock {...iconProps} /> : <LockOpen {...iconProps} />}
-      </button>
+      <Tooltip content={locked ? 'Seed locked' : 'Roll a new seed'} side="bottom">
+        <button type="button" aria-label={'Roll a new ' + label.toLowerCase()} aria-disabled={locked || undefined}
+          className={button + ' text-secondary ' + (locked ? 'cursor-not-allowed opacity-45 hover:shadow-none hover:text-secondary' : 'hover:text-primary')} onClick={roll}>
+          <span className="grid place-items-center transition-transform duration-200 ease-pro motion-reduce:transition-none" data-testid="seed-dice"
+            style={{ transform: 'rotate(' + turns * 180 + 'deg)' }}>
+            <DiceGlyph />
+          </span>
+        </button>
+      </Tooltip>
+      <Tooltip content={locked ? 'Locked: kept through Reset all and presets' : 'Keep this seed through Reset all and presets'} side="bottom">
+        <button type="button" aria-label={'Lock ' + label.toLowerCase()} aria-pressed={locked}
+          className={button + (locked ? ' text-accent' : ' text-secondary hover:text-primary')} onClick={() => onLockedChange?.(!locked)}>
+          {locked ? <Lock {...iconProps} /> : <LockOpen {...iconProps} />}
+        </button>
+      </Tooltip>
     </span>
   </div>;
 }

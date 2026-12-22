@@ -54,7 +54,9 @@ describe('AskChangeList', () => {
     const onWithdraw = vi.fn();
     render(<AskChangeList open={[openRow(onWithdraw), openRow(null, 'clause-made', 'Keep the sky')]} withdrawEnabled />);
     const button = screen.getByRole('button', { name: askWithdrawLabel('Make the wall cooler') });
-    expect(button.getAttribute('title')).toBe(ASK_COPY.withdraw);
+    fireEvent.focus(button);
+    expect(screen.getByRole('tooltip').textContent).toBe(ASK_COPY.withdraw);
+    fireEvent.blur(button);
     expect(button.textContent).toBe(ASK_COPY.withdraw);
     fireEvent.click(button);
     expect(onWithdraw).toHaveBeenCalledOnce();

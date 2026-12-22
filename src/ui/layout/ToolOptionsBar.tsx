@@ -417,11 +417,12 @@ export function ToolOptionsBar() {
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <button className={GHOST_OPTION_BUTTON_CLASS}
-          onClick={() => useEditorStore.getState().swapColors()} type="button"
-          title={toolOptionsBarCopy.maskSwap}>
-          {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
-        </button>
+        <Tooltip content={toolOptionsBarCopy.maskSwap} letterKeys side="bottom">
+          <button className={GHOST_OPTION_BUTTON_CLASS}
+            onClick={() => useEditorStore.getState().swapColors()} type="button">
+            {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
+          </button>
+        </Tooltip>
       ) : null}
 
       {isSelectionTool ? (

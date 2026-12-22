@@ -1182,17 +1182,18 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
           <span className="min-w-0 truncate text-[11px]" title={historyRecordingElsewhereLabel(recordingElsewhereTab.title)}>{historyRecordingElsewhereLabel(recordingElsewhereTab.title)}</span>
-          <button
-            aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            className={HISTORY_SMALL_ACTION_CLASS}
-            data-history-show-recording-tab=""
-            disabled={actions?.documentTabsBusy ?? true}
-            onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
-            title={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            type="button"
-          >
-            <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
-          </button>
+          <Tooltip content={historyShowRecordingTabLabel(recordingElsewhereTab.title)} side="bottom">
+            <button
+              aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
+              className={HISTORY_SMALL_ACTION_CLASS}
+              data-history-show-recording-tab=""
+              disabled={actions?.documentTabsBusy ?? true}
+              onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
+              type="button"
+            >
+              <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
+            </button>
+          </Tooltip>
         </div>
       ) : null}
       {recordedSession ? (

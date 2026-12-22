@@ -1,4 +1,5 @@
 import { TriangleAlert, X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { DOCUMENT_TAB_RECOVERY_COPY as COPY } from './documentTabRecoveryCopy';
 import type { DocumentTabRecoveryView } from './useDocumentTabRecovery';
 
@@ -35,9 +36,11 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
                 {view.pending ? COPY.retrying : COPY.retry}
               </button>
             ) : null}
-            <button aria-label={COPY.dismiss} title={COPY.dismiss}
-              className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
+            <Tooltip content={COPY.dismiss} side="bottom">
+              <button aria-label={COPY.dismiss}
+                className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
+            </Tooltip>
           </div>
         </section>
       ) : null}

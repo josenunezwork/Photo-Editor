@@ -72,18 +72,19 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
 
   return (
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
-      <DropdownMenu.Trigger asChild>
-        <button
-          aria-label="Project options"
-          className={PROJECT_HEADER_GHOST_ICON}
-          data-project-options-trigger="true"
-          ref={triggerRef}
-          title="Project options"
-          type="button"
-        >
-          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </DropdownMenu.Trigger>
+      <Tooltip content="Project options" side="bottom">
+        <DropdownMenu.Trigger asChild>
+          <button
+            aria-label="Project options"
+            className={PROJECT_HEADER_GHOST_ICON}
+            data-project-options-trigger="true"
+            ref={triggerRef}
+            type="button"
+          >
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </DropdownMenu.Trigger>
+      </Tooltip>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
