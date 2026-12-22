@@ -2810,7 +2810,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 };
                 return (
                   <section data-general-image-terminal-summary="true" aria-label={GENERAL_IMAGE_STATUS_COPY[presented]} className="grid gap-2 rounded bg-panel-raised p-3">
-                    <h4 className="text-[12px] font-medium text-primary">{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
+                    <h4 className="flex items-center gap-1.5 text-[12px] font-medium text-primary">{/* A failure's card above already carries its own mark. */}
+                      {presented === 'stopped' ? <EngineStateMark kind="stopped" size={14} /> : null}{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
                     <p data-general-image-terminal-spend="true" className="break-words text-[12px] leading-5 text-primary">{spendText}</p>
                     {heldText ? <p data-general-image-terminal-held="true" className="text-[12px] leading-5 text-secondary">{heldText}</p> : null}
                     {lastResult ? (
