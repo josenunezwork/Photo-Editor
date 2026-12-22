@@ -189,6 +189,7 @@ import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { canShowTwoUp, toggleTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
@@ -385,6 +386,7 @@ const CHECKED_TOGGLE_TITLES: Readonly<Record<string, readonly [whenOn: string, w
   'editor.view.toggle-before-after-compare': ['Hide Before and After', 'Show Before and After'],
   'editor.view.toggle-panels': ['Hide Panels', 'Show Panels'],
   'editor.view.toggle-performance-hud': ['Hide Performance HUD', 'Show Performance HUD'],
+  'editor.view.toggle-two-up': ['Single', 'Two Up'],
   'editor.view.toggle-zen-mode': ['Exit Zen Mode', 'Zen Mode'],
 };
 const PANEL_TOGGLE_ID = /^editor\.window\.toggle-[a-z-]+-panel$/;
@@ -919,6 +921,8 @@ export function MenuBar() {
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
+  const twoUpOpen = useTwoUpStore((state) => state.open);
+  const twoUpPossible = useDocumentTabsStore(canShowTwoUp);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -4123,6 +4127,17 @@ export function MenuBar() {
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
+          {
+            commandId: 'editor.view.toggle-two-up',
+            humanOnly: true,
+            label: 'Two Up',
+            checked: twoUpOpen,
+            standaloneToggle: true,
+            shortcut: SHORTCUTS.twoUp,
+            disabled: !twoUpPossible,
+            disabledReason: 'Open another document to see two at once',
+            onSelect: toggleTwoUp,
+          },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           {
@@ -4321,7 +4336,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, twoUpOpen, twoUpPossible, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
 

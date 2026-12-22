@@ -2549,6 +2549,15 @@
             "label": "-"
           },
           {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -5494,6 +5503,15 @@
             "label": "-"
           },
           {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -8377,6 +8395,15 @@
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
           },
           {
             "label": "Zen Mode",

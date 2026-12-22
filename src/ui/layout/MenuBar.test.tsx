@@ -2691,6 +2691,7 @@ describe('File and View task regrouping', () => {
       'Before and After',
     ]);
     expect(viewSections[2]).toEqual([
+      'Two Up',
       'Zen Mode',
       'Performance HUD',
       'Inspect Pixel Provenance',
