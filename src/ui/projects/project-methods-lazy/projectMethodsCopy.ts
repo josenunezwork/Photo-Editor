@@ -416,6 +416,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   nameLabel: 'Look name',
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
+  saveBlockedByUnreadable: 'The look can’t be saved: this project has a saved look that couldn’t be read. The looks you can see still work.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
   manageVersions: 'Show Versions',
   manageVersionsHide: 'Hide Versions',
