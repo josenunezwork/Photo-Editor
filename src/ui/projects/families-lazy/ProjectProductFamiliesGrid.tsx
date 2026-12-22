@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -9,7 +10,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
-  type CSSProperties,
+  type ReactElement,
   type Ref,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -38,12 +39,12 @@ import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/r
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
-import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
+import { customFamilyForPair, groupProductFamilies, type ProductFamiliesProjection } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
-import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyViewport } from './productFamilyWindow';
+import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
@@ -109,6 +110,31 @@ function readDraggedPhotoId(event: DragEvent, expectedProjectId: string): string
     return null;
   }
 }
+
+/** Everything one tile is drawn from. */
+interface FamilyTile {
+  readonly photo: LibraryDocumentRef;
+  readonly owningFamilyId: string | null;
+  readonly top: number;
+  readonly left: number;
+  readonly selected: boolean;
+  readonly lookState: ProjectPhotoResolvedLookState;
+  readonly tabStop: boolean;
+  /** The products and loose photos this tile can move to; null while its menu is closed, so a scan redraws no tile. */
+  readonly moveTargets: ProductFamiliesProjection | null;
+  /** Changes when a value every tile draws from does (size, busy, selection mode). */
+  readonly shared: object;
+}
+
+/**
+ * Draws again only when a value above changes, so a press costs the tiles it touched and not every mounted one. A new
+ * value read while drawing must become one of them, and a handler must read `tileHost`: a tile keeps its old closure.
+ */
+const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: FamilyTile & {
+  readonly draw: { readonly current: (tile: FamilyTile) => ReactElement };
+}) {
+  return draw.current(tile);
+});
 
 export function ProjectProductFamiliesGrid({
   projectId,
@@ -278,12 +304,12 @@ export function ProjectProductFamiliesGrid({
     () => [...projection.families.flatMap(family => family.photos), ...projection.loose],
     [projection.families, projection.loose],
   );
-  const tabStopId = orderedPhotos.find(photo => photo.id === focusedPhotoId)?.id ?? orderedPhotos[0]?.id;
   const photoIdCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const photo of photos) counts.set(photo.id, (counts.get(photo.id) ?? 0) + 1);
     return counts;
   }, [photos]);
+  const tabStopId = focusedPhotoId !== null && photoIdCounts.has(focusedPhotoId) ? focusedPhotoId : orderedPhotos[0]?.id;
 
   useEffect(() => { if (dropTargetId === null) setDropPinPhotoId(null); }, [dropTargetId]);
 
@@ -315,12 +341,25 @@ export function ProjectProductFamiliesGrid({
   const pins = [tabStopId, focusedPhotoId, menuPhotoId, contextPhotoId, dragPhotoId, dropPinPhotoId, revealPhotoId];
   const windowRows = selectProductFamilyRows(layout, geometry.key === geometryKey ? geometry.viewport : null, pins);
   const windowRowKey = windowRows.map(row => row.key).join('|');
+  const windowRowsBySection = new Map<string, ProductFamilyRow[]>();
+  for (const row of windowRows) {
+    const rows = windowRowsBySection.get(row.sectionId);
+    if (rows) rows.push(row);
+    else windowRowsBySection.set(row.sectionId, [row]);
+  }
   const liveWindow = useRef({ layout, pins, windowRows, geometryKey });
   liveWindow.current = { layout, pins, windowRows, geometryKey };
   const onLayoutReadyRef = useRef(onLayoutReady);
   onLayoutReadyRef.current = onLayoutReady;
 
-  const readWindow = useCallback((measure = true) => {
+  /** Where the grid stood, and what it held, when its products were last measured. */
+  const measuredAt = useRef<{ top: number; width: number; height: number; contents: object } | null>(null);
+  // Products and tiles can change size only with one of these; the grid moving in the page is read from its own box.
+  const contents = useMemo(() => ({ layout, windowRowKey, lookStates, geometryKey }), [layout, windowRowKey, lookStates, geometryKey]);
+  const contentsRef = useRef<object>(contents);
+  contentsRef.current = contents;
+
+  const readWindow = useCallback((mode: 'measure' | 'scroll' | 'commit' = 'measure') => {
     const root = sectionRef.current;
     const pane = root?.closest<HTMLElement>('[data-project-detail]');
     paneRef.current = pane ?? null;
@@ -334,6 +373,12 @@ export function ProjectProductFamiliesGrid({
     const initialViewport = { top: pane.scrollTop + insetTop, height: pane.clientHeight - insetTop - insetBottom };
     if (!(initialViewport.height > 0)) return;
     const previous = geometryRef.current;
+    const box = root.getBoundingClientRect();
+    const at = { top: box.top - paneTop + pane.scrollTop, width: box.width, height: box.height, contents: contentsRef.current };
+    const last = measuredAt.current;
+    // Measuring reads two boxes and a style per product, so a commit that moved and resized nothing keeps the last read.
+    const measure = mode === 'measure' || (mode === 'commit' && !(last && previous.viewport && last.contents === at.contents
+      && last.top === at.top && last.width === at.width && last.height === at.height));
     const bodies = new Map<string, BodyGeometry>();
     if (measure) for (const body of root.querySelectorAll<HTMLElement>('[data-product-family-body]')) {
       const rect = body.getBoundingClientRect();
@@ -347,7 +392,8 @@ export function ProjectProductFamiliesGrid({
       bodies.set(id, { top: rect.top - paneTop + pane.scrollTop, width: rect.width, tileHeight,
         gap: Number.parseFloat(getComputedStyle(body).columnGap) || 8 });
     }
-    if (!measure) for (const [id, value] of previous.bodies) bodies.set(id, value);
+    if (measure) measuredAt.current = at;
+    else for (const [id, value] of previous.bodies) bodies.set(id, value);
     const changed = previous.key !== liveWindow.current.geometryKey || previous.bodies.size !== bodies.size || [...bodies].some(([id, value]) => {
       const old = previous.bodies.get(id);
       return !old || old.top !== value.top || old.width !== value.width || old.tileHeight !== value.tileHeight || old.gap !== value.gap;
@@ -362,14 +408,14 @@ export function ProjectProductFamiliesGrid({
     if (changed || moved || !previous.viewport) setGeometry(changed ? next : { ...next, bodies: previous.bodies });
   }, [square, tileSize.width, tileSize.height, reserveProductSlot]);
 
-  useLayoutEffect(() => { readWindow(); });
+  useLayoutEffect(() => { readWindow('commit'); });
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return undefined;
     let frame = 0;
     let needsMeasure = false;
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; readWindow(needsMeasure); needsMeasure = false; });
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; readWindow(needsMeasure ? 'measure' : 'scroll'); needsMeasure = false; });
     };
     const measure = () => { needsMeasure = true; schedule(); };
     pane.addEventListener('scroll', schedule, { passive: true });
@@ -612,29 +658,37 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
-  const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null, position: CSSProperties) => {
-    const selected = selectedIds.has(photo.id);
-    const lookState: ProjectPhotoResolvedLookState = lookStates?.get(photo.id) ?? 'none';
+  const tileHost = useRef({
+    orderedPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto,
+    onTileKeyDown, applyOverride, pairLoosePhotos,
+  });
+  tileHost.current = {
+    orderedPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto,
+    onTileKeyDown, applyOverride, pairLoosePhotos,
+  };
+  const shared = useMemo(
+    () => ({ projectId, working, saving, selectionMode, square, reserveProductSlot, width: tileSize.width, height: tileSize.height }),
+    [projectId, working, saving, selectionMode, square, reserveProductSlot, tileSize.width, tileSize.height],
+  );
+  const renderVariantTile = ({ photo, owningFamilyId, top, left, selected, lookState, tabStop, moveTargets }: FamilyTile) => {
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
     const flag = documentFlag(photo);
     const flagLabel = flagBadge(photo);
     const hasOverride = isProductFamilyOverride(photo.productFamily);
-    const otherFamilies = projection.families.filter(candidate => candidate.id !== owningFamily?.id);
-    const looseCandidates = owningFamily === null
-      ? projection.loose.filter(candidate => candidate.id !== photo.id).slice(0, 12)
+    const otherFamilies = moveTargets?.families.filter(candidate => candidate.id !== owningFamilyId) ?? [];
+    const looseCandidates = moveTargets && owningFamilyId === null
+      ? moveTargets.loose.filter(candidate => candidate.id !== photo.id).slice(0, 12)
       : [];
-    const hasMoveTargets = otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamily !== null;
-    const hasGroupingItems = owningFamily !== null || hasMoveTargets || hasOverride;
-    const tabStop = photo.id === tabStopId;
+    const hasMoveTargets = otherFamilies.length > 0 || looseCandidates.length > 0 || owningFamilyId !== null;
+    const hasGroupingItems = owningFamilyId !== null || hasMoveTargets || hasOverride;
     const accessoryTabIndex = tabStop ? undefined : -1;
 
     return (
       <ProjectPhotoContextMenu
         disabled={working}
-        key={photo.id}
-        onRename={() => onRenamePhoto(photo)}
+        onRename={() => tileHost.current.onRenamePhoto(photo)}
       >
       <div
         className={
@@ -653,10 +707,10 @@ export function ProjectProductFamiliesGrid({
           setContextPhotoId(photo.id);
         }}
         onPointerUpCapture={() => {
-          if (contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
+          if (tileHost.current.contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
         }}
         onPointerCancel={() => {
-          if (contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
+          if (tileHost.current.contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
         }}
         onContextMenuCapture={event => {
           if (working) return;
@@ -673,7 +727,7 @@ export function ProjectProductFamiliesGrid({
           focusedNode.current = event.target as HTMLElement;
           setFocusedPhotoId(photo.id);
         }}
-        onDragOver={owningFamily === null ? event => {
+        onDragOver={owningFamilyId === null ? event => {
           if (!isFamilyDrag(event)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -691,17 +745,17 @@ export function ProjectProductFamiliesGrid({
           event.dataTransfer.effectAllowed = 'move';
           event.dataTransfer.setData(FAMILY_DRAG_MIME, JSON.stringify({ projectId, refId: photo.id }));
         }}
-        onDrop={owningFamily === null ? event => {
+        onDrop={owningFamilyId === null ? event => {
           if (!isFamilyDrag(event)) return;
           event.preventDefault();
           event.stopPropagation();
           setDropTargetId(null);
           const draggedId = readDraggedPhotoId(event, projectId);
           if (draggedId && draggedId !== photo.id) {
-            void pairLoosePhotos(draggedId, photo);
+            void tileHost.current.pairLoosePhotos(draggedId, photo);
           }
         } : undefined}
-        style={{ width: tileSize.width, ...position }}
+        style={{ width: tileSize.width, top, left }}
       >
         <div
           className={'relative w-full overflow-hidden rounded-t bg-inset ' + (square ? '' : 'p-1')}
@@ -713,9 +767,9 @@ export function ProjectProductFamiliesGrid({
             aria-pressed={selected}
             className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
-            onClick={event => onActivatePhoto(photo, event, orderedPhotos)}
-            onDoubleClick={event => { if (!working && !isPlaceholder) onOpenPhoto(photo, event.currentTarget); }}
-            onKeyDown={event => onTileKeyDown(event, photo)}
+            onClick={event => tileHost.current.onActivatePhoto(photo, event, tileHost.current.orderedPhotos)}
+            onDoubleClick={event => { if (!working && !isPlaceholder) tileHost.current.onOpenPhoto(photo, event.currentTarget); }}
+            onKeyDown={event => tileHost.current.onTileKeyDown(event, photo)}
             tabIndex={tabStop ? 0 : -1}
             type="button"
           >
@@ -728,7 +782,7 @@ export function ProjectProductFamiliesGrid({
               className="absolute left-1.5 top-1.5 z-10"
               disabled={working}
               label=""
-              onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, orderedPhotos)}
+              onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.orderedPhotos)}
               rowClassName="min-h-4"
               tabIndex={accessoryTabIndex}
             />
@@ -757,9 +811,9 @@ export function ProjectProductFamiliesGrid({
           ) : null}
         </div>
         <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} tabIndex={accessoryTabIndex}
-          onRename={working ? undefined : () => onRenamePhoto(photo)}>
+          onRename={working ? undefined : () => tileHost.current.onRenamePhoto(photo)}>
           {/* While a correction saves, the trigger keeps focus and refuses to open; a closed menu cannot save twice. */}
-          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>
+          <DropdownMenu.Root modal={false} open={moveTargets !== null} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>
             <Tooltip content={PROJECT_GRID_COPY.details(photo.title)} side="top">
               <DropdownMenu.Trigger asChild>
                 <button
@@ -795,7 +849,7 @@ export function ProjectProductFamiliesGrid({
                   menuAction.current = null;
                   if (action.kind === 'rename') {
                     event.preventDefault();
-                    onRenamePhoto(photo);
+                    tileHost.current.onRenamePhoto(photo);
                   } else {
                     const opener = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
                       .find(node => node.dataset.projectPhotoTarget === photo.id);
@@ -803,7 +857,7 @@ export function ProjectProductFamiliesGrid({
                     // Restore focus before the switch starts watching for departure from its opener.
                     event.preventDefault();
                     opener.focus({ preventScroll: true });
-                    onOpenPhoto(photo, opener);
+                    tileHost.current.onOpenPhoto(photo, opener);
                   }
                 }}
                 sideOffset={4}
@@ -820,7 +874,7 @@ export function ProjectProductFamiliesGrid({
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className={MENU_ITEM_CLASS}
-                  onSelect={() => onQuickLookPhoto(photo)}
+                  onSelect={() => tileHost.current.onQuickLookPhoto(photo)}
                 >
                   {PROJECT_GRID_COPY.quickLook}
                 </DropdownMenu.Item>
@@ -833,11 +887,11 @@ export function ProjectProductFamiliesGrid({
                 {hasGroupingItems ? (
                   <>
                     <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
-                    {owningFamily ? (
+                    {owningFamilyId ? (
                       <DropdownMenu.Item
                         className={MENU_ITEM_CLASS}
                         data-product-family-pull-out={photo.id}
-                        onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
+                        onSelect={() => void tileHost.current.applyOverride(photo.id, { kind: 'loose' }, true)}
                       >
                         {COPY.notThisProduct}
                       </DropdownMenu.Item>
@@ -856,10 +910,10 @@ export function ProjectProductFamiliesGrid({
                             className="z-50 max-h-64 min-w-[200px] max-w-[280px] overflow-y-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                             sideOffset={4}
                           >
-                            {owningFamily ? (
+                            {owningFamilyId ? (
                               <DropdownMenu.Item
                                 className={MENU_ITEM_CLASS}
-                                onSelect={() => void applyOverride(photo.id, { kind: 'loose' }, true)}
+                                onSelect={() => void tileHost.current.applyOverride(photo.id, { kind: 'loose' }, true)}
                               >
                                 {COPY.moveToLoose}
                               </DropdownMenu.Item>
@@ -868,7 +922,7 @@ export function ProjectProductFamiliesGrid({
                               <DropdownMenu.Item
                                 className={`${MENU_ITEM_CLASS} block truncate leading-5`}
                                 key={target.id}
-                                onSelect={() => void applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label }, true)}
+                                onSelect={() => void tileHost.current.applyOverride(photo.id, { kind: 'family', id: target.id, label: target.label }, true)}
                               >
                                 {COPY.moveToFamily(target.label)}
                               </DropdownMenu.Item>
@@ -877,7 +931,7 @@ export function ProjectProductFamiliesGrid({
                               <DropdownMenu.Item
                                 className={`${MENU_ITEM_CLASS} block truncate leading-5`}
                                 key={other.id}
-                                onSelect={() => void pairLoosePhotos(photo.id, other, true)}
+                                onSelect={() => void tileHost.current.pairLoosePhotos(photo.id, other, true)}
                               >
                                 {COPY.newFamilyWith(other.title)}
                               </DropdownMenu.Item>
@@ -890,7 +944,7 @@ export function ProjectProductFamiliesGrid({
                       <DropdownMenu.Item
                         className={MENU_ITEM_CLASS}
                         data-product-family-auto-item={photo.id}
-                        onSelect={() => void applyOverride(photo.id, null, true)}
+                        onSelect={() => void tileHost.current.applyOverride(photo.id, null, true)}
                       >
                         {COPY.groupAutomatically}
                       </DropdownMenu.Item>
@@ -905,13 +959,27 @@ export function ProjectProductFamiliesGrid({
       </ProjectPhotoContextMenu>
     );
   };
+  const drawTile = useRef(renderVariantTile);
+  drawTile.current = renderVariantTile;
 
-  const renderRows = (id: string, members: readonly LibraryDocumentRef[], family: ProductFamilyGroup | null) => (
+  const renderRows = (id: string, members: readonly LibraryDocumentRef[], familyId: string | null) => (
     <div data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>
-      {windowRows.filter(row => row.sectionId === id).flatMap(row =>
-        members.slice(row.start, row.end).map((photo, column) => renderVariantTile(photo, family, {
-          top: row.offset, left: column * (tileSize.width + (metrics.get(id)?.gap ?? 8)),
-        })),
+      {windowRowsBySection.get(id)?.flatMap(row =>
+        members.slice(row.start, row.end).map((photo, column) => (
+          <ProductFamilyTile
+            draw={drawTile}
+            key={photo.id}
+            left={column * (tileSize.width + (metrics.get(id)?.gap ?? 8))}
+            lookState={lookStates?.get(photo.id) ?? 'none'}
+            moveTargets={menuPhotoId === photo.id ? projection : null}
+            owningFamilyId={familyId}
+            photo={photo}
+            selected={selectedIds.has(photo.id)}
+            shared={shared}
+            tabStop={photo.id === tabStopId}
+            top={row.offset}
+          />
+        )),
       )}
     </div>
   );
@@ -1113,7 +1181,7 @@ export function ProjectProductFamiliesGrid({
                   ) : null}
                 </div>
               </div>
-              {renderRows(`family:${family.id}`, family.photos, family)}
+              {renderRows(`family:${family.id}`, family.photos, family.id)}
             </section>
           );
         })}
