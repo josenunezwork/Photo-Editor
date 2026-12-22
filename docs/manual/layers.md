@@ -102,8 +102,8 @@ The small grey line under the layer name summarises the state that matters when 
 For a non-group layer it lists opacity percentage and blend-mode label only when they are not the
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
 `styles off`. It does not name the colour label: the stripe down the row's left edge already shows
-it, and the row tooltip still spells it out. A layer with nothing unusual to report reads `Normal`.
-Hover the line for the full detail, which always includes opacity and blend mode.
+it, and the row tooltip still spells it out. A layer with nothing unusual to report has no
+line, only its name. Hover the line for the full detail, which always includes opacity and blend mode.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
@@ -253,9 +253,10 @@ document is open).
 
 ## Reordering and nesting
 
-**Drag a row** to move it. A one-pixel accent line shows where it will land:
+**Drag a row** to move it. A thin accent line shows where it will land:
 
-- Line at the top or bottom edge — the layer drops above or below that row, as a sibling.
+- Line at the top or bottom edge — the layer drops above or below that row, as a sibling. Beside a
+  nested row the line starts at that row's name.
 - A thicker line across the middle of a **group** row — the layer drops *inside* that group. The
   drop only registers as "inside" when the pointer is more than 52 px from the row's left edge and
   within the middle band of the row height.
