@@ -1,31 +1,17 @@
 {
-  "base": "d9632981dbc118ed6cb5e61a983435575d53b184d31def5a191131677f2b0af7",
-  "accepted": "a08691860cdf82d6eb955bd9a05f62417d1b0b1ea94b4f63ce24c9af1a2efd70",
+  "base": "a08691860cdf82d6eb955bd9a05f62417d1b0b1ea94b4f63ce24c9af1a2efd70",
+  "accepted": "0cdd20a2f9067b110799e9d8ec6faa52f88cc3255af3538aee80edfd6b4f3742",
   "declarations": [
     {
-      "lane": "cx-mb-s19-u",
+      "lane": "cx-mb-decode-guard",
       "files": [
-        "src/engine/ops/registry.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/marketplaceBatch/iccConvert.ts",
+        "scripts/marketplaceBatch/sourceGuard.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Film Grain gains a hidden versionedParams entry, evenGrain, that only createNewAdjustmentNode adds, so a saved look's stored Film Grain node has no such key and keeps the older hash (evenGrain.test.ts sends uEven 0 for it; hiddenOpSettings.routes.test.ts covers every stored route). Two read-only helpers, usesEvenGrain and opDisplayLabel, are added and no saved-look code calls opDisplayLabel. No label, parameter, range, default or order changed."
-    },
-    {
-      "lane": "cx-mb-s19-y",
-      "files": [
-        "src/lib/automation/project/jobs/projectMethodLibrary.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only `undoRefusal` changed: a kept result may still be undone after a layer was shown or hidden, because that adds no History step. The function reads the open document and its History and answers whether Undo may run; it never decides, renders or stores what a saved look produces, and a later real edit is still refused (projectMethodLibrary.test.ts)."
-    },
-    {
-      "lane": "mb-s19-c",
-      "files": [
-        "src/lib/image/open.ts",
-        "src/lib/library/projectDocuments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "open.ts reads 16-bit values only when a caller passes deepSource or uploadDeepToLayer. Only the editor's Open, Revert and display-reset paths and the hub's warm-up of a file about to open do; no project, method or bulk-ingest reader does, and without them the request, the decoder order and the returned 8-bit pixels are the same. projectDocuments.ts drops the bitDepth label when it reads a stored version; the stored pixels and how they are read are unchanged."
+      "kind": "identity-change",
+      "reason": "A saved Look run from the command line gives different pixels for a PNG that names only wide-gamut primaries (cHRM) and a JPEG that says Adobe RGB only in EXIF: both are now converted to sRGB instead of being read as sRGB. It holds photos it used to take: HDR or wide cICP that cannot be converted, a greyscale profile on a colour photo, two conflicting JPEG profiles, a PNG with missing rows, and PNG or JPEG files built to exhaust memory or time. Supplied mattes go through the same PNG guard. Every other photo decodes to the same bytes (120 real shop photos compared)."
     }
   ],
   "legacyIdentity": []

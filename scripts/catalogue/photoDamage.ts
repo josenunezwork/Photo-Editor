@@ -39,7 +39,7 @@ const GRID = 900, PAD = 3, RIM = PAD + 4;
 /**
  * Set on 159 real product photos whose backdrop catalogue:fix whitened. Outlines are counted in grid pixels per pixel
  * of the frame's longer side, areas in thousandths of the frame. Raising one lets a damaged photo pass; the photos that
- * decided each are listed in docs/adr/draft-cx-mb-shop-hold.md.
+ * decided each are listed in docs/adr/0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md.
  */
 export const PHOTO_DAMAGE_LIMITS = {
   outlineLost: 0.4, clearOutlineLost: 0.9, thinOutlineLost: 0.28, outsideFrame: 0.15, outlineDrawn: 0.3, outlineDrawnTotal: 1, lettering: 0.3, cutBackdrop: 0.05, backdropArea: 0.7, whitenedArea: 0.35, holeOutline: 0.2,

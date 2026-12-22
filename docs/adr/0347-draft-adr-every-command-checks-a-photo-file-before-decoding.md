@@ -1,4 +1,4 @@
-# Draft ADR: every command checks a photo file before decoding it
+# ADR 0347 — Draft ADR: every command checks a photo file before decoding it
 
 - Status: accepted (decided by the lane under the owner's delegated product decisions, 2026-12-22)
 

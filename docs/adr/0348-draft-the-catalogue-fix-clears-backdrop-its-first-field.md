@@ -1,4 +1,4 @@
-# Draft: the catalogue fix clears backdrop its first field missed
+# ADR 0348 — Draft: the catalogue fix clears backdrop its first field missed
 
 Status: accepted (lane decision under the owner's request to mend gray patches and keep real shadows)
 

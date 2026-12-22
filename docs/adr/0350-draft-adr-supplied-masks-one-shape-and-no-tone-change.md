@@ -1,4 +1,4 @@
-# Draft ADR: supplied masks, one shape, and no tone change
+# ADR 0350 — Draft ADR: supplied masks, one shape, and no tone change
 
 Date: 2026-12-22
 

@@ -1,4 +1,4 @@
-# Draft ADR: hold a damaged photo, and never frame one that could not be cut out
+# ADR 0349 — Draft ADR: hold a damaged photo, and never frame one that could not be cut out
 
 - Status: accepted (decided by the lane under the owner's delegated product decisions, 2026-12-22)
 
