@@ -330,7 +330,7 @@ describe('SaveProjectAsDialog platform words', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'hero.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -381,7 +381,7 @@ describe('SaveProjectAsDialog platform words', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'hero.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -450,7 +450,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     }
   });
 
-  it('warns about the opened file only when there is one, and ends on one button', async () => {
+  it('warns about the opened file only when there is one, and closes itself after a settled save', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
@@ -462,7 +462,27 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     expect(screen.queryByText(/Save stops updating/u)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    // The save's notice says where the file went, so there is no second screen to dismiss.
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false));
+    expect(screen.queryByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction })).toBeNull();
+  });
+
+  it.each([
+    ['an unconfirmed delivery', { delivery: 'download-unconfirmed', editorCompletion: 'complete' }, true],
+    ['unfinished editor steps', { delivery: 'on-disk', editorCompletion: 'needs-review' }, true],
+    ['a save that reported failure', { delivery: 'on-disk', editorCompletion: 'complete' }, false],
+    ['a stated reason', { delivery: 'on-disk', editorCompletion: 'complete', reason: 'The tab changed.' }, true],
+  ] as const)('stays open with one button after %s', async (_label, result, complete) => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome({ fileName: 'new.gimpshop', ...result });
+      return complete;
+    });
+    renderDialog({ fileName: 'new.gimpshop', onOpenChange, onSubmit });
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     const done = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction });
+    expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction })).toBeNull();
     await user.click(done);
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
@@ -485,7 +505,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     const receipt: ProjectSaveOutcome = {
       fileName: 'studio-ceramic.gimpshop',
       delivery: 'download-requested',
-      editorCompletion: 'complete',
+      editorCompletion: 'needs-review',
     };
     const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
       onOutcome(receipt);
@@ -496,7 +516,7 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
 
     const resultList = await screen.findByRole('list', { name: 'Save result' });
     expect(within(resultList).getByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeTruthy();
-    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="success"]')).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull();
   });
 

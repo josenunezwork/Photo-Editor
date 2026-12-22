@@ -123,9 +123,12 @@ export function SaveProjectAsDialog({
         }
       });
       if (!ownsSubmission()) return;
-      if (observation.outcome) {
+      const settled = observation.outcome === null || (observation.outcome.editorCompletion === 'complete'
+        && observation.outcome.delivery !== 'download-unconfirmed' && !observation.outcome.reason);
+      if (observation.outcome && !(complete && settled)) {
         setOutcome(observation.outcome);
       } else if (complete) {
+        // The save's own notice names the file and where it went; only an uncertain result stays here to be read.
         retiredRef.current = true;
         onOpenChange(false);
       } else {

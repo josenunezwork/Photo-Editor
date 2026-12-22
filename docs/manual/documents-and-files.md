@@ -363,9 +363,9 @@ For documents opened outside a Library project, use these file commands.
   Save stops updating any file on this device that this document was opened from."*, and a
   **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
-  After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
-  and any editor follow-up. Check browser downloads, then choose **Done**;
-  a new copy requires reopening Save As. **Cancel** remains available before submission.
+  After delivery, the dialog closes and a notice names the file and where it went. When the result is
+  uncertain, or the editor could not finish every step, the dialog stays open to say so until you
+  choose **Done**; a new copy requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does
