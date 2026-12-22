@@ -83,7 +83,7 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
   if (action === 'new') {
     return {
       ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
-      label: 'New Canvas',
+      label: 'New Canvas…',
       subtitle: 'Choose size, DPI, and fill',
       tooltip: 'Open New Document setup',
     };

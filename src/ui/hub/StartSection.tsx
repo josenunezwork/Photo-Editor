@@ -60,12 +60,12 @@ export interface FolderImportMeta {
 export function folderImportMeta(canPickDirectory: boolean): FolderImportMeta {
   return canPickDirectory
     ? {
-      actionLabel: START_SECTION_COPY.openFolderInTabs,
+      actionLabel: `${START_SECTION_COPY.openFolderInTabs}…`,
       ariaLabel: START_SECTION_COPY.openFolderInTabsAria,
       tooltip: importFolderTooltip(),
     }
     : {
-      actionLabel: 'Select Multiple Images',
+      actionLabel: 'Select Multiple Images…',
       ariaLabel: 'Select multiple images',
       tooltip: 'Open a multi-file picker for supported images',
     };

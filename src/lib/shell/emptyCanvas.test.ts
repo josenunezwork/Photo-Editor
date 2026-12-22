@@ -17,7 +17,7 @@ describe('emptyCanvasActionMeta', () => {
   it('routes the primary new-canvas card through full document setup', () => {
     expect(emptyCanvasActionMeta('new')).toEqual({
       ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
-      label: 'New Canvas',
+      label: 'New Canvas…',
       subtitle: 'Choose size, DPI, and fill',
       tooltip: 'Open New Document setup',
     });
