@@ -384,6 +384,16 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain('Drafting');
     expect(pill.textContent).toContain('0:12 · usually about a minute');
+    // A floor width with the clock pinned to the right end: a new label or a wider clock does not move both ends,
+    // and a new place glides instead of jumping.
+    expect(pill.className).toContain('min-w-[168px]');
+    const clock = pill.lastElementChild as HTMLElement;
+    expect(clock.textContent).toBe('0:12 · usually about a minute');
+    expect(clock.className).toContain('ml-auto');
+    expect(clock.className).toContain('tabular-nums');
+    expect(pill.style.transition).toContain('left var(--mo-swap) var(--ease-out)');
+    expect(pill.style.transition).toContain('top var(--mo-swap) var(--ease-out)');
+    expect(pill.style.transition).toContain('opacity var(--mo-exit)');
     expect(workspace.querySelector('[data-general-image-photo-sheen]')).toBeNull();
     const edge = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy="photo"] [data-energy-live]')!;
     expect(edge.dataset.energy).toBe('working');

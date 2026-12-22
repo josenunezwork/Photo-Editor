@@ -589,11 +589,13 @@ export function GeneralImageCanvasProgress({
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {pill ? <div ref={pillRef} data-general-image-photo-pill={pill.step ?? undefined} data-general-image-photo-pill-edge={pill.edge} data-general-image-photo-pill-behind={pill.behind ? 'draft' : undefined}
-      className={`floating-material pointer-events-none absolute flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none transition-opacity duration-[var(--mo-exit)] ease-pro ${pillNow ? '' : 'opacity-0'}`}
-      style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)' }}>
+      className={`floating-material pointer-events-none absolute flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none ${pillNow ? '' : 'opacity-0'}`}
+      // A floor width with the clock pinned right keeps both ends still as the words and clock change; a new place glides.
+      // One transition list, so the move does not drop the exit fade (each duration collapses under reduced motion).
+      style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)', transition: 'left var(--mo-swap) var(--ease-out), top var(--mo-swap) var(--ease-out), opacity var(--mo-exit) var(--ease-out)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
-      <span className="font-medium">{pill.label}</span>
-      {pill.trailing ? <span className="numeric text-secondary">{pill.trailing}</span> : null}
+      <span className="text-left font-medium">{pill.label}</span>
+      {pill.trailing ? <span className="numeric ml-auto tabular-nums text-secondary">{pill.trailing}</span> : null}
     </div> : null}
   </section>, host);
 }
