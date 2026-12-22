@@ -58,7 +58,7 @@ describe('contractLinks registry and matcher', () => {
   it('wires contract links into gate.mjs selectUnitFiles for scanned files including .test.tsx edits', () => {
     const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
     const all = [...UNIT_GUARDS.map(([file]) => file), extraScanner, 'src/unrelated.test.ts'];
-    const selected = selectUnitFiles([], all, ['src/ui/dialogs/dialogParts.test.tsx']);
+    const selected = selectUnitFiles([], all, ['src/ui/dialogs/CanvasSizeDialog.test.tsx']);
     expect(selected).toContain(extraScanner);
     expect(selected).toContain('src/ui/dialogs/dialogTitles.contract.test.ts');
     expect(selected).not.toContain('src/unrelated.test.ts');

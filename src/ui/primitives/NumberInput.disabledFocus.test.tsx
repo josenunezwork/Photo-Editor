@@ -3,8 +3,7 @@
 // A focused NumberInput that turns disabled keeps focus. With a tooltip it used to
 // render a separate <label role="spinbutton"> readout when disabled, so the focused
 // <input> was unmounted, `inputRef` went null and focus fell to the page (Inspector:
-// a transform field on Alt+] onto a layer where it is unavailable). Same fix as
-// Select.disabledFocus.test.tsx.
+// a transform field on Alt+] onto a layer where it is unavailable).
 import { createRef } from 'react';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';

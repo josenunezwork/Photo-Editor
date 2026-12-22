@@ -66,7 +66,7 @@ async function mountReady() {
 }
 
 // Radix plays the tooltip's pop-out on close; jsdom reports no animation unless told, so the exit window is invisible
-// to a plain test (as in Select.inspectorFocus.test.tsx).
+// to a plain test.
 function stubTooltipAnimation() {
   const nativeGetComputedStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {

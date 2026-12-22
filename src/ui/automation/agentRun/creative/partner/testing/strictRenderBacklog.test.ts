@@ -10,7 +10,6 @@ import { expect, it } from 'vitest';
  */
 const STRICT_RENDER_BACKLOG = [
   'ui/automation/agentRun/creative/partner/AskSetReviewSurface.grid.test.tsx',
-  'ui/automation/agentRun/creative/partner/AskSetReviewSurface.skiprun.test.tsx',
   'ui/automation/agentRun/creative/partner/AskSetRuntime.test.tsx',
   'ui/automation/agentRun/creative/partner/askSetKeepCommitSafe.test.ts',
   'ui/automation/agentRun/creative/partner/askSetLinkedReaders.test.ts',
@@ -20,10 +19,8 @@ const STRICT_RENDER_BACKLOG = [
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.brushDecline.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.failfast.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.handoffsinks.test.tsx',
-  'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.holdWhy.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.keepAgain.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.keptExport.test.tsx',
-  'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.pointerIdle.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.projectSaved.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.routeLine.test.tsx',
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.submitLabel.test.tsx',
@@ -66,13 +63,11 @@ const STRICT_RENDER_BACKLOG = [
   'ui/automation/agentRun/creative/partner/useAskSetController.round8.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.round9.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.scopeleave.test.ts',
-  'ui/automation/agentRun/creative/partner/useAskSetController.seterrors.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.skiprun.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.spendretry.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.tabKeepNote.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetEngine.test.tsx',
-  'ui/automation/agentRun/creative/partner/useDeferredAskSet.test.tsx',
 ];
 
 /** The modules whose mounts must be rehearsed as the app mounts them (`src/main.tsx` renders under StrictMode). */

@@ -63,7 +63,7 @@ let cores: { mockRestore(): void } | null = null;
 beforeEach(() => {
   release = [];
   // The picker checks up to three photos at once (sampleSubjectCheckConcurrency); these tests drive one check at a
-  // time through a single fake worker, so report 3 cores (one check at once). Parallel checks: useProjectSampleSubjectChecks.parallel.test.ts.
+  // time through a single fake worker, so report 3 cores (one check at once).
   cores = vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(3);
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));

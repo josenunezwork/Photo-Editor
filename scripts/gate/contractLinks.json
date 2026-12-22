@@ -376,13 +376,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/projects/group-engine/groupEngineBoard.test.ts",
-      "reason": "Scans src/ui/projects/group-engine/ production sources so they import nothing from Ask.",
-      "include": ["^src/ui/projects/group-engine/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "scripts/campaignEditions/core/installation.contract.test.ts",
       "reason": "Reads campaignEditions source directories to verify the closed producer manifest covers every runtime import.",
       "include": ["^scripts/campaignEditions/.*\\.(?:ts|mjs)$"],
