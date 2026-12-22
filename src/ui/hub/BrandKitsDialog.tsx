@@ -452,7 +452,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
     {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
-    <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+    <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
   </>;
 
   return <>
