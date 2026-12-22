@@ -1,9 +1,16 @@
-import { beforeEach, expect } from 'vitest';
+import { beforeEach, expect, vi } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { typedArrayBytesEqual } from './typedArrayEquality';
 
 // Equal integer typed arrays (rasters) compare by bytes instead of element by element; see typedArrayEquality.ts.
 expect.addEqualityTesters([typedArrayBytesEqual]);
+
+// `vi.waitFor` polls every 50 ms by default, so each of its ~600 uses sat idle for up to that long after its condition
+// held; one file that waits after every request spent most of its time there. The deadline is unchanged, and a caller's
+// own interval still wins.
+const pollEvery50 = vi.waitFor;
+vi.waitFor = (callback, options) =>
+  pollEvery50(callback, { interval: 10, ...(typeof options === 'number' ? { timeout: options } : options) });
 
 // Vitest's common fork/thread bootstrap populates this before setup. The PID
 // separates processes, and the worker id separates fresh threads within one.
