@@ -218,7 +218,7 @@ export async function mountResultOverlay(input: ResultOverlayInput): Promise<Res
     const shownCapture = view && capture ? generalImageLiveCapture(followups, view.source, capture) : capture;
     const layer = createElement(GeneralImageCanvasResult, {
       candidateId: `result-${String(candidate)}`, documentId: model.id, sourceCapture: shownCapture,
-      pixels: view && shownCapture ? generalImageShownPixels(view.candidates[0]!, followups, shownCapture) : pixels, keepLabel: 'Keep', busy: false,
+      pixels: view && shownCapture ? generalImageShownPixels(view.candidates[0]!, followups) : pixels, keepLabel: 'Keep', busy: false,
       onKeep: noop, onTryAgain: noop, onDiscard: noop,
     });
     root.render(input.strict ? createElement(StrictMode, null, layer) : layer);

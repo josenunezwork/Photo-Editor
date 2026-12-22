@@ -13,7 +13,7 @@ import {
   type GeneralImageWholePhotoFlag,
 } from '@/lib/automation/generalImage/editScope';
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
-import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
+import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramTask';
 
@@ -62,8 +62,10 @@ function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
 export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; /** True only when the image service is available, allowed by consent, and one regional call fits the remaining allowance. Always set by this controller. */ readonly imageRouteAvailable?: boolean; /** Closed cause of the latest failed pass while its notice shows; null otherwise. */ readonly failureCause?: GeneralImageFollowupFailureCause | null; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
-  preview(): GeneralImagePixels | null;
+  /** The chosen result at full size: what Keep writes. */
   pixels(): GeneralImagePixels | null;
+  /** The document as this session last read it again after a Keep; null while the capture it was started with holds. */
+  capture(): GeneralImageCapture | null;
   /**
    * `oneCall`: the pass is begun from a place that showed no paid line of its own (Ask's composer after a Keep), so it
    * is a one-call turn whatever the routes plan for a follow-up pass.
@@ -98,6 +100,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   const listeners = new Set<() => void>();
   let original: GeneralImageTaskInput | null = null;
   let publicationBase: GeneralImageAsset | null = null;
+  let retaken = null as GeneralImageCapture | null;
   let changedCounts = new WeakMap<GeneralImagePixels, number>();
   let steps: Step[] = [];
   let selected = 0;
@@ -141,7 +144,6 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       pending = false;
       const last = steps.at(-1);
       const composite = hasCompositeProductPreview(candidate.pixels);
-      const preview = composite ? candidate.pixels : generalImageFollowupPreview(candidate.pixels);
       const compositeKeep = composite ? (last?.candidate.pixels === candidate.pixels ? last.compositeKeep : undefined)
         ?? active.retainCompositeKeep?.(candidate) ?? undefined : undefined;
       const stepMask = active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null;
@@ -166,14 +168,14 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
           && candidate.layerProgram === true
           && last.candidate.reviewRevision !== candidate.reviewRevision
         ) {
-          steps.push({ candidate, compositeKeep, request, source: view.source, strength: 1, pixels: preview, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
+          steps.push({ candidate, compositeKeep, request, source: view.source, strength: 1, pixels: candidate.pixels, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
           selected = steps.length;
         } else {
-          steps[steps.length - 1] = { candidate, compositeKeep, request, source: view.source, strength: 1, pixels: preview, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived };
+          steps[steps.length - 1] = { candidate, compositeKeep, request, source: view.source, strength: 1, pixels: candidate.pixels, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived };
           selected = steps.length;
         }
       } else {
-        steps.push({ candidate, compositeKeep, request, source: view.source, strength: 1, pixels: preview, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
+        steps.push({ candidate, compositeKeep, request, source: view.source, strength: 1, pixels: candidate.pixels, owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
         selected = steps.length;
       }
     }
@@ -285,7 +287,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   function clear() {
     generation += 1; publishAbort?.abort(); publishAbort = null;
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
-    sourceChanged = false; original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
+    sourceChanged = false; original = null; publicationBase = null; retaken = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
   }
   function matchesKeptCapture(capture: GeneralImageCapture | null): capture is GeneralImageCapture {
     if (!capture || capture.binding.documentId !== original?.binding?.documentId) return false;
@@ -368,7 +370,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
         if (disposed || ticket !== generation) return;
         if (!matchesKeptCapture(capture)) { notice = COPY.closed; return; }
-        publicationBase = capture.asset; changedCounts = new WeakMap();
+        publicationBase = capture.asset; retaken = capture; changedCounts = new WeakMap();
         const priorMask = original.assets.find(asset => asset.role === 'mask') ?? null;
         const priorWholePhoto = maskCoversWholePhoto(priorMask)
           || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
@@ -451,7 +453,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
       if (disposed || ticket !== generation) return false;
       if (!matchesKeptCapture(capture)) { notice = COPY.closed; return false; }
-      publicationBase = capture.asset; changedCounts = new WeakMap();
+      publicationBase = capture.asset; retaken = capture; changedCounts = new WeakMap();
       original = {
         ...original,
         binding: capture.binding,
@@ -498,11 +500,11 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     const step = chosen();
     if (!step || uncertain || invalidReceipt || kept || pending || publishing || !original || !Number.isFinite(value) || value < 0 || value > 1) return;
     if (step.candidate.composition || step.candidate.nativeAdjustmentStep || hasCompositeProductPreview(step.pixels)) { notice = COPY.native; emit(); return; }
-    const pixels = blendGeneralImageResult(generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!), generalImageFollowupPreview(step.candidate.pixels), value);
+    const pixels = blendGeneralImageResult(original.assets.find(asset => asset.role === 'source')!, step.candidate.pixels, value);
     if (!pixels) return;
     notice = value === 1 && step.strength === 1 ? COPY.full : null;
     if (value !== step.strength) step.owner.rejectReplayedProgram?.(step.candidate.id);
-    step.strength = value; step.pixels = pixels; step.full = undefined; emit();
+    step.strength = value; step.pixels = pixels; step.full = pixels; emit();
   }
   const controller: GeneralImageTaskController = {
     getSnapshot: snapshot, subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -639,6 +641,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
             areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
             nativeSourceSize: undefined };
           publicationBase = capture.asset;
+          retaken = capture;
           changedCounts = new WeakMap();
           steps = [];
           selected = 0;
@@ -663,6 +666,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextSource = active.getSnapshot().source;
         if (nextSource && original) {
           publicationBase = nextSource;
+          retaken = null;
           changedCounts = new WeakMap();
           original = { ...original, assets: original.assets.map(asset => asset.role === 'source' ? nextSource : asset) };
         }
@@ -679,7 +683,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
   sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: strengthOf(chosen()), strengthAvailable: !hasCompositeProductPreview(chosen()?.pixels)
-    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), capture: () => retaken, pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isStrengthLocked(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

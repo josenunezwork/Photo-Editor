@@ -3023,7 +3023,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         {...(localAlternative && !localAlternative.loading && state.controller?.openLocalAlternatives ? { onNewTry: () => {
           if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ });
         } } : {})}
-        candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={generalImageShownPixels(presentedSelected, followups, liveCapture ?? sourceCapture)} documentId={sourceCapture.binding.documentId}
+        candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={generalImageShownPixels(presentedSelected, followups)} documentId={sourceCapture.binding.documentId}
         sourceCapture={liveCapture ?? sourceCapture}
         settledSpendLabel={draftLineSpend}
         outsidePreservedVerified={outsidePreservedVerified}

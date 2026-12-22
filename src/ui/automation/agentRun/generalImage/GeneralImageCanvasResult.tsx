@@ -3,7 +3,7 @@ import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { generalImageResultPresentation, type GeneralImageResultLineInput } from './generalImageResultLine';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
-import { nativeLayerKey, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
+import { nativeLayerKey, resultImageElementPixels, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -668,7 +668,7 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const area = useGeneralImageAreaPreview(capture, pixels);
   const downscaled = capture?.scaledPhoto?.downscaled;
   const scaled = useGeneralImageScaledPreview(capture, area.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : pixels);
+  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : picture.framed ? pixels : resultImageElementPixels(pixels));
   const url = area.areaEdit ? area.patchUrl : downscaled ? scaled.previewUrl : fullUrl;
   const native = useGeneralImageNativePreview(capture, shown ? pixels : null, viewport, bounds);
   // The shown result is drawn as the canvas draws the kept photo; the image element stays for its name, for the first

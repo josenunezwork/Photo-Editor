@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
+import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import type { GeneralImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,6 +15,8 @@ import {
   generalImageAreaClipPath,
   generalImageAreaCropFrame,
   generalImageAreaRegionFrame,
+  generalImageLiveCapture,
+  generalImageShownPixels,
   scaleAreaPreviewPatch,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
@@ -36,6 +41,34 @@ afterEach(() => {
   act(() => {
     useEditorStore.getState().setDocument(null);
     useEditorStore.setState({ resourceBridge: null });
+  });
+});
+
+describe('what the photo shows is what Keep writes', () => {
+  const photo = (revision: number, documentId = 'doc'): GeneralImageCapture => ({
+    binding: { documentId, revision, generation: 1 }, sourceKey: `key-${String(revision)}`,
+    asset: { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' },
+  });
+  const session = (capture: GeneralImageCapture | null) => ({ capture: () => capture, pixels: () => full }) as unknown as GeneralImageFollowups;
+  const full = { width: 2, height: 1, rgbaBase64: 'full' }, own = { width: 1, height: 1, rgbaBase64: 'own' };
+
+  it('measures the result against the document as it was last read, never another document', () => {
+    const sent = photo(1), again = photo(2);
+    expect(generalImageLiveCapture(session(again), null, sent)).toBe(again);
+    expect(generalImageLiveCapture(session(null), null, sent)).toBe(sent);
+    // Read again at the same revision: the picture on screen need not be prepared twice.
+    expect(generalImageLiveCapture(session(photo(1)), null, sent)).toBe(sent);
+    expect(generalImageLiveCapture(session(photo(2, 'other')), null, sent)).toBe(sent);
+    // A task continued without a follow-up session is known by the source it works on.
+    expect(generalImageLiveCapture(null, again.asset, sent)).toBe(sent);
+    rememberGeneralImageInspectionCapture(again);
+    expect(generalImageLiveCapture(null, again.asset, sent)).toBe(again);
+  });
+
+  it('shows the session result at full size, and a reframed or enlarged result as it was made', () => {
+    expect(generalImageShownPixels({ pixels: own }, session(null))).toBe(full);
+    expect(generalImageShownPixels({ pixels: own }, null)).toBe(own);
+    expect(generalImageShownPixels({ pixels: own, upscale: {} } as never, session(null))).toBe(own);
   });
 });
 
