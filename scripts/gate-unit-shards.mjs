@@ -27,9 +27,16 @@ export function shardCapacity(cores, memory, sourceWorkers, processOverride = un
   return { source, process: override ?? Math.max(1, Math.min(DEFAULT_PROCESS_SHARDS, cores - 2)), parallel: true, sourceWorkers };
 }
 
-/** Same weight rule as balanceFiles: a recorded positive duration in ms, otherwise one.
- * @param {Record<string, number>} durations @param {string} file */
-const fileWeight = (durations, file) => Number.isFinite(durations[file]) && durations[file] > 0 ? durations[file] : 1;
+/** A file's weight: its recorded positive duration in ms; a file without one weighs the median recorded duration, or
+ * one when nothing is recorded. A flat 1 ms beside recorded files would pile every unrecorded file onto the lightest
+ * controller, whose Vitest process then runs out of heap (2026-12-22: two controllers of about 400 files each).
+ * @param {Record<string, number>} durations @returns {(file: string) => number} */
+function fileWeights(durations) {
+  const usable = (/** @type {number} */ value) => Number.isFinite(value) && value > 0;
+  const known = Object.values(durations).filter(usable).sort((a, b) => a - b);
+  const typical = known.length ? known[(known.length - 1) >> 1] : 1;
+  return file => usable(durations[file]) ? durations[file] : typical;
+}
 
 /** Longest file first onto the bin that will be free soonest.
  * @param {string[]} files @param {number} count @param {Record<string, number>} durations
@@ -39,7 +46,7 @@ const fileWeight = (durations, file) => Number.isFinite(durations[file]) && dura
  */
 export function balanceFiles(files, count, durations = {}, starts = undefined) {
   if (!Number.isSafeInteger(count) || count < 1) throw new Error('Invalid unit shard count.');
-  const weight = (/** @type {string} */ file) => fileWeight(durations, file);
+  const weight = fileWeights(durations);
   const bins = Array.from({ length: starts ? count : Math.min(count, files.length) }, (_, index) => ({ files: /** @type {string[]} */ ([]), weight: starts?.[index] ?? 0 }));
   for (const file of [...files].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b))) {
     const bin = bins.reduce((a, b) => a.weight <= b.weight ? a : b);
@@ -49,7 +56,8 @@ export function balanceFiles(files, count, durations = {}, starts = undefined) {
   return bins.map(bin => bin.files.sort());
 }
 
-/** Timing hints affect placement only; stale or absent data never affect selection.
+/** Timing hints affect placement only; stale or absent data never affect selection. Vitest's own results cache is not a
+ * stand-in for a missing file: it holds whichever few files last ran there.
  * @param {string} root
  * @returns {Record<string, number>}
  */
@@ -59,13 +67,12 @@ export function loadUnitDurations(root) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
     return Object.fromEntries(Object.entries(value).filter(([, duration]) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0));
   }
-  catch {
-    try {
-      const cache = JSON.parse(readFileSync(resolve(root, 'node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json'), 'utf8'));
-      return Object.fromEntries(cache.results.map((/** @type {[string, {duration: number}]} */ [key, value]) => [key.split(':').at(-1), value.duration]));
-    } catch { return {}; }
-  }
+  catch { return {}; }
 }
+
+/** The one line the gate prints when it plans without recorded durations. @param {Record<string, number>} durations */
+export const durationLines = durations => Object.keys(durations).length ? []
+  : ['UNIT_DURATIONS none recorded in .artifacts/gate/unit-durations.json; splitting files evenly by count'];
 
 /** @param {string} root @param {string[]} reports */
 export function retainUnitDurations(root, reports) {
@@ -77,7 +84,7 @@ export function retainUnitDurations(root, reports) {
 /** Estimated wall of one source shard: its pool runs `workers` files at once, and no shorter than its longest file.
  * @param {string[]} files @param {Record<string, number>} durations @param {number} workers */
 export function estimateSourceShard(files, durations, workers) {
-  const weights = files.map(file => fileWeight(durations, file));
+  const weights = files.map(fileWeights(durations));
   return Math.max(0, ...weights, weights.reduce((sum, value) => sum + value, 0) / Math.max(1, workers));
 }
 
@@ -86,6 +93,7 @@ export function estimateSourceShard(files, durations, workers) {
  * each later controller names one source shard in `after`, earliest-ending shard first, round robin. Files are then
  * packed longest first onto the controller expected to be free soonest, so every controller ends near the same time.
  * Without a load-aware reduction, or without a source shard to wait for, this is today's single-phase plan.
+ * Without recorded durations the start estimates mean nothing, so every controller gets the same number of files.
  * @param {string[]} files @param {{process: number, configuredProcess?: number, sourceWorkers?: number}} capacity
  * @param {{id: string, files: string[]}[]} sources @param {Record<string, number>} durations
  * @returns {{id: string, files: string[], browser: false, after?: string[]}[]}
@@ -97,7 +105,8 @@ export function planProcessShards(files, capacity, sources, durations = {}) {
     .map(shard => ({ id: shard.id, end: estimateSourceShard(shard.files, durations, shard.id === 'source-catalogue' ? shard.files.length : capacity.sourceWorkers ?? 1) }))
     .sort((a, b) => a.end - b.end || a.id.localeCompare(b.id));
   const waits = Array.from({ length: deferred }, (_, index) => ends[index % ends.length]);
-  const starts = [...Array.from({ length: capacity.process }, () => 0), ...waits.map(wait => wait.end)];
+  const timed = Object.keys(durations).length > 0;
+  const starts = [...Array.from({ length: capacity.process }, () => 0), ...waits.map(wait => timed ? wait.end : 0)];
   return balanceFiles(files, capacity.process + deferred, durations, starts)
     .map((group, index) => ({ id: `process-${index + 1}`, files: group, browser: /** @type {false} */ (false), ...(index >= capacity.process ? { after: [waits[index - capacity.process].id] } : {}) }))
     .filter(shard => shard.files.length);

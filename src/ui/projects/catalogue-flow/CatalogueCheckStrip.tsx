@@ -32,6 +32,7 @@ import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './n
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
 import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
@@ -507,6 +508,7 @@ export function CatalogueNeedYou({
     if (rows.length === 0) return;
     void recordPersonChoices(project, jobId, rows).then(written => { if (written > 0) onChoicesRecorded?.(); });
   };
+  const heldRows = useMemo(() => (entries ?? []).map(entry => entry.row), [entries]);
   const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
   const asideIds = useMemo(() => new Set((setAside ?? []).map(ref => ref.id)), [setAside]);
   const photos = useMemo(() => held.filter(ref => !asideIds.has(ref.id)).map(ref => {
@@ -603,6 +605,7 @@ export function CatalogueNeedYou({
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
     <ObjectModelNeedLine need={modelNeed} />
+    {!queue.live && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={heldRows} /> : null}
   </div>;
 }
 

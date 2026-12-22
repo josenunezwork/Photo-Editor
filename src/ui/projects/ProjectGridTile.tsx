@@ -115,6 +115,8 @@ export interface ProjectGridTileProps {
   lookStateWord?: string;
   /** How the person settled a `fixed` photo; Leave Out and Use the Original have their own words. */
   fixKind?: ProjectMethodFixKind;
+  /** The photo's place in the grid, given only while another shown photo has the same name (`sameNameNumbers`). */
+  nameNumber?: number;
   /** The result was made by a choice the person asked the app to remember: "Your usual choice" follows the state word. */
   usualChoice?: boolean;
 }
@@ -368,7 +370,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 }
 
 function ProjectGridTileView({
-  host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
+  host, photo: ref, nameNumber, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
   measuring = false, corner, offerSetAside = false, compact = false, lookStateWord, fixKind, usualChoice = false,
 }: ProjectGridTileProps) {
@@ -418,7 +420,7 @@ function ProjectGridTileView({
     >
       <div className={'relative w-full overflow-hidden rounded-lg ' + (selected ? 'bg-accent-surface ' : 'bg-panel ') + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button ref={target} aria-pressed={selected}
-          aria-label={projectTileSpokenName(ref, { runState, lookState, lookStateWord, fixKind, holdReason, edited: showEditedBadge })}
+          aria-label={projectTileSpokenName(ref, { nameNumber, runState, lookState, lookStateWord, fixKind, holdReason, edited: showEditedBadge })}
           aria-describedby={triageReason !== undefined ? reasonId : undefined}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}

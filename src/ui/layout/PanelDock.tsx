@@ -54,6 +54,7 @@ import {
   clampProPanelDockSplitPercent,
   proPanelDockStackHeight,
   proPanelDockHistoryHeight,
+  proPanelDockHistorySlack,
   proPanelDockUserStackMinimum,
   PRO_PANEL_DOCK_STACK_GAPS_PX,
   proPanelDockColorHeight,
@@ -266,6 +267,7 @@ export function PanelDock({
   // just before the room's, which reads this ref, because the state only updates on the next render.
   const roomFocusRef = useRef<ProPanelDockLowerPanelId | null>(null);
   const roomRevealRef = useRef(false);
+  const roomFromHeaderRef = useRef(false);
   // An unsaved split gives the selected adjustment's primary control a continuous viewport;
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
@@ -423,6 +425,7 @@ export function PanelDock({
     const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
     if (panel && isProPanelDockLowerPanelId(panel)) {
       // The room effect sizes this panel first, then scrolls it into view on the new heights.
+      roomFromHeaderRef.current = panel === fromHeader;
       roomRevealRef.current = panel !== fromHeader && !useEditorStore.getState().panelDockFocusRequest?.target;
       roomFocusRef.current = panel;
       setRoomFocus(panel);
@@ -498,7 +501,8 @@ export function PanelDock({
         // Only content that has rendered says how much the panel needs.
         return { id, open, natural: content > 0 ? PRO_PANEL_DOCK_PANEL_HEADER_PX + content : undefined };
       });
-      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - stackMinimum, panels, focus });
+      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - stackMinimum,
+        historySlack: stackRow === null || historyReserve === null ? 0 : proPanelDockHistorySlack(historyRowHeight), panels, focus });
       for (const id of next?.collapse ?? []) {
         // Never close a panel the person opened in this very commit.
         if (id !== 'automation' && opened[id] && !collapsedPanels[id]) continue;
@@ -510,20 +514,24 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     return () => observer.disconnect();
-  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, stackMinimum, togglePanel]);
+  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, stackMinimum, historyReserve, historyRowHeight, togglePanel]);
   useLayoutEffect(() => {
     if (!room || !roomFocus) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
     const section = roomFocus === 'automation' ? null : panelHeaderRefs.current[roomFocus]?.closest<HTMLElement>('section');
     if (!viewport || !section) return;
-    // Everything open fits from the Inspector down; otherwise keep the opened panel in view,
-    // once, unless its own header opened it (already in view) or a focus request scrolls instead.
-    const revealOnce = roomRevealRef.current;
+    // Everything open fits from the Inspector down; otherwise bring the opened panel into view,
+    // once, unless a focus request scrolls instead. Opened by its own header, it moves only as far
+    // as its bottom edge needs.
+    const revealOnce = roomRevealRef.current, fromHeader = roomFromHeaderRef.current;
     roomRevealRef.current = false;
+    roomFromHeaderRef.current = false;
     if (room.fits) viewport.scrollTop = 0;
     else if (revealOnce) revealProPanelDockTarget(viewport, section, 0);
+    else if (fromHeader) viewport.scrollTop += Math.max(0, section.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom);
   }, [room, roomFocus]);
   const roomHeight = (id: ProPanelDockLowerPanelId) => room?.heights[id];
+  const historyHeight = historyReserve === null ? undefined : historyReserve - (room?.historyGive ?? 0);
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
     height: number;
@@ -922,9 +930,9 @@ export function PanelDock({
             } else togglePanelHeader('history')(event);
           }}
           title="History"
-          workingHeight={historyReserve ?? undefined}
+          workingHeight={historyHeight}
         >
-          <FullResolutionEditControls><HistoryPanel dockHeight={historyReserve ?? undefined} /></FullResolutionEditControls>
+          <FullResolutionEditControls><HistoryPanel dockHeight={historyHeight} /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('color', badgeInput)}

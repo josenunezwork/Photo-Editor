@@ -107,6 +107,7 @@ import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
@@ -2670,6 +2671,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     <ObjectModelNeedLine need={modelNeed} />
+    {terminal && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={checks} /> : null}
     {groupResolveNotice ? (
       <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>

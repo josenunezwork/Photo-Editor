@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
-import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, durationLines, retainUnitDurations } from './gate-unit-shards.mjs';
 import { matchingContractTests } from './gate/contractLinks.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
@@ -707,7 +707,8 @@ export function retriesAfterFailure(step, code, output) {
 /** @param {string} output @param {number} code */
 export function failureReasons(output, code) {
   const lines = output.replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(line => line.trim());
-  const reasons = lines.filter(line => /(?:FAIL\s|Error:|error TS\d|error {2}|AssertionError|Snapshot.*mismatch|^FAIL:|^STALE)/i.test(line));
+  // FAIL counts only as a line's own verdict: eval output such as `judge=FAIL (0/3)` is a measurement, not a failure.
+  const reasons = lines.filter(line => /^FAIL[\s:]/.test(line) || /(?:Error:|error TS\d|error {2}|AssertionError|Snapshot.*mismatch|^STALE)/i.test(line));
   for (let index = 0; index < lines.length; index++) {
     if (/^(?:src|scripts)\/.*:\d+$/.test(lines[index])) {
       const details = lines.slice(index + 1).filter(Boolean).slice(0, 2).join(' — ');
@@ -831,6 +832,44 @@ export function failedUnitFiles(report, expected, root = ROOT) {
   return failed.length ? failed : null;
 }
 
+/** The failing files and tests a Vitest JSON report names, or null when it names none (a crash, a missing report).
+ * A unit step's log also carries what passing tests print, so the report, not the log, says what failed.
+ * @param {string} report @param {string[]} expected @param {string} [root]
+ */
+export function unitFailureReasons(report, expected, root = ROOT) {
+  let value;
+  try { value = JSON.parse(readFileSync(report, 'utf8')); } catch { return null; }
+  if (!Array.isArray(value?.testResults)) return null;
+  const headline = (/** @type {string | undefined} */ message) => {
+    const line = (message ?? '').replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(text => text.trim()).find(Boolean);
+    return line ? `: ${line}` : '';
+  };
+  /** @type {string[]} */
+  const reasons = [];
+  for (const row of value.testResults) {
+    const file = relative(root, resolve(root, row.name));
+    const failed = (row.assertionResults ?? []).filter((/** @type {{status: string}} */ test) => test.status === 'failed');
+    for (const test of failed) reasons.push(`FAIL ${file} > ${test.fullName}${headline(test.failureMessages?.[0])}`);
+    if (!failed.length && row.status === 'failed') reasons.push(`FAIL ${file}${headline(row.message)}`);
+  }
+  if (!reasons.length) return null;
+  const reported = new Set(value.testResults.map((/** @type {{name: string}} */ row) => relative(root, resolve(root, row.name))));
+  const missing = expected.filter(file => !reported.has(file));
+  if (missing.length) reasons.push(`${missing.length} file(s) gave no result: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', …' : ''}`);
+  return [...new Set(reasons)];
+}
+
+const PROVIDER_SNAPSHOT_TEST = 'src/lib/automation/agent/agentProviderTurn.test.ts';
+
+/** The snapshot review hint, only when the provider snapshot test itself is among the failures.
+ * @param {{reasons: string[]}[]} failures */
+export function snapshotHintLines(failures) {
+  // The path must be the failing file itself (after Vitest's optional project badge), not a mention in a message.
+  const verdict = new RegExp(`(?:^|: )FAIL\\s+(?:\\|\\S+\\|\\s+)?${PROVIDER_SNAPSHOT_TEST.replaceAll('.', '\\.')}(?:\\s|:|$)`);
+  return failures.some(result => result.reasons.some(reason => verdict.test(reason)))
+    ? [`Behavioral provider snapshots require review: npx vitest run ${PROVIDER_SNAPSHOT_TEST} -u`] : [];
+}
+
 /**
  * A unit shard retries only its unproven files when its report identifies them. Other steps retry whole.
  * @param {import('./gate.mjs').GateStep} step @param {string} output @param {string} [root]
@@ -881,7 +920,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
     const seconds = (Date.now() - start) / 1000;
     const metrics = `${cpuSeconds === undefined ? '' : ` cpu=${cpuSeconds.toFixed(2)}s avgCores=${(cpuSeconds / Math.max(seconds, 0.001)).toFixed(2)}`}${idleCores === undefined ? '' : ` hostIdleCores=${idleCores.toFixed(2)}`}`;
     console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''}${signal?.aborted ? ' (cancelled)' : ''} ===`);
-    return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds, output };
+    return { name: step.name, code, reasons: code ? (step.unitReport && unitFailureReasons(step.unitReport, step.unitFiles ?? [])) || failureReasons(output, code) : [], seconds, output };
   };
   /** @type {Map<string, string>} */
   const outputs = new Map();
@@ -1113,7 +1152,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s${overlapDiscovery ? ' (beside the checks)' : ''} ===`);
     units = { related, selected: selectedUnits.length, total: allUnits.length };
     console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
-    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT), realCatalogueTests(allUnits)) : [];
+    const durations = loadUnitDurations(ROOT);
+    if (capacity.parallel) for (const line of durationLines(durations)) console.log(line);
+    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), durations, realCatalogueTests(allUnits)) : [];
     const sharded = capacity.parallel && shards.some(shard => shard.id !== 'all');
     console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process}${shards.some(shard => shard.id === 'source-catalogue') ? ' catalogue=1' : ''} reports=${reportRoot}`);
     unitSteps = shards.map(shard => ({
@@ -1175,7 +1216,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (failures.length) {
     console.log('\nGate failures:');
     for (const result of failures) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
-    console.log('Behavioral provider snapshots require review: npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u');
+    for (const line of snapshotHintLines(failures)) console.log(line);
   }
   console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
   console.log(`GATE_RESULT=${failures.length ? `RED:${failures.map(result => result.name).join(',')}` : 'GREEN'} scope=${scope} skipped=${[...skipped, ...blocked].join(',') || 'none'}`);
