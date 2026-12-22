@@ -181,3 +181,32 @@ it('spells the thumbnail gestures for the platform', () => {
   expect(windows).toContain('Ctrl-click');
   expect(windows).toContain('Alt-drag');
 });
+
+it('says the mask is off and turns it on in place', () => {
+  const document = freshMask();
+  const layer = { ...document.layers[0]!, maskEnabled: false };
+  const off = { ...document, layers: [layer] };
+  useEditorStore.getState().setDocument(off);
+  const view = render(<MaskProperties layer={layer} documentId={off.id} maskActive />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.off);
+  fireEvent.click(screen.getByText(COPY.properties));
+  fireEvent.click(screen.getByRole('button', { name: COPY.enable }));
+  const next = useEditorStore.getState().document!.layers[0]!;
+  expect(next.maskEnabled).toBe(true);
+  view.rerender(<MaskProperties layer={next} documentId={off.id} maskActive />);
+  expect(screen.queryByRole('button', { name: COPY.enable })).toBeNull();
+  expect(screen.getByRole('dialog').contains(globalThis.document.activeElement)).toBe(true);
+});
+
+it('turns the mask settings off on a locked layer and says why, while the view stays available', () => {
+  const document = freshMask();
+  const layer = { ...document.layers[0]!, locked: true };
+  useEditorStore.getState().setDocument({ ...document, layers: [layer] });
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const reason = screen.getByText('Unlock the layer first');
+  const settings = globalThis.document.querySelector('[aria-label="' + COPY.edits + '"]')!;
+  expect(settings.hasAttribute('inert')).toBe(true);
+  expect(settings.getAttribute('aria-describedby')).toBe(reason.id);
+  expect(settings.contains(screen.getByRole('radio', { name: COPY.overlay }))).toBe(false);
+});

@@ -1,12 +1,14 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
+import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import type { MaskProperties as LayerMaskProperties } from '@/lib/layer/maskProperties';
 import { useEditorStore } from '@/state/editorStore';
 import type { MaskPropertiesDraftToken } from '@/state/slices/layerMaskSlice';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
+import { maskCopyDestinations } from '@/ui/dialogs/maskCommandStore';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
@@ -19,6 +21,8 @@ import { FillBar } from './properties/custom/FillBar';
 import { RadiusGlyph } from './properties/custom/RadiusGlyph';
 import type { EffectGesture } from './properties/useEffectDraftGesture';
 
+/** React 18 passes `inert` through only as a string attribute. */
+const INERT = { inert: '' } as Record<string, string>;
 /** A held key repeats many presses; the bar commits each one, so the burst is joined into one History entry. */
 const KEY_BURST_MS = 350;
 /** Keys that step the density fill bar so rapid presses join into one History entry. */
@@ -243,10 +247,12 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const setProperties = useEditorStore(state => state.setLayerMaskProperties);
   const toggleLinked = useEditorStore(state => state.toggleLayerMaskLinked);
   const view = useMaskViewStore();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const lockedId = useId();
   const document = useEditorStore(state => state.document);
   const [copyTarget, setCopyTarget] = useState('');
   const [copyResult, setCopyResult] = useState<string | null>(null);
-  const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
+  const destinations = document ? maskCopyDestinations(document, layer.id) : [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-primary';
   const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
@@ -255,6 +261,9 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     if (next === 'photo') view.clear();
     else if (next !== viewMode) view.toggle(documentId, layer.id, next === 'alone' ? 'alone' : 'overlay');
   };
+  // A lock refuses every edit in the store, so the controls say which lock instead of ignoring the press.
+  const lockedReason = layerMaskEditLockedReason(document, layer);
+  const target = !layer.maskEnabled ? COPY.off : maskActive ? COPY.maskTarget : COPY.pixelTarget;
   const linkLabel = layer.maskLinked ? COPY.linked : COPY.unlinked;
   /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
   const copyMask = () => {
@@ -271,12 +280,12 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     <Popover.Trigger asChild>
       <button type="button" className="focus-ring shrink-0 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
         <span className="font-medium">{COPY.properties}</span>
-        <span role="status" className="block text-[11px] text-secondary">{maskActive ? COPY.maskTarget : COPY.pixelTarget}</span>
+        <span role="status" className="block text-[11px] text-secondary">{target}</span>
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
-        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
+      <Popover.Content ref={contentRef} tabIndex={-1} aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
+        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
             <DialogIconTile icon={SlidersHorizontal} tone="tool" />
@@ -300,7 +309,16 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
               { value: 'overlay', label: COPY.overlay, tooltip: COPY.overlayHint },
             ]} />
           </div>
-          <div className="space-y-1.5">
+          {lockedReason || !layer.maskEnabled ? <div className="flex min-h-8 items-center justify-between gap-2 rounded bg-control-fill px-2.5 py-1" data-mask-properties-notice="">
+            <p id={lockedId} className="text-[12px] text-primary">{lockedReason ?? COPY.off}</p>
+            {lockedReason ? null : <button className={actionButton} type="button" onClick={() => {
+              useEditorStore.getState().toggleLayerMaskEnabled(layer.id);
+              // The button leaves with the notice; focus stays in the popover instead of dropping to the page.
+              contentRef.current?.focus({ preventScroll: true });
+            }}>{COPY.enable}</button>}
+          </div> : null}
+          <div aria-describedby={lockedReason ? lockedId : undefined} role="group" aria-label={COPY.edits}
+            className={'space-y-3.5' + (lockedReason ? ' opacity-50' : '')} {...(lockedReason ? INERT : {})}>
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
                 onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>
@@ -318,9 +336,9 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
                 {layer.maskLinked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
               </IconButton>
             </div>
+            <MaskNumber key={layer.id + ':feather'} layerId={layer.id} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
+            <MaskNumber key={layer.id + ':density'} layerId={layer.id} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
           </div>
-          <MaskNumber key={layer.id + ':feather'} layerId={layer.id} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
-          <MaskNumber key={layer.id + ':density'} layerId={layer.id} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
           {destinations.length > 0 ? <DialogDetails summary={COPY.copyOpen}>
             <div className="flex items-center gap-1.5">
               <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
