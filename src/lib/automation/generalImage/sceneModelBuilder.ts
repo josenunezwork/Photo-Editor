@@ -439,11 +439,11 @@ const QUERY_COPY = Object.freeze({
   specksTexture: 'The surface\u2019s own texture looks like specks here, so I left it alone.',
   specksNone: 'Couldn\u2019t see any small specks there to remove.',
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
-  colorRegionNone: 'Couldn\u2019t find that colour there.',
-  colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  colorRegionNone: 'Couldn\u2019t find that color there.',
+  colorRegionFlood: 'That color fills most of the box, so it is the surface, not a mark on it.',
   overlayStrokesWeak: 'The lettering is too close to the product\u2019s own colour to tell its strokes from the product, so I left the product unchanged.',
   overlayStrokesNone: 'Couldn\u2019t find lettering or a graphic printed over that area.',
-  overlayStrokesSolid: 'That colour fills a solid area there, so it is part of the product, not lettering printed over it.',
+  overlayStrokesSolid: 'That color fills a solid area there, so it is part of the product, not lettering printed over it.',
   detectorSilent: (noun: string) =>
     `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
 });
@@ -2239,7 +2239,7 @@ class SceneModelImpl implements SceneModel {
     const fence = new Uint8Array(width * height);
     for (let y = 0; y < box.height; y++) fence.fill(255, (box.y + y) * width + box.x, (box.y + y) * width + box.x + box.width);
     const part = this.makePartFromWorkingAlpha({
-      name: id, kind: scopedFindKind(withinPart), label: 'matching colour', tier: 1, alpha, markCore: alpha,
+      name: id, kind: scopedFindKind(withinPart), label: 'matching color', tier: 1, alpha, markCore: alpha,
       confidence: 0.8, scoreKind: 'classical', provenance: 'tier0-classical',
       writeScope: this.makeWriteScope(query.near, withinPart, fence),
       ...(withinPart ? { parentName: withinPart.name } : {}),

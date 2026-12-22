@@ -57,7 +57,7 @@ const SOLID_BORDER_CHANNEL_TOLERANCE = 12;
 const BORDER_DEFECT_FAIL_FRACTION = 0.1;
 const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
-export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artefacts were measured on the full-size photo, so the clean-up left it unchanged.';
+export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artifacts were measured on the full-size photo, so the clean-up left it unchanged.';
 export const GLARE_CLEAN_NOTE = 'No glare or reflection was measured there, so the glare repair left it unchanged.';
 const SPATIAL_ADJUST_NOUNS: Readonly<Partial<Record<AdjustmentNodeValue['type'], string>>> = {
   'gaussian-blur': 'blur',

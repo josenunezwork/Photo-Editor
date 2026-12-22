@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 
+import { copyImageBlobToClipboard } from '@/lib/clipboard/clipboardImageWrite';
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
-  copyImageBlobToClipboard,
   encodePixelsToBlob,
   exportExtension,
   exportFileNameDraft,

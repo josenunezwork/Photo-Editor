@@ -70,7 +70,7 @@ describe('retryable lazy surfaces', () => {
     render(<LazySurfaceBoundary name="Export" onRetry={Surface.retry} reload={reload}><Suspense fallback={null}><Surface /></Suspense></LazySurfaceBoundary>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
     const button = await screen.findByRole('button', { name: COPY.unsafeReload });
-    expect(screen.getByText(COPY.loss)).toBeTruthy();
+    expect(await screen.findByText(COPY.loss)).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(2);
     fireEvent.click(button);
@@ -293,7 +293,7 @@ describe('retryable lazy surfaces', () => {
     const surface = (name: string) => retryableSurface<object>(async () => {
       if (missing) throw failure();
       return { default: () => <p>{name} ready</p> };
-    }, name, 'seat-below', { group });
+    }, name, 'seat-below', false, { group });
     const Tools = surface('Toolbar');
     const Tabs = surface('Document Tabs');
     render(<><Suspense fallback={null}><Tools /></Suspense><Suspense fallback={null}><Tabs /></Suspense></>);
@@ -309,7 +309,7 @@ describe('retryable lazy surfaces', () => {
 
   it('passes the shared notice on when the surface showing it goes away', async () => {
     const group = new SurfaceGroup('Editing Tools');
-    const surface = (name: string) => retryableSurface<object>(() => Promise.reject(failure()), name, 'seat-below', { group });
+    const surface = (name: string) => retryableSurface<object>(() => Promise.reject(failure()), name, 'seat-below', false, { group });
     const First = surface('Toolbar');
     const Second = surface('Document Tabs');
     const view = (first: boolean) => <>{first ? <Suspense fallback={null}><First /></Suspense> : null}<Suspense fallback={null}><Second /></Suspense></>;

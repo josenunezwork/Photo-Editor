@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  splitCompareBeforeClip, splitCompareFractionAt, splitCompareHandleLeft, splitCompareKeyFraction, splitCompareLabels,
+  splitCompareBeforeClip, splitCompareFractionAt, splitCompareHandleLeft, splitCompareKeyFraction,
   splitComparePhotoRect, splitCompareRelease, splitCompareToggle, splitCompareVisibleSpan, splitCompareX,
 } from './resultSplitGeometry';
 
@@ -66,11 +66,8 @@ describe('before and after divider arithmetic', () => {
     expect(splitCompareRelease(span, 0.3)).toBe(0.3);
   });
 
-  it('names a side only when it has room, and keeps the handle on the visible photo', () => {
+  it('keeps the handle on the visible photo', () => {
     const span = { left: 100, top: 0, width: 600, height: 400 };
-    expect(splitCompareLabels(span, 130)).toEqual({ before: false, after: true });
-    expect(splitCompareLabels(span, 400)).toEqual({ before: true, after: true });
-    expect(splitCompareLabels(span, 690)).toEqual({ before: true, after: false });
     expect(splitCompareHandleLeft(span, 100)).toBe(104);
     expect(splitCompareHandleLeft(span, 400)).toBe(388);
     expect(splitCompareHandleLeft(span, 700)).toBe(672);

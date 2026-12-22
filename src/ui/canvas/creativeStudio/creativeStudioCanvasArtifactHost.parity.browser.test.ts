@@ -1,5 +1,15 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+
+let sharedBrowser = null as Promise<Awaited<ReturnType<typeof startModuleBrowser>>> | null;
+/** One browser and module server for the file; each test gets its own context, so its own page and GL state. */
+async function openModulePage() {
+  sharedBrowser ??= startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const { browser, url } = await sharedBrowser;
+  const context = await browser.newContext();
+  return { browser: context, url, close: () => context.close() };
+}
+afterAll(async () => { const started = sharedBrowser; sharedBrowser = null; if (started) await (await started).close(); });
 
 /**
  * Real-WebGL qualification for the resource primitive used by Studio's host
@@ -8,7 +18,7 @@ import { describe, expect, it } from 'vitest';
  */
 describe('Creative Studio transient compositor cleanup', () => {
   it('stages no controller review or URL until an actual Studio host has proved real-Compositor teardown', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await openModulePage();
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -139,7 +149,7 @@ describe('Creative Studio transient compositor cleanup', () => {
   }, 60_000);
 
   it('removes a checked transient layer from a real compositor', async () => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await openModulePage();
     try {
       const page = await browser.newPage();
       await page.goto(url);

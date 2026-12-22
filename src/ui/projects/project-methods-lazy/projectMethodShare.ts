@@ -170,7 +170,8 @@ function otherProjectLookFromMethod(
   const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
   const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
   if (!settings) return null;
-  const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
+  // Only the version that would be used: an earlier version's picture can show settings this one no longer has.
+  const storedPreview = latest.samplePreviewDataUrl ?? null;
   const samplePreviewDataUrl = storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null;
   return {
     projectId: other.id,

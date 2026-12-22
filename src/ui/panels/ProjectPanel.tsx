@@ -1,9 +1,11 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { ProjectPhotoConflictLink } from '@/ui/projects/projectPhotoConflictPlacement';
 import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import { PROJECT_BUSY_REFUSAL, PROJECT_CHANGE_STILL_FINISHING, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
-import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, Trash2, X } from 'lucide-react';
+import { ExternalLink, FolderKanban, FolderPlus, ImagePlus, MoreHorizontal, StickyNote, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
@@ -19,15 +21,17 @@ import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus } from '@/ui/projects/ProjectBatchExportStatus';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
-import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
+import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
 import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
 import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { downloadBlob } from '@/lib/export/encode';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
@@ -50,7 +54,7 @@ import {
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
-import { LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -60,6 +64,7 @@ import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFall
 import { ProjectVersionEvictionDialog } from '@/ui/projects/ProjectVersionEvictionDialog';
 import { editableSnapshotDecision } from '@/ui/projects/projectSnapshotModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useProjectVersionSaveWorkflow } from '@/ui/projects/useProjectVersionSaveWorkflow';
 import { ProjectVersionSaveNotice } from '@/ui/projects/ProjectVersionSaveNotice';
 import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from '@/ui/projects/projectVersionWorkLease';
@@ -70,16 +75,17 @@ function notesPreview(notes: string): string {
   return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
 }
 
-const DELETE_FACTS: readonly DialogFact[] = [
-  { label: 'Moves to Recently deleted', tone: 'warn' },
-  { label: 'You can restore it from Recently deleted', tone: 'success' },
-  { label: 'Original disk files and Cloud backups stay where they are', tone: 'success' },
-];
+/** The entry that takes a removed one's place: the next, or the one before it. */
+function neighbourId(items: readonly { id: string }[], id: string): string | null {
+  const index = items.findIndex(item => item.id === id);
+  return index < 0 ? null : (items[index + 1] ?? items[index - 1])?.id ?? null;
+}
 
-function removeFacts(ref: LibraryDocumentRef): readonly DialogFact[] {
-  return ref.source.kind === 'handle'
-    ? [{ label: 'The linked file stays on your device', tone: 'success' }]
-    : [{ label: 'Its stored snapshot will be deleted', tone: 'danger' }];
+/** The panel's control marked `data-<name>="<id>"`, or New Project when it has gone. */
+function panelControl(name: 'project-overflow' | 'project-document-remove', id: string | null): HTMLElement | null {
+  const panel = document.querySelector<HTMLElement>('[data-project-panel]');
+  return Array.from(panel?.querySelectorAll<HTMLElement>(`[data-${name}]`) ?? []).find(element => element.getAttribute(`data-${name}`) === id)
+    ?? panel?.querySelector<HTMLElement>('[data-project-create]') ?? null;
 }
 
 // Capture retains its reservation after presentation retires; releasing it early
@@ -133,6 +139,9 @@ export function ProjectPanel() {
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
+  // Re-importing a linked photo stores a copy even while the confirmation is open: describe the photo as it is now.
+  const removeProject = removeTarget ? projects.find(project => project.id === removeTarget.project.id) ?? removeTarget.project : null;
+  const removeRef = removeTarget ? removeProject?.documents.find(ref => ref.id === removeTarget.ref.id) ?? removeTarget.ref : null;
   // Local admission stays on workingRef; the Save Version lease additionally
   // excludes replacement docks until the original native attempt settles.
   const [localWorking, setWorkingState] = useState(false);
@@ -232,28 +241,28 @@ export function ProjectPanel() {
     && !(activeTabId !== null && savedProjectTabIds.has(activeTabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document: activeDocument } }, allProjects);
 
+  const focusAfterRemoval = useRef<string | null>(null);
+  const removeTargetProjectId = useRef<string | null>(null);
   const confirmDelete = async () => {
     if (!deleteTarget) {
       return;
     }
     // Re-checked here: the dialog may have opened before an export, open or
     // version save started, and deleting would pull the project out from under it.
-    if (documentWorkBusy()) {
-      actions?.showToast(PROJECT_BUSY_REFUSAL, 'error');
-      setDeleteTarget(null);
-      return;
-    }
+    if (documentWorkBusy()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    focusAfterRemoval.current = neighbourId(projects, deleteTarget.id);
     await deleteProject(deleteTarget.id);
     setDeleteTarget(null);
   };
-  const confirmRemoveDocument = () => {
-    if (!removeTarget || documentWorkBusy()) {
-      return;
-    }
-    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch(() => {
-      actions?.showToast(PROJECT_DETAIL_COPY.removeDocumentFailed, 'error');
-    });
-    setRemoveTarget(null);
+  // Returning closes the confirmation, which reads as removed: refuse by throwing, and wait for the write, so focus
+  // returns once the row has gone and is never handed to a button about to unmount.
+  const confirmRemoveDocument = async () => {
+    if (!removeTarget) return;
+    if (documentWorkBusy()) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
+    removeTargetProjectId.current = removeTarget.project.id;
+    focusAfterRemoval.current = neighbourId(
+      projects.find(candidate => candidate.id === removeTarget.project.id)?.documents ?? [], removeTarget.ref.id);
+    await removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id);
   };
 
   // Reconstruct a document ref into a downloadable File. Snapshot-backed refs
@@ -337,7 +346,7 @@ export function ProjectPanel() {
         return;
       }
       if (!actions.canAddDocumentTab) {
-        actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+        actions.showToast(documentTabLimitMessage(), 'error');
         return;
       }
       const guarded = await openProjectPhotoWithGuard({
@@ -510,7 +519,7 @@ export function ProjectPanel() {
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECT_CREATE_COPY.title}
+            <SteadyLabel busy={creation.pending} rest={PROJECT_CREATE_COPY.title} working={PROJECT_CREATE_COPY.creating} />
           </button>
         </Tooltip>
       </div>
@@ -522,11 +531,12 @@ export function ProjectPanel() {
       <ProjectCleanupNotice />
       <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
-      {projects.length === 0 ? (
+      {!hydrated && projects.length === 0 ? <WaitRows local className="" name="projects" rowClassName="h-10" /> : projects.length === 0 ? (
         <div data-project-empty="true">
           <DialogEmptyState
-            icon={FolderKanban}
-            message={hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+            spot="projectFolder"
+            spotSize={72}
+            message="No projects yet. Create one to group related documents."
           />
         </div>
       ) : (
@@ -612,7 +622,8 @@ export function ProjectPanel() {
               {project.documents.length === 0 ? (
                 <div data-project-documents-empty={project.id}>
                   <DialogEmptyState
-                    icon={ImagePlus}
+                    spot="photoDrop"
+                    spotSize={72}
                     message="No documents yet. Open a document, then use “Add current document”."
                   />
                 </div>
@@ -699,7 +710,7 @@ export function ProjectPanel() {
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}
         confirmLabel="Delete Project"
-        facts={DELETE_FACTS}
+        facts={PROJECT_DELETE_FACTS(deleteTarget?.documents.length ?? 0)}
         icon={Trash2}
         subtitle={deleteTarget?.name}
         tone="danger"
@@ -711,6 +722,7 @@ export function ProjectPanel() {
           }
         }}
         open={deleteTarget !== null}
+        returnFocusFallback={() => panelControl('project-overflow', focusAfterRemoval.current)}
         title="Delete Project"
       />
       <ProjectSnapshotFallbackDialog
@@ -755,18 +767,10 @@ export function ProjectPanel() {
       />
 
       <ConfirmDialog
-        body={removeTarget
-          ? 'Remove “' + removeTarget.ref.title + '” from ' + removeTarget.project.name
-            + '? '
-            + (removeTarget.ref.source.kind === 'handle'
-              ? 'The linked file stays on your device.'
-              : 'Its stored snapshot will be deleted.')
-          : ''}
-        confirmLabel="Remove Document"
-        facts={removeTarget ? removeFacts(removeTarget.ref) : undefined}
-        icon={X}
-        subtitle={removeTarget ? 'From ' + removeTarget.project.name : undefined}
+        body={removeRef && removeProject ? PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeRef, removeProject) : ''}
+        confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         tone="danger"
+        failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
         onConfirm={confirmRemoveDocument}
         onOpenChange={(open) => {
           if (!open) {
@@ -774,7 +778,9 @@ export function ProjectPanel() {
           }
         }}
         open={removeTarget !== null}
-        title="Remove Document"
+        returnFocusFallback={() => (focusAfterRemoval.current ? panelControl('project-document-remove', focusAfterRemoval.current) : null)
+          ?? panelControl('project-overflow', removeTargetProjectId.current)}
+        title={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
       />
     </div>
   );

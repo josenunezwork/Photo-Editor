@@ -206,7 +206,7 @@ describe.each(Object.entries(saves))('%s of a layer whose mask is missing', (_na
 
 describe('a save that left out an unreadable mask', () => {
   const unread = () => vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockRejectedValue(new Error('busy'));
-  const file = () => ({ queryPermission: async () => 'granted', createWritable: async () => ({ write: vi.fn(), close: vi.fn() }) }) as unknown as FileSystemFileHandle;
+  const file = () => ({ name: 'photo.gimpshop', queryPermission: async () => 'granted', createWritable: async () => ({ write: vi.fn(), close: vi.fn() }) }) as unknown as FileSystemFileHandle;
 
   it('keeps the tab unsaved and its recovery copy stored, until a save has the mask', async () => {
     const { document, layer } = photo();
@@ -222,6 +222,22 @@ describe('a save that left out an unreadable mask', () => {
     expect(await result.current.saveProject()).toBe(true);
     expect([useDocumentTabsStore.getState().tabs[0]!.dirty, useEditorStore.getState().dirty]).toEqual([false, false]);
     await vi.waitFor(async () => { expect(await sessionRecovery.loadRecoverySession('source')).toBeNull(); });
+  });
+
+  it('tells the save’s observer the file is not the whole photo, so Save Project As stays open', async () => {
+    const { document } = photo();
+    open(document);
+    await checkpoint(document, 40);
+    recordSaves();
+    const onOutcome = vi.fn();
+    const { result } = lifecycle(engine(new Map()));
+    const read = unread();
+    expect(await result.current.saveProject('photo.gimpshop', undefined, undefined, onOutcome)).toBe(true);
+    read.mockRestore();
+    expect(onOutcome.mock.calls[0]![0]).toMatchObject({ delivery: 'download-requested', editorCompletion: 'complete',
+      reason: expect.stringContaining('was saved without it') as string });
+    await result.current.saveProject('photo.gimpshop', undefined, undefined, onOutcome);
+    expect(onOutcome.mock.calls[1]![0]).not.toHaveProperty('reason');
   });
 
   it('does not let Save and Close delete the only copy of the mask', async () => {

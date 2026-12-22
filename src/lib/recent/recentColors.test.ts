@@ -1,24 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColors';
+import { loadRecentColors, persistRecentColors, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from './recentColors';
 
 describe('recentColorsCountMeta', () => {
   it('summarizes the recent-color count for the panel header', () => {
     expect(recentColorsCountMeta(3)).toEqual({
       label: '3/12',
-      tooltip: '3 recent colors available this session; 9 slots remaining.',
+      tooltip: '3 recent colors; 9 slots remaining.',
     });
     expect(recentColorsCountMeta(1)).toEqual({
       label: '1/12',
-      tooltip: '1 recent color available this session; 11 slots remaining.',
+      tooltip: '1 recent color; 11 slots remaining.',
     });
     expect(recentColorsCountMeta(12)).toEqual({
       label: '12/12',
-      tooltip: 'Recent colors full; new picks replace the oldest session colors',
+      tooltip: 'Recent colors full; new picks replace the oldest',
     });
     expect(recentColorsCountMeta(Number.NaN)).toEqual({
       label: '0/12',
-      tooltip: 'No recent colors yet this session. Recent colors keep the newest 12 colors.',
+      tooltip: 'No recent colors yet. Recent colors keep the newest 12 colors.',
     });
   });
 
@@ -51,7 +51,7 @@ describe('recentColorsCountMeta', () => {
     });
     expect(recentColorsActionMeta('clear', 2)).toEqual({
       label: 'Clear 2 recent colors',
-      tooltip: 'Clear 2 recent colors from this session',
+      tooltip: 'Clear 2 recent colors from this device',
     });
     expect(recentColorsActionMeta('css', 4)).toEqual({
       label: 'Copy 4 recent colors as CSS tokens',
@@ -76,5 +76,34 @@ describe('recentColorsCountMeta', () => {
       label: 'No recent colors for CSS tokens',
       tooltip: 'No recent colors for CSS tokens',
     });
+  });
+});
+
+describe('stored recent colors', () => {
+  const stored = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    removeItem: (key: string) => { stored.delete(key); },
+    setItem: (key: string, value: string) => { stored.set(key, value); },
+  };
+  beforeEach(() => { stored.clear(); vi.stubGlobal('window', { localStorage: storage }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('come back in the same order, and clearing removes them', () => {
+    persistRecentColors(['#112233', '#445566']);
+    expect(loadRecentColors()).toEqual(['#112233', '#445566']);
+    persistRecentColors([]);
+    expect(stored.size).toBe(0);
+    expect(loadRecentColors()).toEqual([]);
+  });
+
+  it('drops damaged entries and repeats, and survives blocked storage', () => {
+    stored.set('gimpshop.recentColors.v1', JSON.stringify(['#112233', 7, 'nope', '#112233', '#445566']));
+    expect(loadRecentColors()).toEqual(['#112233', '#445566']);
+    stored.set('gimpshop.recentColors.v1', '{');
+    expect(loadRecentColors()).toEqual([]);
+    vi.stubGlobal('window', { get localStorage(): never { throw new Error('blocked'); } });
+    expect(loadRecentColors()).toEqual([]);
+    expect(() => persistRecentColors(['#112233'])).not.toThrow();
   });
 });

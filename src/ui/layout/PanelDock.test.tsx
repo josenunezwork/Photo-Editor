@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const dockFixture = vi.hoisted(() => ({ effect: false, secondary: false }));
+const dockFixture = vi.hoisted(() => ({ control: false, effect: false, secondary: false }));
 vi.mock('@/ui/panels/ColorPanel', () => ({
   ColorPanel: () => <div>Color content</div>,
 }));
@@ -16,7 +16,7 @@ vi.mock('@/ui/panels/NavigatorPanel', () => ({
   NavigatorPanel: () => <div>Navigator content</div>,
 }));
 vi.mock('@/ui/panels/PropertiesPanel', () => ({
-  PropertiesPanel: () => <div data-inspector-primary={dockFixture.secondary ? 'effects-secondary' : 'effects'}><div data-effect-editor={dockFixture.effect ? 'effect' : undefined}>Inspector content</div></div>,
+  PropertiesPanel: () => <div data-inspector-primary={dockFixture.secondary ? 'effects-secondary' : 'effects'}><div data-effect-editor={dockFixture.effect ? 'effect' : undefined}>Inspector content{dockFixture.control ? <span role="slider" aria-label="First setting" aria-valuenow={0} tabIndex={0} /> : null}</div></div>,
 }));
 vi.mock('@/ui/panels/ScopesPanel', () => ({
   ScopesPanel: () => <div>Scopes content</div>,
@@ -45,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  dockFixture.control = false;
   dockFixture.effect = false;
   dockFixture.secondary = false;
   cleanup();
@@ -82,7 +83,7 @@ describe('Pro dock content reveal', () => {
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
     // `proPanelDockStackHeight` owns the height once the layer list is measured. Until then an
     // adjustment takes the same unmeasured default as any layer, never a fixed compact stack.
-    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
+    expect(dock.style.gridTemplateRows).toBe('minmax(298px, 45fr) var(--pro-dock-split-handle-size) minmax(0, 55fr)');
     expect(screen.getByRole('group', { name: 'Adjust and tools' }).dataset.adjustmentPriority).toBe('true');
     cleanup();
     localStorage.setItem('gimpshop:proPanelDockSplit', '63');
@@ -140,7 +141,7 @@ describe('Pro dock content reveal', () => {
       expect(history().style.height, key).toBe(reserve + 'px');
       expect(history().className, key).toContain('shrink-0');
       const grid = history().closest<HTMLElement>('[data-pro-dock-group="stack"]')!.parentElement!;
-      expect(grid.style.gridTemplateRows, key).toMatch(new RegExp('^minmax\\(' + (216 + reserve + 37) + 'px, '));
+      expect(grid.style.gridTemplateRows, key).toMatch(new RegExp('^minmax\\(' + (216 + reserve + 37 + 8) + 'px, '));
     }
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
@@ -189,6 +190,35 @@ describe('Pro dock content reveal', () => {
     viewport.scrollTop = 300;
     act(() => useEditorStore.setState({ activeLayerId: 'second' }));
     expect(viewport.scrollTop).toBe(0);
+  });
+
+  it('lands on the first control of an adjustment that was just added, not on its region', async () => {
+    const seeded = createBlankDocument(40, 30);
+    dockFixture.effect = true;
+    dockFixture.control = true;
+    useEditorStore.setState({
+      experienceMode: 'pro', document: seeded, activeLayerId: seeded.layers[0]!.id, selectedEffectId: 'effect',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, properties: false },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    act(() => useEditorStore.getState().requestPanelDockFocus('properties', {
+      kind: 'effect', documentId: seeded.id, layerId: seeded.layers[0]!.id, nodeId: 'effect', firstControl: true,
+    }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'First setting' })));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+    act(() => useEditorStore.getState().setDocument(null));
+  });
+
+  it('returns the inspector to its top when Undo takes the last adjustment away', () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    act(() => useEditorStore.getState().addEffectToActiveLayer('vibrance'));
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...useEditorStore.getState().collapsedPanels, properties: false } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const viewport = document.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]')!;
+    viewport.scrollTop = 300;
+    act(() => useEditorStore.getState().undo());
+    expect(viewport.scrollTop).toBe(0);
+    act(() => useEditorStore.getState().setDocument(null));
   });
 
   it('reveals a panel opened from an entirely collapsed group', () => {
@@ -307,10 +337,10 @@ describe('Pro dock content reveal', () => {
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...LOWER_TOOLS_COLLAPSED } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
     const dock = document.querySelector<HTMLElement>('[data-pro-panel-dock]')!;
-    expect(dock.style.gridTemplateRows).toBe('minmax(290px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
+    expect(dock.style.gridTemplateRows).toBe('minmax(298px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)');
     act(() => useEditorStore.setState({ collapsedPanels: { ...LOWER_TOOLS_COLLAPSED, history: false, color: false } }));
     // An open History beside Layers keeps its three rows and counters line: 216 + 192 + 84.
-    expect(dock.style.gridTemplateRows).toBe(`minmax(${216 + proPanelDockHistoryHeight(40, 15) + 84}px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)`);
+    expect(dock.style.gridTemplateRows).toBe(`minmax(${216 + proPanelDockHistoryHeight(40, 15) + 84 + 8}px, 28fr) var(--pro-dock-split-handle-size) minmax(0, 72fr)`);
     localStorage.removeItem('gimpshop:proPanelDockSplit');
   });
 
@@ -818,6 +848,8 @@ describe('Essentials focus dock chrome', () => {
     expect(dock?.getAttribute('data-experience-mode')).toBe('essentials');
     expect(document.querySelectorAll('[data-essential-panel-tab]')).toHaveLength(4);
     expect(document.querySelectorAll('[data-essential-panel-content]')).toHaveLength(4);
+    // The strip is one Tab stop and the next is inside the panel, not the panel's frame.
+    for (const content of document.querySelectorAll('[data-essential-panel-content]')) expect(content.getAttribute('tabindex')).toBe('-1');
   });
 
   it('exposes both dock roots as the same skip target', () => {

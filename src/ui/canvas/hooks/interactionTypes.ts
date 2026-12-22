@@ -1,16 +1,19 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
-import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
+import type { TextInputSelection } from '@/lib/text/textInputSplice';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
+import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
+import type { SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -24,6 +27,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -32,6 +36,10 @@ export interface PanState {
   startY: number;
   panX: number;
   panY: number;
+  lastX: number;
+  lastY: number;
+  /** The view this drag last wrote. Any other view means something else moved the camera mid-drag. */
+  written: Viewport;
 }
 
 export interface PinchGesture {
@@ -44,7 +52,9 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
-  /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
+  /** Mouse/pen paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
   layerId: string;
@@ -79,6 +89,10 @@ export interface HealSession {
   mergedPixels?: HealStrokePixels;
   /** Sampled healing: picked source minus pressed point, Fixed or Aligned, in document pixels. */
   sourceOffset: LocalPoint | null;
+  /** Newest point the stroke was given, in document pixels: where a Shift-click line starts next. */
+  endpoint: LocalPoint;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   options: ToolOptionsState;
   refusal?: { message: string; action?: ToastAction };
   retirePending?: () => void;
@@ -89,6 +103,8 @@ export interface CloneSession {
   pointerId: number;
   layerId: string;
   mode: 'clone' | 'heal';
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -164,6 +180,8 @@ export interface RasterFrameFlush {
 export interface ConvolveSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -208,6 +226,8 @@ export interface ConvolveSession {
 export interface SmudgeSession {
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -244,6 +264,21 @@ export interface MoveSession {
   start: LocalPoint;
   offset: LocalPoint;
   offsets: Record<string, LocalPoint>;
+  /** What the drag can line up with, read once at its first move. */
+  snapLines?: readonly SnapLine[];
+  /** The moved layers' outlines where the press found them. */
+  outlines?: readonly (readonly LocalPoint[])[];
+  /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
+  marks?: MoveMarks;
+}
+
+/** What the overlay draws for a Move drag in flight. */
+export interface MoveMarks {
+  readonly delta: LocalPoint;
+  readonly outlines: readonly (readonly LocalPoint[])[];
+  readonly lines: readonly SnapLine[];
+  readonly text: string;
+  readonly pointer: LocalPoint;
 }
 
 export interface LayerPickerState {
@@ -266,8 +301,16 @@ export interface InlineTextEditState {
   draft: string;
   layerId: string;
   original: string;
+  /** The caret of the step Undo or Redo last landed on; a new object asks the input to apply it. */
+  restoreSelection?: TextInputSelection;
   splices: readonly TextSplice[];
+  /** Read once, when the native input mounts. Without it all the text starts selected, ready to be typed over. */
+  initialSelection?: TextInputSelection;
+  /** The Text tool press that opened this edit: the caret goes where it landed. */
+  openedAt?: InlineTextPress;
 }
+
+export type InlineTextPress = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'timeStamp'>;
 
 export interface GuideDragSession {
   guideId: string | null;
@@ -275,6 +318,22 @@ export interface GuideDragSession {
   pointerId: number;
   point: LocalPoint;
   position: number;
+  /** The guide's position less the pressed coordinate, so a guide caught 4 px off its line does not jump. */
+  grab: number;
+  /** The pressed coordinate on the guide's own axis. */
+  origin: number;
+  /** False until the pointer has really travelled: a click or double-click leaves the guide where it is. */
+  moved: boolean;
+  /** Releasing here adds nothing, or deletes the guide: past the photo's edge, or back on the ruler. */
+  discard: boolean;
+  targets: readonly GuideSnapTarget[];
+  snap: GuideSnapTarget | null;
+}
+
+/** An idle pointer over a ruler, with the point where it came in. */
+export interface RulerHover {
+  readonly orientation: GuideOrientation;
+  readonly point: LocalPoint;
 }
 
 /** A selection-tool drag that carries the existing selection outline; pixels never move. */
@@ -293,8 +352,11 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
-  /** Crop redraw only: the straighten angle of the box being replaced, so an abandoned redraw gives it back. */
-  baseAngle?: number;
+  /**
+   * Crop only: the box as it was before the press. It can be larger than `baseRect`, which is already fitted to the
+   * straighten angle; a click or an Escape puts this one back so returning to 0° still restores the full box.
+   */
+  priorRect?: RectShape;
 }
 
 interface RectInteraction {
@@ -302,8 +364,15 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back; angle is what releasing the line sets. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; angle: number };
+  /**
+   * baseAngle is the straighten angle before this line, which Escape puts back. `proposed` is what the release will set:
+   * the photo keeps still until then, or the edge being traced would turn away from the pointer. Unset while too short.
+   */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; proposed?: number };
+  /** The straighten slider is held, which shows the fine grid. */
+  turning?: boolean;
+  /** A drag beside the crop box that turns the photo; Escape puts baseAngle back. */
+  turn?: { pointerId: number; start: LocalPoint; baseAngle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

@@ -226,8 +226,8 @@ describe('OP_PRESETS integrity', () => {
     }
 
     expect(opPresetButtonMeta(preset, true)).toEqual({
-      ariaLabel: 'Apply Portra Soft look preset, 6 editable adjustment nodes',
-      tooltip: 'Apply Portra Soft - appends 6 editable adjustment nodes to the active layer',
+      ariaLabel: 'Apply Portra Soft, 6 effects',
+      tooltip: 'Apply Portra Soft - adds 6 effects to the active layer',
     });
   });
 

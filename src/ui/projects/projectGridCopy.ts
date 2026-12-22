@@ -1,3 +1,4 @@
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
 
 export const PROJECT_GRID_COPY = {
@@ -25,7 +26,10 @@ export const PROJECT_GRID_COPY = {
   heldPrefix: (state: string) => `${state}: `,
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,
-  select: (title: string) => `Select photo: ${title}`,
+  /** Said after a photo's name when its tile takes focus; the other words are the caption's own. */
+  spoken: { ready: 'ready, not kept', picked: 'picked', rejected: 'rejected', edited: 'edited' },
+  /** The caption button's name: the tile above it already carries the photo's own. */
+  renameNamed: (identity: string) => `Rename ${identity}`,
   rename: 'Rename Photos', renameOne: 'Rename Photo', renameMenu: 'Rename Photos…', renameMenuOne: 'Rename Photo…', name: 'Display name', pattern: 'Name pattern',
   patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
   save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',
@@ -35,35 +39,42 @@ export const PROJECT_GRID_COPY = {
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
   quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
+  quickLookSelectedPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()} selected`,
   quickLookClose: 'Close',
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',
   quickLookHint: 'Arrows browse photos · Esc closes',
-  quickLookCompareHint: 'Arrows browse photos · B compares · Esc closes',
-  quickLookShowBefore: 'Show Before',
+  quickLookCompareHint: 'Arrows browse photos · B shows Before · Esc closes',
   quickLookBefore: 'Before',
   quickLookAfter: 'After',
   quickLookBeforeImage: (title: string) => `Before: ${title}`,
-  quickLookBeforeLoading: 'Reading the before photo…',
+  quickLookBeforeLoading: 'Reading Before…',
   quickLookBeforeNoAccess: 'Before needs access to the original file.',
-  quickLookBeforeUnavailable: 'The before photo can’t be read on this device.',
+  quickLookBeforeUnavailable: 'Before can’t be read on this device.',
   /** The photo right-click menu; Rename uses `renameMenu` / `renameMenuOne` above, as the selection toolbar does. */
   menu: {
     open: 'Open', pick: 'Pick', reject: 'Reject', clearFlag: 'Clear Flag',
     rating: 'Rating', noRating: 'No Rating', stars: (count: number) => `${count.toString()} Star${count === 1 ? '' : 's'}`,
-    current: 'Current',
+    current: 'Current', noFlag: 'No flag to clear',
     ratingNow: (count: number) => ` · ${count.toString()} Star${count === 1 ? '' : 's'}`,
+    info: 'Photo Info…',
     /** The bar's More menu and this one share the words; both open the same confirmation. */
     remove: 'Remove from Project…',
   },
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
-    ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['⌘A', 'Select all shown'],
-    ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'],
+    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['Drag', 'Select with a box, from empty space'], ['⌘A', 'Select all shown'],
+    ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
     ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
   ],
 };
+
+/** The word for a photo's look state: the grid's caption and Photo Info say the same one. */
+export function projectLookStateWord(state: Exclude<ProjectPhotoResolvedLookState, 'none'>, fixKind?: ProjectMethodFixKind): string {
+  return state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out')
+    ? PROJECT_GRID_COPY.settledStates[fixKind] : PROJECT_GRID_COPY.lookStates[state];
+}
 
 /**
  * A held photo's reason: a few words for the card's caption line, the full sentence for its tooltip, and the drawing

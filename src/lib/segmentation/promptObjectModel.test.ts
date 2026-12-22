@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PROMPT_OBJECT_MODEL_BYTES } from './promptObjectModelChoice';
 import {
   PROMPT_OBJECT_DOWNLOAD_BYTES,
   PROMPT_OBJECT_INPUT_SIZE,
@@ -19,6 +20,7 @@ describe('prompt object model pins', () => {
     }
     expect(PROMPT_OBJECT_MODEL.files.promptConst.byteLength).toBe(768 * 4);
     expect(PROMPT_OBJECT_DOWNLOAD_BYTES).toBe(97_249_760);
+    expect(PROMPT_OBJECT_MODEL_BYTES).toBe(PROMPT_OBJECT_DOWNLOAD_BYTES);
     expect(PROMPT_OBJECT_MODEL.licence).toBe('Apache-2.0');
     expect(Object.isFrozen(PROMPT_OBJECT_MODEL.files.encoder)).toBe(true);
   });

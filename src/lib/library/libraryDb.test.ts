@@ -18,6 +18,7 @@ import {
   clearProjectSyncConsentsV1,
   commitProjectSyncMetaIfCurrentV1,
   clearRecentAssets,
+  deleteRecentAsset,
   completeTileDeletion,
   deleteProjectWithTileIntegrity,
   deleteProject,
@@ -1956,6 +1957,13 @@ describe('libraryDb recent assets', () => {
     await saveRecentAsset(makeAsset({ id: 'asset-2' }));
     await clearRecentAssets();
     expect(await loadRecentAssets()).toEqual([]);
+  });
+
+  it('deletes one recent asset and leaves the others', async () => {
+    await saveRecentAsset(makeAsset({ id: 'gone' }));
+    await saveRecentAsset(makeAsset({ id: 'kept' }));
+    await expect(deleteRecentAsset('gone')).resolves.toBe(true);
+    expect((await loadRecentAssets()).map((asset) => asset.id)).toEqual(['kept']);
   });
 
   it('persists an optional handle and omitted thumbnail', async () => {
