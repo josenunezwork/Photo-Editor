@@ -36,7 +36,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
+| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
@@ -379,7 +379,7 @@ Destructive pixel commands — **Delete**, foreground/background fill (**Alt+Bac
 **Cmd/Ctrl+Backspace**), **Cut Pixels** (**Cmd/Ctrl+X**), **Content-Aware Fill**, **Smooth Fill**,
 **Remove Red-eye**, baked **Image** photo actions, and **Match Color** — are refused aloud while
 Quick Mask is on so they cannot mutate layer pixels under the red overlay. To reshape the mask
-itself use **Select ▸ Refine Edge…**, **Feather…**, **Grow…**, **Shrink…**, or **Border…**.
+itself use **Select ▸ Refine Edge…**, **Feather…**, **Grow…**, **Shrink…**, **Border…**, or **Smooth…**.
 
 The tint raster is capped at 4,000,000 screen pixels and is nearest-sampled above that, so a very
 large document cannot make the overlay allocate a document-resolution buffer.

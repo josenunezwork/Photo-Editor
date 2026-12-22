@@ -1106,12 +1106,13 @@ describe('real defects exposed by behaviour tests', () => {
     } as unknown as WandSelectWorkerHost;
 
     const applyCoverage = vi.fn();
+    const applySelectionCoverage = vi.fn((..._args: unknown[]) => true);
     const bridge: LayerResourceBridge = {
       createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
       flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
       copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(),
       replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
-      applyCoverage, applyCoverageRegion: vi.fn(), applySelectionCoverage: vi.fn(() => true),
+      applyCoverage, applyCoverageRegion: vi.fn(), applySelectionCoverage,
       applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
       invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
       captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
@@ -1138,7 +1139,11 @@ describe('real defects exposed by behaviour tests', () => {
     expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
     expect(readLayerPixelsSrgbAsync).not.toHaveBeenCalled();
     expect(workerRun).toHaveBeenCalledTimes(1);
-    expect(applyCoverage).toHaveBeenCalledTimes(1);
+    // Only the filled square goes to the mask, never a whole-mask upload.
+    expect(applySelectionCoverage).toHaveBeenCalledTimes(1);
+    expect(applySelectionCoverage.mock.calls[0]!.slice(0, 2)).toEqual(['large-mask', 'mask']);
+    expect(applySelectionCoverage.mock.calls[0]![5]).toEqual({ x: 8, y: 8, w: 8, h: 8 });
+    expect(applyCoverage).not.toHaveBeenCalled();
 
     unmount();
   });
@@ -1920,5 +1925,260 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     act(() => useEditorStore.getState().redo());
     expect(env.ensureLayer(layer.id)).toEqual(flipped);
     hook.unmount();
+  });
+});
+
+describe('strokes that start off the photo or off the layer', () => {
+  function setup(tool: ToolId, options: { layer?: Partial<Layer>; toolOptions?: Record<string, unknown> } = {}) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 }), ...options.layer } as Layer;
+    env.fillLayer(layer.id, [20, 40, 60, 255]);
+    const doc = createDocument({ name: 'Off-photo strokes', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, tool);
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      toolOptions: { ...useEditorStore.getState().toolOptions, ...options.toolOptions },
+    });
+    const target = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target }));
+    const drag = (points: readonly (readonly [number, number])[], keys: { shiftKey?: boolean; altKey?: boolean } = {}) => {
+      const [first, ...rest] = points;
+      const last = points[points.length - 1]!;
+      act(() => { result.current.interaction.onPointerDown(pointerEvent('pointerdown', first![0], first![1], { target, ...keys })); });
+      for (const [x, y] of rest) {
+        act(() => { result.current.interaction.onPointerMove(pointerEvent('pointermove', x, y, { target, ...keys })); });
+      }
+      act(() => { result.current.interaction.endPointer(pointerEvent('pointerup', last[0], last[1], { target, ...keys })); });
+    };
+    const labels = () => useEditorStore.getState().history.undoStack.map((command) => command.label);
+    return { env, layer, drag, labels, unmount };
+  }
+
+  it.each([
+    ['brush', 'Brush stroke'],
+    ['pencil', 'Pencil stroke'],
+    ['eraser', 'Erase stroke'],
+  ] as const)('%s pressed beside the photo paints from where it enters, in one Undo step', (tool, label) => {
+    const { env, layer, drag, labels, unmount } = setup(tool);
+    drag([[-8, 16], [20, 16]]);
+    expect(env.pixelOf('layer', layer.id, 0, 16)).not.toEqual([20, 40, 60, 255]);
+    expect(env.pixelOf('layer', layer.id, 18, 16)).not.toEqual([20, 40, 60, 255]);
+    expect(env.pixelOf('layer', layer.id, 40, 16)).toEqual([20, 40, 60, 255]);
+    expect(labels()).toEqual([label]);
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('layer', layer.id, 0, 16)).toEqual([20, 40, 60, 255]);
+    unmount();
+  });
+
+  it('a stroke that never reaches the photo changes nothing, uploads nothing and frees its backup', () => {
+    const { env, layer, drag, labels, unmount } = setup('brush');
+    const before = env.ensureLayer(layer.id).slice();
+    drag([[-40, -40], [-34, -40], [-30, -40]]);
+    expect(env.bridge.copyLayer).toHaveBeenCalledTimes(1);
+    expect(env.ensureLayer(layer.id)).toEqual(before);
+    expect(labels()).toEqual([]);
+    expect(env.backups.size).toBe(0);
+    // No whole-photo restore or upload on each move while the stroke is still outside.
+    expect(env.bridge.applyCoverage).not.toHaveBeenCalled();
+    expect(env.bridge.restoreLayer).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('a stroke started beside a moved layer paints that layer from its edge', () => {
+    const { env, layer, drag, labels, unmount } = setup('brush', { layer: { offset: { x: 20, y: 0 } } });
+    drag([[5, 10], [30, 10]]);
+    expect(env.pixelOf('layer', layer.id, 0, 10)).toEqual([255, 0, 0, 255]);
+    expect(env.pixelOf('layer', layer.id, 8, 10)).toEqual([255, 0, 0, 255]);
+    expect(labels()).toEqual(['Brush stroke']);
+    unmount();
+  });
+
+  it.each([
+    ['blurSharpen', 'Blur stroke'],
+    ['smudge', 'Smudge stroke'],
+  ] as const)('%s pressed beside the photo works from where it enters', (tool, label) => {
+    const { env, layer, drag, labels, unmount } = setup(tool, { toolOptions: { blurSharpenMode: 'blur' } });
+    const pixels = env.ensureLayer(layer.id);
+    for (let i = 0; i < 64 * 64; i += 1) if (i % 64 >= 10) pixels.set([220, 200, 30, 255], i * 4);
+    const before = pixels.slice();
+    drag([[-8, 16], [4, 16], [20, 16]]);
+    expect(env.ensureLayer(layer.id)).not.toEqual(before);
+    expect(labels()).toEqual([label]);
+    unmount();
+  });
+
+  it('a Gradient dragged in from above the photo fills the layer', () => {
+    const { env, layer, drag, labels, unmount } = setup('gradient');
+    drag([[32, -10], [32, 40]]);
+    expect(labels()).toEqual(['Gradient fill']);
+    expect(env.pixelOf('layer', layer.id, 32, 2)).not.toEqual(env.pixelOf('layer', layer.id, 32, 38));
+    unmount();
+  });
+
+  it('Alt pressed beside the photo starts nothing', () => {
+    const { env, drag, labels, unmount } = setup('brush');
+    drag([[-8, 16], [20, 16]], { altKey: true });
+    expect(env.bridge.copyLayer).not.toHaveBeenCalled();
+    expect(labels()).toEqual([]);
+    unmount();
+  });
+
+  it('Bucket Fill, Clone Stamp and Healing Brush still ignore a press beside the photo', () => {
+    for (const tool of ['bucket', 'clone', 'heal'] as const) {
+      const { env, drag, labels, unmount } = setup(tool);
+      drag([[-8, 16], [20, 16]]);
+      expect(env.bridge.copyLayer, tool).not.toHaveBeenCalled();
+      expect(labels(), tool).toEqual([]);
+      unmount();
+    }
+  });
+
+  it('Quick Mask paints from where the stroke enters the photo', () => {
+    const { drag, labels, unmount } = setup('brush');
+    act(() => useEditorStore.setState({ quickMaskActive: true, foregroundColor: '#ffffff' }));
+    drag([[-8, 16], [20, 16]]);
+    expect(labels()).toEqual(['Quick mask paint']);
+    unmount();
+  });
+});
+
+describe('Shift with Brush: joined lines and the straight-axis lock', () => {
+  function setup(toolOptions: Record<string, unknown> = {}) {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
+    const doc = createDocument({ name: 'Shift strokes', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'brush');
+    useDocumentTabsStore.setState({ activeTabId: null, busy: false, transitioning: false });
+    useEditorStore.setState({
+      resourceBridge: env.bridge,
+      canvasSize: { width: 64, height: 64, dpr: 1 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, ...toolOptions },
+    });
+    const target = createElementTarget();
+    const focus = vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+    const { result, unmount } = renderHook(() => {
+      const straight = useStraightPaintGesture({
+        enabled: true,
+        containerRef: useRef(target),
+        spacePressedRef: useRef(false),
+        tabOperationBusyRef: useRef(false),
+      });
+      return { ...usePaintHarness({ compositor: env.compositor, containerEl: target, straight: straight.gesture }), preview: straight.preview };
+    });
+    const down = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.onPointerDown(pointerEvent('pointerdown', x, y, { target, shiftKey }));
+    });
+    const move = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.onPointerMove(pointerEvent('pointermove', x, y, { target, shiftKey }));
+    });
+    const up = (x: number, y: number, shiftKey = false) => act(() => {
+      result.current.interaction.endPointer(pointerEvent('pointerup', x, y, { target, shiftKey }));
+    });
+    return {
+      result, down, move, up,
+      alpha: (x: number, y: number) => env.pixelOf('layer', layer.id, x, y)[3],
+      steps: () => useEditorStore.getState().history.undoStack.length,
+      done: () => { focus.mockRestore(); unmount(); },
+    };
+  }
+
+  it('a joined line does not stamp its first point twice, and reaches the clicked point at wide spacing', () => {
+    // 8 px dabs one every 12 px: 10 (already there), 22, 34, then the clicked end at 41.
+    const canvas = setup({ brushOpacity: 50, brushSpacing: 150 });
+    canvas.down(10, 20); canvas.up(10, 20);
+    const once = canvas.alpha(10, 20);
+    expect(once).toBeGreaterThan(120);
+    expect(once).toBeLessThan(135);
+    canvas.down(41, 20, true); canvas.up(41, 20, true);
+    expect(canvas.steps()).toBe(2);
+    expect(canvas.alpha(10, 20)).toBe(once);
+    expect(canvas.alpha(22, 20)).toBe(once);
+    expect(canvas.alpha(41, 20)).toBeGreaterThan(120);
+    canvas.done();
+  });
+
+  it('a joined line keeps the spacing of the stroke before it', () => {
+    // The first stroke stamps at 4 and 16 and ends at 26, so the next dab is due at 28.
+    const canvas = setup({ brushSpacing: 150 });
+    canvas.down(4, 20); canvas.move(26, 20); canvas.up(26, 20);
+    canvas.down(60, 20, true); canvas.up(60, 20, true);
+    expect([4, 16, 28, 40, 52].map((x) => canvas.alpha(x, 20))).toEqual([255, 255, 255, 255, 255]);
+    expect(canvas.alpha(22, 20)).toBe(0);
+    canvas.done();
+  });
+
+  it('a Shift-click on the last point itself changes nothing', () => {
+    const canvas = setup({ brushOpacity: 50 });
+    canvas.down(10, 20); canvas.up(10, 20);
+    const once = canvas.alpha(10, 20);
+    canvas.down(10, 20, true); canvas.up(10, 20, true);
+    expect(canvas.alpha(10, 20)).toBe(once);
+    expect(canvas.steps()).toBe(1);
+    canvas.done();
+  });
+
+  it('a stroke released beside the photo still offers its end to the next Shift-click', () => {
+    const canvas = setup();
+    canvas.down(20, 10); canvas.move(70, 10); canvas.up(70, 10);
+    expect(canvas.result.current.preview.anchor).toEqual({ x: 70, y: 10 });
+    canvas.down(40, 40, true); canvas.up(40, 40, true);
+    // Halfway along the joining line.
+    expect(canvas.alpha(55, 25)).toBe(255);
+    canvas.done();
+  });
+
+  it.each([
+    ['horizontal', [50, 28], [48, 20], [48, 27]],
+    ['vertical', [18, 60], [10, 58], [17, 58]],
+  ] as const)('a Shift-drag stays %s', (_axis, end, on, off) => {
+    const canvas = setup();
+    canvas.down(10, 20, true);
+    // Under 3 px of travel no axis is chosen and nothing wanders.
+    canvas.move(11, 21, true);
+    canvas.move((10 + end[0]) / 2, (20 + end[1]) / 2, true);
+    canvas.move(end[0], end[1], true);
+    canvas.up(end[0], end[1], true);
+    expect(canvas.alpha(on[0], on[1])).toBe(255);
+    expect(canvas.alpha(off[0], off[1])).toBe(0);
+    canvas.done();
+  });
+
+  it('Shift pressed during a drag locks from there, and letting go frees the stroke', () => {
+    const canvas = setup();
+    canvas.down(6, 10);
+    canvas.move(20, 20);
+    canvas.move(40, 28, true);
+    expect(canvas.alpha(38, 20)).toBe(255);
+    expect(canvas.alpha(38, 27)).toBe(0);
+    canvas.move(50, 50);
+    canvas.up(50, 50);
+    expect(canvas.alpha(50, 50)).toBe(255);
+    canvas.done();
+  });
+});
+
+describe('Bucket Fill on a layer mask', () => {
+  it('sends only the filled part, as grey, and Undo puts the mask back', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    env.fillMaskRect(layer.id, { x: 20, y: 24, w: 6, h: 5 }, 0);
+    const doc = createDocument({ name: 'Mask fill', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+    useEditorStore.setState({ resourceBridge: env.bridge, activeEditTarget: { layerId: layer.id, kind: 'mask' }, foregroundColor: '#808080' });
+    const target = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target }));
+    act(() => { result.current.interaction.onPointerDown(pointerEvent('pointerdown', 22, 26, { target })); });
+
+    expect(env.pixelOf('mask', layer.id, 22, 26)[0]).toBe(128);
+    expect(env.pixelOf('mask', layer.id, 10, 10)[0]).toBe(255);
+    expect(env.bridge.applyCoverage).not.toHaveBeenCalled();
+    const call = vi.mocked(env.bridge.applySelectionCoverage!).mock.calls[0]!;
+    expect(call[1]).toBe('mask');
+    expect(call[5]).toEqual({ x: 20, y: 24, w: 6, h: 5 });
+    expect(call[6]).toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('mask', layer.id, 22, 26)[0]).toBe(0);
+    unmount();
   });
 });

@@ -4,7 +4,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-const DRAFT_BAR = '[data-ask-draft-bar]';
+/** The bar, or the Kept pill an engine result leaves with no bar around it: both take the seat, and the view bar yields. */
+const DRAFT_BAR = '[data-ask-draft-bar], [data-general-image-settled] [data-ask-kept-pill]';
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
 const ASK_PANEL = '[data-creative-partner-host="true"]';
 /** The one-row draft bar's height, reserved before the first draft has shown its own. */
