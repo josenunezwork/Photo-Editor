@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
-import { automationJobsEmptyPresentation } from './automationJobsCopy';
+import {
+  ACTIVITY_COPY,
+  AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
+  AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
+  automationJobsEmptyPresentation,
+} from './automationJobsCopy';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
@@ -581,7 +586,12 @@ describe('Jobs degraded-health presentation', () => {
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe('Runs you start from a project show up here.');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toBe('Looks you run on a project appear here.');
+    expect(AUTOMATION_JOBS_EMPTY_ACTION_LABEL).toBe('Open Projects');
+    expect(ACTIVITY_COPY.emptyRecipeHistory).toBe('No activity in this project yet');
+    expect(ACTIVITY_COPY.emptyRecipeHistoryHint).toBe('Looks you run on these photos appear here.');
+    expect(AUTOMATION_JOBS_HISTORY_SEARCH_COPY.label).toBe('Search Activity');
+    expect(`${ACTIVITY_COPY.emptyRecipeHistory} ${ACTIVITY_COPY.emptyRecipeHistoryHint} ${AUTOMATION_JOBS_EMPTY_COPY}`).not.toMatch(/recipe/i);
     expect(AUTOMATION_JOBS_EMPTY_COPY).not.toMatch(/canary|Automate Project/i);
     expect(automationJobsEmptyPresentation(0, false).heading).toBe('No activity yet');
     expect(automationJobsEmptyPresentation(2, true).heading).toBe('Activity could not be read');

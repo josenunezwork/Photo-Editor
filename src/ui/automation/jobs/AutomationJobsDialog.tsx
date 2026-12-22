@@ -57,6 +57,7 @@ import {
   AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
+  AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
@@ -3341,7 +3342,7 @@ export function AutomationJobsDialog({
                       onClick={handleOpenProjects}
                       type="button"
                     >
-                      Open Projects
+                      {AUTOMATION_JOBS_EMPTY_ACTION_LABEL}
                     </button>
                   ) : undefined}
                   icon={Clock3}
