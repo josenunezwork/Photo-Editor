@@ -6,6 +6,7 @@ export function releaseQualification(input: {
     conclusion: string | null;
     head_sha: string;
     created_at: string;
+    run_started_at?: string;
     html_url: string;
     head_repository?: { full_name?: string } | null;
   }[];

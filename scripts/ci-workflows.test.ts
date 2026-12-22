@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
@@ -21,6 +21,7 @@ interface WorkflowJob {
   if?: string;
   needs?: string | string[];
   uses?: string;
+  strategy?: { matrix: { shard: number[] } };
   with?: Record<string, unknown>;
   outputs?: Record<string, string>;
   steps: WorkflowStep[];
@@ -75,6 +76,8 @@ describe('automatic verification workflows', () => {
     expect(ci.jobs['hosted-database']).toEqual({ uses: './.github/workflows/hosted-database.yml', steps: [] });
     expect(staticChecks.jobs.checks.steps).toContainEqual(expect.objectContaining({ run: 'npm run typecheck' }));
     expect(ci.jobs.unit.steps).toContainEqual(expect.objectContaining({ run: 'npm run test:ci -- --shard=${{ matrix.shard }}/12' }));
+    // One missing shard number would drop a twelfth of the corpus from the proof without a red job.
+    expect(ci.jobs.unit.strategy?.matrix.shard).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
     expect(hostedDatabase.jobs.database.steps).toContainEqual(expect.objectContaining({ run: 'supabase test db' }));
   });
 
@@ -94,7 +97,10 @@ describe('automatic verification workflows', () => {
 
   it('keeps the push checks a separate workflow that cannot be taken for that proof', async () => {
     expect(push.on).toHaveProperty('push');
-    expect(push.name).not.toBe(ci.name);
+    // deploy.yml follows a workflow by its display name, so no other file may carry it.
+    const names = readdirSync(new URL('../.github/workflows/', import.meta.url)).map(file => workflow(file.replace(/\.ya?ml$/u, '')).name);
+    expect(names.filter(name => name === 'CI')).toEqual(['CI']);
+    expect(push.jobs['related-tests']!.strategy?.matrix.shard).toEqual([1, 2]);
     for (const job of Object.values(push.jobs)) expect(job.name).not.toBe('build-and-test');
     expect(push.jobs.verdict).toMatchObject({ if: 'always()', needs: ['scope', 'static', 'related-tests', 'hosted-database'] });
     for (const name of ['deploy', 'deploy-static']) {
@@ -140,6 +146,7 @@ describe('automatic verification workflows', () => {
       'Enforce JavaScript and approved-WASM artifact budgets',
       'Inspect standalone client privacy boundary',
       'Guard the artifact is the offline build, not the hosted kill switch',
+      'Confirm that the CI proof still stands',
       'Deploy the offline build to the static Cloudflare Pages project',
       'Check that the live page matches the live service worker',
     ].map(name => deploy.steps.findIndex(step => step.name === name));
@@ -156,6 +163,29 @@ describe('automatic verification workflows', () => {
     expect(live.run).toBe('npx vite-node scripts/smoke-static-deployment.ts');
     expect(live.env?.DEPLOYMENT_URL).toBe('${{ steps.deploy.outputs.deployment-url }}');
     expect(workflow('deploy').jobs).toHaveProperty('deploy');
+  });
+
+  it('reads the proof again before the upload, so a re-run release cannot use an outdated answer', async () => {
+    const step = staticDeploy.jobs.deploy!.steps.find(entry => entry.name === 'Confirm that the CI proof still stands')!;
+    expect(step.env).toEqual({ FULL_CI_RESULT: '${{ needs.full-ci.result }}' });
+    const sha = 'a'.repeat(40);
+    const upload = async (fullCi: string, ...conclusions: string[]) => {
+      let failure: string | null = null;
+      const core = { info() {}, setFailed(message: string) { failure = message; } };
+      const runs = conclusions.map((conclusion, id) => ({
+        id, event: 'schedule', status: 'completed', conclusion, head_sha: sha, created_at: `2026-12-2${id}T08:23:00Z`, html_url: 'run', head_repository: { full_name: 'o/r' },
+      }));
+      const script = (step.with!.script as string).replace(/await import\([^)]*\)/u, 'qualificationModule');
+      await new Function('core', 'process', 'context', 'github', 'qualificationModule', `return (async () => {${script}})()`)(
+        core, { env: { FULL_CI_RESULT: fullCi, GITHUB_WORKSPACE: '' } }, { sha, repo: { owner: 'o', repo: 'r' } },
+        { paginate: () => Promise.resolve(runs), rest: { actions: {} } }, { releaseQualification });
+      return failure === null;
+    };
+    expect(await upload('skipped', 'success')).toBe(true);
+    expect(await upload('success')).toBe(true);
+    expect(await upload('skipped', 'success', 'failure')).toBe(false);
+    expect(await upload('success', 'failure')).toBe(false);
+    for (const result of ['skipped', 'failure', 'cancelled', '']) expect(await upload(result)).toBe(false);
   });
 
   describe('release qualification', () => {
@@ -183,6 +213,10 @@ describe('automatic verification workflows', () => {
         expect(decide(run({}), run({ id: 2, created_at: '2026-12-22T20:23:00Z', ...over }))).toBe('blocked');
       }
       expect(decide(run({ conclusion: 'failure' }), run({ id: 2, created_at: '2026-12-22T20:23:00Z' }))).toBe('proven');
+      // An older run that was started again after the green one, and is red or still running now.
+      for (const over of [{ conclusion: 'failure' }, { status: 'in_progress', conclusion: null }]) {
+        expect(decide(run({ ...over, run_started_at: '2026-12-22T21:00:00Z' }), run({ id: 2, created_at: '2026-12-22T20:23:00Z' }))).toBe('blocked');
+      }
     });
   });
 });

@@ -130,6 +130,26 @@ jobs:
           STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
         run: npx vite-node scripts/check-isolation-ready.ts "${STATIC_APP_URL:-https://${STATIC_PAGES_PROJECT}.pages.dev/}"
 
+      # GitHub's "Re-run failed jobs" keeps the outcome of `qualify` from an earlier attempt, up to 30 days old, and the
+      # full run above takes most of an hour. A CI run of this commit that went red since then must still stop the upload.
+      - name: Confirm that the CI proof still stands
+        uses: actions/github-script@v8
+        env:
+          FULL_CI_RESULT: ${{ needs.full-ci.result }}
+        with:
+          script: |
+            const { releaseQualification } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/releaseQualification.mjs`);
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha, per_page: 100,
+            });
+            const { decision, reason } = releaseQualification({
+              runs, sha: context.sha, repository: `${context.repo.owner}/${context.repo.repo}`,
+            });
+            // Without a CI run of its own, the proof is the full CI that ran inside this release.
+            const proven = decision === 'proven' || (decision === 'run-full' && process.env.FULL_CI_RESULT === 'success');
+            if (!proven) { core.setFailed(reason); return; }
+            core.info(decision === 'proven' ? reason : `${context.sha} is proven by the full CI inside this release.`);
+
       - name: Deploy the offline build to the static Cloudflare Pages project
         id: deploy
         uses: cloudflare/wrangler-action@v3

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { EXCUSED, auditGateProblems } from './ci-audit-gate.mjs';
@@ -37,6 +37,11 @@ describe('CI workflows', () => {
       const source = read(`workflows/${file}.yml`);
       expect(source, file).not.toMatch(/node-version:|actions\/setup-node@|run: npm ci$/mu);
     }
+    // The hosted deploy types the number itself, so it is compared; a new workflow has to join one of the two.
+    const runtime = JSON.parse(readFileSync(new URL('./featureProjects/workingSet/entry-runtime.json', import.meta.url), 'utf8')) as { node: string };
+    const typed = [...read('workflows/deploy.yml').matchAll(/node-version: (\S+)/gu)].map(match => `v${match[1]}`);
+    expect(typed).toEqual([runtime.node]);
+    expect(readdirSync(new URL('../.github/workflows/', import.meta.url)).sort()).toEqual([...JOB_FILES, 'deploy'].map(file => `${file}.yml`).sort());
   });
 
   it.each([['ci', 'unit'], ['push-checks', 'related-tests'], ['nightly', 'unit-coverage']])(

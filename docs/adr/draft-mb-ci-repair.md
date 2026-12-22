@@ -14,10 +14,11 @@ check after the standalone build was red, and every later check, the agentic bui
 - **`CI` is always the full proof.** It runs at 08:23 and 20:23 UTC, on pull requests, on demand, and inside a static
   release. It no longer runs on push and has no lighter mode; its verdict accepts only `success` from every job.
 - **`Push checks` runs on each push**: the static checks, the unit tests the change can reach, and the hosted database
-  when its files changed. It compares with its last green run, so a dropped or red push stays in the range. It has its
-  own name and verdict, and no deploy workflow reads it.
+  when its files changed. It compares with the nearest green run, its own or CI's scheduled one, so a dropped or red
+  push stays in the range. It has its own name and verdict, and no deploy workflow reads it.
 - **Releases fail closed.** A static release accepts a green full run of the exact commit. A red or unfinished newest
-  run blocks it; with no run it runs the full CI first. A full run of an *ancestor* is not accepted, however recent:
+  run blocks it; with no run it runs the full CI first. The proof is read again right before the upload, because
+  re-running a failed release keeps the earlier answer. A full run of an *ancestor* is not accepted, however recent:
   the commits in between carry only related-test proof, and one full run costs less than a wrong release. The hosted
   deploy follows the scheduled run instead of the push run, and stays paused by its repository variable.
 - **Nightly runs every check of a build that succeeded**, and the agentic build has its own job.
