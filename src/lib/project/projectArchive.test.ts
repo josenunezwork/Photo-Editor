@@ -296,7 +296,7 @@ describe('buildProjectArchive archive-limit invariant', () => {
     );
 
     await expect(buildProjectArchive(makeProject({ documents }), buildDeps())).rejects.toThrow(
-      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toString()} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
+      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toLocaleString('en-US')} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
     );
   });
 
@@ -448,7 +448,7 @@ describe('openProjectArchive rejection', () => {
     };
 
     await expect(openBytes(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).rejects.toThrow(
-      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toString()} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
+      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toLocaleString('en-US')} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
     );
   });
 });

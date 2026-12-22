@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, extractScreenCoverageBoundaryEdges, selectionBoundary } from './selectionOutline';
@@ -265,11 +265,22 @@ describe('zoomed-out ants stop at real selection edges, not the viewport frame',
   };
   const columnsAndRows = (indices: Uint32Array, width: number) => Array.from(indices, (index) => ({ x: index % width, y: Math.floor(index / width) }));
 
-  it('draws no ants when a large selection runs past every viewport edge', () => withCanvas(() => {
+  // The first draw stops after a few milliseconds and later frames finish it, so the clock is set here: with a real
+  // one, whether the outline is finished at once depends on how busy the machine is.
+  it.each([['at once', 0], ['over several frames', 3]])('draws no ants when a large selection runs past every viewport edge, drawn %s', (_, msPerReading) => withCanvas(() => {
+    let time = 0;
+    const now = () => (time += msPerReading);
+    const clock = vi.spyOn(performance, 'now').mockImplementation(now);
+    onTestFinished(() => clock.mockRestore());
     const boundary = selectionBoundary(fullySelected(1000), { zoom: 0.5, panX: -100, panY: -100 }, { width: 300, height: 300, dpr: 1 }, 'committed');
     if (boundary.kind !== 'animated-raster') throw new Error('Expected an animated raster.');
-    expect(boundary.state.complete).toBe(true);
+    expect(boundary.state.complete).toBe(msPerReading === 0);
     expect(boundary.state.edgeIndices.length).toBe(0);
+    for (let frame = 0; frame < 400 && !boundary.state.complete; frame += 1) {
+      advanceSelectionBoundary(boundary, 4, now);
+      expect(boundary.state.edgeIndices.length).toBe(0);
+    }
+    expect(boundary.state.complete).toBe(true);
   }));
 
   it('keeps ants on the document edge that is on screen and drops them on the edge that is not', () => withCanvas(() => {

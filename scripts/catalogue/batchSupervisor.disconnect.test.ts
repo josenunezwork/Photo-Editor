@@ -7,16 +7,21 @@ import { PersistentPhotoWorker } from './batchSupervisor';
 // 'exit' nor 'close' comes on its own; 'send-then-disconnect' answers, then drops the channel and stays alive.
 const WORKER = `
   process.on('message', ({ work }) => {
+    process.send({ received: true });
     if (work.kind === 'ok') { process.send({ result: { photo: work.photo, pid: process.pid } }); return; }
     setInterval(() => {}, 1000);
     if (work.kind === 'send-then-disconnect') process.send({ result: { photo: work.photo, pid: process.pid } }, () => process.disconnect());
+    else if (work.kind === 'send-then-stall') process.send({ result: { photo: work.photo, pid: process.pid } }, () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); // reads nothing more
+      process.disconnect();
+    });
     else process.disconnect();
   });
   process.on('disconnect', () => { if (!globalThis.stayAlive) process.exit(0); });
   process.on('message', ({ work }) => { if (work.kind !== 'ok') globalThis.stayAlive = true; });
 `;
 
-type Work = { kind: 'ok' | 'hang' | 'send-then-disconnect'; photo: string };
+type Work = { kind: 'ok' | 'hang' | 'send-then-disconnect' | 'send-then-stall'; photo: string };
 type Result = { photo: string; pid: number };
 let root = '';
 
@@ -57,6 +62,18 @@ it('keeps a result sent just before the worker disconnects, then replaces that w
   try {
     const first = await worker.request({ kind: 'send-then-disconnect', photo: 'kept' });
     expect(first.photo).toBe('kept');
+    const next = await worker.request({ kind: 'ok', photo: 'after' });
+    expect(next.photo).toBe('after');
+    expect(next.pid).not.toBe(first.pid);
+    expect(alive(first.pid)).toBe(false);
+  } finally { await worker.close(); }
+}, 20_000);
+
+it('gives a photo the worker never took to a fresh worker, once', async () => {
+  const worker = new PersistentPhotoWorker<Work, Result>('test-photo', 30_000, join(root, 'worker.mjs'));
+  try {
+    // The channel is still open when 'after' is sent, so sending succeeds; the worker drops it without reading.
+    const first = await worker.request({ kind: 'send-then-stall', photo: 'kept' });
     const next = await worker.request({ kind: 'ok', photo: 'after' });
     expect(next.photo).toBe('after');
     expect(next.pid).not.toBe(first.pid);

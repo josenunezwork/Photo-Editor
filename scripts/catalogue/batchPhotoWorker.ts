@@ -40,6 +40,7 @@ async function execute(request: Request) {
 }
 
 process.on('message', async (request: Request) => {
+  process.send?.({ received: true });
   try {
     const result = await execute(request);
     if (process.connected) process.send?.({ result });

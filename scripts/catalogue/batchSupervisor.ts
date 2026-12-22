@@ -40,7 +40,8 @@ export async function superviseBatch<T, R>(
   return results;
 }
 
-interface WorkerResponse<T> { result?: T; error?: string }
+/** A worker sends `received` as soon as it takes a photo, before any work on it, then one `result` or `error`. */
+interface WorkerResponse<T> { received?: true; result?: T; error?: string }
 
 /**
  * Settles when the child has exited. Not 'close': once the parent disconnects the IPC channel, Node never emits
@@ -66,7 +67,7 @@ export class PersistentPhotoWorker<Work, Result> {
   /** Workers whose death settled the pending photo; one per worker however many of error/exit/close/disconnect fire. */
   private deaths = 0;
   get deathCount(): number { return this.deaths; }
-  private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
+  private current: { resolve: (value: Result) => void; reject: (error: Error) => void; received: boolean; untaken?: Error } | undefined;
   private stderr = '';
 
   constructor(
@@ -85,11 +86,14 @@ export class PersistentPhotoWorker<Work, Result> {
     // First of error, exit, close and disconnect settles the pending photo, once (the guard). 'exit' matters: a worker
     // killed after its IPC channel is gone may never get 'close' (a grandchild still holds stderr), which stalled the batch.
     let lostChannel = false;
+    let confirms = false; // this worker says when it takes a photo
     const dead = (reason: string) => {
       if (this.child !== child) return;
       this.child = undefined;
       this.deaths++;
-      this.current?.reject(new Error(reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : '')));
+      const error = new Error(reason + (this.stderr.trim() ? ': ' + this.stderr.trim() : ''));
+      if (this.current && confirms && !this.current.received) this.current.untaken = error;
+      this.current?.reject(error);
     };
     const exitReason = () => 'Image worker exited (' + (child.signalCode ?? child.exitCode) + ')'
       + (lostChannel ? ' after its IPC channel closed mid-photo' : '');
@@ -112,6 +116,7 @@ export class PersistentPhotoWorker<Work, Result> {
     child.on('message', (message: WorkerResponse<Result>) => {
       const current = this.current;
       if (this.child !== child || !current) return;
+      if (message.received) { confirms = true; current.received = true; return; }
       this.current = undefined;
       if (message.error !== undefined) current.reject(new Error(message.error));
       else current.resolve(message.result!);
@@ -123,8 +128,8 @@ export class PersistentPhotoWorker<Work, Result> {
     if (this.current) throw new Error('Image worker already has a photo');
     const first = await this.attempt(work);
     if (!('unsent' in first)) return first.result;
-    // The photo never reached the worker (its channel closed after the last answer but before Node reported it): give
-    // it to a fresh worker once rather than fail the batch.
+    // The worker never took the photo (it dropped its channel after the last answer, before or just after this photo was
+    // sent): no work on it began, so give it to a fresh worker once rather than fail the batch.
     await this.stop(first.child);
     const second = await this.attempt(work);
     if ('unsent' in second) throw second.unsent;
@@ -135,13 +140,16 @@ export class PersistentPhotoWorker<Work, Result> {
     if (this.child && !this.child.connected) await this.stop(this.child);
     const child = this.child ?? this.start();
     let unsent = null as Error | null;
+    let current = null as typeof this.current | null;
     try {
       return { result: await photoDeadline(this.operation, () => new Promise<Result>((resolve, reject) => {
-        this.current = { resolve, reject };
+        this.current = { resolve, reject, received: false };
+        current = this.current;
         child.send({ operation: this.operation, work }, error => { if (error) { unsent = error; reject(error); } });
       }), () => this.stop(child), this.timeoutMs) };
     } catch (error) {
-      if (unsent) return { unsent, child };
+      const untaken = unsent ?? current?.untaken;
+      if (untaken) return { unsent: untaken, child };
       throw error;
     } finally { this.current = undefined; }
   }
