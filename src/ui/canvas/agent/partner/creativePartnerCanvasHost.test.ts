@@ -652,7 +652,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       await f.session.admitSource(f.document);
       const submit = async (words = text) => {
         const { currentDraft, inputContext: context, viewRevision } = f.session.client.getView();
-        expect(f.session.client.dispatch({ type: currentDraft ? 'steer' : 'submit', text: words, context }).code).toBe('accepted');
+        expect(f.session.client.dispatch(currentDraft ? { type: 'steer', text: words, context: context! } : { type: 'submit', text: words, context }).code).toBe('accepted');
         await waitForState(() => {
           const view = f.session.client.getView();
           expect(view.viewRevision).toBeGreaterThan(viewRevision);
