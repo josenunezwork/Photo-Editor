@@ -233,7 +233,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   finish: 'Done',
   /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
   finishTooltip: 'Stop ticking. Your selection stays.',
-  selectShown: 'Select Shown',
+  /** Takes every photo on the page: Select All with no filter on, Select Shown while filters hide some. */
+  selectAll: 'Select All', selectShown: 'Select Shown',
+  noneShown: 'No photos are shown', allShownSelected: 'Every photo shown is already selected',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
