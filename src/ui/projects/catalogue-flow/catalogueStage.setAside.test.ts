@@ -15,8 +15,8 @@ describe('catalogueStage: results the person set aside', () => {
   it('counts them on the line and keeps the ready ones only', () => {
     const model = catalogueStage({ ...counted, setAside: 1 });
     expect(model.stage).toBe('ready');
-    expect(model.headline).toBe('155 ready · 1 set aside · 8 need you');
-    expect(model.secondary).toBe('nothing in the project has changed yet');
+    expect(model.headline).toBe('155 drafts ready · 1 set aside · 8 need you');
+    expect(model.secondary).toBe('nothing kept yet');
     expect(model.primary).toMatchObject({ kind: 'keep-ready', count: 155, label: 'Keep 155', jobId: 'run' });
   });
 
@@ -25,8 +25,8 @@ describe('catalogueStage: results the person set aside', () => {
   });
 
   it('reads exactly as today with none set aside', () => {
-    expect(catalogueStage({ ...counted, setAside: 0 }).headline).toBe('155 ready · 8 need you');
-    expect(catalogueStage(counted).headline).toBe('155 ready · 8 need you');
+    expect(catalogueStage({ ...counted, setAside: 0 }).headline).toBe('155 drafts ready · 8 need you');
+    expect(catalogueStage(counted).headline).toBe('155 drafts ready · 8 need you');
     expect(catalogueStage({ ...measuring, setAside: 0 }).headline).toBe('156 drafts · 91 measured at full size · 8 need you');
     expect(catalogueStage(measuring).headline).toBe('156 drafts · 91 measured at full size · 8 need you');
     expect(catalogueStage({ ...counted, setAside: 0 })).toEqual(catalogueStage(counted));
@@ -61,7 +61,7 @@ describe('catalogueStage: the page’s own words for the line and for Keep', () 
   it('hands the results line and its counts to the page and draws what it returns', () => {
     const resultsHeadline = vi.fn(() => 'the page’s line');
     const model = catalogueStage({ ...counted, setAside: 1, resultsHeadline });
-    expect(resultsHeadline).toHaveBeenCalledWith({ line: '155 ready · 1 set aside · 8 need you', ready: 155, measured: null, setAside: 1, needYou: 8 });
+    expect(resultsHeadline).toHaveBeenCalledWith({ line: '155 drafts ready · 1 set aside · 8 need you', ready: 155, measured: null, setAside: 1, needYou: 8 });
     expect(model.headline).toBe('the page’s line');
     catalogueStage({ ...measuring, resultsHeadline });
     expect(resultsHeadline).toHaveBeenLastCalledWith({ line: '156 drafts · 91 measured at full size · 8 need you', ready: 156, measured: 91, setAside: 0, needYou: 8 });

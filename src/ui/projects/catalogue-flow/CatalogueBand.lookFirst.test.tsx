@@ -32,7 +32,7 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     expect(keep.className).toBe(TINTED);
     expect(keep.hasAttribute('data-catalogue-band-keep-second')).toBe(true);
     expect(look.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('region').textContent).toContain('155 ready · 1 set aside · 8 need you');
+    expect(screen.getByRole('region').textContent).toContain('155 drafts ready · 1 set aside · 8 need you');
 
     fireEvent.click(look);
     expect(spy.onLookThrough).toHaveBeenCalledWith('run-7', look);

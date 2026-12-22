@@ -36,7 +36,7 @@ export type CataloguePrimary =
    * Keeps every ready result of one finished run, the way Review's Keep All Ready does. The results are on the grid,
    * so Review is no longer beside it: `review` opens it from Details as Full Review….
    */
-  | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting }
+  | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting; /** Quiet tooltip on Keep when the full-size pass could not load. */ readonly hint?: string }
   /**
    * Stops the live Look run from the band, which is the whole running screen: the photos change on the grid under it.
    * `view` is the run's waiting item, for a page that has no stop wired yet.
@@ -57,7 +57,7 @@ export type CataloguePrimary =
   /** Brings back the look the page suggested after Not Now. */
   | { readonly kind: 'show-proposal'; readonly label: string }
   /** Opens the ready results not yet looked at, after a spot check was changed. Keep stays one press away, as the quieter button. */
-  | { readonly kind: 'look-through'; readonly label: string; readonly jobId: string; readonly keep: { readonly label: string; readonly count: number; readonly review: ProjectWaiting } };
+  | { readonly kind: 'look-through'; readonly label: string; readonly jobId: string; readonly keep: { readonly label: string; readonly count: number; readonly review: ProjectWaiting; readonly hint?: string } };
 
 /** What Details holds, in this order. The first four describe a run's results and lead the list. */
 export type CatalogueDetail = 'this-run' | 'remembered' | 'spot-checks' | 'not-looked-after' | 'away' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
@@ -360,9 +360,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const keepCount = Math.min(measuring ? measuring.measured : ready, run?.keepable ?? Infinity);
     const keepLabel = (inputs.keepLabel ?? COPY.keepReady)(keepCount);
     // With nothing measured yet there is nothing to keep, so the button is absent instead of held. After a changed spot check, looking through the rest comes first and Keep sits beside it.
+    const keepHint = run?.checkedWhenKept ? { hint: COPY.checkedWhenKept } : {};
     const keepReady: CataloguePrimary | null = !results || keepCount <= 0 ? null : inputs.lookFirst
-      ? { kind: 'look-through', label: COPY.lookThroughRest, jobId: destination.jobId, keep: { label: keepLabel, count: keepCount, review: waiting } }
-      : { kind: 'keep-ready', label: keepLabel, count: keepCount, jobId: destination.jobId, review: waiting };
+      ? { kind: 'look-through', label: COPY.lookThroughRest, jobId: destination.jobId, keep: { label: keepLabel, count: keepCount, review: waiting, ...keepHint } }
+      : { kind: 'keep-ready', label: keepLabel, count: keepCount, jobId: destination.jobId, review: waiting, ...keepHint };
     if (ready > 0 && !(exportRun && !exportRun.problem)) {
       // The grid is the result: one line with the counts, the one Keep, and a muted clause that nothing changed yet.
       const needYou = inputs.needYou ?? 0, setAside = inputs.setAside ?? 0;
@@ -371,7 +372,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
       // Never say "nothing in the project has changed yet" once anything was kept; show the real kept count instead.
-      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet, run?.checkedWhenKept ? COPY.checkedWhenKept : null,
+      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'

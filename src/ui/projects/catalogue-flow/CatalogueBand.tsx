@@ -618,6 +618,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // original", or "without the look" when one has edits of its own or the Export is Export Changed).
   const quickSplit = quick && quick.withoutLook && quick.withoutLook > 0 && quick.withoutLook < quick.count
     ? COPY.exportSplit(quick.count - quick.withoutLook, quick.withoutLook, quick.asOriginals === true) : null;
+  const primaryTip = heldReason ?? (primary?.kind === 'keep-ready' ? primary.hint ?? null : null);
   const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
@@ -625,7 +626,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     disabled={primaryDisabled}
     {...busyRefusal(exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
     // The tooltip is for the reason a held button gives; with none it would only repeat the label under the pointer.
-    : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
+    : primary ? <Tooltip content={primaryTip} open={primaryTip === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
     data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
     data-catalogue-band-retry-export={primary.kind === 'export' && primary.retryRemaining ? 'true' : undefined}
@@ -670,7 +671,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     </button>
   ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
-  const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={TINTED}
+  const keepSecondTip = heldReason ?? (primary?.kind === 'look-through' ? primary.keep.hint ?? null : null);
+  const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={keepSecondTip} open={keepSecondTip === null ? false : undefined} side="top"><button type="button" className={TINTED}
     aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true"
     {...busyRefusal(disabled, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
 

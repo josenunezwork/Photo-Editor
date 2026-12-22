@@ -333,17 +333,17 @@ describe('the band and Ask name one Export count', () => {
 });
 
 describe('the band claims nothing changed only while nothing was kept', () => {
-  it('drops "nothing in the project has changed yet" once photos are kept, and says it before', async () => {
+  it('drops "nothing kept yet" once photos are kept, and says it before', async () => {
     await mountBoard(3, 0, new Set([0, 1, 2]), 2);
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).not.toContain('nothing in the project has changed yet');
+    expect(band()).not.toContain('nothing kept yet');
     cleanup();
     await mountBoard(3, 0, new Set([0, 1, 2]));
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).toContain('nothing in the project has changed yet');
+    expect(band()).toContain('nothing kept yet');
   });
 
-  it('shows "3 ready · 3 need you · 3 kept so far" when held photos were fixed and kept (Fixed · V2), never "nothing in the project has changed yet"', async () => {
+  it('shows "3 drafts ready · 3 need you · 3 kept so far" when held photos were fixed and kept (Fixed · V2), never "nothing kept yet"', async () => {
     const readyIds = ids(3, 'r'), heldIds = ids(3, 'h'), fixedIds = ids(3, 'f');
     const allIds = [...readyIds, ...heldIds, ...fixedIds];
     const fixedDoc = (id: string): LibraryDocumentRef => ({
@@ -378,8 +378,8 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     useAutomationJobsStore.setState({ jobs: [finishedRun(allIds)] });
     await mount(project);
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).toContain('3 ready · 3 need you · 3 kept so far');
-    expect(band()).not.toContain('nothing in the project has changed yet');
+    expect(band()).toContain('3 drafts ready · 3 need you · 3 kept so far');
+    expect(band()).not.toContain('nothing kept yet');
     expect(document.querySelector('[data-need-you-heading]')?.textContent).toBe('3 need you');
     for (const id of fixedIds) {
       const tile = document.querySelector(`[data-project-doc-tile="${id}"]`)!;

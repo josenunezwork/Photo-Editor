@@ -32,7 +32,7 @@ describe('catalogueStage: ready drafts still being measured at full size', () =>
 
   it('reads as it does today once every draft is measured, and when no full-size count is given', () => {
     const today = catalogueStage({ ...base, waiting: ready, needYou: 8 });
-    expect(today.headline).toBe('156 ready · 8 need you');
+    expect(today.headline).toBe('156 drafts ready · 8 need you');
     expect(today.primary).toMatchObject({ kind: 'keep-ready', count: 156, label: 'Keep 156' });
     expect(catalogueStage({ ...base, waiting: ready, needYou: 8, run: run(156) })).toEqual(today);
     expect(catalogueStage({ ...base, waiting: ready, needYou: 8, run: run() })).toEqual(today);
