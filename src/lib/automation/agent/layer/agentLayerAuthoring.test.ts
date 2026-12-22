@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/automation/recipe/status';
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
@@ -11,7 +12,6 @@ import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
 import { agentLayerAuthoringByteAdmittedV1, executeAgentLayerAuthoringV1 } from './agentLayerAuthoringExecution';
-import { classifyAgentExecutionCall } from '../agentExecutionPolicy';
 import { executeAgentAddAdjustmentV1 } from './agentAdjustmentExecution';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 
