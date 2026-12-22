@@ -131,7 +131,8 @@ export function recordAggregatePresetExport(
   const first = captured[0] ?? null;
   recordHold.drop();
   if (!first) return;
-  const receiptId = newProjectExportReceiptId();
+  // The batch's running-export record has this id too, so a stale copy of it can never file a finished batch as interrupted.
+  const receiptId = first.receipt.id;
   const at = Date.now();
   const total = first.receipt.total;
   const deliveredSet = new Set(options.delivered);
@@ -269,7 +270,7 @@ export function recordDroppedArchiveReceipt(recordHold: ProjectExportRecordHold,
   const first = recordHold.receipts()[0] ?? null;
   recordHold.drop();
   if (!first) return;
-  recordProjectExportReceipt({ ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome,
+  recordProjectExportReceipt({ ...first, at: Date.now(), outcome,
     requested: 0, failed: 0, unrequested: first.total });
 }
 interface ExportOwner {

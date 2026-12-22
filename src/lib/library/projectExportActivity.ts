@@ -28,6 +28,8 @@ const PROJECT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 export type ProjectExportActivityDelivery = 'downloads' | 'zip' | 'folder';
 export const PROJECT_EXPORTS_IN_FLIGHT_KEY = 'gimpshop.projectExportsInFlight.v1';
 const IN_FLIGHT_LOCK = 'gimpshop-project-export:';
+/** Another tab may be granted the lock before it sees this tab's last writes, and would file a finished export as interrupted. */
+const IN_FLIGHT_RELEASE_DELAY_MS = 1_000;
 /**
  * The attempt's terminal state as the export returned it; `unconfirmed` means no outcome came back, `interrupted`
  * that the page ended first. Only {@link beginProjectExportInFlight}'s record becomes `interrupted`.
@@ -180,7 +182,7 @@ export function beginProjectExportInFlight(start: Pick<ProjectExportReceipt, 'id
       ended = true;
       removeInFlight(id);
       ownInFlight.delete(id);
-      release();
+      setTimeout(() => release(), IN_FLIGHT_RELEASE_DELAY_MS);
     },
   };
 }

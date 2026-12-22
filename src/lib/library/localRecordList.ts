@@ -4,7 +4,8 @@
  * is the envelope `{ version: 1, [field]: records }`. Reading drops the whole
  * list on any envelope mismatch and each record that `parse` refuses, keeps the
  * first record per `identity`, and caches the decoded list per raw string.
- * Writing never throws: a missing or refusing storage returns false.
+ * Writing never throws: a missing or refusing storage returns false, and so does a list a newer version of the app
+ * stored, which reads as empty here and is never overwritten.
  */
 
 const ENVELOPE_VERSION = 1;
@@ -52,6 +53,17 @@ export function localStorageOrNull(): Storage | null {
   }
 }
 
+/** True for an envelope a newer version of the app wrote: this one cannot read it and must not replace it. */
+function isNewerEnvelope(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const envelope = JSON.parse(raw) as { version?: unknown } | null;
+    return typeof envelope?.version === 'number' && envelope.version > ENVELOPE_VERSION;
+  } catch {
+    return false;
+  }
+}
+
 export function createLocalRecordList<T extends { readonly at: number }>(options: LocalRecordListOptions<T>): LocalRecordList<T> {
   const { key, field, limit, parse, identity } = options;
   const empty: readonly T[] = Object.freeze([]);
@@ -90,6 +102,8 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
     write(records) {
       const target = localStorageOrNull();
       if (!target) return false;
+      try { if (isNewerEnvelope(target.getItem(key))) return false; }
+      catch { return false; }
       let kept = records;
       for (let attempt = 0; ; attempt += 1) {
         try {

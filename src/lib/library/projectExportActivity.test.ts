@@ -147,3 +147,32 @@ it('never stores more running exports than receipts, and stores none where a dea
   for (const entry of running) entry.end();
   expect(inFlight()).toEqual([]);
 });
+
+it('leaves lists a newer version of the app stored exactly as they are', async () => {
+  fakeLocks();
+  const newer = JSON.stringify({ version: 2, receipts: [receipt()], exports: [receipt()] });
+  localStorage.setItem(PROJECT_EXPORT_ACTIVITY_KEY, newer);
+  localStorage.setItem(PROJECT_EXPORTS_IN_FLIGHT_KEY, newer);
+  const running = beginProjectExportInFlight(start());
+  await settle();
+  running.end();
+  expect(recordProjectExportReceipt(receipt({ id: 'r-9' }))).toBe(false);
+  expect(localStorage.getItem(PROJECT_EXPORT_ACTIVITY_KEY)).toBe(newer);
+  expect(localStorage.getItem(PROJECT_EXPORTS_IN_FLIGHT_KEY)).toBe(newer);
+});
+
+it('gives other tabs time to see that an export ended before its lock comes free', async () => {
+  vi.useFakeTimers();
+  try {
+    fakeLocks();
+    const running = beginProjectExportInFlight(start());
+    await settle();
+    const otherTab = vi.fn();
+    void navigator.locks.request('gimpshop-project-export:run-1', otherTab);
+    running.end();
+    await settle();
+    expect(otherTab).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(otherTab).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
