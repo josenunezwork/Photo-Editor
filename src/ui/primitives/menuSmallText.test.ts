@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const source = (name: string) => readFileSync(resolve(process.cwd(), 'src/ui/primitives', name), 'utf8');
-const HEADING = 'px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-secondary';
+const HEADING = 'px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted';
 
 it('sets menu group headings in one 11 px semibold label, in Select and in Dropdown', () => {
   expect(source('Select.tsx')).toContain(`<SelectPrimitive.Label className="${HEADING}">`);

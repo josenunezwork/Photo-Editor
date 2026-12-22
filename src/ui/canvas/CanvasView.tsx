@@ -1624,7 +1624,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted" id={labelId}>
+          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted" id={labelId}>
             Layers under pointer
           </DropdownMenu.Label>
           {entries.map((layer) => (

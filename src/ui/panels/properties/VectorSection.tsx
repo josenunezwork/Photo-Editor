@@ -165,7 +165,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
   return (
     <div className="space-y-2 rounded bg-inset p-3" data-inspector-primary="vector">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] uppercase tracking-normal text-muted">{vectorLayerKindLabel(content)}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">{vectorLayerKindLabel(content)}</span>
         <span className="numeric text-[11px] text-muted">{vectorContentSummary(content)}</span>
       </div>
 

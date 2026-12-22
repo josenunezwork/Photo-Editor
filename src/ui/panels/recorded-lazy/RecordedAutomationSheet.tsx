@@ -89,7 +89,7 @@ const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink
 const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
 const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 const CHIP = 'flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px]';
-const SECTION_LABEL = 'text-[11px] font-medium uppercase tracking-wide text-muted';
+const SECTION_LABEL = 'text-[11px] font-semibold uppercase tracking-wide text-muted';
 
 type SaveFilePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<{
   createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
