@@ -1,7 +1,7 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, type LayerDocumentBounds } from '@/lib/layer/layerTransform';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
@@ -205,9 +205,16 @@ export function statusBarTargetMeta(
   };
 }
 
-export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null {
+/** `groupBounds` is where a group's layers sit; a group's own stored offset never moves, so it is not shown. */
+export function statusBarGeometryMeta(layer: Layer | null, groupBounds: LayerDocumentBounds | null = null): StatusBarMeta | null {
   if (!layer) {
     return null;
+  }
+
+  if (layer.type === 'group') {
+    if (!groupBounds) return null;
+    const label = 'x ' + rounded(groupBounds.x) + ', y ' + rounded(groupBounds.y) + ' · ' + dimensionText(rounded(groupBounds.w), rounded(groupBounds.h));
+    return { ariaLabel: 'Group contents for ' + layer.name + ': ' + label, label, tooltip: 'Group contents for ' + layer.name + ' · ' + label };
   }
 
   if (layer.type === 'raster' && quadTransform(layer)) {

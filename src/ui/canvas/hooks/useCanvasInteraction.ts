@@ -281,6 +281,7 @@ import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraight
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
+import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
@@ -9273,6 +9274,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           interaction.startCorners,
         )
       : null;
+  const transformRotating = interaction?.type === 'transform' && interaction.mode === 'rotate';
+  useEffect(() => {
+    useTransformRotating.setState({ rotating: transformRotating });
+    return () => { useTransformRotating.setState({ rotating: false }); };
+  }, [transformRotating]);
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
     ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);

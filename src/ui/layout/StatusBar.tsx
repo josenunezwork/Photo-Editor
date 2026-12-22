@@ -40,6 +40,8 @@ import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSave
 import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { useAskAreaHint } from './askAreaHint';
+import { groupContentBounds } from '@/lib/layer/groupContentBounds';
+import { useTransformRotating } from '@/ui/canvas/transformRotating';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
@@ -302,7 +304,7 @@ export function StatusBar() {
   const hasSelection = Boolean(selection?.bounds);
   const layerMeta = statusBarLayerMeta(activeLayer, activeGroupChildCount);
   const targetMeta = statusBarTargetMeta(activeLayer, editingMask, quickMaskActive);
-  const layerGeometryMeta = statusBarGeometryMeta(activeLayer);
+  const layerGeometryMeta = statusBarGeometryMeta(activeLayer, document && activeLayer?.type === 'group' ? groupContentBounds(document, activeLayer.id) : null);
   const selectionMeta = statusBarSelectionMeta(selection);
   const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
   const paintStatusText = paintToolStatusText(activeTool, toolOptions);
@@ -324,8 +326,10 @@ export function StatusBar() {
   // status bar says nothing here (the field keeps its place but drops its middot,
   // which would separate nothing) rather than repeat it or describe a tool the canvas is not using.
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
+  const transformRotating = useTransformRotating((state) => state.rotating);
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
+    transformRotating,
     lassoMode: toolOptions.lassoMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
