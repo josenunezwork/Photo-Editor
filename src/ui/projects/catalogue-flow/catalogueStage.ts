@@ -371,7 +371,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      // Never say "nothing in the project has changed yet" once anything was kept; show the real kept count instead.
+      // Never say "nothing kept yet" once anything was kept; show the real kept count instead.
       [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
