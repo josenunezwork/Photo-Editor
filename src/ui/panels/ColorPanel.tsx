@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, Clipboard, ClipboardPaste, Code2, Contrast, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,12 +10,9 @@ import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
 import {
-  colorContrastCopyMeta,
   colorContrastCopyText,
-  colorContrastCssTokensMeta,
   colorContrastCssTokensText,
   colorContrastReadoutMeta,
-  colorContrastSavePairMeta,
   colorContrastSummary,
   readableForegroundSuggestionMeta,
   type ColorContrastRating,
@@ -36,8 +33,6 @@ import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
-  generatedPaletteCopyMeta,
-  generatedPaletteCssTokensMeta,
   generatedPaletteSaveMeta,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
@@ -1442,21 +1437,15 @@ function ContrastReadout({
   readableForegroundSuggestion: ReturnType<typeof readableForegroundSuggestionMeta>;
 }) {
   const meta = colorContrastReadoutMeta(foregroundColor, backgroundColor, ratioText, rating);
-  const copyMeta = colorContrastCopyMeta(foregroundColor, backgroundColor, ratioText, rating);
-  const cssTokensMeta = colorContrastCssTokensMeta(foregroundColor, backgroundColor, ratioText, rating);
-  const savePairMeta = colorContrastSavePairMeta(foregroundColor, backgroundColor);
 
   return (
     // `role="group"` is load-bearing, not decoration: a roleless div is role=generic,
     // where ARIA 1.2 prohibits naming, so the full sentence the manual documents
     // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
-    // role both restores that name and gives the four buttons inside it a named
+    // role both restores that name and gives the buttons inside it a named
     // container to be entered from.
-    // A fixed `h-8` row held ~200px of content against 248px of panel, and nothing in it could
-    // give: the chip pair has two fixed 12px children and every action is `shrink-0`. So the four
-    // buttons were drawn ON the two chips that say which pair is being measured. The row now wraps
-    // instead of overlapping, and the readout it exists to state — label, chips, ratio, rating —
-    // stays together on the first line while the actions take the second.
+    // The readout and two 28px actions share one line at the default dock width; `flex-wrap` lets
+    // the actions drop to a second line in a narrower dock instead of covering the chips.
     <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded-floating bg-control-fill px-2 py-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
@@ -1469,39 +1458,8 @@ function ContrastReadout({
           <span className={clsx('shrink-0 rounded border px-1.5 py-0.5 text-[11px]', contrastRatingClass(rating))}>{rating}</span>
         </div>
       </Tooltip>
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1">
         <TooltipIconButton
-          className="border-border bg-panel hover:bg-hover"
-          label={copyMeta.ariaLabel}
-          onClick={onCopyContrast}
-          side="bottom"
-          size="sm"
-          tooltip={copyMeta.tooltip}
-        >
-          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton
-          className="border-border bg-panel hover:bg-hover"
-          label={cssTokensMeta.ariaLabel}
-          onClick={onCopyCssTokens}
-          side="bottom"
-          size="sm"
-          tooltip={cssTokensMeta.tooltip}
-        >
-          <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton
-          className="border-border bg-panel hover:bg-hover"
-          label={savePairMeta.ariaLabel}
-          onClick={onSavePair}
-          side="bottom"
-          size="sm"
-          tooltip={savePairMeta.tooltip}
-        >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton
-          className="border-border bg-panel hover:bg-hover"
           label={readableForegroundSuggestion.ariaLabel}
           onClick={() => onSetReadableForeground(readableForegroundSuggestion.color)}
           side="bottom"
@@ -1510,6 +1468,14 @@ function ContrastReadout({
         >
           <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
+        <ColorSetMenu
+          items={[
+            { label: 'Copy Contrast Summary', onSelect: onCopyContrast },
+            { ...COLOR_SET_MENU.css, onSelect: onCopyCssTokens },
+            { label: 'Save Contrast Pair…', opensDialog: true, onSelect: withRememberedDialogOpener(onSavePair) },
+          ]}
+          label="More contrast actions"
+        />
       </div>
     </div>
   );
@@ -1648,18 +1614,18 @@ function RecentColorGrid({
           </Tooltip>
         </div>
         <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={!canUseRecentColors} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canUseRecentColors} label={copyCssTokensMeta.label} onClick={onCopyCssTokens} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={!canUseRecentColors} label={saveMeta.label} onClick={onSaveAll} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton disabled={!canUseRecentColors} label={clearMeta.label} onClick={onClear} side="bottom" size="sm" tooltip={clearMeta.tooltip}>
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
+          <ColorSetMenu
+            items={[
+              { ...COLOR_SET_MENU.copy, ...unavailableUnless(canUseRecentColors, copyMeta.tooltip), onSelect: onCopy },
+              { ...COLOR_SET_MENU.css, ...unavailableUnless(canUseRecentColors, copyCssTokensMeta.tooltip), onSelect: onCopyCssTokens },
+              { label: '-' },
+              { label: 'Clear Recent', ...unavailableUnless(canUseRecentColors, clearMeta.tooltip), tone: 'danger', onSelect: onClear },
+            ]}
+            label="More recent color actions"
+          />
         </div>
       </div>
       {colors.length > 0 ? (
@@ -2024,8 +1990,6 @@ function ColorHarmonyGrid({
   swatches: ColorHarmonySwatch[];
   target: ColorTarget;
 }) {
-  const copyMeta = generatedPaletteCopyMeta('harmony', swatches.length);
-  const copyCssTokensMeta = generatedPaletteCssTokensMeta('harmony', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
   const swatchKeys = swatches.map((swatch) => swatch.id);
@@ -2037,15 +2001,16 @@ function ColorHarmonyGrid({
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className={DIALOG_SECTION_LABEL_CLASS}>Harmony</div>
         <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={swatches.length === 0} label={copyCssTokensMeta.label} onClick={() => onCopyCssTokens(swatchColors)} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          <ColorSetMenu
+            items={[
+              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
+              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
+            ]}
+            label="More harmony actions"
+          />
         </div>
       </div>
       <div className="grid grid-cols-5 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
@@ -2089,8 +2054,6 @@ function ColorToneGrid({
   swatches: ColorToneSwatch[];
   target: ColorTarget;
 }) {
-  const copyMeta = generatedPaletteCopyMeta('tones', swatches.length);
-  const copyCssTokensMeta = generatedPaletteCssTokensMeta('tones', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
   const swatchKeys = swatches.map((swatch) => swatch.id);
@@ -2102,15 +2065,16 @@ function ColorToneGrid({
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className={DIALOG_SECTION_LABEL_CLASS}>Tints & Shades</div>
         <div className="flex items-center gap-1">
-          <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={swatches.length === 0} label={copyCssTokensMeta.label} onClick={() => onCopyCssTokens(swatchColors)} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          <ColorSetMenu
+            items={[
+              { ...COLOR_SET_MENU.copy, onSelect: () => onCopyAll(swatchColors) },
+              { ...COLOR_SET_MENU.css, onSelect: () => onCopyCssTokens(swatchColors) },
+            ]}
+            label="More tint and shade actions"
+          />
         </div>
       </div>
       <div className="grid grid-cols-6 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
@@ -2138,6 +2102,31 @@ function ColorToneGrid({
 }
 
 // ── 8. Swatch and Target Primitives ───────────────────────────────────────────
+
+const COLOR_SET_MENU = {
+  copy: { label: 'Copy Colors' },
+  css: { label: 'Copy as CSS Tokens' },
+} as const;
+
+function unavailableUnless(available: boolean, reason: string): Pick<DropdownItem, 'disabled' | 'disabledReason'> {
+  return available ? {} : { disabled: true, disabledReason: reason };
+}
+
+/** The "…" beside a set's one visible action, the same seat in every card of the panel. */
+function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }) {
+  return (
+    <Dropdown
+      align="end"
+      items={items}
+      trigger={(
+        <IconButton label={label} size="sm">
+          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+        </IconButton>
+      )}
+      triggerTooltip={label}
+    />
+  );
+}
 
 interface ColorSwatchProps {
   active: boolean;

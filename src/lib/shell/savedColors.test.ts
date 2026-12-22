@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_SAVED_COLORS,
-  generatedPaletteCopyMeta,
-  generatedPaletteCssTokensMeta,
   generatedPaletteSaveMeta,
   loadSavedColors,
   normalizeSavedColors,
@@ -117,36 +115,6 @@ describe('saved colors', () => {
     expect(generatedPaletteSaveMeta('harmony', 0)).toEqual({
       label: 'No harmony colors to save',
       tooltip: 'No harmony colors to save',
-    });
-  });
-
-  it('builds generated-palette copy action copy', () => {
-    expect(generatedPaletteCopyMeta('harmony', 5)).toEqual({
-      label: 'Copy 5 colors from harmony',
-      tooltip: 'Copy all 5 colors from harmony as HEX values',
-    });
-    expect(generatedPaletteCopyMeta('tones', 6)).toEqual({
-      label: 'Copy 6 colors from tints and shades',
-      tooltip: 'Copy all 6 colors from tints and shades as HEX values',
-    });
-    expect(generatedPaletteCopyMeta('tones', 0)).toEqual({
-      label: 'No tints and shades colors to copy',
-      tooltip: 'No tints and shades colors to copy',
-    });
-  });
-
-  it('builds generated-palette CSS token action copy', () => {
-    expect(generatedPaletteCssTokensMeta('harmony', 5)).toEqual({
-      label: 'Copy 5 colors from harmony as CSS tokens',
-      tooltip: 'Copy all 5 colors from harmony as numbered CSS variables',
-    });
-    expect(generatedPaletteCssTokensMeta('tones', 1)).toEqual({
-      label: 'Copy 1 color from tints and shades as CSS tokens',
-      tooltip: 'Copy all 1 color from tints and shades as numbered CSS variables',
-    });
-    expect(generatedPaletteCssTokensMeta('tones', 0)).toEqual({
-      label: 'No tints and shades colors for CSS tokens',
-      tooltip: 'No tints and shades colors for CSS tokens',
     });
   });
 

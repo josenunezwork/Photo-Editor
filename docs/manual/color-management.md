@@ -207,10 +207,10 @@ contrast ratio between the current foreground and background.
 - The ratio is computed from WCAG relative luminance. Ratings: **AAA** at 7:1 or
   better, **AA** at 4.5:1 or better, otherwise **Low**. Ratios of 10 or more are
   shown as whole numbers, below that to one decimal.
-- Four buttons: copy the contrast summary (the foreground/background pair, the
-  ratio, and its rating, for handoff notes), copy CSS variables plus a sample
-  class for the pair, review both colours for the Saved palette, and set a readable
-  foreground. The readable-foreground action picks whichever of `#000000` or
+- One button sets a readable foreground; the … menu beside it copies the contrast
+  summary (the foreground/background pair, the ratio, and its rating, for handoff
+  notes), copies CSS variables plus a sample class for the pair, or reviews both
+  colours for the Saved palette. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
 - Menu equivalents, all under the new **Color Palette** submenu:
   **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
@@ -273,19 +273,19 @@ unchanged.
 
 **Harmony** — five swatches derived from the active colour by hue rotation:
 **Complement** (180°), **Analog -30**, **Analog +30**, **Triad +120**, **Triad
-+240**. Saturation and value are preserved. The row can copy all five as HEX, copy
-them as CSS tokens, or save them to the palette.
++240**. Saturation and value are preserved. The **+** saves all five to the palette;
+the … menu copies them as HEX or as CSS tokens.
 
 **Tints & Shades** — six swatches mixing the active colour toward white or
 black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shade
-70**. Same three header actions.
+70**. Same header actions.
 
 **Recent** — the last **12** colours whose application has settled on either swatch, newest first;
 the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
 gesture restores its starting colour and adds no recent entry.
 Recent colours are **session-only**: they start empty every time the app loads
-and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
-save them all into the palette, or clear them.
+and are not persisted. The **+** saves them all into the palette;
+the … menu copies them as HEX or CSS tokens, or clears them.
 
 Menu equivalents live on the **Edit ▸ Color Palette** submenu: **Paste Saved
 Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,

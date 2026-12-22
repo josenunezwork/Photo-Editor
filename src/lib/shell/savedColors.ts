@@ -212,42 +212,6 @@ export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount:
   };
 }
 
-export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
-  const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = generatedPaletteName(kind);
-  const colorLabel = countNoun(count, 'color');
-
-  if (count <= 0) {
-    return {
-      label: 'No ' + paletteLabel + ' colors to copy',
-      tooltip: 'No ' + paletteLabel + ' colors to copy',
-    };
-  }
-
-  return {
-    label: 'Copy ' + colorLabel + ' from ' + paletteLabel,
-    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as HEX values',
-  };
-}
-
-export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
-  const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = generatedPaletteName(kind);
-  const colorLabel = countNoun(count, 'color');
-
-  if (count <= 0) {
-    return {
-      label: 'No ' + paletteLabel + ' colors for CSS tokens',
-      tooltip: 'No ' + paletteLabel + ' colors for CSS tokens',
-    };
-  }
-
-  return {
-    label: 'Copy ' + colorLabel + ' from ' + paletteLabel + ' as CSS tokens',
-    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as numbered CSS variables',
-  };
-}
-
 export function savedPaletteCssTokensMeta(savedColorCount: number): SavedPaletteCssTokensMeta {
   const count = boundedSavedColorCount(savedColorCount);
 

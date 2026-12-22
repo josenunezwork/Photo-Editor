@@ -157,17 +157,18 @@ describe('the Contrast row fits its own readout', () => {
     "the Contrast row's chip pair",
   );
   const group = capture(
-    /<div className="([^"]*)">\s*<TooltipIconButton\s+className="border-border bg-panel hover:bg-hover"\s+label=\{copyMeta\.ariaLabel\}/,
+    /<div className="([^"]*)">\s*<TooltipIconButton\s+label=\{readableForegroundSuggestion\.ariaLabel\}/,
     "the Contrast row's action group",
   );
-  const actions = countButtons(region(/<div aria-label=\{meta\.ariaLabel\}/, '// ── 6.'), 'TooltipIconButton');
-  const width = actions * smallIconButtonPx() + (actions - 1) * tailwindPx('gap-1.5');
+  const scope = region(/<div aria-label=\{meta\.ariaLabel\}/, '// ── 6.');
+  // The readable-color fix, plus the one menu that holds the copies and the save.
+  const actions = countButtons(scope, 'TooltipIconButton') + [...scope.matchAll(/<ColorSetMenu[\s>]/g)].length;
+  const width = actions * smallIconButtonPx() + (actions - 1) * tailwindPx('gap-1');
 
-  it('wraps rather than overlaps: the readout and the actions do not share a line', () => {
-    expect(actions).toBe(4);
-    // 130 + 154 = 284 against 248. The row was `h-8` with no wrap, so the overflow was paid for by
-    // drawing the buttons on top of the chips.
-    expect(width + READOUT_INK).toBeGreaterThan(CONTENT);
+  it('fits the readout and its two actions on one line, and can still wrap', () => {
+    expect(actions).toBe(2);
+    // Four buttons (130) used to push the row onto a second line, or onto the chips themselves.
+    expect(width + READOUT_INK).toBeLessThanOrEqual(CONTENT);
     expect(row).toContain('flex-wrap');
     // A fixed height on a wrapping row clips the second line instead of growing for it.
     expect(row.split(' ')).not.toContain('h-8');
@@ -178,10 +179,5 @@ describe('the Contrast row fits its own readout', () => {
     // Two fixed 12px children with a shrinkable parent would squeeze to nothing before the row
     // ever wrapped, and the chips are the half of the readout that says WHICH pair is measured.
     expect(chips).toContain('shrink-0');
-  });
-
-  it('fits the readout on the first line and the actions on the second', () => {
-    expect(READOUT_INK).toBeLessThanOrEqual(CONTENT);
-    expect(width).toBeLessThanOrEqual(CONTENT);
   });
 });
