@@ -8,6 +8,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, project, RoutedProjectDetail } from './ProjectDetail.interactions.harness';
@@ -90,4 +91,22 @@ describe('Remove one photo focus', () => {
     const order = await removeAndConfirm('last');
     await waitFor(() => expect(focusedTile()).toBe(order[1]));
   });
+});
+
+it('hands focus to the project list, not the canvas behind it, after Delete Project', async () => {
+  const shown = project('project-1', [photo('ref-a', 'Alpha', 1)]);
+  const deleteProject = vi.fn(async () => { useLibraryStore.setState({ projects: [{ ...shown, deletedAt: 5 }], hubProjectId: null }); });
+  useLibraryStore.setState({ projects: [shown], deleteProject } as unknown as Partial<ReturnType<typeof useLibraryStore.getState>>);
+  function Hub() {
+    const id = useLibraryStore(state => state.hubProjectId);
+    return <><section id="canvas-workspace" tabIndex={-1} />{id ? <RoutedProjectDetail /> : <button data-project-card="other" type="button">Other</button>}</>;
+  }
+  const user = userEvent.setup();
+  render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Hub /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+  await user.click(await screen.findByRole('button', { name: /^Project options/ }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }));
+  const dialog = await screen.findByRole('alertdialog', { name: PROJECT_LIFECYCLE_COPY.deleteTitle });
+  await user.click(within(dialog).getByRole('button', { name: PROJECT_LIFECYCLE_COPY.deleteConfirm }));
+  await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('project-1'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Other' })));
 });

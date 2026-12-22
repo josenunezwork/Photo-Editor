@@ -351,15 +351,16 @@ uncertainty. “This project could not be found” means it may have been delete
 recreate it. Leaving the view
 retires this feedback while an admitted rename can still finish.
 
-**Deleting a project.** **Delete Project** asks first, then moves the project to **Recently deleted**:
-*Move “*name*” to Recently deleted? You can restore it from there. Original files on disk and Cloud
-backups stay where they are.* Its photos and saved versions are kept until you delete it for good.
+**Deleting a project.** **Delete Project** moves the project to **Recently deleted**. Its photos, edits
+and saved versions stay there, and you can restore it, until you delete it permanently. Photo files and
+exports on your computer and Cloud backups stay where they are.
 
-**Active**, **Archived** and **Recently deleted** switch the grid between the three groups. In
-**Archived**, choose **Unarchive** to bring a project back. In **Recently deleted**, choose
-**Restore**, or **Delete Permanently…**, which removes the project with its stored photos and saved
-versions and cannot be undone. Original files on disk stay where they are. To delete a Cloud backup,
-see [Cloud backup](#cloud-backup-hosted-builds-only).
+**Archived and Recently deleted.** Once a project has been archived or deleted, a switch above the list
+offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
+stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
+it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone. Photo files and exports
+on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
@@ -473,7 +474,9 @@ The tile's action row offers:
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
 - **Versions (N)** — snapshot documents only; see *Version history*.
-- **Remove from project** — asks first: *"Remove “*photo*” from “*project*”? This can’t be undone. Photo files on your computer are not deleted."* A saved copy held only in the project is deleted with it.
+- **Remove from project** — asks first: *"Any copy this project stores is deleted, with the edits and saved versions.
+  This can’t be undone. Photo files and exports on your computer are not deleted."* While Cloud backup is on
+  for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
@@ -561,7 +564,9 @@ including hidden members; **Recover Sources** still reviews the whole project.
   titles remain possible. File arrival on disk remains unconfirmed.
 - **Remove All Project Rejects** — targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*"This can’t be undone. Photo files on your computer are not deleted."*), then removes them one at a time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+  the confirmation names that count. It confirms first, with the same consequences as
+  **Remove from project** above, then removes them one at a
+  time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
 
@@ -973,8 +978,10 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
   uploads off and leaves an account-bound local management state; **Delete cloud copy** is available
   only while that state still matches the signed-in account. A failed deletion stays available as
   **Retry deleting cloud copy**.
-- Deleting a project on this device leaves its Cloud backup in place. Turn off backup with **Delete
-  cloud copy** first if you want both gone.
+- Deleting a project on this device, even permanently, leaves its cloud copy. To delete that too, turn
+  backup off and choose **Delete cloud copy** first, or use the delete button on its **In cloud** card
+  after deleting the project permanently.
+- Removing a photo from a project with backup on also removes it from the cloud copy at the next backup.
 - **Delete from Cloud** on a remote card is a real deletion, confirmed by a dialog that
   states it "removes the stored copy and its files from your account. Copies already on
   other devices are untouched."

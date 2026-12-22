@@ -11,10 +11,11 @@ interface ProjectRejectRemovalResultDialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   result: RejectRemovalResult;
+  returnFocusFallback?: () => HTMLElement | null;
 }
 
 /** Explicit, recoverable acknowledgement for an all-success or partial batch removal. */
-export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result }: ProjectRejectRemovalResultDialogProps) {
+export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result, returnFocusFallback }: ProjectRejectRemovalResultDialogProps) {
   const hasFailures = result.failed.length > 0;
 
   return (
@@ -23,6 +24,7 @@ export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result }:
       icon={hasFailures ? TriangleAlert : CircleCheck}
       onOpenChange={onOpenChange}
       open={open}
+      returnFocusFallback={returnFocusFallback}
       role="alertdialog"
       showCloseButton
       title={hasFailures ? 'Reject Removal Needs Attention' : 'Rejects Removed'}

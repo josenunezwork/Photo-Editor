@@ -2017,6 +2017,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Remove every reject-flagged document in batched IDB chunks (25 per
   // transaction) so large cleanups finish quickly with live progress and Stop.
+  /** Remove All Project Rejects leaves with the last reject, so its dialogs return focus to a control that stays. */
+  const rejectRemovalFocus = () => selectionTriggerRef.current ?? addPhotosRef.current;
   const confirmRemoveRejects = async () => {
     if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
@@ -3360,7 +3362,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
 
   const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null
-      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} projectSync={project.sync} progress={selection.progress}
         exportProjectName={batchExport.view?.projectName}
         exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
         busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
@@ -4747,12 +4749,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm} facts={PROJECT_DELETE_FACTS(project.documents.length)}
         failureMessage={PROJECT_CLEANUP_COPY.deleteFailed} icon={Trash2} onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen}
+        // Deleting leaves this page: the project list takes focus, never the canvas behind it.
+        returnFocusFallback={() => document.querySelector<HTMLElement>('button[data-project-card]')
+          ?? document.querySelector<HTMLElement>('button[data-project-create-first], button[data-project-create]')}
         subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"
       />
 
       {removeTarget ? (
         <ConfirmDialog
-          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
+          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project)}
           confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
           failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
           key={`${project.id}:${removeTarget.id}`}
@@ -4781,6 +4786,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }}
           open
           result={rejectRemovalResult}
+          returnFocusFallback={rejectRemovalFocus}
         />
       ) : null}
 
@@ -4810,7 +4816,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
       <Dialog
-        description={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        description={projectPhotoRemoveRejectsBody(project, rejectDocuments.length)}
         descriptionClassName="text-[13px] leading-5 text-secondary"
         dismissable={false}
         escapeDismissable={rejectRemovalProgress === null}
@@ -4865,6 +4871,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRemoveRejectsOpen(open);
         }}
         open={removeRejectsOpen}
+        returnFocusFallback={rejectRemovalFocus}
         role="alertdialog"
         showCloseButton={false}
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}
