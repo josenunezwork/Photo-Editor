@@ -92,9 +92,13 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
     if (!live.current) return null;
     // A run never starts the look model's 176 MB download itself. The first run of a look that needs the model asks,
     // and the host shows the question with its Download button. After Not Now the run goes on without the model: its
-    // worker has no yes and refuses the download, and a photo that needed the model is held for a check.
+    // worker has no yes and refuses the download, and a photo that needed the model is held for a check. A run whose
+    // every photo the plain-background step answers never reaches the model, so there is nothing to ask.
     const model = await import('@/ui/projects/away/objectModelAsk');
-    const withoutModel = await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady());
+    const mayNeedModel = await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady());
+    const withoutModel = mayNeedModel && !target.markLearningDocumentIds?.length && !target.provedWithLearnedMarks
+      ? !(await import('@/ui/projects/away/plainPhotoCheck').then(check => check.lookRunsWithoutObjectModel(project, target.version, ids)).catch(() => false))
+      : mayNeedModel;
     if (withoutModel && !objectModelNotNow(project.id)) {
       if (live.current) { setMessage(null); setModelAskedFor(target); }
       return null;

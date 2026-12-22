@@ -499,7 +499,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
-  const waitsForModel = modelReady === false;
+  const { waitsForModel } = proposal;
   // A press refused for want of the model is asked about here, unless the page's question is already asking.
   const asksForModel = proposal.asksForModel && !waitsForModel;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
@@ -642,16 +642,14 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
-      {/* Empty frames sweep only while something is being made. Waiting for the person's answer to the download, the
-          first photos stand in as pairs still to come, so the strip never opens as a row of black boxes. */}
-      {samples.length > 0 ? null : waitsForModel ? project.documents.slice(0, 3).map(photo => <li aria-hidden="true"
+      {/* Until samples are chosen the first photos stand in, so the strip never opens as a row of black boxes. After
+          sweeps only while something is being made; waiting for the person's answer to the download it is a pair to come. */}
+      {samples.length > 0 ? null : project.documents.slice(0, 3).map((photo, index) => <li aria-hidden="true"
         className={`grid grid-cols-2 gap-1 ${PAIR}`} data-catalogue-look-proposal-stand-in key={photo.id}>
         <span className={FRAME}><LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
           value={photo.thumbnail} wrapperClassName="absolute inset-0" /><span className={CAPTION}>{METHODS_COPY.before}</span></span>
-        <span className={AFTER_TO_COME} data-catalogue-look-proposal-after-to-come><span className={CAPTION}>{METHODS_COPY.after}</span></span>
-      </li>) : [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
-        <span className={FRAME}><SkeletonSheen index={index * 2} /></span>
-        <span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
+        {waitsForModel ? <span className={AFTER_TO_COME} data-catalogue-look-proposal-after-to-come><span className={CAPTION}>{METHODS_COPY.after}</span></span>
+          : <span className={FRAME}><SkeletonSheen index={index} /></span>}
       </li>)}
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
