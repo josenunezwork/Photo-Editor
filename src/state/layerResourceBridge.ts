@@ -75,6 +75,8 @@ export interface LayerResourceBridge {
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
+  /** Writes a group's or adjustment layer's placed mask into the mask itself; false when nothing was written. */
+  bakeMaskPlacement?: (layer: Layer) => boolean;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
   /** Non-blocking checked mask installation for unpublished regional layers. */
