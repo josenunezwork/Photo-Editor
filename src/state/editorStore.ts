@@ -971,6 +971,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
+  /** The file this history was saved to now holds another document: Undo must not call it saved. */
+  forgetDocumentSave: (history: HistoryState) => void;
   markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
     expected?: { readonly document: Document; readonly savedSelections: SavedSelection[]; /** False keeps the document dirty: the save left something out. */ readonly complete?: boolean }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
@@ -5459,6 +5461,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       cleanHistory.invalidate(get().history);
       bumpCurrentDocument();
     },
+    forgetDocumentSave: (history) => { cleanHistory.forget(history); },
     markDocumentSaved: (projectName, destination, expected) => {
       assertDocumentMutationAllowed();
       set((state) => {

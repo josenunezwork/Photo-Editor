@@ -22,6 +22,18 @@ export function projectSaveReadyReason(fileName: string): string {
   return `“${fileName}” is ready. Save again to choose where to keep it.`;
 }
 
+/** The person picked a name the editor would not open again, or one that belongs to another kind of file. */
+export function projectSaveNameReason(fileName: string): string {
+  return `“${fileName}” does not end in .gimpshop, so the project was not saved there. Save again with a name that ends in .gimpshop.`;
+}
+
+/** Another open document used the file this save just wrote. */
+export function projectSaveReplacedNotice(title: string, fileName: string, certain: boolean): string {
+  return certain
+    ? `“${title}” is unsaved again, because “${fileName}” now holds this document.`
+    : `“${title}” is marked unsaved, because “${fileName}” may be its file.`;
+}
+
 /** The finish line after Save Project File sends the file as a download. */
 export function projectSaveDownloadedCopy(fileName: string): string {
   return savesGoStraightToDownloads()

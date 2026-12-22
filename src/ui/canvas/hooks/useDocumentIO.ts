@@ -79,7 +79,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveReadyReason, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -327,6 +327,13 @@ interface LoadedProjectLayer {
 
 /** How long a finished file waits for the second click before its bytes are freed. */
 const READY_SAVE_KEEP_MS = 120_000;
+
+/** Waits up to 30 s for a tab change or Ask variant to finish; the caller still checks what it finds. */
+async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 600 && (tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive); tries += 1) {
+    await new Promise<void>((done) => { setTimeout(done, 50); });
+  }
+}
 
 export interface DocumentIOPorts {
   readonly activeDocumentTabIdRef: { readonly current: string };
@@ -3162,6 +3169,41 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     readonly archive: Uint8Array;
   } | null>(null);
 
+  /**
+   * Two tabs may hold the same file: chosen again in the Save dialog, opened
+   * twice, or dropped twice. Compares before a write, and returns what to do
+   * once that write has landed: every other tab of the file loses it and
+   * becomes unsaved, so it can neither overwrite this save nor close in silence.
+   */
+  const findOtherFileOwners = useCallback(async (savingTabId: string, target: FileSystemFileHandle) => {
+    const compared = new Map<FileSystemFileHandle, boolean | 'unknown'>();
+    for (const [tabId, handle] of documentFileHandlesRef.current) {
+      if (tabId === savingTabId) continue;
+      try { compared.set(handle, handle === target || await handle.isSameEntry(target)); }
+      catch { compared.set(handle, 'unknown'); }
+    }
+    return (fileName: string): readonly string[] => {
+      const released: string[] = [];
+      for (const [tabId, handle] of [...documentFileHandlesRef.current]) {
+        // A file bound since the comparison is unknown too, and unknown counts as the same file.
+        const same = compared.get(handle) ?? 'unknown';
+        if (tabId === savingTabId || same === false) continue;
+        const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+        const document = liveTabDocument(tabId).document;
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
+        // Its recovery copy was dropped when it was saved; let the next one be written.
+        if (document) noteRecoverySavepoint(tabId, document, { stillSaved: () => false });
+        const history = tabId === activeDocumentTabIdRef.current ? useEditorStore.getState().history : tab?.session?.history;
+        if (history) useEditorStore.getState().forgetDocumentSave(history);
+        useDocumentTabsStore.getState().markTabUnsaved(tabId);
+        released.push(tabId);
+        if (tab) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
+      }
+      return released;
+    };
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, liveTabDocument, showToast]);
+
   const saveProject = useCallback(async (
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
@@ -3310,6 +3352,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!writableHandle && supportsSaveFilePicker()) {
         // Ask only once the bytes exist: the browser empties an existing file
         // as soon as it is chosen, so a failed archive must come first.
+        // The dialog can stay open for minutes. The bytes are final, so let go
+        // of the document: an Ask or enlarge result that finishes meanwhile
+        // must land, not be refused. Identity is checked again before publishing.
+        useEditorStore.getState().releaseDocumentTransition(transitionToken);
+        transitionToken = null;
+        releaseTabBusy();
+        editFenceHeld = false;
         try {
           pickedHandle = await pickSaveFile(fileName, SAVE_PROJECT_ACCEPT_TYPES);
           // Dismissing the dialog is a choice, not a failure: no reason, no toast.
@@ -3327,6 +3376,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
       }
+      if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name), 'error');
       const targetHandle = writableHandle ?? pickedHandle;
       const destination = targetHandle ? 'on-disk' as const : 'downloaded' as const;
       // A project photo's file is a separate copy: its edits still belong to
@@ -3340,10 +3390,29 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument)) {
           return refuse('The opened file changed before saving completed. The document remains unsaved.');
         }
+        const releaseOtherOwners = await findOtherFileOwners(savingTabId, targetHandle);
         saveStage = 'create-writable';
         await writeFileHandle(targetHandle, archive);
         deliveredFileName = fileName;
         delivery = 'on-disk';
+        saveStage = 'publish';
+        const released = releaseOtherOwners(fileName);
+        if (pickedHandle) {
+          // Nothing was fenced during the dialog, so a tab change or an Ask variant may be running.
+          await waitForDocumentIdle(() => tabOperationBusyRef.current);
+          for (const tabId of released) {
+            // The editor holds the live copy of the active tab's state.
+            if (activeDocumentTabIdRef.current === tabId) useEditorStore.getState().markDocumentDirty();
+            else useDocumentTabsStore.getState().markTabUnsaved(tabId);
+          }
+          const live = liveTabDocument(savingTabId).document;
+          if (!separateCopy && live && live !== currentDocument && documentsSharePublishedLineage(currentDocument, live)) {
+            // The file holds the version from before the change; the tab keeps it and stays unsaved.
+            documentFileHandlesRef.current.set(savingTabId, pickedHandle);
+            documentFileHandleDocumentsRef.current.set(savingTabId, currentDocument);
+            syncLiveDocumentTab(savingTabId);
+          }
+        }
       } else {
         const blob = new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' });
         deliveredFileName = fileName;
@@ -3370,7 +3439,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // The write is complete. Release the mutation fence immediately before
       // the synchronous identity/savepoint publication below; no event can
       // interleave those statements.
-      useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
       transitionToken = null;
       const activeNow = activeDocumentTabIdRef.current === savingTabId;
       const latestSession = activeNow
@@ -3500,7 +3569,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, findOtherFileOwners, latestRecentCaptureTokensRef, liveTabDocument, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();

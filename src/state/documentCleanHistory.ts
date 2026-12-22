@@ -27,6 +27,10 @@ export function createDocumentCleanHistory() {
       const cursor = current(history);
       cursor.lineage.saved = cursor.position;
     },
+    /** The saved file is gone: no position of this history, reached by Undo or Redo, is clean any more. */
+    forget(history: HistoryState): void {
+      current(history).lineage.saved = null;
+    },
     invalidate(history: HistoryState): void {
       const cursor = current(history);
       cursors.set(history, { ...cursor, position: {} });
