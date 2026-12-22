@@ -9,6 +9,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
 import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
@@ -87,9 +88,11 @@ function RestartEngine({ className, runActive }: Readonly<{ className: string; r
   const active = runActive || connection.working === true;
   const busy = view === null || view.stopping || view.pending || view.state === 'starting' || view.state === 'draining';
   const confirm = confirming && active;
+  // The question takes the button's own place, so the second click of a double click must not answer it.
+  const confirmHeld = useHeldAfterSwap(confirm ? 'confirm-restart' : 'ask') && confirm;
   return <>
     <button type="button" data-engine-problem-fix-action="restart-engine" data-engine-problem-restart={confirm ? 'confirm' : busy ? 'busy' : 'ready'}
-      className={`${className} w-fit`} {...busyRefusal(busy, (event: ReactMouseEvent<HTMLButtonElement>) => {
+      className={`${className} w-fit`} {...busyRefusal(busy || confirmHeld, (event: ReactMouseEvent<HTMLButtonElement>) => {
         if (active && !confirming) { setConfirming(true); return; }
         setConfirming(false);
         void desktopEngineStart.restart(event, () => void generalImageConnection.discover());

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
@@ -125,6 +126,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     const back = await layerFor(draft.id);
     expect(splitValue(back)).toBe('0');
     lookClosely(back);
+    await passSwapHold();
     // Discard runs out its wait: the request stops and nothing is held for a new draft.
     fireEvent.click(within(back).getByRole('button', { name: CANVAS_COPY.discard }));
     await act(async () => { await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_DISCARD_UNDO_MS); });

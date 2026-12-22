@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import * as Popover from '@radix-ui/react-popover';
 import { Check, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -221,6 +222,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
 
   const action = view.action;
   const confirming = confirmRestart && action.kind === 'restart-engine';
+  // The question takes the button's own place, so the second click of a double click must not answer it.
+  const confirmHeld = useHeldAfterSwap(confirming ? 'confirm-restart' : 'ask') && confirming;
   const primary = arrived ? null
     : action.kind === 'copy-command'
       ? <EngineCopyCommand primary command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
@@ -231,8 +234,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
         ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
           : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} relative w-fit`} data-engine-door-action={action.kind}
-            aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
-            onClick={event => run(action, event)}>{action.busy ? <span aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
+            aria-disabled={action.busy || confirmHeld || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
+            onClick={event => { if (!confirmHeld) run(action, event); }}>{action.busy ? <span aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
             <span className={action.busy ? BUSY_UNDER : undefined}>{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</span></button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
   const pairingAddress = view.on ? generalImageSessionAddress() : null;

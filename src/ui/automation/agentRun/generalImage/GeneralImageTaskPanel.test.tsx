@@ -1,3 +1,4 @@
+import { passSwapHold } from '@/test/passSwapHold';
 import { generalImageSpendCopy } from './generalImageSetupCopy';
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
@@ -1640,6 +1641,7 @@ describe('GeneralImageTaskPanel', () => {
       const restored = await waitFor(() => { const found = workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${accepted.id}"]`); expect(found).not.toBeNull(); return found!; });
       expect(within(restored).getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
       expect(task.controller.stop).not.toHaveBeenCalled();
+      await passSwapHold();
       vi.useFakeTimers();
       fireEvent.click(within(restored).getByRole('button', { name: CANVAS_COPY.discard }));
       await act(async () => { await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_DISCARD_UNDO_MS - 1); });

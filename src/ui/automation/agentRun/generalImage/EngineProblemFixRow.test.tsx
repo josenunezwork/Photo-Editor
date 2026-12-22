@@ -69,14 +69,21 @@ describe('EngineProblemFixRow: Check Again', () => {
 });
 
 describe('EngineProblemFixRow: Restart Image Engine keeps the engine panel’s two-click rule', () => {
-  it('with a run going, the first click only says so and the second restarts', () => {
+  it('with a run going, the first click only says so, its double click does nothing, and a later one restarts', () => {
+    vi.useFakeTimers();
     const { restart } = desktopHost();
     render(<EngineProblemFixRow problem={{ kind: 'key-refused', tool: 'openai' }} blocking={false} runActive={true} />);
     expect(screen.getByRole('button', { name: COPY.openAccounts })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.restart }));
     expect(restart).not.toHaveBeenCalled();
     expect(screen.getByText(DESKTOP_ENGINE_COPY.restartStopsRun)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.restartConfirm }));
+    const confirm = screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.restartConfirm });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(confirm);
+    expect(restart).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(700); });
+    fireEvent.click(confirm);
     expect(restart).toHaveBeenCalledTimes(1);
     expect(restart.mock.calls[0]?.[0]).toMatchObject({ type: 'click' });
   });
