@@ -672,7 +672,8 @@ on* above, and the Selections chapter for the full workflow.
 
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
 is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the
-foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
+foreground colour without switching tools, mutating pixels, or writing History. Keep the button down
+and drag to try other colours: the release picks one, and **Esc** puts the old colour back. (Clone and Healing
 Brush keep **Alt/Option-click** for setting their sample source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,

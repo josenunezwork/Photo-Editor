@@ -1115,7 +1115,7 @@ export interface OverlayLiveSignature {
   readonly quickMaskRevision: number;
   /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
   readonly selectionCarry: unknown;
-  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
+  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused or would pick a colour. */
   readonly pressBlocked: boolean;
   /** `brushResizeTextRef.current` — the readout of a brush resize drag. */
   readonly brushResizeText: string | null;

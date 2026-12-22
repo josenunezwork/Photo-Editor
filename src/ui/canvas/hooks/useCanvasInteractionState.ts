@@ -84,7 +84,7 @@ export interface CanvasInteractionState {
   readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
   readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
   readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
-  /** True while a press with the active tool would be refused; the overlay then draws no brush ring. */
+  /** True while a press would not paint (refused, or Alt picks a colour); the overlay then draws no brush ring. */
   readonly pressBlockedRef: MutableRefObject<boolean>;
   /** Alt as the canvas last saw it; the Liquify ring shows the reversed mode while it is held. */
   readonly altHeldRef: MutableRefObject<boolean>;

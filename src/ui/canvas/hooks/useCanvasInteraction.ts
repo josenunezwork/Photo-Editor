@@ -3827,7 +3827,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
-  pressBlockedRef.current = pressBlock !== null;
+  const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
+  pressBlockedRef.current = pressBlock !== null || altEyedropperActive;
   altHeldRef.current = modifierKeys.altKey;
   const pressBlockReadoutRef = useRef<HTMLDivElement | null>(null);
   /** Moves the readout with the pointer by transform only; null hides it. */
@@ -6104,7 +6105,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!run.frame) run.frame = window.requestAnimationFrame(samplePickerLoupe);
     }, PICKER_LOUPE_SETTLE_MS);
   }, [samplePickerLoupe]);
-  const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
   useEffect(() => {
     if (activeTool === 'picker') return;
     if (!altEyedropperActive || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
@@ -6593,6 +6593,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const cancelActiveMutationForTouchGesture = () => {
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
     pickerDragRef.current = null;
+    altHoldRef.current = null;
     straightPaintGesture?.retire();
     cancelHealStroke();
     zoomRegionGesture?.cancel();
@@ -6791,7 +6792,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return true;
   };
 
+  /** An Eyedropper press: previews the colour, follows the drag, and records one pick on release. */
+  const startPickerDrag = (event: PointerEvent<HTMLElement>, point: LocalPoint, docPoint: LocalPoint, pickBackground: boolean) => {
+    const swatches = useEditorStore.getState();
+    const setColor = pickBackground ? setBackgroundColor : setForegroundColor;
+    const color = samplePickerColor(docPoint, true, showToast);
+    if (color) setColor(rgbaToHex(color), false);
+    pickerDragRef.current = {
+      pointerId: event.pointerId,
+      background: pickBackground,
+      // On a mask the swatch shows black or white, not the plain colour, so
+      // a cancel puts back the one shown.
+      original: pickBackground ? paintBackgroundColor(swatches) : paintForegroundColor(swatches),
+      lastDocPoint: color ? docPoint : null,
+      preview: (hex) => setColor(hex, false),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    trackPickerLoupe(point, docPoint);
+    event.preventDefault();
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    altHoldRef.current = null;
     lassoTracePressRef.current = null;
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();
@@ -7089,12 +7111,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     // Quick Mask above routes its strokes to the selection. Outside Quick Mask,
-    // Alt+Click on paint and fill tools samples the foreground colour without
+    // Alt+press on paint and fill tools samples the foreground colour without
     // mutating pixels or pushing History (Clone and Heal keep Alt for source).
     if (!useEditorStore.getState().quickMaskActive && event.altKey && event.button === 0 && ALT_EYEDROPPER_TOOLS.has(activeTool)) {
       straightPaintGesture?.retire();
-      runPicker(docPoint, false);
-      event.preventDefault();
+      altHoldRef.current = true;
+      startPickerDrag(event, point, docPoint, false);
       return;
     }
 
@@ -7253,23 +7275,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'picker') {
-      const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
-      const swatches = useEditorStore.getState();
-      const setColor = pickBackground ? setBackgroundColor : setForegroundColor;
-      const color = samplePickerColor(docPoint, true, showToast);
-      if (color) setColor(rgbaToHex(color), false);
-      pickerDragRef.current = {
-        pointerId: event.pointerId,
-        background: pickBackground,
-        // On a mask the swatch shows black or white, not the plain colour, so
-        // a cancel puts back the one shown.
-        original: pickBackground ? paintBackgroundColor(swatches) : paintForegroundColor(swatches),
-        lastDocPoint: color ? docPoint : null,
-        preview: (hex) => setColor(hex, false),
-      };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      trackPickerLoupe(point, docPoint);
-      event.preventDefault();
+      startPickerDrag(event, point, docPoint, toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey);
       return;
     }
 
@@ -7798,7 +7804,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
     const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !pressBlockRef.current;
-    const pickerDragging = activeTool === 'picker' && pickerDragRef.current?.pointerId === event.pointerId;
+    const pickerDragging = pickerDragRef.current?.pointerId === event.pointerId;
     if ((activeTool === 'picker' || altEyedropperHover) && (event.buttons === 0 || pickerDragging) && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
     else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
@@ -8243,6 +8249,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && (runPicker(release, pickerDrag.background, undefined)
           || (pickerDrag.lastDocPoint !== null && runPicker(pickerDrag.lastDocPoint, pickerDrag.background, undefined)));
       if (!picked && pickerDrag.lastDocPoint !== null) pickerDrag.preview(pickerDrag.original);
+      altHoldRef.current = null;
+      syncModifierKeys(event.shiftKey, event.altKey);
     }
     if ((event.type === 'pointercancel' || tabOperationBusyRef.current)
       && lassoTracePressRef.current?.pointerId === event.pointerId) {
@@ -8731,6 +8739,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const pickerDrag = pickerDragRef.current;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && pickerDrag) {
         pickerDragRef.current = null;
+        altHoldRef.current = null;
         if (pickerDrag.lastDocPoint) pickerDrag.preview(pickerDrag.original);
         const pickerContainer = containerRef.current;
         if (pickerContainer?.hasPointerCapture?.(pickerDrag.pointerId)) pickerContainer.releasePointerCapture(pickerDrag.pointerId);
