@@ -555,7 +555,7 @@ describe('PhotoActionPreviewHost', () => {
       vi.useRealTimers();
     });
 
-    it('renders the shared checkerboard class behind the preview canvas', () => {
+    it('draws the transparency pattern behind the picture only, in the picture\'s own shape', () => {
       canvasActionsMock.current = { sampleActiveLayerPixels: () => makeSample(640, 426) };
       render(
         <PhotoActionPreviewHost
@@ -565,8 +565,10 @@ describe('PhotoActionPreviewHost', () => {
           values={{ radius: 4, rangeSigma: 30 }}
         />,
       );
-      const container = screen.getByLabelText('Surface Blur live preview').closest('[data-photo-action-preview-container="true"]');
-      expect(container?.className).toContain('checkerboard');
+      const canvas = screen.getByLabelText('Surface Blur live preview');
+      expect(canvas.className).toContain('checkerboard');
+      expect(Number(canvas.style.aspectRatio.split('/')[0])).toBeCloseTo(640 / 426, 3);
+      expect(canvas.closest('[data-photo-action-preview-container="true"]')?.className).not.toContain('checkerboard');
     });
 
     it('shows a visible status notice when the worker host fails to initialize', async () => {
