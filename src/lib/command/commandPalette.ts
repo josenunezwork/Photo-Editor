@@ -124,10 +124,6 @@ const RECENCY_BONUS_MAX = 3;
 const RECENCY_BONUS_MIN = 0.4;
 const RECENCY_BONUS_STEP = 0.2;
 
-function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return countNoun(count, singular, plural);
-}
-
 const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
   { ariaLabel: 'Find commands to enhance a photo', label: 'Enhance', query: 'enhance photo' },
   { ariaLabel: 'Find commands to remove a selected object', label: 'Remove object', query: 'remove object' },
@@ -598,9 +594,9 @@ export function commandPaletteFooterMeta(
 ): PaletteFooterMeta {
   const resultBase = query.trim().length === 0
     ? matches.length === totalCommands
-      ? pluralize(totalCommands, 'command')
-      : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
-    : pluralize(totalMatchCount, 'result');
+      ? countNoun(totalCommands, 'command')
+      : matches.length.toString() + ' of ' + countNoun(totalCommands, 'command')
+    : countNoun(totalMatchCount, 'result');
   const resultSummary = totalDisabledCount > 0 ? resultBase + ' · ' + totalDisabledCount.toString() + ' unavailable' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
@@ -705,14 +701,14 @@ export function commandPaletteGroupFilterItems(
   return [
     {
       active: activeGroup === null,
-      ariaLabel: 'Show all ' + pluralize(matches.length, 'result'),
+      ariaLabel: 'Show all ' + countNoun(matches.length, 'result'),
       count: matches.length,
       group: null,
       label: 'All',
     },
     ...groups.map((item) => ({
       active: item.group === activeGroup,
-      ariaLabel: 'Show ' + pluralize(item.count, 'result') + ' in ' + item.group,
+      ariaLabel: 'Show ' + countNoun(item.count, 'result') + ' in ' + item.group,
       count: item.count,
       group: item.group,
       label: item.group,
@@ -737,7 +733,7 @@ export function commandPaletteQueryInsight(
   const runnableCount = matches.filter((match) => match.command.enabled).length;
   const unavailableCount = matches.length - runnableCount;
   // Spoken only (the live region): the "All N" chip is the one visible count.
-  const resultSummary = pluralize(matches.length, 'result')
+  const resultSummary = countNoun(matches.length, 'result')
     + (unavailableCount > 0 ? ', ' + unavailableCount.toString() + ' unavailable' : '');
 
   return {
@@ -834,7 +830,7 @@ export function commandPaletteSuggestedQueryItems(
     .map((item) => {
       const results = rankPaletteCommands(commands, item.query, commands.length, [], commandPaletteDisplayTitle);
       const resultCount = results.length;
-      const resultLabel = pluralize(resultCount, 'command');
+      const resultLabel = countNoun(resultCount, 'command');
 
       return {
         item: {

@@ -2,6 +2,7 @@
  * The sentences behind a context adjustment, in plain words. Counts come from the evidence, never from a guess;
  * no internal names appear here.
  */
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { ContextHoldReason, ContextOutcomeKind } from './contextTypes';
 
 const SIZE: readonly ContextHoldReason[] = ['source-enlargement-required', 'source-resource-limit'];
@@ -41,7 +42,6 @@ export function holdReasonPhrase(reason: ContextHoldReason): string | null {
   return REASON_PHRASE.get(reason) ?? null;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const lastRuns = (runs: number) => (runs === 1 ? 'the last run' : `the last ${runs} runs`);
 
 /** The person-facing name of a hold reason; a neutral phrase when the reason has no plain name. */
@@ -57,7 +57,7 @@ export function contextWhySentence(input: {
   readonly runs: number;
   readonly tighten: boolean;
 }): string {
-  const photos = plural(input.photos, 'photo', 'photos');
+  const photos = countNoun(input.photos, 'photo', 'photos');
   const phrase = reasonPhrase(input.reason);
   const runs = lastRuns(input.runs);
   if (input.tighten) {
