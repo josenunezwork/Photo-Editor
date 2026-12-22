@@ -80,3 +80,11 @@ it('reads no ledger for runs that left nothing, or for a project in Recently del
   await vi.waitFor(() => expect(deleted.onCounts).toHaveBeenCalled());
   expect(deleted.read).not.toHaveBeenCalled();
 });
+
+it('never calls a photo resolved because the ledger lost it', async () => {
+  const one = run('run', 10, photos, ['a', 'b']);
+  const empty = watch([{ ...one, items: [] }]);
+  await vi.waitFor(() => expect(empty.latest()?.get('run')).toBe(2));
+  const short = watch([{ ...one, items: one.items.slice(1) }]);
+  await vi.waitFor(() => expect(short.latest()?.get('run')).toBe(2));
+});

@@ -209,8 +209,8 @@ export function selectProjectWaitingReview(
 
 /**
  * How many photos each finished run marked for a check are still open, by run id, with the rules the project page uses:
- * a photo the person settled, removed, or prepared again with a compatible newer run no longer waits. A run with no
- * ledger in `itemsByJobId` is left out.
+ * a photo the person settled, removed, or prepared again with a compatible newer run no longer waits. Only a check
+ * found in the ledger can count as settled, so a missing or short ledger leaves the run's own number standing.
  */
 export function openLookRunChecks(
   jobs: readonly AutomationJobRecord[],
@@ -228,7 +228,8 @@ export function openLookRunChecks(
     const newer = key ? settledByLook.get(key) ?? new Set<string>() : new Set<string>();
     const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds);
     const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id) && !fixedPhotoIds.has(id))]);
-    counts.set(job.id, items.filter(item => item.needsCheck && open.has(item.documentRefId)).length);
+    const resolved = items.filter(item => item.needsCheck && !open.has(item.documentRefId)).length;
+    counts.set(job.id, Math.max(0, (job.batchSummary?.needsCheck ?? 0) - resolved));
     if (key) settledByLook.set(key, new Set([...newer, ...run.settledPhotoIds]));
   }
   return counts;
