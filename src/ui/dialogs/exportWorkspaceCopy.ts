@@ -127,7 +127,7 @@ export const exportPresetDeleteLabel = (name: string | null, session = false) =>
 export const exportManifestCount = (count: number) => countNoun(count, 'file');
 export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
-  return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document')
+  return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image')
     + ' · ' + summary.encodingText + (bitDepth ? ' · ' + bitDepth.toString() + '-bit' : '')
     + ' · Background: ' + background;
 };

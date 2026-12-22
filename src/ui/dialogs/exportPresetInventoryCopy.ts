@@ -30,7 +30,7 @@ export const exportPresetEntryLabel = (name: string, origin: 'stored' | 'session
 export const exportPresetPreviousLabel = (name: string) => 'Previously chosen · “' + name + '”';
 export const exportPresetModifiedLabel = (name: string) => 'Modified · “' + name + '”';
 export const exportPresetApplied = (name: string, fallback: boolean, session: boolean) => 'Applied “' + name + '”'
-  + (session ? ' from this session.' : '.') + (fallback ? ' Export scope fell back to Document.' : '');
+  + (session ? ' from this session.' : '.') + (fallback ? ' Export now covers the whole image.' : '');
 export const exportPresetDeleted = (name: string, session: boolean) => session
   ? 'Deleted session-only setup “' + name + '”. Stored presets are unchanged.' : 'Deleted stored preset “' + name + '”.';
 export const exportPresetReviewPrompt = (name: string, stored: boolean, session: boolean) =>

@@ -46,7 +46,7 @@ export const exportReceiptSource = (source: NonNullable<ExportDeliveryReceipt['d
     + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + formatDpi(source.documentDpi) + ' dpi'
     + (source.activeLayerName ? ' · Layer “' + source.activeLayerName + '”' : '');
 export const exportReceiptScope = (scope: NonNullable<ExportDeliveryReceipt['details']>['scope']) =>
-  scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document';
+  scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Whole image';
 export const exportReceiptFileSettings = (file: ExportDeliveryReceiptFile) =>
   (file.format === 'webp' ? 'WebP' : file.format.toUpperCase()) + ' · ' + file.bitDepth.toString() + '-bit'
     + ' · Background: ' + file.background + (file.quality === undefined ? '' : ' · Quality: ' + Math.round(file.quality * 100).toString() + '%')

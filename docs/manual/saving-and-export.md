@@ -306,7 +306,7 @@ Export scope lives under **Source and Color** in the full form and determines ho
 Height of every queued size are measured. Three choices, with a plain-language explanation under
 them:
 
-- **Document** — *"Output uses the full visible document composite."*
+- **Whole image** — *"Output uses the full visible document composite."*
 - **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes
   alpha."* Disabled with *"Make a selection first."* when there is none.
 - **Layer** — *"Output is cropped to the selected layer bounds on transparency."* The active layer is
@@ -315,9 +315,9 @@ them:
   exported this way — the tooltip reads *"Adjustment layers need a backdrop and cannot be exported
   alone."*
 
-If a remembered scope is no longer possible, the dialog falls back to Document and says so:
-*"Selection export was remembered, but this document has no active selection. Using Document
-instead."* (and the equivalent for Layer).
+If a remembered scope is no longer possible, the dialog falls back to Whole image and says so:
+*"Selection export was remembered, but this document has no active selection. Using the
+whole image instead."* (and the equivalent for Layer).
 
 While a Layer or Selection capture is unavailable, Width and Height show **Unavailable** and
 explain why. Scale remains editable, but export and preset saving wait for actual dimensions.
@@ -503,7 +503,7 @@ review the proposed settings and choose **Replace Preset** or **Cancel**. Changi
 settings retires that replacement review. At capacity, delete a preset or choose an existing name;
 saving a new name never silently evicts another preset.
 
-Applying one reports its name and explains when its stored scope falls back to Document. The
+Applying one reports its name and explains when its stored scope falls back to Whole image. The
 trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
 you save it again or apply another preset. File names, metadata and bit depth are excluded;
 applying a preset uses 8-bit output. Older presets use their complete saved queue, primary format
@@ -880,7 +880,7 @@ context was lost, the canvas must recover first.
 **"Make a selection before exporting the selection."** / **"Select a layer before exporting the
 active layer."** / **"Adjustment layers need a backdrop and cannot be exported as standalone
 pixels."** — Scope preconditions. The dialog normally prevents these by disabling the scope button
-and falling back to Document with a visible notice.
+and falling back to Whole image with a visible notice.
 
 **"16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks."** — Deep
 colour is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
