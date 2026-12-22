@@ -100,7 +100,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   },
   checkingLookReason: 'Checking the look is up to date',
   notYetSeen: (count: number) => `${count} not yet seen`,
-  showUnseen: 'Show Those',
+  showUnseen: 'Show Unseen Results',
   heldSegment: (count: number) => `Set Aside (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} set aside · ${checks} ${checks === 1 ? 'needs' : 'need'} you`,
   holdNotSaved: 'Set-aside not saved',

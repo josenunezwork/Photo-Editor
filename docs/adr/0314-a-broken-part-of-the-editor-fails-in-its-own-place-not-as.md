@@ -1,4 +1,4 @@
-# ADR draft — A broken part of the editor fails in its own place, not as the whole app
+# ADR 0314 — A broken part of the editor fails in its own place, not as the whole app
 
 Status: draft (lane s5-apperror, 2026-12-21). Decided by the lane under the delegated product rule.
 Amends ADR 0227.

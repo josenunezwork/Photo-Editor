@@ -22,7 +22,7 @@ export function ProjectContextWhyLine({ note, holdReason, needsCheck, documentRe
   const scene = own && note.scene ? sceneHoldLine(note.holdReason, note.scene) : null;
   if (!note || (!line && !scene)) return null;
   return (
-    <p aria-describedby={line ? id : undefined} className={`text-[12px] text-secondary${indented ? ' pl-[1.375rem]' : ''}`} data-project-method-context-why={documentRefId}>
+    <p aria-describedby={line ? id : undefined} className={`text-[12px] text-secondary${indented ? ' pl-[1.875rem]' : ''}`} data-project-method-context-why={documentRefId}>
       {line}
       {line && scene ? ' ' : null}
       {scene ? <span data-project-method-context-scene={documentRefId}>{scene}</span> : null}

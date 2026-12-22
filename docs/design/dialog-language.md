@@ -151,7 +151,7 @@ in 46, `type="radio"` 34 in 23, `type="range"` 21 in 17, `type="number"` 19 in 1
 | checked | `bg-accent`, white lucide `Check` 11 px stroke 3, `animate-pop-in` | `accent-hover` | same | 40 % |
 | **Switch** (booleans that apply at once, e.g. Preferences) | 30 × 18 track, `--control-edge` off (3:1) / `accent` on, 14 px white knob with `--thumb-shadow` | knob grows 1 px | ring on track | 40 % |
 | **Radio** | 16 px circle like the checkbox; checked = `accent` fill with a 6 px white dot. For 2–4 visual options use choice cards or a segmented control instead | | | |
-| **Segmented** (`ToggleGroup`) | `--control-fill` track, 2 px inset; selected segment on `--bg-elevated` with a 1 px shadow. One look everywhere | segment text → primary | ring around the group | 40 % |
+| **Segmented** (`ToggleGroup`) | `--control-fill` track, 2 px inset; selected segment on `--segment-thumb` with a 1 px shadow. One look everywhere | segment text → primary | ring around the group | 40 % |
 | **Select** | the `Select` primitive (Radix), filled field, lucide `ChevronDown` 14 px; never the OS popup | `--control-fill-hover` | `accent` ring | 40 % |
 | **Number / text field** | filled (`--control-fill`), no border, 8 px radius, 32 px tall (28 in panels), right-aligned numbers | `--control-fill-hover` | 2 px `accent` ring, fill unchanged | 40 % |
 | **Colour** | 22 px swatch with a 1 px `--control-edge` ring and a 3 px surface gap, opening the app's own picker popover; never the OS colour well | ring → `--border-control` | `accent` ring | 40 % |

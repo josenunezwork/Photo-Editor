@@ -112,7 +112,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const steps = screen.getByRole('navigation', { name: REVIEW_COPY.stepThroughChecks });
     // -16 + 49 - 1: overlaps the header's hairline so nothing shows between the two pinned rows.
     expect(steps.style.top).toBe('32px');
-    expect(steps.className).toContain('bg-panel');
+    expect(steps.className).toContain('bg-elevated');
     // One control row with no hairline of its own: the pinned header above already ends in one.
     expect(steps.className).not.toContain('border-b');
     // Cards and group headings scroll to just below both rows (32 + 45 + 24).

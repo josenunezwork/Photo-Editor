@@ -91,7 +91,10 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const footer = deletion ? <>
     <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
     <button aria-disabled={busy || !canConfirm} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm(deletion.rows.filter(canRetryRecoveryDeletion).length)}</button>
-  </> : <>
+  </> : restoreBatch?.settled && nothingOffered ? (
+    // Every copy is back: nothing is left to restore, delete or put off.
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{copy.done}</button>
+  ) : <>
     {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
     <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass + ' mr-auto'} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>

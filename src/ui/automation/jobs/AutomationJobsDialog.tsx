@@ -3531,7 +3531,7 @@ export function AutomationJobsDialog({
           {/* Outside the scrolling body, so Close and the runner status never scroll away. */}
           <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-4 sm:px-5">
             <section aria-label="Local automation privacy" className="py-2 text-[11px] leading-4 text-secondary">
-              <div className="flex flex-wrap items-baseline gap-x-2">
+              <div className="flex flex-wrap items-center gap-x-2">
                 <p>{ACTIVITY_COPY.savedOnDevice}</p>
                 <details className="group/quiet open:basis-full">
                   <QuietSummary>{ACTIVITY_COPY.learnMore}</QuietSummary>

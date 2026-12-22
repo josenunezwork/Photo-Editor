@@ -38,6 +38,7 @@ import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import {
   SHORTCUTS,
   shortcutDisplayLabel,
@@ -774,7 +775,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
           <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
         </span>
         <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted lg:inline">
-          {paletteLauncher.shortcut}
+          {shortcutGlyphLabel(paletteLauncher.shortcut)}
         </kbd>
       </button>
     </Tooltip>

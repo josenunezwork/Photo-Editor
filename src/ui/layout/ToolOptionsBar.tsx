@@ -782,7 +782,7 @@ export function ToolOptionsBar() {
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
           {activeTool === 'brush' ? group('paint-pressure', (
             <div className="flex items-center gap-2">
-              <span className="whitespace-nowrap text-[11px] text-muted [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
+              <span className="whitespace-nowrap text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
               <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
                 value={options.brushPressure ?? 'size-and-flow'}
                 onChange={value => updateToolOptions({ brushPressure: value as BrushPressureMode })} />
@@ -913,7 +913,7 @@ export function ToolOptionsBar() {
                 stops={foregroundColor + ', ' + (options.gradientColorMode === 'fg-transparent' ? foregroundColor + '00' : backgroundColor)}
               />
             )}
-            <div className="w-[146px]">
+            <div className="w-[200px]">
               <Select
                 label="Gradient color"
                 onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
@@ -2527,6 +2527,9 @@ function VectorColorPill({
 
 const noopTransaction = () => {};
 
+/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
+const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
+
 function SliderField({
   ariaLabel,
   label,
@@ -2559,7 +2562,7 @@ function SliderField({
     <div className="flex min-w-[140px] items-center gap-2">
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{label}</span>
+          <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
           <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} eased={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
         </div>
       </Tooltip>
@@ -2571,7 +2574,7 @@ function SliderField({
       */}
       <ScrubValue
         begin={noopTransaction}
-        className="w-11 shrink-0 text-right text-[11px]"
+        className={clsx('shrink-0 whitespace-nowrap text-right text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-11')}
         commit={noopTransaction}
         defaultValue={defaultValue}
         format={(next) => Math.round(next).toString() + unitText}
@@ -2669,7 +2672,7 @@ function CompactNumber({
       */}
       <ScrubValue
         begin={noopTransaction}
-        className="shrink-0 whitespace-nowrap text-right text-[11px]"
+        className={clsx('shrink-0 whitespace-nowrap text-right text-[11px]', MORE_OWN_LABEL_CLASS)}
         commit={releaseHeld}
         defaultValue={defaultValue}
         display={label}
