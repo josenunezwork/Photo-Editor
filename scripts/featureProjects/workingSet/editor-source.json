@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f45ab9204bc97da16bf39fa800c45b35eb1bca0e",
-  "editorRevision": "f45ab9204bc97da16bf39fa800c45b35eb1bca0e",
+  "qualifiedBase": "b58c6705f9fcdf5aa564640c78afc1147b2f0d2d",
+  "editorRevision": "b58c6705f9fcdf5aa564640c78afc1147b2f0d2d",
   "files": [
     {
       "path": "index.html",
@@ -4001,8 +4001,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "e0c5c888cdd2347b97983d83344b0a5ae33729d7ea30c1e5a96d8129555b4159",
-      "bytes": 188362
+      "sha256": "6008ce994a4b4f1222376021655408831ce1bbb1b58f2fbbed97c76a69ef6a8f",
+      "bytes": 197399
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -4036,8 +4036,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/namedProblems.ts",
-      "sha256": "6ceee2d7ccfa97e3b0ebbeae8e87de9067b73411d75cb3c5b0ebbbeb97a130b5",
-      "bytes": 6816
+      "sha256": "11b144fb43004c88525c6da077bec8c7f4cf0f1a73464c5036adc009b49f51b0",
+      "bytes": 10141
     },
     {
       "path": "src/lib/automation/agent/creativePartner/operationOrder.ts",
@@ -4141,8 +4141,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/contactShadowIntent.ts",
-      "sha256": "260ff4522ce0b1881e40ff3c2191a68599a62fb2f7eeb2bba7d71c5795bb8f96",
-      "bytes": 3658
+      "sha256": "d46bb75efc50418381f9364437c092e42f8f8761741922f5748be6a8e00d1b4a",
+      "bytes": 3884
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/draftScopeFollowUp.ts",
@@ -4261,8 +4261,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "1d0a1c6088714dd3375d39754def8fc48ad8ad6ec3c524babad8ac30ae6a86f9",
-      "bytes": 75150
+      "sha256": "a1687fedf1578f6d48278e8bdc10ec4dbe1bf5de5227fcb452227679d624835b",
+      "bytes": 75665
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -4336,8 +4336,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/setFollowUpResolver.ts",
-      "sha256": "0680786fe2b2e12fd6b7859160e06f0b9d2fd4e11901de5690d282bc3b32cca7",
-      "bytes": 28599
+      "sha256": "c2eea9c872890b8b21ebe6d388c63ecaccee0a9776d541e289d5650ec5f16ad7",
+      "bytes": 28793
     },
     {
       "path": "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
@@ -4356,13 +4356,13 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/spellingRepair.ts",
-      "sha256": "4cf122c368d6ace9469feea95892bf2481a99e0d1401d6a182f8ff569bd7efd0",
-      "bytes": 11077
+      "sha256": "6b26d31e34ae7dcee47ffd936279b8feba879c0e039653bf0fce7197ddd1e59d",
+      "bytes": 11132
     },
     {
       "path": "src/lib/automation/agent/creativePartner/steeringPhrases.ts",
-      "sha256": "54e3278408912e04f1d63cf51cf335fb3fb87715e63f99bb3a2ea478c1a33761",
-      "bytes": 5173
+      "sha256": "64edeabfd1cdae3ce056a989a85012cf5560033d56a878922d19529115c839d2",
+      "bytes": 6450
     },
     {
       "path": "src/lib/automation/agent/creativePartner/taste/tasteAttributeBorrow.ts",
@@ -15676,8 +15676,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerProductDraft.ts",
-      "sha256": "e2fe1db8e0ccad54e0f4e8f16d17e2c2faadc0de9f47cf40065a2976225575a6",
-      "bytes": 21795
+      "sha256": "60762a1d9ade303a4f4a2909f8c05be379da21f180d5289760e28fb47ea1e71f",
+      "bytes": 22271
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerProviderHost.ts",
