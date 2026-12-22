@@ -93,6 +93,25 @@ it('does the photos the sample was tried for, whatever is selected on the grid b
   expect(result.current.view.scope).toBe('selection');
 });
 
+it('counts only the photos the rest will run on when some have left the project since the sample', async () => {
+  const result = controller();
+  await act(async () => { await result.current.startSetDraft(WARMER, undefined, vi.fn(), { firstOnly: true }); });
+  act(() => { useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.filter(ref => ref.id !== 'photo-3') }] }); });
+  const total = result.current.view.sample!.total;
+  expect(ASK_SET_SCOPE_COPY.rest(total)).toBe('Do the Other 2');
+  act(() => { result.current.finishSample(); });
+  await settled(result);
+  expect(refs(result.current.view)).toEqual(['photo-1', 'photo-2', 'photo-4']);
+  expect(refs(result.current.view)).toHaveLength(total);
+});
+
+it('offers no rest once the sampled photo is the only one left', async () => {
+  const result = controller();
+  await act(async () => { await result.current.startSetDraft(WARMER, undefined, vi.fn(), { firstOnly: true }); });
+  act(() => { useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(0, 1) }] }); });
+  expect(result.current.view.sample).toBeUndefined();
+});
+
 it('carries the words given to the sample to every photo', async () => {
   const result = controller();
   await act(async () => { await result.current.startSetDraft(WARMER, undefined, vi.fn(), { firstOnly: true }); });

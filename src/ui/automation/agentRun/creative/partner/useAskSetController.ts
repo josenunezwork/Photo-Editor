@@ -685,6 +685,14 @@ export function useAskSetController(options: {
     [intent, refuseWhileBusy, runPreparation],
   );
 
+  // "Do the Other N" counts what `resolveAskSetTargets` will run: a photo removed since the sample is no longer one.
+  const sampleOthers = useLibraryStore(state => {
+    if (!sample) return 0;
+    const covered = new Set(sample.refIds.slice(1));
+    return state.projects.find(item => item.id === sample.projectId)?.documents
+      .filter(ref => ref.source.kind !== 'placeholder' && covered.has(ref.id)).length ?? 0;
+  });
+
   /**
    * "Do the Other N": the sampled request on every photo it covered, the sample included, with the words given to the
    * sample since. A kept sample stays kept. It is still that request, so its own reply line says how it went.
@@ -910,8 +918,8 @@ export function useAskSetController(options: {
   }, []);
 
   const sampleTile = sample && open ? tiles[0] : undefined;
-  const sampleView: AskSetSampleView | undefined = sample && sampleTile ? {
-    name: sampleTile.name, total: sample.refIds.length,
+  const sampleView: AskSetSampleView | undefined = sample && sampleTile && sampleOthers > 0 ? {
+    name: sampleTile.name, total: sampleOthers + 1,
     ready: !preparing && !sampleTile.skipped && sampleTile.busyAction === null && (sampleTile.status === 'ready' || sampleTile.status === 'kept'),
     keepFirst: sampleTile.status !== 'kept' && sampleTile.productChosen === true,
   } : undefined;
