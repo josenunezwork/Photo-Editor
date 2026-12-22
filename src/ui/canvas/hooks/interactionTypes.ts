@@ -24,6 +24,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
