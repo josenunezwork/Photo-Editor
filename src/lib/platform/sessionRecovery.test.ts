@@ -528,6 +528,29 @@ describe('IndexedDB recovery persistence', () => {
     await expect(loadRecoverySession('tab-superseded')).resolves.toBeNull();
   });
 
+  it('keeps the last recovery copy when the next one could not be opened again', async () => {
+    const layer = createRasterLayer({ name: 'Photo', width: 2, height: 2 });
+    const document = createDocument({ name: 'Kept', width: 2, height: 2, layers: [layer] });
+    const save = (next: typeof document) => saveTiledRecoverySession({
+      document: next,
+      readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(9) }),
+      readMaskPixels: () => null,
+      tabId: 'tab-unopenable',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    await expect(save(document)).resolves.toMatchObject({ status: 'saved' });
+
+    // Two documents loading refuses that nothing else in the save does: keys holding `undefined` count towards the
+    // loader's 4 MB description limit but not the size estimate, and a selection must be the size of the document.
+    const padded = { x: 1, y: 1, text: 'n', createdAt: 1, ['k'.repeat(200)]: undefined };
+    const annotations = Array.from({ length: 24_000 }, (_, index) => ({ ...padded, id: `n${index.toString()}` }));
+    await expect(save({ ...document, annotations, revision: document.revision + 1 })).resolves.toMatchObject({ status: 'limit' });
+    await expect(save({ ...document, selection: createSelectionFromMask(1, 1, new Float32Array([1])), revision: document.revision + 2 })).resolves.toMatchObject({ status: 'failed' });
+
+    const kept = await loadRecoverySession('tab-unopenable');
+    expect(kept).toMatchObject({ document: { name: 'Kept', annotations: [] } });
+  });
+
   it('rejects an oversized recovery before reading GPU pixels', async () => {
     const layer = createRasterLayer({ name: 'Huge', width: 18000, height: 18000 });
     const document = createDocument({ name: 'Too large', width: 18000, height: 18000, layers: [layer] });

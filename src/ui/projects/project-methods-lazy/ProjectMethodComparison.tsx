@@ -10,6 +10,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { detailOutputWindow, sampleBeforeWindow } from './projectMethodInspectorPixels';
+import { PHOTO_EDGE } from './projectMethodsStyles';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 
 interface PhotoPair {
@@ -63,12 +64,14 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 
 // A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
 const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded';
-// The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
-const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
+// A white result on a light card, and a black one on a dark card, still show where the picture ends.
+const EDGE = 'outline outline-1 -outline-offset-1 outline-[var(--tile-edge)]';
+// The canvas is sized to the picture, so the checkerboard shows only behind transparent pixels.
+const FITTED_IMAGE = `max-h-full max-w-full rounded checkerboard ${EDGE}`;
 const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
-const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 bg-inset';
+const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 checkerboard';
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
-const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
+const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY} ${EDGE}`;
 // Long enough for a half-width Review card; names differ at their end, so the middle goes.
 const NAME_MAX = 60;
 
@@ -97,6 +100,8 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   const detailHelp = comparison?.detailLabel === COPY.actual ? COPY.actualDetailHelp : COPY.draftDetailHelp;
   const pair = comparison?.[active];
   const imageClass = actual ? DETAIL_IMAGE : FITTED_IMAGE;
+  // An actual-size picture runs past its frame, so there the frame carries the edge.
+  const frameClass = actual ? `${IMAGE_FRAME} ${PHOTO_EDGE}` : IMAGE_FRAME;
   const suffix = actual ? ` ${comparison?.detailLabel}` : active === 'logo' ? ` ${COPY.logoDetail}` : '';
   const photoLabel = (side: string) => `${title} ${side}${suffix}`;
   const views = comparison?.detail ? [
@@ -115,16 +120,16 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
     </div>
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
-      <figure className={IMAGE_FRAME}>
+      <figure className={frameClass}>
         {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.before)} pixels={pair.before} />
           : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={THUMBNAIL_IMAGE} fallback={null} value={thumbnail} />}
         <figcaption className={CAPTION}>{COPY.before}</figcaption>
       </figure>
-      <figure className={pair ? IMAGE_FRAME : `${IMAGE_FRAME} bg-inset`}>
+      <figure className={pair ? frameClass : `${frameClass} bg-inset`}>
         {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.after)} pixels={pair.after} />
           : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
         <figcaption className={CAPTION}>{COPY.after}</figcaption>
-        {onInspect ? <Tooltip content={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect} side="left"><IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-40' : ''}`}
+        {onInspect ? <Tooltip content={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect} side="left"><IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-dim' : ''}`}
           label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => { if (!inspectUnavailable) onInspect(event.currentTarget); }}
           size="sm" tabIndex={tabIndex}>
           <Maximize2 aria-hidden="true" size={14} />

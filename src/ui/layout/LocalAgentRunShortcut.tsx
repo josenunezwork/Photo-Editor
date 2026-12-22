@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Tooltip } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { BUTTON_ASK_ENTRY } from '@/ui/primitives/buttonStyles';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { ariaKeyShortcut } from '@/lib/shell/shortcutAria';
@@ -35,7 +36,7 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
         aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.ask)}
         aria-label={disabled ? ASK_ENTRY_COPY.open + '. ' + ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.open}
         {...busyRefusal(disabled, onOpen)}
-        className="btn focus-ring ask-focus-ring mo-press relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-transparent bg-hover px-1.5 text-primary transition-[border-color,box-shadow] duration-150 ease-pro hover:border-ask hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
+        className={BUTTON_ASK_ENTRY + " relative mx-2 w-7 touch-manipulation before:absolute before:-inset-2 before:content-[''] max-[359px]:px-0 min-[360px]:max-[479px]:w-auto min-[480px]:max-[1179px]:px-0 min-[1180px]:w-auto"}
         data-agent-run-topbar-shortcut
         data-ask-button-energy={energy}
         onPointerEnter={() => setEngaged(true)}

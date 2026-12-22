@@ -72,7 +72,7 @@ describe('product family busy controls', () => {
     expect(document.activeElement).toBe(details);
 
     await act(async () => { hold.release!(); });
-    await screen.findByText(COPY.savedCorrection);
+    await screen.findByText(COPY.ungrouped(1), { exact: false });
     const after = screen.getByRole('button', { name: PROJECT_GRID_COPY.details(photos[1]!.title) });
     expect(after.getAttribute('aria-disabled')).toBeNull();
     after.focus();

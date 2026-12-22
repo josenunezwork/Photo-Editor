@@ -104,4 +104,31 @@ describe('documentTabsStore', () => {
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, session: { dirty: false } });
     expect(useEditorStore.getState().dirty).toBe(false);
   });
+
+  it('moves a tab in front of another or to the end, and keeps the active one active', () => {
+    const store = useDocumentTabsStore.getState();
+    const order = () => useDocumentTabsStore.getState().tabs.map((entry) => entry.id).join('');
+    store.publish([tab('a'), tab('b'), tab('c')], 'a');
+    expect(store.moveBefore('a', 'c')).toBe(true);
+    expect(order()).toBe('bac');
+    expect(store.moveBefore('b', null)).toBe(true);
+    expect(order()).toBe('acb');
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('a');
+    // Its own place, an unknown tab and an unknown target all leave the row alone.
+    expect(store.moveBefore('a', 'c')).toBe(false);
+    expect(store.moveBefore('c', 'c')).toBe(false);
+    expect(store.moveBefore('gone', null)).toBe(false);
+    expect(store.moveBefore('a', 'gone')).toBe(false);
+    expect(order()).toBe('acb');
+  });
+
+  it('refuses to move a tab while the strip is changing documents or a run holds it', () => {
+    const store = useDocumentTabsStore.getState();
+    store.publish([tab('a'), tab('b')], 'a');
+    for (const held of [{ busy: true }, { transitioning: true }]) {
+      useDocumentTabsStore.setState({ busy: false, transitioning: false, ...held });
+      expect(store.moveBefore('a', null)).toBe(false);
+    }
+    expect(useDocumentTabsStore.getState().tabs[0]?.id).toBe('a');
+  });
 });

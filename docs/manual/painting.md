@@ -121,21 +121,21 @@ Symmetry painting is not applied to Quick Mask strokes.
 These single-key shortcuts are ignored while the focus is in a text field, so typing a layer name or
 a brush-tip name never switches tools.
 
-**Workspace placement.** In the **Pro** workspace the toolbar shows all 26 tools directly. When the
+**Workspace placement.** In the **Pro** workspace the toolbar shows all 27 tools directly. When the
 window is too short for one column, the rail widens to two columns, filled top to bottom (the first
 column, then the second), so with a mouse or trackpad every tool is visible at 1440 × 900 and 1280 × 720. Only if two columns
 still do not fit does a chevron appear above and below the tool list, each disabled once you reach
 that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
-(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing
+(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
 Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Every
 Essentials tool (including Zoom, Hand, and **More tools**) fits without rail scrolling at
 1280 × 720, with the same 36 px mouse targets. Nothing
 is removed in Essentials, and every keyboard shortcut above still works there. When one of those
 tools is active in Essentials, the `…` button reads **"More tools, <tool name> selected"**; with no
-specialist tool selected its tooltip counts what is behind it — **"14 more tools, including Lasso,
-Magic Wand, Pencil, Clone, and Liquify."**
+specialist tool selected its tooltip counts what is behind it — **"15 more tools, including Lasso,
+Quick Selection, Pencil, Clone, and Liquify."**
 
 **Search Commands.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
 with its shortcut. Search by name (`brush`, `smudge`, `liquify`) or by a synonym: `paint draw stroke`
@@ -232,7 +232,8 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 ## Brush and Pencil
 
 Select the Brush (`B`) or Pencil (`N`), pick a foreground color, and drag on the canvas. Each drag is
-one History step — **Brush stroke** or **Pencil stroke**.
+one History step — **Brush stroke** or **Pencil stroke**. Paint, a bucket fill or a gradient that went to a
+layer mask is named for it: **Brush stroke on mask**.
 
 **The controls, and what each one actually does:**
 
@@ -253,7 +254,8 @@ one History step — **Brush stroke** or **Pencil stroke**.
   line; high values give a dotted trail.
 - **Smoothing** — a stabilizer. Tooltip: *Steadies a shaky hand; higher values
   trail further behind the pointer.* At 0 the stroke follows your raw pointer path exactly. Above 0
-  a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
+  a smoothed cursor trails behind the pointer and the dabs follow the smoothed path, which curves between
+  the pointer's reports so a quick circle stays round; at pointer-up the
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
   Hold the pointer still and the paint catches up with it; a thin line shows how far behind it is.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
@@ -283,7 +285,8 @@ Brush and Eraser can stamp an **image tip** instead of the procedural round dab.
 the Tool Options bar — the button is labeled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
 by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
-through the list and Enter picks. The popover is headed **Brush tips** and, once you import one, shows how
+through the list and Enter picks. A pick closes the list, so the next press on the photo paints. Beside each
+name is a stroke drawn with that tip at the current Hardness and Spacing. The popover is headed **Brush tips** and, once you import one, shows how
 many slots are used, for example `3 of 24 imported`.
 
 The list is:
@@ -452,8 +455,9 @@ Choose **Custom colors** and a swatch button appears showing the ramp and its st
 Clicking it opens the **Custom gradient** editor:
 
 - Four presets — **Sunset**, **Ocean**, **Spectrum**, **Soft fade** — replace the whole ramp.
-- Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
-  delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
+- Drag a handle under the ramp to move its stop. With a handle focused, the arrow keys step 1%, `Shift`
+  makes that 10%, and `Delete` removes the stop.
+- Each stop row has a color well, a position (0–100%), an opacity (0–100%), and a delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
 - **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
   shows there, so nothing changes until you edit it. Clicking the ramp adds one right there.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default
@@ -526,7 +530,7 @@ The membrane uses signed linear-light corrections while source texture stays at 
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
 The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
-Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
+Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced, and has no Hardness slider; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
 tiles, including overlapping dabs. A canceled stroke restores its tiles without writing History.
@@ -549,6 +553,7 @@ canvas, and updates the buffer.
 - **Rate** (0–100, default 50) is the only tool-specific control.
 - Size, Hardness, and Spacing apply. **Opacity and Flow do not** — hence the **Drags color** pill.
   Smudge is deliberately iterative: overlapping passes keep pulling color further.
+- Up to Spacing 25% the drag is continuous, so a speck becomes one streak. A wider Spacing leaves separate dabs.
 - Smudge works on layer pixels only (not masks), and does not use image brush tips or symmetry.
 - There is no paint-color flow and no GIMP-style *no-erasing* option in this version.
 - Each stroke retains a full-layer snapshot for Undo, which is why long smudge strokes on a large
@@ -757,10 +762,19 @@ Options."** No clone source is set yet.
 **"Nothing to copy there on this layer."** The source sits on see-through pixels, as on a new empty
 layer. **Use All layers** copies from everything you see instead.
 
-**“<name>” has live text or shape content… / “<name>” is a Smart Object, so its pixels are
-protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its text, its
-geometry or its embedded source. Each sentence is shown once for that layer and says itself again
-when you select a different layer or open a different document.
+**“<name>” is a text layer…** (or *a shape layer*). The layer redraws its pixels from its text or shape, so
+paint on it would not last. With Brush, Pencil, Bucket, Gradient, Clone and Healing the notice offers **New
+Layer**, above it and ready to paint; Clone and Healing then sample **All layers**. With the tools that only
+change existing pixels it offers **Rasterize**.
+
+**"This tool works on the layer’s pixels, and its mask is selected."** Clone, Healing, Dodge / Burn, Sponge,
+Blur / Sharpen, Smudge and Liquify cannot change a mask. **Edit Pixels** switches to the layer's pixels.
+
+**"The selected layer is hidden…"** **Show Layer** turns its eye back on when that is all that hides it.
+
+**“<name>” is a Smart Object, so its pixels are protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its embedded
+source. This and the text and shape sentence are shown once for a layer, and again when you select a
+different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or

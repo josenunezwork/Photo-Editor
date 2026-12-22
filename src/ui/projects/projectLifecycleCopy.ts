@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { whenFragment } from '@/lib/shell/timeFormat';
 
 const photoCount = (count: number): string => count === 0 ? 'No photos' : countNoun(count, 'photo');
@@ -25,7 +25,7 @@ export const PROJECT_LIFECYCLE_COPY = {
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
   find: (view: 'archived' | 'deleted') => view === 'deleted' ? 'Find a recently deleted project' : 'Find an archived project',
   findPlaceholder: 'Find a project…',
-  findCount: (shown: number, total: number) => `${shown.toString()} of ${total.toString()} shown`,
+  findCount: (shown: number, total: number) => `${countText(shown)} of ${countText(total)} shown`,
   findEmpty: (view: 'archived' | 'deleted', words: string) => view === 'deleted'
     ? `No recently deleted projects match “${words}”.` : `No archived projects match “${words}”.`,
   findClear: 'Clear Search',

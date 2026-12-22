@@ -58,6 +58,12 @@ describe('About dialog name', () => {
     expect(text).not.toContain('GEGL');
     expect(text).toContain("Blend modes, color tools, filters and selections follow GIMP's behavior, and adjustments stay editable.");
   });
+  it('names the camera RAW library with its source and licence', () => {
+    host.value = { keys: null, accounts: null };
+    render(<AboutDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByRole('link', { name: 'rawloader' }).getAttribute('href')).toBe('https://github.com/pedrocr/rawloader');
+    expect(screen.getByRole('link', { name: 'GNU LGPL 2.1' }).getAttribute('href')).toContain('gnu.org/licenses');
+  });
   it('closes when Close is clicked in the footer', () => {
     host.value = { keys: null, accounts: null };
     const onOpenChange = vi.fn();

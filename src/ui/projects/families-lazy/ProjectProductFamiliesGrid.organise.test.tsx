@@ -17,7 +17,7 @@ import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 vi.mock('@/ui/projects/ProjectGridThumbnail', () => ({
   ProjectGridThumbnail: ({ photo }: { photo: LibraryDocumentRef }) => <span data-testid={`thumb-${photo.id}`} />,
 }));
-vi.mock('./projectFamilyScan', () => ({ cachedProductShape: vi.fn(() => null), scanProjectFamilyShapes: vi.fn(async () => new Map()) }));
+vi.mock('./projectFamilyScan', () => ({ cachedProductShape: vi.fn(() => undefined), scanProjectFamilyShapes: vi.fn(async () => new Map()) }));
 
 function makePhoto(id: string, title: string, productFamily?: LibraryDocumentRef['productFamily']): LibraryDocumentRef {
   return { id, title, width: 1000, height: 1000, layerCount: 1, thumbnail: `library-thumb://proj/${id}?rev=r1`, addedAt: 1,
@@ -41,7 +41,7 @@ function Page({ photos: shown, ...props }: Partial<GridProps>) {
   const port = useRef<ProductFamilyUndoPort>(null);
   const documents = useLibraryStore(state => state.projects.find(project => project.id === projectId)!.documents);
   const visible = shown ? documents.filter(photo => shown.some(other => other.id === photo.id)) : documents;
-  return <ProjectProductFamiliesGrid methodsRefusal={null} onActivatePhoto={activated} onMakeFamilyConsistent={vi.fn()} onOpenPhoto={vi.fn()}
+  return <ProjectProductFamiliesGrid methodsRefusal={null} projectPhotos={documents} onActivatePhoto={activated} onMakeFamilyConsistent={vi.fn()} onOpenPhoto={vi.fn()}
     onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()} onToggleCheckPhoto={toggled} onUndo={change => void port.current!.undo(change)}
     onUndoFocusLost={vi.fn()} photos={visible} projectId={projectId} selectedIds={new Set()} selectionMode={false} square
     tileSize={{ width: 168, height: 168 }} undoPort={port} working={false} {...props} />;
@@ -238,7 +238,30 @@ describe('moving a selection', () => {
     await submenu(user, COPY.moveManyTo(2));
     await user.click(await screen.findByRole('menuitem', { name: COPY.moveToLoose }));
     expect(write.mock.calls[0]![0]).toEqual([{ refId: 'd1', productFamily: { kind: 'loose' } }, { refId: 'd2', productFamily: { kind: 'loose' } }]);
-    expect(await screen.findByText(COPY.ungrouped(2))).toBeTruthy();
+    expect(await screen.findByText(`${COPY.ungrouped(2)} ${COPY.lastPhotoLeft('Door Engraving')}`)).toBeTruthy();
+  });
+});
+
+describe('a photo’s right-click menu', () => {
+  it('moves the photo, or the selection, and lists no product they are already in', async () => {
+    const user = userEvent.setup();
+    open(everything, { selectedIds: new Set(['u1', 'u2']) });
+    fireEvent.contextMenu(tile('d1'));
+    await submenu(user, COPY.moveTo);
+    expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(expect.arrayContaining([COPY.moveToLoose, 'Honey Jar']));
+    expect(screen.queryByRole('menuitem', { name: 'Door Engraving' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Honey Jar' }));
+    await waitFor(() => expect(write.mock.calls.map(call => call[0])).toEqual([[{ refId: 'd1', productFamily: { kind: 'family', id: 'stem:honey-jar', label: 'Honey Jar' } }]]));
+  });
+
+  it('makes a product of the selection and asks for its name once the menu has gone', async () => {
+    const user = userEvent.setup();
+    open(everything, { selectedIds: new Set(['u1', 'u2']) });
+    fireEvent.contextMenu(tile('u1'));
+    await submenu(user, COPY.moveManyTo(2));
+    await user.click(await screen.findByRole('menuitem', { name: name => name.startsWith(COPY.newProduct) }));
+    await waitFor(() => expect(document.activeElement).toBe(nameField()));
+    expect((write.mock.calls[0]![0] as DocumentProductFamilyUpdate[]).map(update => update.refId)).toEqual(['u1', 'u2']);
   });
 });
 
@@ -260,7 +283,7 @@ describe('making a product', () => {
     const { unmount } = open(everything, { selectedIds: new Set(['u1', 'u3']) });
     await openMenu(user, PROJECT_GRID_COPY.details(loose[0]!.title));
     await submenu(user, COPY.moveManyTo(2));
-    await user.click(await screen.findByRole('menuitem', { name: COPY.newProduct }));
+    await user.click(await screen.findByRole('menuitem', { name: name => name.startsWith(COPY.newProduct) }));
     await waitFor(() => expect(document.activeElement).toBe(nameField()));
     expect(write.mock.calls[0]![0]).toEqual(['u1', 'u3'].map(refId => ({ refId, productFamily: { kind: 'family', id: 'manual:u1', label: '67-band-room' } })));
     unmount();
@@ -295,7 +318,7 @@ describe('merging and ungrouping', () => {
     await openMenu(user, COPY.groupActions('Honey Jar'));
     await submenu(user, COPY.mergeInto);
     await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
-    expect(await screen.findByText(COPY.merged('Honey Jar', 'Door Engraving'))).toBeTruthy();
+    expect(await screen.findByText(COPY.merged('Honey Jar', 2, 'Door Engraving'))).toBeTruthy();
     expect(members('Door Engraving')).toEqual(['d1', 'd2', 'd3', 'j1', 'j2']);
     expect(screen.queryByRole('region', { name: 'Honey Jar' })).toBeNull();
     unmount();
@@ -308,6 +331,28 @@ describe('merging and ungrouping', () => {
     await user.click(screen.getByRole('menuitem', { name: COPY.ungroup }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Door Engraving' })).toBeNull());
     expect(members(COPY.looseTitle)).toHaveLength(8);
+  });
+
+  it('merges and ungroups the whole product, whatever a filter hides', async () => {
+    const user = userEvent.setup();
+    open(everything, { photos: [door[0]!, jar[0]!] });
+    expect(group('Door Engraving').textContent).toContain(COPY.productPhotos(1, 3));
+    await openMenu(user, COPY.groupActions('Honey Jar'));
+    await submenu(user, COPY.mergeInto);
+    await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
+    expect((write.mock.calls[0]![0] as DocumentProductFamilyUpdate[]).map(update => update.refId)).toEqual(['j1', 'j2']);
+    // One of the two was on the page, and the line counts both; focus goes to the one that is.
+    expect(await screen.findByText(COPY.merged('Honey Jar', 2, 'Door Engraving'))).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(target('j1')));
+    await openMenu(user, COPY.groupActions('Door Engraving'));
+    await user.click(screen.getByRole('menuitem', { name: COPY.groupAutomatically }));
+    expect(await screen.findByText(COPY.automaticAgain(2))).toBeTruthy();
+    await openMenu(user, COPY.groupActions('Honey Jar'));
+    await submenu(user, COPY.mergeInto);
+    await user.click(await screen.findByRole('menuitem', { name: 'Door Engraving' }));
+    await openMenu(user, COPY.groupActions('Door Engraving'));
+    await user.click(screen.getByRole('menuitem', { name: COPY.ungroup }));
+    expect(await screen.findByText(COPY.ungrouped(5))).toBeTruthy();
   });
 
   it('keeps the product menu focusable but shut while another action finishes', async () => {
@@ -366,6 +411,38 @@ describe('the group header', () => {
 });
 
 describe('what a drag shows while it is held', () => {
+  it('scrolls the page near the top and bottom of the photos in view, and stops with the drag', async () => {
+    useLibraryStore.setState({ projects: [{ id: projectId, documents: [...everything] } as unknown as LibraryProject] });
+    render(<div data-project-detail=""><div data-project-sticky-top="" /><Page /></div>);
+    const pane = document.querySelector<HTMLElement>('[data-project-detail]')!;
+    const box = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 800, width: 800, height: bottom - top }) as DOMRect;
+    pane.getBoundingClientRect = () => box(0, 800);
+    pane.querySelector('[data-project-sticky-top]')!.getBoundingClientRect = () => box(0, 200);
+    Object.defineProperty(pane, 'clientHeight', { value: 800 });
+    pane.scrollTop = 500;
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 60)); });
+    const over = async (y: number) => {
+      const event = createEvent.dragOver(tile('d1'), { dataTransfer: held.dataTransfer });
+      Object.defineProperty(event, 'clientY', { value: y });
+      fireEvent(tile('d1'), event);
+      await settle();
+    };
+    const held = drag(tile('u1'), () => group('Honey Jar'));
+    await over(400);
+    const still = pane.scrollTop;
+    await over(780);
+    const down = pane.scrollTop;
+    expect(down).toBeGreaterThan(still);
+    await over(400);
+    const between = pane.scrollTop;
+    await over(210);
+    expect(pane.scrollTop).toBeLessThan(between);
+    fireEvent.dragEnd(tile('u1'));
+    const ended = pane.scrollTop;
+    await settle();
+    expect(pane.scrollTop).toBe(ended);
+  });
+
   it('fades every photo in the hand, says when they are already there, and allows no drop between groups', () => {
     open(everything);
     const dataTransfer = transfer();

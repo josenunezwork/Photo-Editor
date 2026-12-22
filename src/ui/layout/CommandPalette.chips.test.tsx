@@ -328,14 +328,14 @@ describe('CommandPalette row meta', () => {
     expect(last.className).toContain('rounded bg-control-fill px-1.5 py-0.5 text-[11px]');
   });
 
-  it('prints the unavailable reason as plain words with room for 240 px, and the menu location 120 px', () => {
+  it('prints the unavailable reason as plain words with room for 240 px, and the menu location 180 px', () => {
     const dead: PaletteCommand = { disabledReason: 'Select a layer first', enabled: false, group: 'File', id: 'file.dead', run: vi.fn(), title: 'Dead Command' };
     renderPalette([dead]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'dead' } });
     const row = screen.getByRole('option');
     expect(within(row).getByText('Select a layer first').className).toContain('max-w-[240px]');
     expect(within(row).getByText('Select a layer first').className).not.toContain('bg-');
-    expect(within(row).getByText('File').className).toContain('max-w-[120px]');
+    expect(within(row).getByText('File').className).toContain('max-w-[180px]');
   });
 
   it.each([

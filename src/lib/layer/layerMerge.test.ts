@@ -5,7 +5,7 @@ import { createDocument } from '@/model/Document';
 import { createLayerStyle, type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
-import { layerMergeDownActionMeta, layerMergeDownLockReason, layerMergeDownSummary } from './layerMerge';
+import { layerMergeDownActionMeta, layerMergeDownLockReason, layerMergeDownSummary, mergedNameFor } from './layerMerge';
 
 describe('layerMergeDownActionMeta', () => {
   it('explains when a layer can or cannot merge down from contextual UI', () => {
@@ -216,5 +216,12 @@ describe('Merge Down locks and look changes', () => {
     const adjustmentLower = makeAdjustmentLayer({ id: 'lower', name: 'Curves' });
     expect(layerMergeDownSummary(pairDocument(adjustmentLower, text, [under]), text.id)?.body)
       .toContain('“Curves” is an adjustment layer, so its change to the layers under it will be lost.');
+  });
+});
+
+describe('mergedNameFor', () => {
+  it('names a merge once, however many layers go into it', () => {
+    expect(mergedNameFor('Sky')).toBe('Sky merged');
+    expect(mergedNameFor(mergedNameFor('Sky'))).toBe('Sky merged');
   });
 });

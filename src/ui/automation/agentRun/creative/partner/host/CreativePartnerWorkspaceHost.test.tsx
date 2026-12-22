@@ -14,6 +14,7 @@ import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorComm
 import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
+import { flushSync } from 'react-dom';
 import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,6 +65,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
+import { takeProjectInstructionsRequest } from '@/ui/projects/projectMethodsRequest';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
@@ -2766,6 +2768,27 @@ it('counts typing after the opening focus as interaction, so a keyboard-only req
   vi.useRealTimers();
 });
 
+it('keeps the first letter typed after Ask opens by itself', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  // A browser runs microtasks between the capture and bubble listeners of a real key press, so React commits there.
+  const flushBetween = () => { flushSync(() => undefined); };
+  composer.addEventListener('input', flushBetween);
+  await act(async () => { fireEvent.input(composer, { target: { value: 'm' } }); });
+  composer.removeEventListener('input', flushBetween);
+  expect(composer).toHaveProperty('value', 'm');
+  vi.useRealTimers();
+});
+
 it('requires a fresh interaction for a later automatically opened photo', async () => {
   const { session } = sessionFixture();
   session.prepareSource = vi.fn(); session.pausePreparation = vi.fn();
@@ -3193,6 +3216,12 @@ it('keeps an open photo’s conversation per document and shows the project thre
   options.open = true;
   fireEvent(options, new Event('toggle'));
   expect(within(options).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
+  // Edit goes to the project's page, which unfolds the instructions there.
+  fireEvent.click(screen.getByRole('button', { name: ASK_PROJECT_COPY.editLabel }));
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(takeProjectInstructionsRequest('another-project')).toBe(false);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(true);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(false);
   act(() => useEditorStore.setState({ document: null }));
   expect(await screen.findByText('project-wide words')).toBeTruthy();
   const projectOptions = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;

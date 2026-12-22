@@ -17,7 +17,7 @@ function makeWorkflow(view: ProjectCreationView | null): ProjectCreationWorkflow
     view,
     pending,
     busy: pending || view !== null,
-    begin: vi.fn(),
+    begin: vi.fn(), changeStart: vi.fn(),
     changeName: vi.fn(),
     submit: vi.fn(),
     close: vi.fn(),

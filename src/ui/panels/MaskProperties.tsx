@@ -225,7 +225,7 @@ function MaskNumber({
           />
         ) : (
           // A row like the density bar: the glyph is the control; its own label and field are hidden because the header has both.
-          <div className="w-full rounded-floating bg-inset [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+          <div className="w-full rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--control-edge)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
             <RadiusGlyph
               createGesture={createGesture}
               defaultValue={defaultValue}
@@ -322,7 +322,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             }}>{COPY.enable}</button>}
           </div> : null}
           <div aria-describedby={lockedReason ? lockedId : undefined} role="group" aria-label={COPY.edits}
-            className={'space-y-3.5' + (lockedReason ? ' opacity-50' : '')} {...(lockedReason ? INERT : {})}>
+            className={'space-y-3.5' + (lockedReason ? ' opacity-dim' : '')} {...(lockedReason ? INERT : {})}>
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
                 onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>

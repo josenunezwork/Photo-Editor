@@ -6,6 +6,7 @@ import {
   operationLayerIdsForRequestedLayer,
   reorderLayerSet,
 } from '@/state/layerStateHelpers';
+import { LAYER_DRAG_COPY } from './layerDragCopy';
 import { LAYER_MOVE_COPY, layerMoveDestinationPath, layerMovePathPart } from './layerMoveCopy';
 
 type LayerMoveContext = Pick<ReturnType<typeof useEditorStore.getState>,
@@ -120,6 +121,18 @@ function sameStructure(actual: Document, expected: Document): boolean {
       && layer.parentId === other.parentId && layer.collapsed === other.collapsed
       && layer.clipToBelow === other.clipToBelow && layer.adjustmentScope === other.adjustmentScope;
   });
+}
+
+/** Copies the owned selection to a drop place. The store refuses a copy too big for memory by leaving the stack alone. */
+export function performLayerDuplicate(owner: LayerMoveOwner, duplicate: () => void): string {
+  const before = useEditorStore.getState();
+  if (!layerMoveOwnerIsCurrent(owner, before)) return LAYER_MOVE_COPY.retired;
+  const newest = () => useEditorStore.getState().history.undoStack.at(-1);
+  const priorCommand = newest();
+  try { duplicate(); } catch { /* A failed pixel copy rolls the stack back; what is on screen decides the sentence. */ }
+  const after = useEditorStore.getState();
+  return after.document && after.document.layers.length > owner.document.layers.length && newest() !== priorCommand
+    ? LAYER_DRAG_COPY.duplicated : LAYER_DRAG_COPY.notDuplicated;
 }
 
 /** Projection is local metadata only; native publication and fresh History identity prove the outcome. */

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { OP_DEFINITIONS, opDefinitionsByCategory } from '@/engine/ops/registry';
+
 import type { OpCategoryGroup } from './opSearch';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from './opSearch';
 
@@ -108,5 +110,15 @@ describe('op search helpers', () => {
     expect(opSearchEmptyState('  neon glow  ')?.body).toBe(
       'No filters or adjustments match “neon glow”. Clear Search to show the full operation catalog.',
     );
+  });
+
+  it('puts the adjustment whose name was typed first, because Enter adds the first row', () => {
+    const everything = opDefinitionsByCategory();
+    for (const op of OP_DEFINITIONS) {
+      expect(firstOp(filterOpCategories(everything, op.label))?.type, op.label).toBe(op.type);
+    }
+    expect(firstOp(filterOpCategories(everything, 'vib'))?.type).toBe('vibrance');
+    expect(firstOp(filterOpCategories(everything, 'brightness contrast'))?.type).toBe('brightness-contrast');
+    expect(firstOp(filterOpCategories(everything, 'black and white'))?.type).toBe('black-white');
   });
 });

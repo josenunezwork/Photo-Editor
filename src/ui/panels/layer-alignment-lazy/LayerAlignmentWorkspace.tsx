@@ -33,7 +33,7 @@ export interface LayerAlignmentWorkspaceProps {
 }
 const STRIP_MAX = 6;
 const TARGET_ICON = { canvas: Frame, selection: BoxSelect } as const;
-const CARD = CHOICE_CARD_LABEL + ' flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-floating px-2 py-2.5 text-[12px] text-secondary has-[:checked]:text-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const CARD = CHOICE_CARD_LABEL + ' flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-floating px-2 py-2.5 text-[12px] text-secondary has-[:checked]:text-primary has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-dim [@media(pointer:coarse)]:min-h-11';
 
 /** A 40 x 28 diagram: two boxes of different sizes moved to the chosen edge or centre of the frame. */
 function AlignDiagram({ kind }: { kind: LayerAlignKind }) {
@@ -115,7 +115,7 @@ export function LayerAlignmentWorkspace({ review, documentName, phase, message, 
           </section>
           <div className="space-y-2">
             {/* Choices stay unlocked so the chosen one remains checked after the visit is consumed; the fieldset disables them for keyboard and assistive tech. */}
-            <fieldset className={enabled ? 'min-w-0' : 'min-w-0 pointer-events-none opacity-60'} disabled={!enabled}>
+            <fieldset className={enabled ? 'min-w-0' : 'min-w-0 pointer-events-none opacity-dim'} disabled={!enabled}>
               <DialogChoiceCards choices={choices} label={COPY.reference} onChange={(value) => { if (enabled && !composingRef.current) setTarget(value); }} value={target} />
             </fieldset>
             <p className="text-[12px] text-secondary" id={fieldId + '-selection'}>{bounds ? COPY.bounds(bounds.x, bounds.y, bounds.w, bounds.h)

@@ -13,7 +13,7 @@ describe('scenario schema', () => {
   const files = readdirSync(SCENARIO_DIR).filter((file) => file.endsWith('.json'));
 
   it('ships the five scenarios of the brief', () => {
-    expect(files.sort()).toEqual(['ask-empty.json', 'automation-recorded.json', 'editor-layers.json', 'project-grid.json', 'project-review-held.json']);
+    expect(files.filter((file) => !file.startsWith('failure-')).sort()).toEqual(['ask-empty.json', 'automation-recorded.json', 'editor-layers.json', 'project-grid.json', 'project-tour.json']);
   });
 
   it.each(files)('%s validates against the anchor catalogue and is named for its file', (file) => {
@@ -34,6 +34,10 @@ describe('scenario schema', () => {
       { step: 'type', text: 'Hi', perCharMs: 10 }, { step: 'key', key: 'Meta+a' }, { step: 'key', key: 'Enter' },
       { step: 'drag', photo: [[0.1, 0.1], [0.9, 0.9]] }, { step: 'wait', anchor: 'review', state: 'absent' },
       { step: 'record', action: 'start' }, { step: 'mark', label: 'go' }, { step: 'record', action: 'stop' },
+      { step: 'seed', seed: 'storedRun', kind: 'batch', ending: 'canceled' }, { step: 'reload' },
+      { step: 'folder', name: 'Studio', files: ['samples/scene.png'] }, { step: 'wait', text: 'Saved' },
+      { step: 'fault', fault: 'storage-full' }, { step: 'fault', fault: 'offline', off: true },
+      { step: 'probe', name: 'state' }, { step: 'views', name: 'state' },
       { step: 'shot', name: 'end', anchor: 'layers-panel' }, { step: 'pause', ms: 100 },
     ])).not.toThrow();
   });
@@ -42,6 +46,17 @@ describe('scenario schema', () => {
     expect(() => check([{ step: 'evaluate', code: 'window.gimpshopAutomation.run()' }])).toThrow(/unknown step "evaluate"/);
     expect(() => check([{ step: 'click', anchor: 'layers-add', script: 'x()' }])).toThrow(/unknown key "script"/);
     expect(() => validateScenario({ ...base, steps: [{ step: 'clearToasts' }], init: 'x' })).toThrow(/unknown key "init"/);
+  });
+
+  it('refuses an unknown run, fault, limit or engine', () => {
+    expect(() => check([{ step: 'seed', seed: 'storedRun', kind: 'nope', ending: 'canceled' }])).toThrow(/kind/);
+    expect(() => check([{ step: 'fault', fault: 'fire' }])).toThrow(/fault/);
+    expect(() => check([{ step: 'wait' }])).toThrow(/exactly one of anchor or text/);
+    expect(() => check([{ step: 'folder', name: '../up', files: ['samples/scene.png'] }])).toThrow(/folder|name/);
+    expect(() => check([{ step: 'reload' }], { limits: { 'psd-memory': 10 }, engine: 'stand-in' })).not.toThrow();
+    expect(() => check([{ step: 'reload' }], { limits: { disk: 10 } })).toThrow(/unknown limit "disk"/);
+    expect(() => check([{ step: 'reload' }], { limits: { 'psd-memory': 0 } })).toThrow(/whole number/);
+    expect(() => check([{ step: 'reload' }], { engine: 'real' })).toThrow(/engine/);
   });
 
   it('reads only committed samples', () => {
@@ -80,10 +95,11 @@ describe('scenario schema', () => {
     }
   });
 
-  it('stops project-review-held at the look model question, which it never answers', () => {
-    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-review-held.json'), 'utf8'), 'project-review-held.json');
-    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', timeoutMs: 60000 });
-    expect(steps.filter((step) => step.step === 'click' || step.step === 'key')).toEqual([]);
+  it('takes project-tour from the suggested look to the export without a Download press', () => {
+    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-tour.json'), 'utf8'), 'project-tour.json');
+    expect(steps.flatMap((step) => (step.step === 'click' && 'name' in step ? [step.name] : [])))
+      .toEqual(['Use This Look on All 6', 'See Them Together', 'Keep 6', 'Export 6 Photos']);
+    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', state: 'absent' });
   });
 
   it('pairs recordings', () => {

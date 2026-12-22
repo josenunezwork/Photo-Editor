@@ -170,6 +170,9 @@ document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
 
+A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **File ▸ Brand Kits…**, then
+**Place Logo**.
+
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
@@ -206,6 +209,9 @@ unsaved mark, and redoing marks it unsaved again (including when older steps hav
 coalesced). A project photo saved only to a file keeps its mark until its project has the edits.
 Hovering a tab shows its full name, the project it belongs to (with the photo's name there, when it
 differs) and the file it was opened from.
+
+Drag a tab along the strip to put it where you want it; a line shows where it will land, and **Esc** puts it back.
+With a tab focused, **Shift+←** and **Shift+→** move it one place.
 
 When tabs extend beyond the available width, previous/next controls or the mouse wheel reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
@@ -253,8 +259,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
-  once. Save and close a tab before opening another.`
+  `Up to 24 documents can stay open at once. Save and close a tab before opening another.` **New Canvas…**, **Open…** and
+  **Open Folder in Tabs…** say so before they open anything, and other open paths report the same sentence.
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.
 
@@ -292,6 +298,12 @@ opened from, and where it is saved. A document opened from a project photo also 
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
+
+Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close Others**, **Close to the
+Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
+close several tabs close them one at a time, each with its own question when it has unsaved changes;
+**Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
+with its own History and no link to the original's file or project.
 
 A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
@@ -433,6 +445,15 @@ two copies colliding.
 Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a
 **16 MB** manifest.
+
+A file over one of the three size limits is not lost. **This File Is Too Large to Open** lists what a copy
+would hold, and **Open a Copy** opens it as a new, unsaved document. Layers that fit open unchanged. When
+they do not all fit, the largest are reduced to between a half and an eighth of their width and height, in
+the same place on the canvas; one that still does not fit becomes an empty layer with “(left empty)” after
+its name. Effects on a reduced layer are scaled with it; live text and shapes on one change size if edited.
+The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
+file at a time. Damaged files, files with too many entries, and small files that unpack to more than the
+limits are still refused.
 
 Structural problems fail the load with a named error:
 
@@ -629,11 +650,22 @@ On open the app:
   PNG, WebP or AVIF, and `This CMYK image has no color profile, so its colors were converted to RGB
   approximately.` for a CMYK JPEG or TIFF without one.
 
-Camera **RAW files do not open** in the editor or a project. That covers CR2, CR3, NEF, ARW, RAF and
-DNG, including a DNG named `.tif`. Many of these hold a small thumbnail; the editor refuses the file
-rather than open that thumbnail as if it were your photo:
-`“<name>” is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG
-or TIFF, then open it.` The catalogue command line does read DNG.
+### Camera RAW
+
+The editor opens camera RAW files in three formats: **DNG**, Nikon **NEF** and Sony **ARW**. The photo is developed on
+this device: upright, with the white balance the camera recorded, white highlights and a fixed tone curve. The result
+opens as an ordinary 8-bit photo; there are no RAW development controls, and the RAW file is never changed. The first
+one needs an internet connection, to fetch the decoder.
+
+- **DNG** covers mosaic, monochrome and linear files, uncompressed or with lossless compression. Lossy, JPEG XL and
+  floating-point DNG files do not open.
+- **NEF and ARW** open from cameras the decoder knows. They have been checked with a Nikon 1 J2 and a Sony A7S II; a
+  model it does not know, and the small NEF size, are refused.
+- **CR2, CR3, ORF, RW2, RAF, PEF** and other RAW formats do not open.
+
+A RAW the editor does not read tells you: *“name” is a camera RAW file the editor can’t read yet. The file is unchanged.
+Convert it to JPEG, PNG or TIFF, then open it.* The app never opens the small preview inside a RAW as if it were the photo.
+A DNG named `.tif` is read as the RAW it is.
 
 ## Exporting flat images
 
@@ -854,7 +886,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 ## What can go wrong
 
 **"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
-the types that do open. Camera RAW, GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
+the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
 
 **"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
 finished. Fetch the file again.
@@ -867,6 +899,12 @@ contents are something else. A saved web page and a video are named as such.
 
 **"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
 but it could not be decoded.
+
+**"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
+a limit that a copy cannot get around.
+
+**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again."** — The
+copy was stopped rather than opened with blank layers.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 
@@ -915,6 +953,6 @@ in your download folder before treating an export as delivered.
 - `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
 - `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
-- `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
+- `docs/adr/0011-raw-ingest-wasm.md` — the original RAW decision, amended by the camera RAW records after it.
 - `docs/adr/0017-color-managed-output.md` — the color-managed output policy behind sRGB tagging and
   16-bit TIFF.

@@ -36,7 +36,7 @@ function Shape({ width, height, side }: { width: number; height: number; side: n
  */
 function OutputLabel({ row, detail, reason }: { row: Outcome; detail: string; reason?: string }) {
   return <span className="flex min-w-0 items-center gap-3">
-    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center ${row.state === 'ready' ? '' : 'opacity-40'}`}><Shape width={row.target.width} height={row.target.height} side={26} /></span>
+    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center ${row.state === 'ready' ? '' : 'opacity-dim'}`}><Shape width={row.target.width} height={row.target.height} side={26} /></span>
     <span className="min-w-0"><span className="block break-words text-[12px]">{row.target.name}</span>
       <span className="block text-[11px] tabular-nums text-muted">{COPY.dimensions(row.target.width, row.target.height)} · {detail}</span>
       {reason ? <span className="block text-[11px] text-secondary">{reason}</span> : null}</span>

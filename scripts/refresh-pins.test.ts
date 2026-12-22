@@ -213,6 +213,14 @@ describe('reusing the gate build for the bundle baseline', () => {
       writeFileSync(resolve(root, 'dist/assets/a.js'), 'js');
       writeFileSync(resolve(root, 'src/new.ts'), 'export {};');
       expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('build inputs changed since the gate build');
+      rmSync(resolve(root, 'src/new.ts'));
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBeNull();
+      for (const input of ['tailwind.config.js', 'postcss.config.js', 'native/heal-wasm/heal.wasm']) {
+        mkdirSync(resolve(root, input, '..'), { recursive: true });
+        writeFileSync(resolve(root, input), 'changed');
+        expect(distReuseRefusal(root, 'dist', standalone, configScripts), input).toBe('build inputs changed since the gate build');
+        rmSync(resolve(root, input));
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

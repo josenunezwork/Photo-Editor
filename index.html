@@ -17,7 +17,16 @@
 
     <!-- Installable PWA -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1c1c1e" />
+    <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ececec" media="(prefers-color-scheme: light)" />
+    <!-- Blocks the first paint on purpose: it sets the saved theme. After the theme-color tags, which it rewrites. -->
+    <script src="/theme.js"></script>
+    <!-- Before the stylesheet is in. The last rule is for a theme.js that did not arrive, so it must beat the stylesheet's dark default. -->
+    <style>
+      body { background: #1c1c1e; }
+      :where(:root[data-theme='light']) body { background: #ececec; }
+      @media (prefers-color-scheme: light) { :root:not([data-theme]) body { background: #ececec; } }
+    </style>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="GIMPshop Web" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

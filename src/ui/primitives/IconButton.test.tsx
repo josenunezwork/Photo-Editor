@@ -21,6 +21,15 @@ import { TooltipIconButton } from './TooltipIconButton';
 
 afterEach(cleanup);
 
+describe('IconButton ink', () => {
+  it('names one ink, so a selected tool is never the dimmer of the two', () => {
+    const inks = (options: Parameters<typeof iconButtonClassName>[0]) => iconButtonClassName(options).split(' ').filter(name => /^text-/.test(name));
+    expect(inks({ active: true })).toEqual(['text-primary']);
+    expect(inks({ active: true, activeMarkOutside: true })).toEqual(['text-primary']);
+    expect(inks({ active: false })).toEqual(['text-secondary']);
+  });
+});
+
 describe('IconButton toggle identity', () => {
   it('exposes a declared toggle in both states', () => {
     const { rerender } = render(

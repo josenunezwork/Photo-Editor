@@ -58,6 +58,36 @@ describe('Transform Selection', () => {
     expect(store().document?.selection?.bounds).toEqual({ x: 4, y: 5, w: 6, h: 4 });
   });
 
+  it('takes a typed width, height and angle around the same center', () => {
+    const type = (name: string, value: string) => {
+      const field = screen.getByRole('spinbutton', { name });
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      return field;
+    };
+    type(COPY.width.name, '10');
+    type(COPY.height.name, '2');
+    expect(store().document?.selection?.bounds).toEqual({ x: 4, y: 5, w: 6, h: 4 });
+    const angle = type(COPY.angle.name, '90');
+    fireEvent.keyDown(angle, { key: 'Enter' });
+    // 10 px long, and the enlarged edge fades over one more pixel at each end.
+    expect(store().document?.selection?.bounds).toEqual({ x: 6, y: 1, w: 2, h: 12 });
+    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+  });
+
+  it('gives the first Escape in a field to what is typed there', () => {
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: COPY.width.name });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '15' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(document.activeElement).toBe(box());
+    expect(field.value).toBe('6');
+    act(() => field.focus());
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: COPY.instructions })).toBeNull();
+  });
+
   it('ends when the selection it describes is gone', () => {
     act(() => store().selectNone());
     expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();

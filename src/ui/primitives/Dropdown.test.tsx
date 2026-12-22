@@ -120,10 +120,10 @@ describe('Dropdown secondary-column legibility', () => {
 
     const item = screen.getByRole('menuitem', { name: /Merge Down/ });
 
-    expect(item.className).not.toContain('data-[disabled]:opacity-55');
+    expect(item.className).not.toContain('data-[disabled]:opacity-dim');
     expect(item.className).toContain('group');
-    expect(screen.getByText('Merge Down').parentElement?.className).toContain('group-data-[disabled]:opacity-55');
-    expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-55');
+    expect(screen.getByText('Merge Down').parentElement?.className).toContain('group-data-[disabled]:opacity-dim');
+    expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-dim');
   });
 });
 

@@ -49,11 +49,7 @@ describe('light chrome treatments', () => {
     expect(well['--skeleton-band']).toBe('rgba(0, 0, 0, 0.08)');
   });
 
-  it('separates keyboard focus from the solid blue action in light appearance', () => {
-    const actionFocus = declarationsFor(":root[data-theme='light'] .focus-ring.bg-action:focus-visible");
-    expect(actionFocus['box-shadow']).toContain('inset 0 0 0 2px var(--bg-input)');
-    expect(actionFocus['box-shadow']).toContain('0 0 0 3px var(--action-border)');
-    // One ring everywhere: the outline alone, never a second halo layered on it.
+  it('rings once: the outline alone, never a second halo layered on it (fills: focusRing.cascade.test.ts)', () => {
     expect(declarationsFor('.focus-ring:focus-visible')['box-shadow']).toBeUndefined();
   });
 });

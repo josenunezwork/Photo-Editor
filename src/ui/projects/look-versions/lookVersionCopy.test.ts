@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookDeleteText, lookVersionDeleteText, type LookVersionFacts } from './lookVersionCopy';
+import { DELETED_LOOKS_COPY, LOOK_CHANGE_COPY, LOOK_VERSION_FACTS, lookDeleteText, lookVersionDeleteText, type LookVersionFacts } from './lookVersionCopy';
 import type { LookVersionUse } from './lookVersionUse';
 
 const TRUE: LookVersionFacts = { undoStillWorks: true, draftsStillKeepable: true };
@@ -85,19 +85,32 @@ it('no string speaks of proofs, staleness, steps, rules, checks or per cents', (
 describe('lookDeleteText', () => {
   const ask = (u: LookVersionUse | null, versions = 3, options = { unattended: false }) => lookDeleteText('Catalogue White', versions, u, options);
 
-  it('says what goes, what stays and that it is final', () => {
-    expect(ask(use(5, 1)).text).toBe('Delete “Catalogue White” and all 3 of its versions? 5 kept photos and 1 draft were made with it. The kept photos '
-      + 'stay as they are, and Undo works on them as before. The draft can still be kept. This cannot be undone.');
-    expect(ask(use(1, 0), 1).text).toBe('Delete “Catalogue White”? 1 kept photo was made with it. The kept photo stays as it is, and Undo works on it as before. This cannot be undone.');
-    expect(ask(use(0, 0), 1).text).toBe('Delete “Catalogue White”? No photo in this project was made with it. This cannot be undone.');
-    expect(ask(null, 1).text).toBe('Delete “Catalogue White”? This device could not read which photos were made with it. This cannot be undone.');
+  const END = 'You can restore it until you delete it permanently.';
+
+  it('says where the look goes, what stays, and that it can come back', () => {
+    expect(ask(use(5, 1)).text).toBe('Move “Catalogue White” and all 3 of its versions to Recently deleted? 5 kept photos and 1 draft were made with it. The kept photos '
+      + `stay as they are, and Undo works on them as before. The draft can still be kept. ${END}`);
+    expect(ask(use(1, 0), 1).text).toBe(`Move “Catalogue White” to Recently deleted? 1 kept photo was made with it. The kept photo stays as it is, and Undo works on it as before. ${END}`);
+    expect(ask(use(0, 0), 1).text).toBe(`Move “Catalogue White” to Recently deleted? No photo in this project was made with it. ${END}`);
+    expect(ask(null, 1).text).toBe(`Move “Catalogue White” to Recently deleted? This device could not read which photos were made with it. ${END}`);
+    for (const text of [ask(use(5, 1)).text, ask(null).text]) expect(text).not.toContain('cannot be undone');
   });
 
   it('names unattended runs where they exist', () => {
-    expect(ask(use(0, 0), 1, { unattended: true }).text).toContain('A watched folder or scheduled run set to use it will not run. This cannot be undone.');
+    expect(ask(use(0, 0), 1, { unattended: true }).text).toContain(`A watched folder or scheduled run set to use it will not run while it is there. ${END}`);
   });
 
   it('waits for a run that uses any version', () => {
     expect(ask(use(1, 0, true))).toEqual({ text: 'A run is using “Catalogue White” now. Delete it after the run finishes.', blocked: true });
   });
+});
+
+it('says the permanent delete is final, and uses the deleted projects’ words', () => {
+  expect(DELETED_LOOKS_COPY.permanentBody('Catalogue White', 3)).toBe('Permanently delete “Catalogue White” and all 3 of its versions? This cannot be undone. '
+    + 'Photos kept with it stay as they are, and Undo works on them as before.');
+  expect(DELETED_LOOKS_COPY.permanentBody('Catalogue White', 1)).toContain('Permanently delete “Catalogue White”? This cannot be undone.');
+  expect(DELETED_LOOKS_COPY.permanentFacts(3).map(fact => fact.label)).toContain('This cannot be undone');
+  expect(DELETED_LOOKS_COPY.moved('Catalogue White')).toBe('“Catalogue White” moved to Recently deleted');
+  expect(DELETED_LOOKS_COPY.meta(1, 'Just now')).toBe('1 version · Deleted just now');
+  expect(DELETED_LOOKS_COPY.retained).toBe('Deleted looks stay here until you delete them permanently. Restore brings back every version.');
 });

@@ -18,6 +18,7 @@ import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './pr
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './thumbnailBudget';
 import { isReservedLibraryProjectId } from './tileIntegrity';
 import type {
+  ClosedLibraryProject,
   LibraryCaptureMetadata,
   LibraryDocumentProductMetadata,
   LibraryDocumentRef,
@@ -28,6 +29,7 @@ import type {
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
   LibraryProjectSyncMeta,
+  LibraryUnreadablePhoto,
   RecentAsset,
   SnapshotFidelity,
   StoredLibraryDocumentRef,
@@ -43,8 +45,10 @@ export { MAX_LIBRARY_THUMBNAIL_BYTES };
  * with capture facts, measurements and a few saved versions, still fits.
  */
 export const MAX_LIBRARY_PROJECT_BYTES = 16 * 1024 * 1024;
-/** The refusal for a stored row over its byte cap. */
-export const LIBRARY_PROJECT_BYTES_MESSAGE = 'Library project metadata exceeds the storage budget.';
+/** The refusal for a stored row over its byte cap. The write aborts, so the row on disk stays as it was. */
+export const LIBRARY_PROJECT_BYTES_MESSAGE = `This project’s saved details would go over the ${(MAX_LIBRARY_PROJECT_BYTES / (1024 * 1024)).toString()} MB limit, so this change was not saved. Remove some photos from the project, then try again.`;
+/** The refusal for one photo's saved copy over its own byte cap, thrown before anything is written. */
+export const PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE = 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.';
 /** Hard cap on a project's free-form `notes` field. */
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 /** Hard cap on the standing brief's objective. */
@@ -596,7 +600,7 @@ function isDenseStringArray(value: unknown): value is readonly string[] {
   return true;
 }
 
-function projectBriefStorageError(value: unknown): string | null {
+export function projectBriefStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return 'Cannot store a malformed library project brief.';
@@ -628,7 +632,7 @@ function projectBriefStorageError(value: unknown): string | null {
   return null;
 }
 
-function projectDecisionsStorageError(value: unknown): string | null {
+export function projectDecisionsStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!Array.isArray(value)) return 'Cannot store a malformed library project decision ledger.';
   if (value.length > MAX_LIBRARY_PROJECT_DECISIONS) {
@@ -664,6 +668,38 @@ export function isStoredLibraryProject(value: unknown): value is LibraryProject 
   return isProjectRow(value, true);
 }
 
+/** Whether a stored value is a project, readable or not. Companion rows in the same store have neither shape. */
+export function isProjectShapedRow(value: unknown): value is Record<string, unknown> & { id: string } {
+  return isRecord(value) && typeof value.id === 'string' && !isReservedLibraryProjectId(value.id)
+    && (Array.isArray(value.documents) || (typeof value.name === 'string' && typeof value.createdAt === 'number'));
+}
+
+/**
+ * The readable part of a stored project whose only trouble is photos this build cannot read, or `null`. The result
+ * names those photos in `unreadablePhotos`, which also makes it unstorable: writing it would drop them.
+ */
+export function readPartialProject(value: unknown): LibraryProject | null {
+  if (!isProjectShapedRow(value) || !Array.isArray(value.documents) || 'unreadablePhotos' in value) return null;
+  const documents: unknown[] = [];
+  const unreadablePhotos: LibraryUnreadablePhoto[] = [];
+  for (const [index, ref] of value.documents.entries() as IterableIterator<[number, unknown]>) {
+    if (isLibraryDocumentRef(ref, true)) documents.push(ref);
+    else unreadablePhotos.push({ index, ...(isRecord(ref) && isNonEmptyString(ref.title) ? { title: ref.title } : {}) });
+  }
+  const readable: unknown = { ...value, documents };
+  return unreadablePhotos.length > 0 && isStoredLibraryProject(readable) ? { ...readable, unreadablePhotos } : null;
+}
+
+/** What can be said about a stored project whose own record this build cannot read. */
+export function describeClosedProject(value: Record<string, unknown> & { id: string }): ClosedLibraryProject {
+  return {
+    id: value.id,
+    ...(isNonEmptyString(value.name) ? { name: value.name } : {}),
+    ...(Array.isArray(value.documents) ? { photoCount: value.documents.length } : {}),
+    inTrash: value.deletedAt !== undefined,
+  };
+}
+
 function isProjectRow(value: unknown, stored: boolean): value is LibraryProject {
   if (!value || typeof value !== 'object') {
     return false;
@@ -679,6 +715,8 @@ function isProjectRow(value: unknown, stored: boolean): value is LibraryProject 
     && Number.isFinite(project.updatedAt)
     && Array.isArray(project.documents)
     && (stored || !('fileHandlesRevision' in project))
+    // A partial read is never a row: storing it would drop the photos it could not read.
+    && !('unreadablePhotos' in project)
     && project.documents.every(ref => isLibraryDocumentRef(ref, stored))
     // Optional IMP7 fields: absent on v1 records, well-typed when present.
     && (project.notes === undefined || typeof project.notes === 'string')

@@ -67,6 +67,15 @@ describe('rasterizeQuickMaskTintPixels', () => {
     expect(redAt(tint, 2, 0)).toBe(255);
   });
 
+  it('tints in the chosen color, before and during a stroke', () => {
+    const selection = createSelectionFromMask(3, 1, new Float32Array([0, 0.5, 1]));
+    const size = { width: 3, height: 1 };
+    const tint = rasterizeQuickMaskTintPixels(selection, size, IDENTITY, size, undefined, [0, 200, 80])!;
+    expect([...tint.data]).toEqual([0, 200, 80, 128, 0, 200, 80, 64, 0, 200, 80, 0]);
+    refreshQuickMaskTintRegionPixels(tint, selection, size, IDENTITY, new Float32Array([1, 1, 1]), { x: 0, y: 0, w: 3, h: 1 }, 1, 'brush', 100);
+    expect([...tint.data]).toEqual([0, 200, 80, 0, 0, 200, 80, 0, 0, 200, 80, 0]);
+  });
+
   it('tints the whole document rect when nothing is selected (null selection)', () => {
     const tint = rasterizeQuickMaskTintPixels(null, { width: 4, height: 4 }, IDENTITY, { width: 4, height: 4 });
 
