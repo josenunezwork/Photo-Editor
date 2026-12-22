@@ -86,6 +86,9 @@ const ExportRecordSheet = retryableSurface(
   'dialog',
 );
 
+/** A link that is part of the band's line, so it is set at the line's own size (`!` because the recipe sets a smaller one). */
+export const LINE_LINK = `${TEXT_LINK} shrink-0 !text-[13px]`;
+
 /** What "Show Files" needs: the recorded last export and the project's photos now, which name each file's photo. */
 export interface CatalogueExportFiles {
   readonly last: LastExport;
@@ -116,7 +119,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
   const rows = useMemo(() => open ? catalogueExportFileRows(files) : null, [files, open]);
   const { counts } = files.last;
   return <>
-    <button type="button" className={`${TEXT_LINK} shrink-0`} data-catalogue-band-export-files="true"
+    <button type="button" className={LINE_LINK} data-catalogue-band-export-files="true"
       aria-haspopup="dialog" onClick={() => setOpen(true)}>{COPY.showFiles}</button>
     {open && rows ? <Suspense fallback={null}>
       <ExportRecordSheet open at={files.last.at} destination={counts.destination} outcome={counts.outcome}
@@ -688,7 +691,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       </p>
       {showChangedShown ? <>
         <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
-        <button type="button" className={`${TEXT_LINK} shrink-0`}
+        <button type="button" className={LINE_LINK}
           aria-pressed={showChangedShown.active}
           data-catalogue-band-show-changed={showChangedShown.active ? 'active' : 'true'}
           onClick={showChangedShown.onToggle}>{showChangedShown.active ? COPY.showAll : COPY.showChanged}</button>
@@ -701,7 +704,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
         {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}
-        <button type="button" aria-label={COPY.openChecks(checks.label)} className={TEXT_LINK}
+        <button type="button" aria-label={COPY.openChecks(checks.label)} className={LINE_LINK}
           data-catalogue-band-checks="true"
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
         <span className="flex-1" />
