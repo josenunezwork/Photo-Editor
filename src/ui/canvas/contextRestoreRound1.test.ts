@@ -213,12 +213,21 @@ describe('finding 3: a capture is recorded only against the live state it starte
   it('re-checks the live state after the typing wait and again before recording', () => {
     const source = canvasSource();
     const yieldAt = source.indexOf('await yieldToAskInput(undefined, { background: true });');
-    const captureAt = source.indexOf('await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)', yieldAt);
+    const captureAt = source.indexOf('await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,', yieldAt);
     const recordAt = source.indexOf('resourceCheckpointRef.current = {', captureAt);
     expect(yieldAt).toBeGreaterThan(-1);
     expect(source.slice(yieldAt, captureAt)).toContain('if (captureStillCurrent()) try {');
     expect(source.slice(captureAt, recordAt)).toContain('if (captureStillCurrent()) {');
     expect(source).toContain('document: store.document,');
     expect(source).toContain('history: store.history,');
+  });
+
+  it('drops the last checkpoint only when the capture is about to rewrite its pixels', () => {
+    // What a refused or interrupted capture does with it runs in contextRefusedCapture.test.ts.
+    const source = canvasSource();
+    const start = source.indexOf('if (captureStillCurrent()) try {');
+    const capture = source.slice(start, source.indexOf('if (captureStillCurrent()) {', start));
+    expect(capture.split('resourceCheckpointRef.current = null')).toHaveLength(2);
+    expect(capture).toContain('undefined, () => { resourceCheckpointRef.current = null; })');
   });
 });

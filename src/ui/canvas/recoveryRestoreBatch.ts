@@ -1,6 +1,17 @@
+import { canAddDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { StoredSession } from '@/lib/platform/sessionRecovery';
 
-export type RecoveryRestoreStatus = 'waiting' | 'restoring' | 'restored' | 'skipped' | 'unconfirmed' | 'unattempted';
+/** `kept`: not tried because every tab is in use; the copy is untouched. */
+export type RecoveryRestoreStatus = 'waiting' | 'restoring' | 'restored' | 'skipped' | 'kept' | 'unconfirmed' | 'unattempted';
+
+/** Why this copy must not be opened now, or null to restore it. Like the tab opener, a lone empty tab counts as free. */
+export function recoveryRestoreRefusal(
+  session: StoredSession, tabs: readonly DocumentTabSession[], activeTabId: string, documentOpen: boolean,
+): 'skipped' | 'kept' | null {
+  if (tabs.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+  const reusesEmptyTab = !documentOpen && tabs.some((tab) => tab.id === activeTabId && tab.kind === 'empty');
+  return reusesEmptyTab || canAddDocumentTab(tabs) ? null : 'kept';
+}
 
 export interface RecoveryRestoreBatchControls {
   shouldContinue: () => boolean;
@@ -24,7 +35,7 @@ export interface RecoveryRestoreBatchReview {
  */
 export async function restoreRecoveryBatch(
   sessions: readonly StoredSession[],
-  restore: (session: StoredSession) => Promise<'restored' | 'skipped' | 'unconfirmed'>,
+  restore: (session: StoredSession) => Promise<'restored' | 'skipped' | 'kept' | 'unconfirmed'>,
   controls: RecoveryRestoreBatchControls,
 ): Promise<{ retained: StoredSession[]; unattempted: StoredSession[]; statuses: RecoveryRestoreStatus[] }> {
   const statuses: RecoveryRestoreStatus[] = sessions.map(() => 'waiting');
@@ -45,6 +56,7 @@ export async function restoreRecoveryBatch(
       threw = true;
     }
     if (statuses[index] === 'unconfirmed') retained.push(session);
+    if (statuses[index] === 'kept') unattempted.push(session);
     publish();
     if (threw) {
       index += 1;
