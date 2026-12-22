@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -33,12 +33,9 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
   DialogEmptyState,
   DialogIconTile,
   DialogStatRow,
-  type DialogFact,
 } from '@/ui/primitives/dialogParts';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
@@ -76,12 +73,6 @@ const UI = {
   statQueued: 'In queue',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
-  detailsSummary: 'How watched folders work',
-  detailLocalLabel: 'Photos stay on this device',
-  detailLocalValue: 'Nothing uploaded',
-  detailOutputLabel: 'Kept results saved inside folder',
-  detailOriginalsLabel: 'Originals are never changed',
-  detailOriginalsValue: 'Kept untouched',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved Look locally on new photos',
   subtitleWatching: (projectName: string, outputSubfolder: string) =>
@@ -433,12 +424,6 @@ function HotFolderPanelBody({ folders, project, opener }: {
     else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
   };
 
-  const detailFacts: readonly DialogFact[] = useMemo(() => [
-    { label: UI.detailLocalLabel, value: UI.detailLocalValue, tone: 'success' },
-    { label: UI.detailOutputLabel, value: outputName || HOT_FOLDER_DEFAULT_OUTPUT, tone: 'muted', glyph: FolderOpen },
-    { label: UI.detailOriginalsLabel, value: UI.detailOriginalsValue, tone: 'success' },
-  ], [outputName]);
-
   const subtitle = active && status.kind === 'watching'
     ? UI.subtitleWatching(project.name, active.outputSubfolder)
     : active && status.kind === 'paused'
@@ -478,6 +463,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
               <div className="flex min-w-0 flex-1 flex-col">
                 <h2 className={DIALOG_RICH_TITLE_CLASS} id={titleId}>{COPY.title}</h2>
                 <p className={DIALOG_SUBTITLE_CLASS} id={subtitleId}>{subtitle}</p>
+                {isActive ? null : <p className={DIALOG_SUBTITLE_CLASS}>{COPY.onDevice}</p>}
               </div>
             </div>
             <Popover.Close asChild>
@@ -578,6 +564,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
               )
             ) : (
               <>
+                <p className="text-[12px] leading-5 text-secondary">{COPY.intro}</p>
+
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{UI.folderHeading}</span>
                   <div className="flex min-h-10 items-center justify-between gap-2 rounded-floating bg-control-fill py-1.5 pl-3 pr-1.5">
@@ -660,10 +648,6 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     <span>{message}</span>
                   </div>
                 ) : null}
-
-                <DialogDetails summary={UI.detailsSummary}>
-                  <DialogChecklist facts={detailFacts} label={UI.detailsSummary} />
-                </DialogDetails>
               </>
             )}
           </div>

@@ -225,6 +225,14 @@ describe('HotFolderPanel', () => {
     expect(screen.getByRole('button', { name: COPY.stop }).className).toBe(`${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
   });
 
+  it('says what watching does above the setup form, with nothing folded away', async () => {
+    await openPanel();
+    const intro = screen.getByText(COPY.intro);
+    expect(Boolean(intro.compareDocumentPosition(screen.getByText(COPY.noFolder)) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByText('Photos stay on this device. Nothing is uploaded.')).toBeTruthy();
+    expect(document.querySelector('details')).toBeNull();
+  });
+
   it('puts the unattended tick after the Look field while setting up', async () => {
     fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g9', name: 'Drop In' } });
     await openPanel();
