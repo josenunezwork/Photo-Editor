@@ -24,6 +24,17 @@ export function isGemini2KRevision(executionRevision: string): boolean {
   return /-2k-/u.test(geminiTransportRevision(executionRevision));
 }
 
+/**
+ * How a regional removal tells this recipient what to change. 'zone': a picture of the mask the device sent. 'target': a
+ * tagged mask the engine draws from the removal's target (the soft zone's core) when one is sent, else from that mask.
+ * 'words': the place of a box-shaped mark in words and no picture; any other shape as 'zone'.
+ */
+export type RemovalMaskStyle = 'zone' | 'target' | 'words';
+export function removalMaskStyle(service: ImageServiceDescriptor): RemovalMaskStyle {
+  if (service.provider !== 'gemini') return 'zone';
+  return /-nb3-v\d+-mask/u.test(String(service.executionRevision)) ? 'target' : 'words';
+}
+
 /** The per-call ceiling of one regional image call for this recipient. */
 export function regionalImageCallCeilingMicros(service: ImageServiceDescriptor): number {
   const regional2K = service.provider === 'gemini' && isGemini2KRevision(service.executionRevision);

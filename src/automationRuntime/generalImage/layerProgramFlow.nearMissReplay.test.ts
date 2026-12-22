@@ -125,6 +125,8 @@ interface Run {
   readonly off?: boolean;
   /** The person's own area: pixels where this is 0 may never be written or sent as the mask. */
   readonly permission?: Uint8Array;
+  /** How the image service is told what to change; absent: a picture of the mask. */
+  readonly style?: 'target' | 'words';
 }
 
 async function replay(scene: ReplayScene, options: Run = {}) {
@@ -213,6 +215,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
   const outcome = await runLayerProgramFlow({
     paidPatchCache: createPaidPatchCache(), programId: 'near-miss-replay', sourceSha256: 'c'.repeat(64), goal: options.sticker ? 'Use the image model to generate a blue sticker, and remove the cable.' : 'Remove the white charging cable.',
     ...(options.sticker ? { initialGenerativeAdmission: true } : {}), ...(options.off ? { nearMissSecondPaid: 'off' as const } : {}),
+    ...(options.style ? { paidRemovalMaskStyle: options.style } : {}),
     workingSource: source, scene: scene0, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
     signal: new AbortController().signal, isSteerEpochCurrent: () => true,
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
@@ -431,6 +434,26 @@ describe('a removal whose first paid patch fails uses the second try the person 
     const scene = syntheticScene();
     const { outcome, requests } = await replay(scene, { first, permission: scene.part });
     expect(requests, attemptsOf(outcome)).toHaveLength(1);
+  }, 120_000);
+
+  // Between one and two halos of room, the wider zone adds crop but no mask: the engine frames the same request again.
+  it.each([[17, 1], [20, 1], [24, 1], [40, 2]])('marked area %s px wider than the mark: %s request(s)', async (room, sent) => {
+    const scene = syntheticScene();
+    const area = { x: 64 - room, y: 100 - room, width: 128 + 2 * room, height: 40 + 2 * room };
+    const permission = Uint8Array.from(scene.part, (_, i) => inRect(area, i % scene.size.width, Math.floor(i / scene.size.width)) ? 255 : 0);
+    const { outcome, requests } = await replay(scene, { first: 'lost', permission });
+    expect(requests, attemptsOf(outcome)).toHaveLength(sent);
+  }, 120_000);
+
+  it.each(['target', 'words'] as const)('a service told the %s, which a wider zone does not change, is not asked twice', async style => {
+    const { outcome, requests } = await replay(syntheticScene(), { first: 'lost', style });
+    expect(requests, attemptsOf(outcome)).toHaveLength(1);
+  }, 120_000);
+
+  it('a service told the target gets the wider zone itself where the person marked the area', async () => {
+    const scene = syntheticScene();
+    const { outcome, requests } = await replay(scene, { first: 'lost', style: 'target', permission: new Uint8Array(scene.part.length).fill(255) });
+    expect(requests, attemptsOf(outcome)).toHaveLength(2);
   }, 120_000);
 
   it("nearMissSecondPaid 'off' sends no second try even when the host has a slot", async () => {

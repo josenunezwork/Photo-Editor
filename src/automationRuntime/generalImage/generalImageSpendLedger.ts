@@ -26,6 +26,41 @@ interface SpendLedgerPorts {
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
+/** The provider's own charge, not the most the call could have cost. */
+const billIsKnown = (bill: Readonly<{ costStatus?: string; estimated?: boolean }>): boolean =>
+  bill.estimated !== true && (bill.costStatus === 'actual' || bill.costStatus === 'reported');
+
+/** How long a second try waits for the worker's ledger. No answer by then sends nothing. */
+export const SECOND_TRY_LEDGER_WAIT_MS = 10_000;
+
+/** `read`'s ledger, or null when `signal` aborts or SECOND_TRY_LEDGER_WAIT_MS pass first. */
+export async function ledgerBeforeSecondTry(
+  read: Promise<GeneralImageSpendLedgerSnapshot | null>, signal: AbortSignal,
+): Promise<GeneralImageSpendLedgerSnapshot | null> {
+  let stopWaiting = (): void => undefined;
+  const gaveUp = new Promise<null>(resolve => { stopWaiting = () => resolve(null); });
+  const timer = setTimeout(stopWaiting, SECOND_TRY_LEDGER_WAIT_MS);
+  signal.addEventListener('abort', stopWaiting, { once: true });
+  if (signal.aborted) stopWaiting();
+  try {
+    return await Promise.race([read, gaveUp]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stopWaiting);
+  }
+}
+
+/**
+ * Whether the worker's ledger lets `taskId` make a second try that holds `holdMicros`: the hold fits what is left (another
+ * task may share the allowance), and every earlier call of the task is settled at a known bill inside its hold.
+ */
+export function ledgerAdmitsSecondTry(ledger: GeneralImageSpendLedgerSnapshot | null, taskId: string | null, holdMicros: number): boolean {
+  if (!ledger || ledger.blocked || ledger.remainingMicros < holdMicros || (ledger.remainingImageMicros ?? Infinity) < holdMicros) return false;
+  return ledger.calls.every(call => call.taskId !== taskId || call.status === 'released'
+    || call.status === 'settled' && effectiveSpendCallOverageMicros(call) === 0
+      && (billIsKnown(call) || call.usageStatus === 'no-charge-reported' || call.usageStatus === 'not-billed-provider-docs'));
+}
+
 /** The service's reasons for refusing a picture it did receive: the paid reply arrived and failed a check. */
 const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure-changed', 'boundary-spill-rejected', 'misaligned-candidate']);
 
@@ -583,6 +618,8 @@ export function createGeneralImageSpendLedger(
     const { signal, onDelivered } = run;
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
+    // Stopped while this call was being prepared: nothing is reserved, and the stopped view keeps its settlement.
+    if (!run.live() || signal.aborted) throw new Error('Generative source stopped before dispatch.');
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     // A removal's marked second try takes the near-miss slot only; every other call never sees that slot.
@@ -728,7 +765,7 @@ export function createGeneralImageSpendLedger(
       });
       if (worker.spendLedger) void syncFromWorkerLedger();
       if (!ownsImageRun()) throw new Error('Run superseded after generative source.');
-      if (slot.turn === turnSequence && !overcharged) state.turnLastReplyArrived = true;
+      if (slot.turn === turnSequence && !overcharged && billIsKnown(receipt)) state.turnLastReplyArrived = true;
       return onDelivered(service);
     } catch (error) {
       if (!inFlight.settled && !keepActiveForLateSettlement) {
@@ -745,7 +782,7 @@ export function createGeneralImageSpendLedger(
           // A failed or refused reply billed above its hold stops the service at once, as a delivered one does: the person
           // was shown the sum of the holds, so nothing more may be sent on top of an overage.
           if (errReceipt.chargedMicros > reserved) state.imageServiceBlocked = 'billing';
-          else if (slot.turn === turnSequence && classified?.dispatch === 'sent' && errReceipt.chargedMicros > 0
+          else if (slot.turn === turnSequence && classified?.dispatch === 'sent' && errReceipt.chargedMicros > 0 && billIsKnown(errReceipt)
             && !classified.imageProviderRefusal && classified.reason !== undefined && REFUSED_PICTURE_REASONS.has(classified.reason)) {
             state.turnLastReplyArrived = true;
           }

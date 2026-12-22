@@ -116,7 +116,7 @@ describe('editor removal: the paid regional route after a turn that used its one
 describe('editor removal: the second try shown at Start, through the real controller, program task and ledger', () => {
   const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
   /** Drives the flow's own ports in the first turn: what they answer after the first call, and what each further call does. */
-  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' | 'refused' | 'overbilled' | 'overbilled-block' = 'picture', allowance = 2_000_000,
+  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' | 'refused' | 'overbilled' | 'overbilled-block' | 'picture-bound' | 'refused-bound' = 'picture', allowance = 2_000_000,
     spendLedger?: GeneralImageWorkerPort['spendLedger']) {
     let dispatch: Dispatch | null = null;
     const realSources = workerSources.createGeneralImageProgramWorkerSources;
@@ -125,7 +125,14 @@ describe('editor removal: the second try shown at Start, through the real contro
       return realSources(worker, ports);
     });
     const f = editorTask(allowance, options, spendLedger);
-    if (first !== 'picture') f.imageEdit.mockImplementationOnce(async request => {
+    if (first === 'picture-bound') {
+      const picture = await f.imageEdit({} as never, new AbortController().signal);
+      f.imageEdit.mockClear();
+      f.imageEdit.mockImplementationOnce(async request => ({ ...picture, chargedMicros: request.maxCostMicros, costStatus: 'upper-bound' }));
+    } else if (first !== 'picture') f.imageEdit.mockImplementationOnce(async request => {
+      if (first === 'refused-bound') {
+        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, 'overlay-structure-changed', { chargedMicros: request.maxCostMicros, costStatus: 'upper-bound', reservedMicros: request.maxCostMicros });
+      }
       if (first === 'refused' || first === 'overbilled' || first === 'overbilled-block') {
         throw new GeneralImageImageServiceError('invalid', 'sent', undefined, first === 'overbilled-block' ? undefined : 'overlay-structure-changed',
           { chargedMicros: first === 'refused' ? 40_000 : request.maxCostMicros + 1, costStatus: 'actual', reservedMicros: request.maxCostMicros });
@@ -198,6 +205,97 @@ describe('editor removal: the second try shown at Start, through the real contro
       expect(calls, late).toBe(late === 'within' ? 2 : 1);
     }
   });
+
+  type LedgerCall = NonNullable<Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['spendLedger']>>>['assignment']>['calls'][number];
+  /** The worker's ledger after the first call, as `call` and `left` describe it; `gate` holds back every answer after the first. */
+  const ledgerOf = (call: Partial<LedgerCall> = {}, left: Partial<Record<'remainingMicros' | 'remainingImageMicros', number>> = {}, gate?: () => Promise<void>) => {
+    let read = false;
+    return vi.fn<NonNullable<GeneralImageWorkerPort['spendLedger']>>(async assignmentId => {
+      const before = !read;
+      read = true;
+      if (!before) await gate?.();
+      return { version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready', unconfirmed: [], assignment: before ? null : { assignmentId: assignmentId!, allowanceMicros: 2_000_000,
+        settledMicros: 40_000, heldMicros: 0, unconfirmedMicros: 0, remainingMicros: 1_960_000, ...left, calls: [{ reservationId: 'r1', assignmentId: assignmentId!, taskId: 'task-1',
+          status: 'settled', reservedMicros: REGIONAL_1K_RESERVATION_MICROS, chargedMicros: 40_000, costStatus: 'actual', heldAt: 1, ...call }] } };
+    });
+  };
+  const second = async (ledger: ReturnType<typeof ledgerOf>) => (await turn(screenControllerPaidOptions(), 'refused', 2_000_000, ledger)).calls;
+
+  it('the second try needs its whole hold left in the shared allowance and in its image part', async () => {
+    const hold = REGIONAL_1K_RESERVATION_MICROS;
+    expect(await second(ledgerOf({}, { remainingMicros: hold, remainingImageMicros: hold }))).toBe(2);
+    expect(await second(ledgerOf({}, { remainingMicros: hold - 1 }))).toBe(1);
+    expect(await second(ledgerOf({}, { remainingImageMicros: hold - 1 }))).toBe(1);
+  });
+
+  it('the second try needs a settled first call at a known bill', async () => {
+    expect(await second(ledgerOf({ status: 'held', chargedMicros: undefined, costStatus: undefined }))).toBe(1);
+    expect(await second(ledgerOf({ status: 'unconfirmed', chargedMicros: undefined, costStatus: undefined }))).toBe(1);
+    expect(await second(ledgerOf({ costStatus: 'upper-bound' }))).toBe(1);
+    expect(await second(ledgerOf({ estimated: true }))).toBe(1);
+  });
+
+  it('a first reply whose bill is only an upper bound opens no second try, with or without a worker ledger', async () => {
+    for (const first of ['picture-bound', 'refused-bound'] as const) {
+      const { seen, calls } = await turn(screenControllerPaidOptions(), first);
+      expect(calls, first).toBe(1);
+      expect(seen, first).toMatchObject({ secondTry: false, second: 'refused-or-failed' });
+    }
+  });
+
+  /** A first refused picture, then a second try that waits on a ledger that answers only when `release` is called. */
+  async function waitingSecondTry(during: (task: ReturnType<typeof editorTask>, release: () => void) => Promise<void> | void) {
+    let release = (): void => undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let dispatch: Dispatch | null = null;
+    const realSources = workerSources.createGeneralImageProgramWorkerSources;
+    const sourcesSpy = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((worker, ports) => {
+      dispatch = ports.dispatchGenerativeSource;
+      return realSources(worker, ports);
+    });
+    const f = editorTask(2_000_000, screenControllerPaidOptions(), ledgerOf({}, {}, () => gate));
+    f.imageEdit.mockImplementationOnce(async request => {
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, 'overlay-structure-changed', { chargedMicros: 40_000, costStatus: 'actual', reservedMicros: request.maxCostMicros });
+    });
+    const run = flowModule.runLayerProgramFlow;
+    let outcome = 'pending';
+    const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(async input => {
+      if (dispatch && f.imageEdit.mock.calls.length === 0) {
+        await regionalRemoval(dispatch);
+        const trying = regionalRemoval(dispatch, true).then(value => { outcome = value; });
+        await during(f, release);
+        await trying;
+      }
+      return run(input);
+    });
+    onTestFinished(() => { sourcesSpy.mockRestore(); flowSpy.mockRestore(); });
+    await f.start();
+    return { f, outcome: () => outcome };
+  }
+
+  it.each(['the ledger answers', 'the ledger never answers'] as const)('Stop while the second try waits and %s: nothing is sent and the task stays stopped', async answer => {
+    const { f, outcome } = await waitingSecondTry(async (task, release) => {
+      await Promise.resolve();
+      task.controller.stop();
+      if (answer === 'the ledger answers') release();
+    });
+    await vi.waitFor(() => expect(outcome()).toBe('refused-or-failed'));
+    await new Promise(done => setTimeout(done, 20));
+    expect(f.imageEdit).toHaveBeenCalledTimes(1);
+    const stopped = f.controller.getSnapshot();
+    expect(stopped).toMatchObject({ phase: 'stopped', terminalReason: 'stopped', canContinue: true });
+    expect(stopped.stopSettlement).not.toBeNull();
+    f.controller.stop();
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', canContinue: true });
+  });
+
+  it('a ledger that does not answer within ten seconds sends no second try', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { f, outcome } = await waitingSecondTry(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+    expect(outcome()).toBe('refused-or-failed');
+    expect(f.imageEdit).toHaveBeenCalledTimes(1);
+  }, 15_000);
 
   it('a first call that never answered opens no second try', async () => {
     const { seen, calls } = await turn(screenControllerPaidOptions(), 'timeout');

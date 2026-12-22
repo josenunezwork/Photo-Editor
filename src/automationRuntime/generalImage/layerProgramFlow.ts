@@ -7,6 +7,8 @@ import {
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
+import { repeatsPaidRemovalRequest, type PaidRemovalRequestMade } from './secondDraftRepeat';
+import type { RemovalMaskStyle } from './imageRouteAvailability';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -771,6 +773,8 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: boolean;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
+  /** How the image service is told what a removal changes (`removalMaskStyle`); absent reads as 'zone'. */
+  readonly paidRemovalMaskStyle?: RemovalMaskStyle;
   readonly allowPaidRemoval?: (target: Readonly<{
     layerId: string; roi: PixelRect; alpha: Uint8Array; core: Uint8Array; canOverride: boolean;
   }>) => boolean;
@@ -3013,17 +3017,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * `paidSourcesSent` is set before the port may refuse the call, so it does not show that a call really went out.
    */
   const paidPictureBack = new WeakSet<PaidSource>();
-  /** What each paid Source sent beside its prompt: the crop and the mask on it. */
-  const paidRequestsMade = new WeakMap<PaidSource, Readonly<{ roi: PixelRect; mask: Uint8Array }>>();
+  /** What each paid Source asked for. */
+  const paidRequestsMade = new WeakMap<PaidSource, PaidRemovalRequestMade>();
   /** A second draft's Source, and the first draft's it follows. */
   const secondDraftFollows = new WeakMap<PaidSource, PaidSource>();
-  /** Whether a second draft would only repeat its first request: the same prompt, crop and mask. */
-  const repeatsFirstRequest = (source: PaidSource, roi: PixelRect, mask: Uint8Array): boolean => {
-    const firstSource = secondDraftFollows.get(source), first = firstSource && paidRequestsMade.get(firstSource);
-    return Boolean(firstSource && first && source.generative.prompt === firstSource.generative.prompt
-      && roi.x === first.roi.x && roi.y === first.roi.y && roi.width === first.roi.width && roi.height === first.roi.height
-      && mask.length === first.mask.length && mask.every((value, i) => value === first.mask[i]));
-  };
   /** The layer each product-cover edit's Source is for (`dispatchProductCoverEdit`). */
   const productCoverSourceLayer = new WeakMap<PaidSource, string>();
   /** Layers a product-cover edit's request went out for this run (a first draft, or its second). */
@@ -3044,11 +3041,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         return paidCache.run({ sourceSha256, recipient, source, ...replay,
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
         admitted ? async () => {
-          const mask = paidRequestMask(source) ?? alpha;
-          if (repeatsFirstRequest(source, crop.roi, mask)) {
-            throw new SourceUnavailableError('source:generative', 'The marked area leaves no room for a wider second try.');
+          const zone = paidRemovalZone(source);
+          // The target travels beside the mask unless the person marked the area themselves (the program task's soft zone).
+          const target = zone && !userPermissionMask && zone.core.length === alpha.length ? zone.core : undefined;
+          const request: PaidRemovalRequestMade = { prompt: source.generative.prompt, roi: { ...crop.roi }, mask: (paidRequestMask(source) ?? alpha).slice(), ...(target ? { target } : {}) };
+          const followed = secondDraftFollows.get(source), first = followed && paidRequestsMade.get(followed);
+          if (first && repeatsPaidRemovalRequest(first, request, input.paidRemovalMaskStyle ?? 'zone')) {
+            throw new SourceUnavailableError('source:generative', 'A second try would send the same request again.');
           }
-          paidRequestsMade.set(source, { roi: { ...crop.roi }, mask: mask.slice() });
+          paidRequestsMade.set(source, request);
           if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
           paidSourcesSent.add(source);
           const coverLayer = productCoverSourceLayer.get(source);

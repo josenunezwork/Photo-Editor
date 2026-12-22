@@ -16,9 +16,13 @@ two, never both.
 - The picture must have come back for this removal. Another layer's call, or a call refused before it was sent, opens
   nothing.
 - A reply billed above its hold, delivered or refused, stops the image service for the turn. No second try follows.
-  The worker's own ledger is read first, so a bill that arrives late counts too, and a failed read sends nothing.
-- A second draft that would repeat the first request (same prompt, crop and mask, because the marked area or a protected
-  part leaves no room for a wider zone) is not sent.
+- The worker's own ledger is read before a second try, never before a first call. The second try is not sent when the
+  read fails or takes over 10 seconds, when an earlier call of the task is still held or its bill is only an upper bound,
+  or when less than the whole hold is left in the shared allowance. Stop during the read sends nothing and stays stopped.
+- A second draft that would buy the first request again is not sent. The engine plans its own crop, so a request is new
+  only when what the service is told to change is new (`secondDraftRepeat.ts`): the mask on the photo for OpenAI; for
+  Nano Banana 2.1 the mask too, unless both marks are box-shaped and go in words; for Nano Banana 3 the removal's target,
+  which a wider zone does not change, or the mask where the person marked the area.
 - A turn shown as one call has no slot and sends one call.
 - The call is the same kind of request to the same recipient: a crop of the task photo and its mask. The zone's halo is
   32 px instead of 16 and is still cut by the person's marked area, people and protected parts.
@@ -31,4 +35,6 @@ two patches that were refused could not reach the slot (`docs/engine-loop/g-near
 ## Trade-off
 
 A turn whose first patch fails usually costs about $0.04 more and takes longer, and the second patch can lose too. How
-often it wins live has not been measured. If it rarely does, remove the slot so the control shows one try.
+often it wins live has not been measured. On Nano Banana 3, the default, a
+removal the engine outlined itself never gets the second draft, because its request would be the same; the slot there
+still serves the near-miss call. If it rarely does, remove the slot so the control shows one try.

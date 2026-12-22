@@ -1,4 +1,3 @@
-import { effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
@@ -100,7 +99,7 @@ import { unwarpRetainedFrameMask } from '@/lib/automation/generalImage/framingRa
 import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
 import { readPerspectiveStraightenRequest, readsPerspectiveFaceGeometry } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
-import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { ledgerAdmitsSecondTry, ledgerBeforeSecondTry, type createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   generalImageDeliveryGateVetoCopy,
   setLayerProgramDeliveryPrompts,
@@ -138,7 +137,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, removalMaskStyle, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -1557,15 +1556,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       // The near-miss second call: crop-only, and it may only take the turn's near-miss slot (generalImageSpendLedger).
       const nearMiss = req.nearMiss === true;
       if (nearMiss && !cropOnly) throw new SourceUnavailableError('source:generative', 'The near-miss second call must run crop-only.');
-      // The first call's real bill can arrive after its reply. The worker's ledger is read before a second try, and a bill
-      // above its hold, or a read that fails, sends nothing more.
-      if (nearMiss && worker.spendLedger) {
-        const ledger = await ports.spend.syncFromWorkerLedger();
-        if (ledger === null || ledger.blocked || ports.spend.state.ledgerState !== 'ready'
-          || ledger.calls.some(call => call.taskId === ports.view().taskId && effectiveSpendCallOverageMicros(call) > 0)) {
-          throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
-        }
-      }
+      // The first call's real bill can arrive after its reply, so the worker's ledger is read before a second try. A first
+      // call never waits for it.
+      const readsLedger = nearMiss && worker.spendLedger !== undefined;
+      const ledger = readsLedger ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
+      if (!ports.live(runEpoch) || signal.aborted) throw new Error('Generative source stopped before dispatch.');
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
       const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
@@ -1603,6 +1598,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         throw new WholePhotoHoldConsentRequiredError();
       }
       if (!activeImageService || serviceCeiling <= 0
+        || readsLedger && (ports.spend.state.ledgerState !== 'ready' || !ledgerAdmitsSecondTry(ledger, ports.view().taskId, serviceCeiling))
         || (nearMiss ? ports.nearMissCapacity?.() !== true : !ports.imageServiceCapacity(cropOnly))) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -1769,7 +1765,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         const classified = firstError instanceof GeneralImageImageServiceError ? firstError : null;
         const verifiedEmpty = isVerifiedEmptyImageReply(classified);
         // Drain settlement sync before reusing the turn slot; a failed refresh cannot authorize another hold.
-        const refreshedLedger = verifiedEmpty ? await ports.spend.syncFromWorkerLedger() : null;
+        const refreshedLedger = verifiedEmpty ? await ledgerBeforeSecondTry(ports.spend.syncFromWorkerLedger(), signal) : null;
         const emptyLedgerReady = !worker.spendLedger || (refreshedLedger !== null
           && ports.spend.state.ledgerState === 'ready'
           && !refreshedLedger.blocked
@@ -2802,6 +2798,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         paidPatchCache,
         paidPatchRecipient,
+        ...(status.imageService ? { paidRemovalMaskStyle: removalMaskStyle(status.imageService) } : {}),
         onPaidRescueTrace: event => {
           if (!current() || activeSession.steerEpoch !== flowEpoch) return;
           paidRescueTrace = [...(paidRescueTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT);
