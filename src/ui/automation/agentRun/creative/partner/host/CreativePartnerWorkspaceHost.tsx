@@ -56,7 +56,7 @@ import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/ag
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { engineEstimate, lastWorkerEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
-import { claimAskTurnInputs } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
+import { claimAskTurnInputs, markAskTurnArea } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
@@ -2123,7 +2123,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         retireInitialRequest();
         setUndone(false);
         // The area was marked to answer this request, after it was recorded.
-        const pointedKey = claimAskTurnInputs(openDoc.id, completed.text, true);
+        const pointedKey = markAskTurnArea(openDoc.id, completed.text);
         setMessages((current) => {
           for (let index = current.length - 1; index >= 0; index -= 1) {
             const msg = current[index]!;

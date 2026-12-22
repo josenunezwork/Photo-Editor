@@ -64,7 +64,7 @@ type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
   readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
-  /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went. */
+  /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went once that is known. */
   readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string; turn: number }>;
 }
 
@@ -179,7 +179,7 @@ export function takeAskReference(documentId: string | null, words: string): AskR
   const turn = state.submitted!.turn;
   stopUnusedTimer();
   write({ staged: state.staged?.attachment === attachment ? null : state.staged, submitted: null });
-  noteAskTurnImage(turn, 'taken');
+  noteAskTurnImage(turn, 'waiting');
   return attachment;
 }
 

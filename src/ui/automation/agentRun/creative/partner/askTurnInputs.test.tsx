@@ -6,7 +6,7 @@ import { projectConversationWords } from './host/askProjectConversations';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { noteAskAreaBrushUse } from './area/askAreaBrushObject';
 import { ASK_REFERENCE_UNUSED_AFTER_MS, clearAskReference, handoffAskReferenceOnSubmit, resetAskReferenceAttachmentState, stageAskReference, takeAskReference } from './askReferenceAttachmentState';
-import { claimAskTurnInputs, noteAskTurnRun, resetAskTurnInputsForTests, useAskTurnInputsLine } from './askTurnInputs';
+import { claimAskTurnInputs, markAskTurnArea, noteAskTurnRun, resetAskTurnInputsForTests, useAskTurnInputsLine } from './askTurnInputs';
 
 const DOC = 'doc-1', WORDS = 'Put our logo here';
 const stage = (name = 'logo.png') => stageAskReference(DOC, { file: new File(['x'], name, { type: 'image/png' }), name, width: 4, height: 4 });
@@ -17,12 +17,15 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); resetAskReferenceAttachmentState(); resetAskTurnInputsForTests(); vi.useRealTimers(); localStorage.clear(); });
 
 describe('what a sent request carried', () => {
-  it('names the image only once the engine takes it', () => {
+  it('names the image only once a run is known to have sent it, not when the engine\'s panel takes it', () => {
     stage();
     handoffAskReferenceOnSubmit(DOC, WORDS);
     const line = shown(claimAskTurnInputs(DOC, WORDS, false));
     expect(line()).toBe('');
+    // Taken for a Send card the person may still cancel: nothing is known, so nothing is said.
     act(() => { takeAskReference(DOC, WORDS); });
+    expect(line()).toBe('');
+    act(() => noteAskTurnRun(DOC, WORDS, { image: 'sent' }));
     expect(line()).toBe('Image: logo.png');
   });
 
@@ -33,7 +36,7 @@ describe('what a sent request carried', () => {
     act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS); });
     expect(line()).toBe('Image: logo.png · not sent');
     act(() => { takeAskReference(DOC, WORDS); });
-    expect(line()).toBe('Image: logo.png');
+    expect(line()).toBe('');
   });
 
   it('an image removed, or sent again with other words, did not go with the first request', () => {
@@ -57,15 +60,34 @@ describe('what a sent request carried', () => {
     expect(claimAskTurnInputs(DOC, 'warmer', false)).toBeUndefined();
   });
 
-  it('an engine run says what its task holds after changes on the Send card', () => {
+  it('an image that was sent stays sent, whatever a later run holds', () => {
     stage();
     handoffAskReferenceOnSubmit(DOC, WORDS);
     const line = shown(claimAskTurnInputs(DOC, WORDS, true));
     act(() => { takeAskReference(DOC, WORDS); });
-    act(() => noteAskTurnRun(DOC, WORDS, { area: true, image: true }));
-    expect(line()).toBe('This Area · Image: logo.png');
-    act(() => noteAskTurnRun(DOC, WORDS, { area: false, image: false }));
+    act(() => noteAskTurnRun(DOC, WORDS, { image: 'left' }));
     expect(line()).toBe('Image: logo.png · not sent');
+    act(() => noteAskTurnRun(DOC, WORDS, { area: true, image: 'sent' }));
+    expect(line()).toBe('This Area · Image: logo.png');
+    act(() => noteAskTurnRun(DOC, WORDS, { area: false, image: 'left' }));
+    expect(line()).toBe('Image: logo.png');
+  });
+
+  it('what a words-only request does is never written on an older turn', () => {
+    const line = shown(claimAskTurnInputs(DOC, WORDS, true));
+    expect(claimAskTurnInputs(DOC, WORDS, false)).toBeUndefined();
+    act(() => { noteAskAreaBrushUse(new Float32Array(4), 'stroke'); noteAskTurnRun(DOC, WORDS, { area: true }); });
+    expect(line()).toBe('');
+  });
+
+  it('an area marked to answer a sent request joins that request\'s own record, image and all', () => {
+    stage();
+    handoffAskReferenceOnSubmit(DOC, WORDS);
+    const key = claimAskTurnInputs(DOC, WORDS, false);
+    expect(markAskTurnArea(DOC, WORDS)).toBe(key);
+    const line = shown(key);
+    act(() => noteAskTurnRun(DOC, WORDS, { area: true, image: 'sent' }));
+    expect(line()).toBe('This Area · Image: logo.png');
   });
 
   it('a later request with the same words and no image never inherits an unrecorded one', () => {

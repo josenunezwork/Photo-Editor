@@ -3,8 +3,9 @@ import { useSyncExternalStore } from 'react';
 /**
  * What a sent request carried besides its words: the marked area and the added image, for the one line under the
  * request in the thread. Held in memory for this page only and never stored: the record keeps the image's name, never
- * the file. A turn starts out claiming nothing. The area counts once a request really read it, and the image once the
- * engine took it (or the composer kept it), so the line never repeats what was merely on screen when Send was pressed.
+ * the file. A turn starts out claiming nothing. The area counts once a request really read it. The image counts only once
+ * a model receipt lists it: the engine's panel taking it proves nothing, because the Send card can still be cancelled, the
+ * image left unticked or only the words sent, and then the line says nothing about it.
  */
 export interface AskTurnInputs {
   readonly documentId: string;
@@ -13,8 +14,8 @@ export interface AskTurnInputs {
   readonly claimed: boolean;
   readonly areaMarked: boolean;
   readonly areaUsed: boolean;
-  /** `waiting` until the engine takes the image or it is known to have stayed in the composer. */
-  readonly image: Readonly<{ name: string; state: 'waiting' | 'taken' | 'left' }> | null;
+  /** `waiting` while nothing is known. `left`: no run held it. `sent` is final: a later run without it unsends nothing. */
+  readonly image: Readonly<{ name: string; state: 'waiting' | 'sent' | 'left' }> | null;
 }
 
 export const ASK_TURN_INPUTS_COPY = Object.freeze({
@@ -55,10 +56,10 @@ export function openAskTurnImage(documentId: string, words: string, name: string
 /** The composer sent words with no image: an earlier send nobody recorded must not lend its image to this one. */
 export function forgetAskTurnImage(): void { unclaimed = null; }
 
-/** The engine took the image, or it stayed in the composer. A take after "stayed" still counts. */
-export function noteAskTurnImage(key: number, state: 'taken' | 'left'): void {
+/** The engine's panel took the image (its fate is open again), or it stayed in the composer. */
+export function noteAskTurnImage(key: number, state: 'waiting' | 'left'): void {
   const turn = turns.get(key);
-  if (turn?.image && turn.image.state !== state) put(key, { ...turn, image: Object.freeze({ ...turn.image, state }) });
+  if (turn?.image && turn.image.state !== 'sent' && turn.image.state !== state) put(key, { ...turn, image: Object.freeze({ ...turn.image, state }) });
 }
 
 /** The thread records a request: returns the key its message carries, or undefined when it had only words. */
@@ -71,10 +72,18 @@ export function claimAskTurnInputs(documentId: string | null, words: string, are
     put(imageKey, { ...sent, claimed: true, areaMarked });
     return imageKey;
   }
-  if (!areaMarked) return undefined;
+  // A request with only words is recorded too, so what it does is never written on an older turn with the same words.
   const key = ++sequence;
   put(key, { documentId, words, claimed: true, areaMarked, areaUsed: false, image: null });
-  return key;
+  return areaMarked ? key : undefined;
+}
+
+/** The person marked the area to answer a request already in the thread: its own record gains the area. */
+export function markAskTurnArea(documentId: string, words: string): number | undefined {
+  const found = newest(turn => turn.claimed && sameRequest(documentId, words)(turn));
+  if (!found) return claimAskTurnInputs(documentId, words, true);
+  put(found[0], { ...found[1], areaMarked: true });
+  return found[0];
 }
 
 /** A request on this device read the marked area. */
@@ -83,20 +92,25 @@ export function noteAskTurnAreaRead(): void {
   if (last && last[1].areaMarked && !last[1].areaUsed) put(last[0], { ...last[1], areaUsed: true });
 }
 
-/** An engine run started for these words: what its task holds. `image` is left out when the request had none. */
-export function noteAskTurnRun(documentId: string | null, words: string, run: Readonly<{ area: boolean; image?: boolean }>): void {
+/**
+ * What an engine run for these words is known to have carried; a field left out is not known. `sent` needs a model
+ * receipt that lists the image, `left` a task that does not hold it.
+ */
+export function noteAskTurnRun(documentId: string | null, words: string, run: Readonly<{ area?: boolean; image?: 'sent' | 'left' }>): void {
   const found = newest(turn => turn.claimed && sameRequest(documentId, words)(turn));
   if (!found) return;
   const [key, turn] = found;
-  put(key, { ...turn, areaUsed: run.area,
-    image: turn.image && run.image !== undefined ? Object.freeze({ ...turn.image, state: run.image ? 'taken' : 'left' }) : turn.image });
+  const areaUsed = run.area ?? turn.areaUsed;
+  const image = turn.image && run.image && turn.image.state !== 'sent' && turn.image.state !== run.image
+    ? Object.freeze({ ...turn.image, state: run.image }) : turn.image;
+  if (areaUsed !== turn.areaUsed || image !== turn.image) put(key, { ...turn, areaUsed, image });
 }
 
 /** The line under the request, or null when nothing is known to have gone with it. */
 export function askTurnInputsLine(turn: AskTurnInputs | null): string | null {
   if (!turn) return null;
   const image = turn.image === null || turn.image.state === 'waiting' ? null
-    : (turn.image.state === 'taken' ? ASK_TURN_INPUTS_COPY.image : ASK_TURN_INPUTS_COPY.imageLeft)(turn.image.name);
+    : (turn.image.state === 'sent' ? ASK_TURN_INPUTS_COPY.image : ASK_TURN_INPUTS_COPY.imageLeft)(turn.image.name);
   return [turn.areaMarked && turn.areaUsed ? ASK_TURN_INPUTS_COPY.area : null, image].filter(Boolean).join(' · ') || null;
 }
 
