@@ -209,6 +209,60 @@ describe('Ask Activity with a paused engine request', () => {
   });
 });
 
+// The panel holding a paused request may step aside for Activity, which lists that request; it never hides an engine open.
+describe('Ask Activity beside the open engine panel', () => {
+  const activityRadio = () => screen.getByRole('radio', { name: ASK_COPY.activity });
+  const activityBody = () => document.querySelector<HTMLElement>('[id$="-body-activity"]');
+  const conversationBody = () => document.querySelector<HTMLElement>('[data-ask-conversation-scroll="true"]')!;
+  const openPausedActivity = async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    await renderAsk('connected', true);
+    fireEvent.click(stub('Open stub engine'));
+    fireEvent.click(stub('Pause stub run'));
+    fireEvent.click(activityRadio());
+  };
+  it('opens Activity over a paused run with one Needs You card carrying the engine\'s words and spend, and sends or charges nothing', async () => {
+    await openPausedActivity();
+    expect(activityRadio().getAttribute('aria-checked')).toBe('true');
+    expect(activityBody()?.hidden).toBe(false);
+    expect(conversationBody().hidden).toBe(true);
+    const needsYou = screen.getByRole('heading', { name: /^Needs You \(1\)$/ }).closest('section')!;
+    expect(needsYou.querySelectorAll('article')).toHaveLength(1);
+    expect(needsYou.textContent).toContain('Paused. The time limit keeps running.');
+    expect(needsYou.querySelector('[data-activity-spend]')?.textContent).toBe('$0.13 image generation · 1 try used');
+    // The panel stays mounted (hidden with the conversation), so the paused run and its result are not dropped.
+    expect(stub('Resume stub run')).toBeTruthy();
+    expect(effects.queue).not.toHaveBeenCalled();
+    expect(effects.dispatch).not.toHaveBeenCalled();
+    expect(effects.capture).not.toHaveBeenCalled();
+    expect(effects.opened).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Request Replace the sign' }));
+    expect(activityRadio().getAttribute('aria-checked')).toBe('false');
+    expect(conversationBody().hidden).toBe(false);
+    expect(effects.opened).toEqual([]);
+  });
+  it('returns to the conversation when an engine open lands while Activity shows', async () => {
+    await openPausedActivity();
+    expect(activityBody()?.hidden).toBe(false);
+    fireEvent.click(stub('Open stub engine'));
+    expect(activityRadio().getAttribute('aria-checked')).toBe('false');
+    expect(conversationBody().hidden).toBe(false);
+    expect(activityBody()).toBeNull();
+  });
+  it('keeps Context out of reach and leaves Activity once the run is no longer paused', async () => {
+    await openPausedActivity();
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.context }));
+    expect(activityRadio().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(stub('Resume stub run'));
+    expect(activityRadio().getAttribute('aria-checked')).toBe('false');
+    expect(conversationBody().hidden).toBe(false);
+    fireEvent.click(activityRadio());
+    expect(activityRadio().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(stub('Pause stub run'));
+    expect(conversationBody().hidden).toBe(false);
+  });
+});
+
 describe('Ask route for a compound perspective request', () => {
   const words = 'Fix the perspective and brighten the photo.';
   it('says Review and Send… with a pairing, and the press opens the engine review, not this device', async () => {

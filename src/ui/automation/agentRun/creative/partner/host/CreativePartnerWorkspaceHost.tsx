@@ -859,11 +859,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (useAskWorkspaceDraftStore.getState().composerOccupied !== occupied) setAskWorkspaceComposerOccupied(occupied);
     draftReplacementPort.current?.observe();
   }, [active, body, checking, composerComposing, draft.text, messages, peekRequested, pendingDraft, presentation]);
+  // With the engine's panel open, only a paused request lets Activity show beside it (its card is listed there); every
+  // other view stays the conversation, where the panel is.
   const navigateBody = (next: AskBodyView) => {
-    if (generalImageOpen && next !== 'conversation') return;
+    if (generalImageOpen && next !== 'conversation' && !(next === 'activity' && enginePausedTurn !== null)) return;
     if (next !== body) draftReplacement.retireReview();
     setBody(next);
   };
+  const engineActivityShown = generalImageOpen && body === 'activity' && enginePausedTurn !== null;
+  // Once the request is no longer paused, Activity leaves and the open panel's conversation shows again; the body is
+  // reset too, so a later pause never brings Activity back on its own.
+  useEffect(() => {
+    if (generalImageOpen && body !== 'conversation' && !engineActivityShown) setBody('conversation');
+  }, [body, engineActivityShown, generalImageOpen]);
   const changePeek = useCallback((next: boolean) => {
     if (next) draftReplacementPort.current?.retireReview();
     setPeekRequested(next);
@@ -2535,6 +2543,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const { sink: _sink, ...request } = handOff;
       setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request }));
     }
+    // An engine open that lands while Activity shows beside the open panel returns to the conversation, where the panel is.
+    if (generalImageOpen) navigateBody('conversation');
   };
   /**
    * The engine's pause applies here and nowhere else: every route decides its hand-off exactly as it does unpaused, and
@@ -3009,7 +3019,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         exportQuiet={holdWhyLinked}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
         onEngineFollowUp={engineFollowUp}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
