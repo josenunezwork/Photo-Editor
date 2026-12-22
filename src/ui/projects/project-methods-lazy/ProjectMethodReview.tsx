@@ -54,7 +54,9 @@ import {
   resolveNeedCheckGroupInReview,
   saveApprovedMarginMarksToLook,
   scanMarginTextGroupMarks,
+  type ReviewStillHeld,
 } from './projectMethodReviewResolve';
+import { noDraftLine } from './projectMethodStillHeldCopy';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -482,7 +484,7 @@ const PreparedResultCard = memo(function PreparedResultCard({
       {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
     </>;
   };
-  return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mt-24`}
+  return <ResultCardShell className={storefront ? 'focus-ring scroll-mb-2 scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mb-2 scroll-mt-24`}
     data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
     ordinal={row.ordinal} onVisible={onVisible} observeSeen={observeSeen}
     onSeen={onSeen} onHeightMeasured={onHeightMeasured} pinned={pinned} tabIndex={tabIndex} bodyReady={bodyReady} title={title}
@@ -746,6 +748,15 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
 /** The pinned header fades into the results beneath it, so a card scrolled up to it never meets its border edge-on. */
 const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-elevated after:to-transparent';
 
+/** The strip puts focus on a section's heading; J from there goes to its first photo, as J goes on from any photo. */
+function enterFirstCard(event: KeyboardEvent<HTMLElement>, enter: () => void) {
+  if (event.target !== event.currentTarget || event.key.toLowerCase() !== 'j'
+    || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  enter();
+}
+
 function stepReadyCard(
   event: KeyboardEvent<HTMLUListElement>,
   onHold?: (card: HTMLElement) => void,
@@ -905,6 +916,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     readonly override: ProjectMethodReviewOverride;
     readonly promoted: number;
     readonly total: number;
+    /** Why the photos without a draft have none, from the press itself; absent when it did not answer for all of them. */
+    readonly why?: readonly ReviewStillHeld[];
     readonly saveState: 'idle' | 'saving' | 'saved' | 'failed';
     readonly savedName?: string;
     readonly savedVersion?: number;
@@ -1553,6 +1566,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (ordinals.length > 1 && !shared) return;
     keepOutlivesReview.current = shared !== null;
     setOperationPins(new Set(ordinals));
+    // "Review their sizes before keeping them" is over once a Keep starts; a margin-text line still offers its save.
+    setGroupResolveNotice(current => current && !isMarginTextReviewOverride(current.override) ? null : current);
     const ownerCard = owner?.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]') ?? null;
     const ownedFocus = owner ? focusReviewStatus(owner) : false;
     focusKeepStop.current = ownedFocus && ordinals.length > 1;
@@ -1772,11 +1787,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
         });
         if (!controller.signal.aborted) {
-          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, saveState: 'idle' });
+          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, why: outcome.why, saveState: 'idle' });
         }
         return;
       }
+      const held = new Map<number, ReviewStillHeld>();
       const outcome = await resolveNeedCheckGroupInReview({
+        onStillHeld: (ordinal, why) => { held.set(ordinal, why); },
         jobId,
         ordinals,
         override,
@@ -1788,7 +1805,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onProgress,
       });
       if (!controller.signal.aborted) {
-        setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total, saveState: 'idle' });
+        setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total,
+          ...(held.size === outcome.total - outcome.promoted ? { why: [...held.values()] } : {}), saveState: 'idle' });
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -2151,10 +2169,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     && (passing.length > 0 || awaitingBulkCapacity);
   const showKeepAgain = terminal && Boolean(actions) && !staleLook && repeatOperations.size > 0;
   // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
-  const exportKeptPrimary = terminal && !showKeepAllReady && !showKeepAgain && keptIds.length > 0 && Boolean(onExportKept);
+  // One undone photo does not take Export's seat: Keep Again leads only once nothing kept is left to export.
+  const exportKeptPrimary = terminal && !showKeepAllReady && keptIds.length > 0 && Boolean(onExportKept);
   const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
   // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
-  const exportKeptHeld = useExportHeldUnderPointer(showKeepAllReady || showKeepAgain ? 'keep-ready' : exportKeptPrimary ? 'export' : undefined);
+  const exportKeptHeld = useExportHeldUnderPointer(exportKeptPrimary ? 'export' : showKeepAllReady || showKeepAgain ? 'keep-ready' : undefined);
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
@@ -2201,6 +2220,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         const top = document.getElementById(id)?.getBoundingClientRect().top;
         if (top !== undefined && top <= edge) current = id;
       }
+      // A short last section never reaches the header; at the end of the scroll it is the one being read.
+      const view = isDocumentScrollHost(scrollHost) ? document.documentElement : scrollHost;
+      if (view.scrollTop > 0 && view.scrollTop + view.clientHeight >= view.scrollHeight - 2) current = ids.at(-1)!;
       setCurrentSection(current);
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(track); };
@@ -2428,6 +2450,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const readyInHeader = navigationShown && !runBanner && shownPrepared.some(row => row.state === 'changed');
   // `split` is the sticky header: Logo Detail and Storefront Grid stay on its first row, and the controls that only
   // exist while Storefront Grid is pressed go to a second row. A section's own toolbar keeps them in one row.
+  // Tiles are far shorter than cards, so the same scroll offset is another photo: stay with the one being looked at.
+  const gridAnchor = useRef<string | null>(null);
+  const firstCardInView = (state: ProjectMethodResultRow['state']): string | null => {
+    const edge = reviewHeader.current?.getBoundingClientRect().bottom ?? 0;
+    const cards = [...reviewBody.current?.querySelectorAll<HTMLElement>(`[data-project-method-result-state="${state}"]`) ?? []];
+    if (!cards[0] || cards[0].getBoundingClientRect().top >= edge) return null;
+    return cards.find(card => card.getBoundingClientRect().bottom > edge + 32)?.dataset.projectMethodResult ?? null;
+  };
+  useLayoutEffect(() => {
+    const anchor = gridAnchor.current;
+    gridAnchor.current = null;
+    if (!anchor) return;
+    const frame = requestAnimationFrame(() => { revealPreparedCard(anchor, false); });
+    return () => cancelAnimationFrame(frame);
+  }, [revealPreparedCard, storefrontSections]);
   const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[], split = false) => {
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
@@ -2435,7 +2472,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button" data-testid="drive-review-storefront-toggle"
-      onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
+      onClick={() => {
+        gridAnchor.current = firstCardInView(state);
+        setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }));
+      }}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
     const logoButton = showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
@@ -2478,9 +2518,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     // Ready's own heading row folds into the review header: the strip already names it, and its view toggles sit at the right.
     const inHeader = section.state === 'changed' && readyInHeader;
     // The shortcut hint stays the section's description; on screen it lives in the Storefront Grid tooltip.
-    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
+    // `relative` keeps Ready's visually hidden heading inside the scroller, so the strip can scroll back to it.
+    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="relative grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
       <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
-        <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+        <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} onKeyDown={event => enterFirstCard(event, () => revealPreparedCard(sectionRows[0]!.documentRefId, true))}
+          ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
@@ -2681,6 +2723,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             : groupResolveNotice.override === 'smaller-result'
               ? COPY.smallerResultsSummary(groupResolveNotice.promoted, groupResolveNotice.total)
               : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
+          {noDraftLine(groupResolveNotice.override, groupResolveNotice.promoted, groupResolveNotice.total, groupResolveNotice.why)}
         </span>
         {showSmallerToggleInBanner ? smallerResultsToggle : null}
         {canSaveMarginTextToLook && groupResolveNotice.saveState === 'idle' ? (
@@ -2743,7 +2786,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {__AGENTIC_PROVIDERS__ && onTeachStep && terminal && !activeShowOnly ? <ProjectMethodFixLearn busy={busy} jobId={jobId} project={project}
       readyPhotoIds={prepared.map(row => row.documentRefId)} rows={rows} onTeach={(group, readyPhotoIds, opener) => onTeachStep({ group, opener, readyPhotoIds })} /> : null}
     {allChecks.length && !activeShowOnly && !live ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
+      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks"
+        onKeyDown={event => enterFirstCard(event, () => {
+          const first = reviewBody.current?.querySelector<HTMLElement>('[data-project-method-check-groups] [data-project-method-result]');
+          if (first) focusProjectMethodResultCard(first);
+        })}
+        ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
       </h4>
       <ProjectMethodNeedCheckGroups
@@ -2878,10 +2926,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
-        })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
+        })() : showKeepAgain ? <button className={exportKeptPrimary ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
           {COPY.keepAgain(repeatOperations.size)}
-        </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
+        </button> : null}
+        {exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
           {...busyRefusal(exportKeptHeld.held, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
       </div>
       </div>
