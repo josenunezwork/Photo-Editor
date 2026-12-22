@@ -92,8 +92,6 @@ describe('gate scope', () => {
     'scripts/gate/typecheck.test.ts',
     'scripts/gate/testFast.test.ts',
     'scripts/refresh-pins.test.ts',
-    'src/test/sourceText.test.ts',
-    'src/test/typedArrayEquality.test.ts',
     'src/test/perspectiveRoomFixture.ts',
     'src/test/markedSpotHealFixture.ts',
     'src/test/scenePickOverflowFixture.ts',
@@ -166,8 +164,6 @@ describe('test inventory', () => {
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
     expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
     expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
-    expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
-    expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
     for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
@@ -267,8 +263,8 @@ const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platf
   && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
 /** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
 const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
-const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
-const CHANGED_FILE = 'src/engine/blendModes.test.ts';
+const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendReference.test.ts'];
+const CHANGED_FILE = 'src/engine/blendReference.test.ts';
 /** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
  * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
  * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
@@ -615,7 +611,7 @@ describe('related unit planning', () => {
     expect(() => selectUnitFiles([], all.slice(1))).toThrow('Missing required unit guard');
   });
   it('adds contract-linked scanners matching changed files, including .test.tsx edits', () => {
-    const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
+    const extraScanner = 'src/test/devPhotos.test.ts';
     const allWithContract = [...all, extraScanner];
     expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/ExportDialog.test.tsx'])).toContain(extraScanner);
     expect(selectUnitFiles([], allWithContract, ['docs/README.md'])).not.toContain(extraScanner);

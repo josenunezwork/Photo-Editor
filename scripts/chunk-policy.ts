@@ -185,7 +185,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
 /**
  * Shared by the renderer, the editor chrome and Ask, and read by nothing on the Hub: they load with the first of those,
  * not at start-up. These may import start-up chunks; a start-up module that imports one for a value makes the whole
- * chunk start-up code again (`startup-leaf-chunks.test.ts`).
+ * chunk start-up code again.
  */
 export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/agentResourceSnapshot.ts',

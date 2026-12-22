@@ -178,7 +178,7 @@ base. Retained rows name a surviving consumer; these modules are not renamed.
 | `src/automationRuntime/agentRunDocumentWitness.ts` | Removed | 324 |
 | `src/automationRuntime/interactiveAgentRunRecoveryBridge.ts` | Removed | 89 |
 | `src/automationRuntime/parameterCandidateCoordinator.ts` | Removed | 231 |
-| `procedureSkillHandoff.ts` | Retained: `src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx` | — |
+| procedureSkillHandoff.ts (since removed) | Retained: `src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx` | — |
 | `src/automationRuntime/reviewedProcedureV3RunCoordinator.ts` | Removed | 176 |
 | `src/automationRuntime/useAutomationRuntime.ts` | Retained: `src/automationRuntime/AutomationJobCoordinatorProvider.tsx` | — |
 | `src/lib/automation/agent/agentGoalPreflight.ts` | Removed | 710 |

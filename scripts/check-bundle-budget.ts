@@ -1135,9 +1135,8 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
  * tree-shaking in any emitted JavaScript artifact — and neither may any other
  * dev-only provider endpoint the repo learns to speak.
  */
-// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
-// does: a gate that spelled the model out would itself be an offender against
-// the single-source-registry invariant it exists to protect.
+// Built from parts on purpose: a gate that spelled the model out would itself
+// break the single-source registry it protects.
 // ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
 
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');

@@ -174,7 +174,7 @@ export interface DisplacementWarpDirtyRegion {
 //   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
 //   2. Drawable Contracts and Blend Uniforms — Drawable variants and Blend If uploads define the class's render inputs.
 //   3. GPU Compositor                      — Resource ownership, mutation, compositing, presentation, readback, and cleanup share one GL lifecycle.
-// Search for "── N." to jump. Readers that parse this file as text: Compositor.agentTextResource.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Readback Exports ────────────────────────────────────────────────────────

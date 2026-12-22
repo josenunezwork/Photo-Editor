@@ -27,7 +27,7 @@ work.
 
 **Amended 2026-08-17.** The sentence above originally also listed *evidence capture*
 as deliberately absent from the public entrypoint. That has not been true for some
-time: `index.ts` re-exports `./evidence` and
+time: index.ts (since removed) re-exports `./evidence` and
 `./evidenceLadder`, so `createStudioEvidenceCaptureV1`, `buildStudioEvidencePackV1`,
 `verifyStudioEvidencePackV1`, and `evaluateStudioEvidenceLadderV1` are all public. The
 ADR is amended to match the code rather than the code changed to match the ADR,

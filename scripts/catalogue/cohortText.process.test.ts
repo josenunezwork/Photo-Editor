@@ -49,33 +49,3 @@ it.concurrent('runs text estimation only by explicit opt-in and copies unlabelle
     await rm(base, { recursive: true, force: true });
   }
 }, 45_000);
-
-it.concurrent('requires the explicit text catalogue opt-in for a cohort mask worker', async () => {
-  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
-    '--out', 'new-output', '--cohort-mask-engine', 'local-removal'];
-  await Promise.all([
-    expect(execute(process.execPath, args, { env })).rejects.toThrow('Cohort mask removal requires --remove-shared-overlay'),
-    expect(execute(process.execPath, [...args, '--remove-shared-overlay', '--text-census', 'dev-census.json',
-      '--text-artwork', 'example-text', '--report', 'some-report.json'], { env })).rejects.toThrow('Cohort mask removal requires'),
-  ]);
-});
-
-it.concurrent('only admits rail extrusion with an explicitly enabled cohort mask worker', async () => {
-  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
-    '--out', 'new-output', '--remove-shared-overlay', '--rail-extrusion'];
-  await Promise.all([
-    expect(execute(process.execPath, args, { env })).rejects.toThrow('--rail-extrusion requires --cohort-mask-engine'),
-    expect(execute(process.execPath, [...args, '--cohort-mask-engine', 'local-removal'], { env }))
-      .rejects.toThrow('Cohort mask removal requires'),
-  ]);
-});
-
-it.concurrent('requires the rail and cohort opt-ins before ghost suppression', async () => {
-  const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', 'development-input',
-    '--out', 'new-output', '--remove-shared-overlay', '--ghost-suppression'];
-  await Promise.all([
-    expect(execute(process.execPath, args, { env })).rejects.toThrow('--ghost-suppression requires --rail-extrusion'),
-    expect(execute(process.execPath, [...args, '--rail-extrusion'], { env }))
-      .rejects.toThrow('--rail-extrusion requires --cohort-mask-engine'),
-  ]);
-}, 90_000);

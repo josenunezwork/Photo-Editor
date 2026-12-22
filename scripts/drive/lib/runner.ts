@@ -1,5 +1,5 @@
 // The step runner: plays a validated scenario against a `DrivePage`. The page is an interface so the
-// runner is tested without a browser (runner.test.ts); `browser.ts` provides the Playwright one.
+// runner does not depend on a browser; `browser.ts` provides the Playwright one.
 import { join } from 'node:path';
 
 import { EgressLog, type BlockedDetail } from './egress';

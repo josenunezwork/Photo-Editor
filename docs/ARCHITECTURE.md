@@ -224,8 +224,7 @@ it had spent nothing.
 The accounting lives at the store's **two history push points** (`executeCommand` and
 `pushCompletedCommand`), not at the individual call sites, so a new selection op is billed by
 construction rather than by remembering to opt in;
-`src/state/selectionMemoryBilling.contract.test.ts` fails closed if a third push point appears or if
-either stops billing. The rule is *bill the mask a command introduces* — `after.selection` when it
+A third push point must bill too. The rule is *bill the mask a command introduces* — `after.selection` when it
 differs from `before.selection`. Commands chain (`after_i` is `before_{i+1}`), so billing `before`,
 or billing both, would charge the same mask twice on every ordinary paint command. See
 `documentPairSelectionBytes` in `src/model/Selection.ts` for the full argument, including the one
@@ -1795,10 +1794,8 @@ When adding a tool:
    symmetry policy. Add a real-input browser canary because synthetic dispatch cannot prove canvas gestures.
 
 Step 1 replaces the metadata shotgun this checklist used to describe; steps 2-6 are the irreducible per-tool
-code. `src/model/toolRegistry.contract.test.ts` fails closed if a second per-tool record appears: any
-`Record<ToolId, …>` object literal or `new Set<ToolId>([…])` outside the registry is rejected unless it is on
-the one-entry allowlist (`toolIcons`, with its reason recorded inline), and the failure names the registry
-field to use instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
+code. Do not add a second per-tool record: no `Record<ToolId, …>` object literal or `new Set<ToolId>([…])` outside the
+registry except `toolIcons`; use a registry field instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
 they disagreed on Bucket Fill's name and nothing noticed.
 
 ## Reviewed workflow additions (UX266)

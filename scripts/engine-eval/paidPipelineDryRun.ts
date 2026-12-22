@@ -9,7 +9,7 @@
 // (prompt text, image parts, mask bytes and geometry). Live check 10 (2026-12-07) regressed on four seams no leaf test
 // covered: the brief lost the target's name, the gate read one mask and sent another, a soft-zone rim/stipple/drift was
 // composed into the photo. The name, mask-geometry, rim and reframe assertions were each shown to fail with their defect put
-// back (see paidPipelineDryRun.test.ts). The stipple and dark-drift bounds pass on main but did NOT fire when the live-10
+// back. The stipple and dark-drift bounds pass on main but did NOT fire when the live-10
 // grain-scope or local-offset fix was reverted on these synthetic scenes: treat them as regression bounds, not proof.
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
