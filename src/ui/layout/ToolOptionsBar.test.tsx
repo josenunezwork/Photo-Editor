@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
-import { activeLayerOf, createGroupLayer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createGroupLayer, createTextContent, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
@@ -229,10 +230,10 @@ const branchExpectations = {
   },
   clone: {
     present: () => screen.getByLabelText('Clone source alignment'),
-    absent: () => screen.queryByLabelText('Heal sample source'),
+    absent: () => screen.queryByLabelText('Heal sample'),
   },
   heal: {
-    present: () => screen.getByLabelText('Heal sample source'),
+    present: () => screen.getByLabelText('Heal sample'),
     absent: () => screen.queryByLabelText('Clone source alignment'),
   },
   dodgeBurn: {
@@ -387,6 +388,18 @@ it('labels starting text as a default and changes it without editing the documen
   expect(after.toolOptions.textContent).toBe('Starting caption');
   expect(after.document).toBe(before.document);
   expect(after.history).toBe(before.history);
+});
+
+it('lights the combine mode a held key gives, without changing the stored one', () => {
+  renderReadyBar('marquee');
+  const lit = () => within(screen.getByLabelText('Selection mode')).getAllByRole('radio')
+    .find((item) => item.getAttribute('aria-checked') === 'true')?.textContent;
+  expect(lit()).toBe('New');
+  act(() => publishHeldCombineMode('subtract'));
+  expect(lit()).toBe('Subtract');
+  expect(useEditorStore.getState().toolOptions.selectionMode).toBe('replace');
+  act(() => publishHeldCombineMode(null));
+  expect(lit()).toBe('New');
 });
 
 describe('ToolOptionsBar overflow into More', () => {
@@ -643,7 +656,7 @@ describe('ToolOptionsBar accessible names', () => {
   });
 
   // Five pills in this bar expand an abbreviated readout -- "Hard edge",
-  // "FG/BG", a swatch, "Layer sample locked" -- into the sentence that says
+  // "FG/BG", a swatch, "No pixel layer selected" -- into the sentence that says
   // what it means, and all five used to carry that sentence as an aria-label on
   // a bare div, where a browser drops it. The visible text is unchanged; only
   // the host of the sentence moved.
@@ -684,6 +697,18 @@ describe('ToolOptionsBar accessible names', () => {
   });
 
   it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
+    const base = createBlankDocument(128, 96, 'Group sampling');
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 128, height: 96 });
+    act(() => { useEditorStore.getState().setDocument({ ...base, layers: [...base.layers, group], activeLayerId: group.id }); });
+    setTool('picker');
+    setOptions({ pickerSampleMerged: false });
+    renderBar();
+
+    expectPillSentence('Nothing to sample: the selected layer has no pixels');
+    expect(screen.getByRole('button', { name: 'Use All layers for the Color Picker' })).not.toBeNull();
+  });
+
+  it('gives no sampling warning on a locked layer, which a pick can read', () => {
     const document = createBlankDocument(128, 96, 'Locked sampling');
     const layer = activeLayerOf(document);
     if (!layer) throw new Error('Expected the blank document to have a background layer.');
@@ -693,8 +718,8 @@ describe('ToolOptionsBar accessible names', () => {
     setOptions({ pickerSampleMerged: false });
     renderBar();
 
-    expectPillSentence('Color picker layer sampling is unavailable because the active raster layer is locked');
-    expect(screen.getByRole('button', { name: 'Switch Color Picker source to Merged composite' })).not.toBeNull();
+    expect(screen.queryByText('No pixel layer selected')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use All layers/ })).toBeNull();
   });
 });
 
@@ -858,7 +883,7 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     expect(screen.getByText(toolOptionsBarCopy.quickMaskPausedState)).not.toBeNull();
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
     expect(screen.queryByLabelText('Clone source alignment')).toBeNull();
-    expect(screen.queryByLabelText('Clone sample source')).toBeNull();
+    expect(screen.queryByLabelText('Clone sample')).toBeNull();
     expect(screen.queryByText(/^Clone ·/)).toBeNull();
 
     for (const tool of QUICK_MASK_REFUSED_TOOL_IDS) {
@@ -1257,6 +1282,28 @@ describe('paint controls', () => {
     }
   });
 
+  it('opens Brush tips on the tip in use and moves through them with the arrow keys', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const tips = getStarterBrushTips();
+    try {
+      renderReadyBar('brush');
+      act(() => useEditorStore.getState().updateToolOptions({ brushTipId: tips[1]!.id }));
+      await clickEnabled(user, brushTipTriggerName(tips[1]!.name));
+      const row = (name: string) => screen.getByRole('button', { name });
+      expect(document.activeElement).toBe(row(tips[1]!.name));
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(row(tips[2]!.name));
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
+      await user.keyboard('{Enter}');
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      await user.keyboard('{Home}{ArrowUp}');
+      expect(document.activeElement).toBe(row('Round'));
+    } finally {
+      restoreCanvas();
+    }
+  });
+
   it('keeps the latest custom brush-tip choice when decodes finish out of order', async () => {
     const restoreCanvas = stubCanvas2D();
     const user = userEvent.setup();
@@ -1299,8 +1346,8 @@ describe('paint controls', () => {
   });
 
   it.each([
-    { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
-    { control: 'Heal from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Heal from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
+    { control: 'Aligned source', field: 'cloneAligned', initialControl: 'Same spot source', initialValue: false, nextValue: true, tool: 'clone' },
+    { control: 'Sample all layers', field: 'cloneSampleMerged', initialControl: 'Sample this layer', initialValue: false, nextValue: true, tool: 'heal' },
     { control: 'Burn', field: 'dodgeBurnMode', initialControl: 'Dodge', initialValue: 'dodge', nextValue: 'burn', tool: 'dodgeBurn' },
     { control: 'Desaturate', field: 'spongeMode', initialControl: 'Saturate', initialValue: 'saturate', nextValue: 'desaturate', tool: 'sponge' },
     { control: 'Sharpen', field: 'blurSharpenMode', initialControl: 'Blur', initialValue: 'blur', nextValue: 'sharpen', tool: 'blurSharpen' },
@@ -1766,6 +1813,31 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().document).toEqual(before);
   });
 
+  it('shows alignment for Sampled healing, which follows it, and not for Spot Healing', () => {
+    renderReadyBar('heal');
+    expect(screen.queryByLabelText('Healing source alignment')).toBeNull();
+    setOptions({ healAutomatic: false });
+    expect(screen.getByLabelText('Healing source alignment')).toBeTruthy();
+    setOptions({ cloneAligned: true });
+    expect(screen.getByRole('radio', { name: 'Aligned healing source' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each(['clone', 'heal'] as const)('starts a Retouch layer for %s with All layers on, one Undo away', async (tool) => {
+    const user = userEvent.setup();
+    renderReadyBar(tool);
+    const photo = useEditorStore.getState().document!.activeLayerId;
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.retouchLayerAction }));
+    const { document, history, toolOptions } = useEditorStore.getState();
+    expect(document!.activeLayerId).not.toBe(photo);
+    expect(document!.layers.find((layer) => layer.id === document!.activeLayerId)?.name).toBe(toolOptionsBarCopy.retouchLayerName);
+    expect(toolOptions.cloneSampleMerged).toBe(true);
+    expect(history.undoStack.map((command) => command.label)).toEqual(['Add layer']);
+    // Already on it: nothing to start.
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.retouchLayerAction })).toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.activeLayerId).toBe(photo);
+  });
+
   it('puts Clone and Heal source setup before every adjustable paint option', () => {
     renderReadyBar('clone');
     const cloneSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
@@ -1776,7 +1848,7 @@ describe('preset and specialist controls', () => {
     setOptions({ healAutomatic: false });
     const healMode = screen.getByLabelText(toolOptionsBarCopy.healModeLabel);
     const healSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
-    const healSampleSource = screen.getByLabelText('Heal sample source');
+    const healSampleSource = screen.getByLabelText('Heal sample');
     expect(healMode.compareDocumentPosition(healSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(healSource.compareDocumentPosition(healSampleSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -1897,7 +1969,16 @@ describe('preset and specialist controls', () => {
     fireEvent.change(hex, { target: { value: '#111111' } });
     fireEvent.keyDown(hex, { key: 'Enter' });
     expect(layerText()?.color).toBe('#336633');
-    await user.keyboard('{Escape}');
+    // Escape drops the pick; Enter with nothing left to apply closes the picker and keeps it.
+    fireEvent.keyDown(hex, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(layerText()?.color).toBe('#336633');
+    expect(undoLabels()).toHaveLength(before);
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const again = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(again, { target: { value: '#111111' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    fireEvent.keyDown(again, { key: 'Enter' });
     await waitFor(() => expect(layerText()?.color).toBe('#111111'));
     expect(useEditorStore.getState().foregroundColor).toBe('#111111');
     expect(undoLabels().slice(before)).toEqual(['Edit text']);
@@ -1906,6 +1987,72 @@ describe('preset and specialist controls', () => {
     await user.click(await screen.findByRole('option', { name: 'Caption' }));
     expect(undoLabels().slice(before)).toEqual(['Edit text', 'Apply Caption text style']);
     expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('Caption');
+  });
+
+  it('shows a selected layer whose letters differ as mixed, and one choice gives all of them the same style', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Mixed text options test'));
+    act(() => useEditorStore.getState().addTextLayer({ bold: false, color: '#336633', content: 'Big sale', fontSize: 24, italic: false,
+      runs: [{ start: 0, end: 3, style: { bold: true, color: '#cc2200', fontSize: 48, fontWeight: 700 } }] }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const before = useEditorStore.getState().history.undoStack.length;
+    const size = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Text font size' });
+    expect([size.value, size.placeholder, size.getAttribute('aria-valuetext')]).toEqual(['', '—', 'Mixed']);
+    const bold = screen.getByRole('button', { name: 'Turn bold text on' });
+    expect(bold.getAttribute('aria-pressed')).toBe('mixed');
+    expect(screen.getByRole('button', { name: 'Turn italic text on' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Text color' }).textContent).toBe('—');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('None');
+
+    // The text's own size is a real change here: it is not what the first word has.
+    fireEvent.change(size, { target: { value: '24' } });
+    fireEvent.blur(size);
+    expect(layerText()).toMatchObject({ fontSize: 24, runs: [{ start: 0, end: 3, style: { bold: true, color: '#cc2200', fontWeight: 700 } }] });
+    expect(size.value).toBe('24');
+    await user.click(bold);
+    expect(layerText()).toMatchObject({ bold: true, runs: [{ start: 0, end: 3, style: { color: '#cc2200' } }] });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 2);
+  });
+
+  it('offers Weight for text whose font has weights, and none for a font Bold already covers', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Weight test'));
+    act(() => useEditorStore.getState().addTextLayer({ bold: false, content: 'Sale', fontFamily: 'Inter, system-ui, sans-serif' }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const weight = screen.getByRole('combobox', { name: 'Text weight' });
+    expect(weight.textContent).toContain('Regular');
+    await user.click(weight);
+    await user.click(await screen.findByRole('option', { name: 'Semibold' }));
+    expect(layerText()).toMatchObject({ bold: true, fontWeight: 600 });
+    act(() => useEditorStore.getState().setTextContent(useEditorStore.getState().document!.activeLayerId!, { fontFamily: 'Georgia, "Times New Roman", serif' }));
+    expect(screen.queryByRole('combobox', { name: 'Text weight' })).toBeNull();
+  });
+
+  it('shows the style of the letters selected in the open edit, not of the whole text', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Selected letters test'));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    const draft = { ...createTextContent(240, 160), bold: false, content: 'Big sale', fontSize: 24, fontWeight: 400,
+      runs: [{ start: 0, end: 3, style: { bold: true, fontSize: 48, fontWeight: 700 } }] };
+    let publish!: ReturnType<typeof useCanvasActionsRegistry>['publishInlineTextStyle'];
+    function Publisher() { publish = useCanvasActionsRegistry().publishInlineTextStyle; return null; }
+    render(<CanvasActionsProvider><TooltipProvider><Publisher /><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
+    const shown = () => [screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Text font size' }).value,
+      screen.getByRole('button', { name: /^Turn bold text/ }).getAttribute('aria-pressed')];
+    act(() => publish(draft, { layerId: 'text', range: { start: 0, end: 3 } }));
+    expect(shown()).toEqual(['48', 'true']);
+    act(() => publish(draft, { layerId: 'text', range: { start: 4, end: 8 } }));
+    expect(shown()).toEqual(['24', 'false']);
+    act(() => publish(draft, { layerId: 'text', range: { start: 2, end: 5 } }));
+    expect(shown()).toEqual(['', 'mixed']);
+    act(() => publish(draft, { layerId: 'text', range: null }));
+    expect(shown()).toEqual(['', 'mixed']);
   });
 
   function renderTwoTextLayers() {
@@ -2177,6 +2324,7 @@ describe('preset and specialist controls', () => {
     // Changing the options-bar Text color swatch updates the live draft and foregroundColor
     // in one draft undo frame without writing History.
     const pastBeforeColorPick = liveSessionRef.current!.past.length;
+    const colorBeforePick = liveEditRef.current!.currentText.color;
     const colorSwatch = screen.getByRole('button', { name: 'Text color' });
     await user.click(colorSwatch);
     const hexInput = screen.getByRole('textbox', { name: 'Hex' });
@@ -2186,6 +2334,15 @@ describe('preset and specialist controls', () => {
     expect(liveEditRef.current?.currentText.color).toBe('#111111');
     expect(useEditorStore.getState().foregroundColor).toBe('#111111');
     expect(liveSessionRef.current!.past.length).toBe(pastBeforeColorPick + 1);
+    // Neither key reaches the draft through the picker's portal: Enter leaves the picker open, the first Escape reverts
+    // the half-typed value, and the next one puts the old color back.
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBe(hexInput);
+    fireEvent.change(hexInput, { target: { value: '#22' } });
+    fireEvent.keyDown(hexInput, { key: 'Escape' });
+    expect((screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' })).value).toBe('#111111');
+    fireEvent.keyDown(hexInput, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(liveEditRef.current?.currentText.color).toBe(colorBeforePick);
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
@@ -2195,6 +2352,37 @@ describe('preset and specialist controls', () => {
     expect(leftSvg).not.toBeNull();
     expect(justifySvg).not.toBeNull();
     expect(justifySvg?.innerHTML).not.toBe(leftSvg?.innerHTML);
+  });
+
+  it('leaves the colors of mixed draft letters alone until a pick is kept', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Mixed draft'));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    const updateInlineTextStyle = vi.fn();
+    canvasActionsMock.updateInlineTextStyle = updateInlineTextStyle;
+    const text = { ...createTextContent(240, 160), color: '#336633', content: 'Big sale', runs: [{ start: 0, end: 3, style: { color: '#cc2200' } }] };
+    function MixedDraft() {
+      const { publishInlineTextStyle } = useCanvasActionsRegistry();
+      useLayoutEffect(() => { publishInlineTextStyle(text); }, [publishInlineTextStyle]);
+      return <ToolOptionsBar />;
+    }
+    render(<CanvasActionsProvider><TooltipProvider><MixedDraft /></TooltipProvider></CanvasActionsProvider>);
+    const swatch = screen.getByRole('button', { name: 'Text color' });
+    expect(swatch.textContent).toBe('—');
+    const pick = async () => {
+      await user.click(swatch);
+      const hex = screen.getByRole('textbox', { name: 'Hex' });
+      fireEvent.change(hex, { target: { value: '#111111' } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      expect(updateInlineTextStyle).not.toHaveBeenCalled();
+      return hex;
+    };
+    fireEvent.keyDown(await pick(), { key: 'Escape' });
+    expect(updateInlineTextStyle).not.toHaveBeenCalled();
+    expect(swatch.textContent).toBe('—');
+    fireEvent.keyDown(await pick(), { key: 'Enter' });
+    expect(updateInlineTextStyle).toHaveBeenCalledExactlyOnceWith({ color: '#111111' });
   });
 
   it('uses FontBrowser in the Text options bar with all built-in fonts and session-cached opt-in local fonts', async () => {
@@ -2215,7 +2403,7 @@ describe('preset and specialist controls', () => {
       expect(screen.getByRole('option', { name: /Use Verdana/ })).toBeTruthy();
       expect(queryLocalFonts).not.toHaveBeenCalled();
 
-      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      await user.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
       expect(await screen.findByRole('option', { name: /Use Brand Headline/ })).toBeTruthy();
       expect(queryLocalFonts).toHaveBeenCalledTimes(1);
 
@@ -2224,7 +2412,7 @@ describe('preset and specialist controls', () => {
       renderReadyBar('text');
       await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
       const brandOption = screen.getByRole('option', { name: /Use Brand Headline/ });
-      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load Installed Fonts' })).toBeNull();
       await user.click(brandOption);
 
       expect(useEditorStore.getState().toolOptions.textFontFamily).toContain('Brand Headline');
@@ -2321,6 +2509,18 @@ describe('preset and specialist controls', () => {
     expect(screen.queryByRole('slider', { name: 'Vector stroke width' })).toBeNull();
   });
 
+  it('shows Stroke pressed when the Pen will add it, and swaps to Fill when that is turned off', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('pen');
+    setOptions({ vectorFillEnabled: false, vectorStrokeEnabled: false });
+    expect(screen.getByRole('button', { name: 'Stroke' }).getAttribute('aria-pressed')).toBe('true');
+
+    await clickEnabled(user, 'Stroke');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({ vectorFillEnabled: true, vectorStrokeEnabled: false });
+    expect(screen.getByRole('button', { name: 'Fill' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Stroke' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('offers a line only its width: Fill and Stroke cannot change it', () => {
     renderReadyBar('shape');
     setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });
@@ -2411,6 +2611,8 @@ describe('the clone and healing source have a control, not only a key', () => {
     const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
     const status = screen.getByText(toolOptionsBarCopy.cloneSourceNeeded);
     expect(status.getAttribute('role')).toBe('status');
+    // The widest state is always laid out, so setting a source never moves the controls after it.
+    expect(status.dataset.reserve).toBe(toolOptionsBarCopy.cloneSourcePicking);
     expect(toggle.getAttribute('aria-describedby')).toBe(status.id);
 
     toggle.focus();

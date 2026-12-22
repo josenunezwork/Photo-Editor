@@ -250,6 +250,23 @@ describe('AutomationJobCoordinator', () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
+  it('records a photo the steps left alone as skipped, not as needing the person', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-left-alone-${Math.random()}`, indexedDb: new IDBFactory() });
+    const current = project();
+    await submit(database, current);
+    const queued = (await database.list()).jobs[0]!;
+    const run = vi.fn(async (_recipe, documents) => {
+      const result: Awaited<ReturnType<typeof runAutomationProjectBatch>> = completedTarget(documents);
+      Object.assign(result.result.files[0]!.result, { needsCheck: 'Already has it.', leftAlone: true });
+      return result;
+    });
+    await new AutomationJobCoordinator({ database, ownerId: 'left-alone-tab', getProject: async () => current, getRuntime: () => runtime([]), runProjectBatch: run }).runNext();
+    const item = (await database.listItems(queued.id)).items[0]!;
+    expect(item).toMatchObject({ status: 'skipped', skipReason: 'Already has it.' });
+    expect(item.needsCheck).toBeUndefined();
+    expect((await database.load(queued.id)).job?.batchSummary?.needsCheck ?? 0).toBe(0);
+  });
+
   it('treats a future not-before job as idle, then claims it at the boundary', async () => {
     let clock = 1_000;
     const database = new AutomationJobsDatabase({

@@ -32,7 +32,7 @@ model.
 Consequences worth knowing before you start:
 
 - **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
-  newlines. Set **Box W** and **Box H** in the Adjust panel to make a bounded text box; its width wraps
+  newlines. Set **Box width** and **Box height** in the Adjust panel to make a bounded text box; its width wraps
   words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
@@ -55,9 +55,9 @@ gradient), and a stroke (`#rrggbb`, alpha, width in source pixels, on/off, plus 
 caps, joins, miter limit, and an optional dash pattern). Shapes paint in array order — index
 0 first, so later shapes sit on top. Fill uses the nonzero winding rule.
 
-Every one of those style fields beyond the original colour/alpha/width is **optional**. New vector
+Every one of those style fields beyond the original color/alpha/width is **optional**. New vector
 shapes start with a solid fill and the stroke disabled. When a legacy or partial record enables a
-stroke without the newer fields, it normalizes to centred, solid, round-capped, and round-joined.
+stroke without the newer fields, it normalizes to centered, solid, round-capped, and round-joined.
 A document saved before those fields existed therefore opens with its earlier rendering semantics.
 
 **Gradients are mixed in linear light.** The editor's working space is linear sRGB, and the
@@ -92,7 +92,8 @@ The on-canvas editor opens immediately with the placeholder selected, so you can
 right away.
 
 If you click on an existing **unlocked** text layer instead of empty canvas, the Text tool
-opens that layer's on-canvas editor rather than stacking a new layer on top. The hit test
+opens that layer's on-canvas editor, with the caret where you clicked, rather than stacking a
+new layer on top. The hit test
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
@@ -134,8 +135,10 @@ previous color is kept.
 
 Double-click a text layer with either the **Move** tool or the **Text** tool to open the
 inline editor over the canvas. A single click with the Text tool on an existing unlocked
-text layer does the same thing. Double-clicking the layer's **T** in the Layers panel also opens it, with
-any tool active.
+text layer opens it too, with the caret where you clicked; a double-click with Move starts with all
+the text selected. Opened from another tool, the edit borrows the **Text** tool, so the options bar
+shows the text's settings, and gives the earlier tool back when it ends.
+Double-clicking the layer's **T** in the Layers panel also opens it, with any tool active.
 
 The editor is a floating text area, positioned and rotated to match the layer, and styled
 with that layer's font, size, weight, width, style, tracking, line height, alignment, and
@@ -147,18 +150,28 @@ Esc cancels · ⌘↵ applies
 
 On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 
-- **Esc** discards the edit; nothing is written to the document and no History entry is
-  created.
+- **Esc** cancels the edit; nothing is written to the document and no History entry is
+  created. If you had changed anything, the notice offers **Bring Back**, which reopens the edit as
+  you left it unless the photo or that text has changed since.
 - **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
-- Committing an unchanged string writes nothing. A real change produces one **Edit text**
-  History entry and a toast reading `Updated <layer name>`.
+- Clicking away, or choosing another tool, applies the edit. The click does nothing else.
+- **Cmd+B** and **Cmd+I** (Ctrl on Windows and Linux) turn bold and italic on and off for the
+  selected letters, or for all of the text when none are selected.
+- Drag the frame to move the text, or hold **Cmd** (Ctrl on Windows and Linux) and drag from
+  anywhere on it.
+- Applying an unchanged edit writes nothing. A real change, including a move, produces one
+  **Edit text** History entry.
+- Text applied empty keeps its layer, and the notice offers **Delete Layer**.
 - Locked layers do not open the editor at all. If a layer becomes locked while an inline draft is
   already open, the draft stays visible. Unlock the layer, copy the draft if needed, then cancel
   and start a new text edit; unlocking does not resume the retained draft.
 
-Only the **content** is editable here. Typography lives in the options bar (for the next new
-layer) and in the Adjust panel (for the selected layer).
+While the edit is open, font, weight, size, color, bold, italic and letter spacing, in the options bar
+or the Adjust panel, change the selected letters; with only a caret, or everything selected, they
+change all of the text. Alignment and line height are always for all of it. Where the letters differ,
+the control shows **—** (Bold and Italic show a small dash), and one choice gives them all the same
+style. **Weight** is in the options bar when the font has more weights than Regular and Bold.
 
 ---
 
@@ -169,12 +182,12 @@ rounded `x, y` position and a copy button (**Copy text layer content**).
 
 Controls, in order:
 
-- **Content** — a text area labelled *Text layer content*. It edits a local draft; the draft
+- **Content** — a text area labeled *Text layer content*. It edits a local draft; the draft
   is written on blur. **Esc** while focused abandons the draft. Selecting a different layer
   also discards an uncommitted draft rather than carrying it across.
 - **Place text** — one row of four icon buttons, each named by its tooltip and accessible name:
   *Center text in canvas*, *Fit text to canvas*, *Fit text to canvas width*, *Text to selection*.
-  Below it, the labelled **Rasterize text layer** button with its one-sentence warning. All except
+  Below it, the labeled **Rasterize text layer** button with its one-sentence warning. All except
   *Text to selection* are disabled on a locked layer, with the tooltip naming the reason (for
   example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
@@ -195,7 +208,7 @@ Controls, in order:
 - **Type styles** — a collapsible disclosure; see below.
 - **Developer handoff** — a collapsible disclosure; see below.
 
-Two behaviours are easy to trip over and are worth stating plainly:
+Two behaviors are easy to trip over and are worth stating plainly:
 
 - Setting **Weight** to 600 or more turns the **Bold** toggle on; setting it below 600 turns
   it off. Toggling **Bold** by hand sets weight 700 or 400 respectively.
@@ -223,7 +236,14 @@ unlocked layer's editor still opens. Text inside a locked group is locked in the
 
 ## Formatting selected words
 
-In the Adjust panel content field, select a word or phrase and choose **Format Selected Text…**.
+Select a word on the canvas, or in the Adjust panel content field, and the font, size, letter spacing,
+weight, color, bold and italic controls change only that word. The panel's heading reads **Selected
+Text** with the words beside it; **Style Whole Text** goes back to all of the text. A choice made for
+all of the text replaces what single words had for that setting. Underline, strikethrough and caps are
+always for the whole text.
+
+To change several settings in one History step, select the words in the content field and choose
+**Format Selected Text…**.
 Finish any content edit or composition first. The review shows the captured phrase and layer,
 including mixed formatting where the selection crosses style ranges.
 
@@ -233,8 +253,7 @@ stored for CSS/SVG handoff and does not change the canvas rendering.
 those character overrides while preserving color and decoration. Applying the review creates
 one History step; Undo restores the previous formatting.
 
-Ordinary **Layer Defaults** controls still describe the whole layer and text-box layout. They do
-not overwrite selected-text overrides. The review refuses stale selections, incomplete characters
+The other controls describe the whole layer and text-box layout. The review refuses stale selections, incomplete characters
 and changes that would exceed 256 style ranges. Browsers without genuine grapheme segmentation
 cannot author selected-text formatting. An unconfirmed result asks you to inspect the text
 and History before another edit. Formatting controls load on first use; a cold offline open may
@@ -243,12 +262,9 @@ need a connection.
 ## The font browser
 
 The Adjust panel's **Font** control is the full font browser. It opens a popover with a search
-field, a local-font status row, and a grouped, keyboard-navigable list.
+field, a row for loading installed fonts, and a grouped, keyboard-navigable list.
 
-Note the boundary: **the font browser is only in the Adjust panel.** The Text tool options bar
-and the **Add Text Layer…** dialog use a four-entry list — *Sans (Inter)*, *Serif*, *Mono*,
-*Display*. To use any other family, create the layer first and change its font in the
-Adjust panel.
+The Text tool options bar and the **Add Text Layer…** dialog open the same font browser.
 
 ### The built-in list
 
@@ -261,7 +277,7 @@ so a missing first choice never makes text disappear. They are grouped as:
 - **Monospace** — Mono (the JetBrains Mono stack), System Monospace, Courier New
 - **Display** — Display (the Impact stack), Arial Black
 
-Three of those rows are labelled for their role rather than their family: the Georgia,
+Three of those rows are labeled for their role rather than their family: the Georgia,
 JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
 they do in the Text tool's four-entry font list.
 
@@ -270,7 +286,7 @@ Two more groups appear conditionally:
 - **Current document** — shown when the selected layer's font stack is not one of the
   entries above (for example a font that arrived from a PSD import). Its row detail reads
   *Stored with this document*.
-- **Local fonts** — installed families that are not already covered by the curated list.
+- **Installed fonts** — families that are not already covered by the curated list.
 
 Each row previews the family with an `Ag` swatch and its own name set in that family, plus a
 detail line: `<n> faces · <style, style>` for an installed family, `<n> faces · Installed`
@@ -280,33 +296,33 @@ when no style names are reported, `Stored with this document`, or `CSS fallback 
 
 Installed fonts are not read until you ask. The status row starts with:
 
-> Installed fonts are private until you choose Load local fonts.
+> Installed fonts are private until you choose Load Installed Fonts.
 
-Press **Load local fonts** and the browser's own permission prompt appears; the row shows
-*Waiting for permission to list installed fonts…* while it waits. On success it reads, for
-example, `183 local families ready · permission stays in this browser`.
+Press **Load Installed Fonts** and the browser's own permission prompt appears; the row shows
+*Waiting for permission to list installed fonts…* while it waits. On success
+the row goes away and the fonts are in the list.
 
 The failure states are explicit, and each one leaves the curated list fully usable:
 
 | Situation | Message | Retry offered |
 | --- | --- | --- |
-| Browser has no Local Font Access API | *This browser cannot list installed fonts. Curated CSS fallback stacks remain available.* | no |
+| Browser has no Local Font Access API | *This browser cannot list installed fonts. Built-in fonts are still available.* | no |
 | Page is not a secure context | *Installed fonts can only be listed from a secure page or localhost.* | no |
-| Permission refused | *Local font access was not granted. Curated CSS fallback stacks remain available.* | **Try Again** |
-| Anything else failed | *Local fonts could not be loaded. Curated CSS fallback stacks remain available.* | **Try Again** |
+| Permission refused | *Access to installed fonts was not granted. Built-in fonts are still available.* | **Try Again** |
+| Anything else failed | *Installed fonts could not be loaded. Built-in fonts are still available.* | **Try Again** |
 
 Permission is per-browser and per-origin; GIMPshop Web stores no font list of its own.
 
 ### Searching and keyboard use
 
-The search box is labelled *Search font families* with the placeholder *Search fonts,
+The search box is labeled *Search font families* with the placeholder *Search fonts,
 styles, or groups…*, and a counter shows `visible/total`. Matching is diacritic-insensitive
 and every whitespace-separated token must match somewhere in the family name, label, group
 id, group label, source, style names, PostScript/full-name aliases, or the words `installed`,
 `system`, `local`. So `local mono`, `serif`, and `italic` are all useful queries.
 
 With no matches the list shows **No matching fonts**, *Try a family, style, or group such as
-serif or local.*, and a **Clear Search** button.
+serif or installed.*, and a **Clear Search** button.
 
 The list is an ARIA listbox with roving focus. **Arrow Down** / **Arrow Up** move through the
 flattened option list and wrap at both ends, crossing group boundaries; **Home** and **End**
@@ -334,7 +350,7 @@ Six built-in styles ship with the app:
 ### Applying one
 
 - **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
-  This is one History step labelled `Apply <style> text style`.
+  This is one History step labeled `Apply <style> text style`.
 - **To the next layer you create**: use the **Style** dropdown (**Type style preset**) after Tracking in the
   Text tool options bar. It groups **Current** (`None`, meaning "manual"), **Built-in**,
   and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
@@ -354,9 +370,7 @@ With a text layer selected, open **Type styles** and press **+ Save Type**. The 
 Style** dialog proposes `<layer name> Type` (or `Type Style` when the layer has no name) and
 saves the reviewed definition on **Save**. The review shows ten captured typography fields,
 including the full font stack, numeric weight and width. Text content, position and rich-text
-overrides are excluded. Finish a retained text edit or composition before capture. Changed settings
-require **Refresh Capture**, which preserves the name. A saved result stays visible, with **Show
-Saved Type** to reveal its exact chip without applying it.
+overrides are excluded. Finish a retained text edit or composition before capture. Changed settings require **Refresh**, which preserves the name. A saved result stays visible, with **Show in Presets** to reveal its exact chip without applying it.
 
 Duplicate names are disambiguated automatically: saving a second `Headline Type` produces
 `Headline Type 2`, then `Headline Type 3`, and so on. The dialog requires a non-empty name.
@@ -366,7 +380,7 @@ refreshing starts a new save and warns that the earlier save may already exist.
 Custom styles appear with an accent border and an `×` delete button. Deleting asks for
 confirmation:
 
-> Delete “<name>” from browser storage? Applied document settings stay.
+> Delete “<name>”? Applied document settings stay.
 
 **Custom Type Styles are stored in this browser's local storage on this device.** They are
 not part of a document, are not written into `.gimpshop` projects, do not sync, and are lost
@@ -466,7 +480,7 @@ menu, and the last Adjust quick action) drops the text sidecar and keeps the pix
 layer keeps its id, its type, and everything else about it.
 
 - It refuses a locked layer (*Unlock the active text layer first*) and any layer with no text.
-- It is one History step labelled **Rasterize text layer**. Undo restores the editable text
+- It is one History step labeled **Rasterize text layer**. Undo restores the editable text
   exactly; Redo removes it again.
 - It is classified **destructive** in the semantic command catalog, so automation must obtain
   confirmation before running it.
@@ -538,13 +552,14 @@ Keys while a path is in progress:
 | **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
 | **Esc** | abandons the whole path |
 
-The tool hint reads: *Click to add corner anchors, drag for smooth ones; Enter commits,
-Backspace removes the last, Esc cancels.*
+The tool hint reads: *Click for corner anchors, drag for curves; Enter commits, Backspace undoes one,
+Esc cancels.*
 
-Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
-on a closed path, so if the committed path would paint nothing the stroke is turned on
-(width at least 1) instead. A path needs at least two anchors to commit, and closing requires
-three.
+Fill and stroke work exactly as for the Shape tool. An open path is filled up to a straight line
+between its two ends. If the path would paint nothing, the stroke is turned on (width at least 1)
+instead: that happens for a straight line drawn with only **Fill** on, which a message explains, and
+when neither is on, where Tool Options already shows **Stroke** pressed. A path needs at least two
+anchors to commit, and closing requires three.
 
 A commit adds one History step, **Add path layer**, and the toast `Path layer added`.
 Switching tools or documents abandons an unfinished path rather than leaving stale anchors
@@ -570,7 +585,7 @@ anchors become live:
 - **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
   keep their shape, and a readout shows its position on the photo.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
-  and keeps its own length — the standard smooth-point behaviour.
+  and keeps its own length — the standard smooth-point behavior.
 - **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
   rest of that drag, leaving a corner that still has curvature on each side.
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
@@ -616,7 +631,7 @@ live anchor list, which scrolls to the anchor you pick on the canvas. Select an 
 use its four 1 px nudge controls or the canvas arrow keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
 anchor. Its smooth/corner and Delete controls remain available without a canvas pointer hit.
 
-- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighbouring anchors (one
+- **Make smooth** / **Make corner** — corner → smooth derives handles from the neighboring anchors (one
   third of each adjacent segment, the conventional choice); smooth → corner drops both
   handles. One History step, *Convert anchor*.
 - **Delete anchor** — one History step, *Delete anchor*. The delete refuses rather than leave
@@ -651,16 +666,16 @@ Always:
 
 - **To selection** and **Rasterize** buttons.
 
-Turning **Gradient** on seeds a two-stop ramp from the fill colour fading to black; both ends
+Turning **Gradient** on seeds a two-stop ramp from the fill color fading to black; both ends
 are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
 the declared solid fallback, used if the gradient cannot be built, and turning the gradient
 back off restores it untouched.
 
 **Stroke align** changes real geometry, not just appearance. An inside-aligned stroke of
-width *w* is exactly a centred stroke of width *2w* clipped to the shape's interior, and an
+width *w* is exactly a centered stroke of width *2w* clipped to the shape's interior, and an
 outside-aligned one is that same double-width stroke with the interior removed — both exact
 rather than approximated. A path with no interior (a line, an open pen path) has nothing to
-be aligned against, so it is measured and drawn centred at its authored width instead of
+be aligned against, so it is measured and drawn centered at its authored width instead of
 silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
@@ -731,7 +746,7 @@ its persisted pixels and simply stops being live-editable. Nothing is half-under
 geometry the author never drew.
 
 **PSD import** reconstructs supported character runs as editable text, including
-family, size, colour, weight, italic, stretch, and tracking. Positioning and font
+family, size, color, weight, italic, stretch, and tracking. Positioning and font
 substitution remain approximate, and the imported raster preview remains the
 visual reference until the text changes.
 
@@ -836,7 +851,7 @@ selection and no History entry are created. Close the path, or use a Shape.
 The rendered type has no coverage — usually empty content, or the layer positioned entirely
 outside the canvas.
 
-**"Local font access was not granted."**
+**"Access to installed fonts was not granted."**
 You declined the browser permission prompt. Press **Try Again** to ask again. The fifteen curated
 CSS stacks stay available either way, and they are complete fallback stacks, so text keeps
 rendering.
@@ -888,7 +903,7 @@ unrelated pixels. Nothing was written to the document.
 
 **Text runs off the canvas.**
 Point text has no fixed box. Insert newlines, reduce the font size, use **Fit text to canvas** /
-**Fit text to canvas width**, or set **Box W** and **Box H** and choose **Clip** or **Auto-fit**.
+**Fit text to canvas width**, or set **Box width** and **Box height** and choose **Clip** or **Auto-fit**.
 
 **Width % has no visible effect.**
 The value is stored and exported, but rendering depends on the browser's 2D canvas supporting

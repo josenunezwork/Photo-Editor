@@ -9,6 +9,7 @@ import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/La
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { joinCopyList } from './layerCopyList';
+import { LAYER_STYLE_LABELS } from './layerStyleMeta';
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
@@ -503,6 +504,12 @@ export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupCh
   ].join('\n');
 }
 
+/** The styles by name, hidden ones marked, so the row's "2 styles" can be read without opening the panel. */
+function styleListText(layer: Pick<LayerMeta, 'styles'>): string {
+  if (layer.styles.length === 0) return '';
+  return ' Styles: ' + layer.styles.map((style) => LAYER_STYLE_LABELS[style.type] + (style.enabled ? '' : ' (hidden)')).join(', ') + '.';
+}
+
 export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, options?: LayerRowMetaTextOptions): string {
   const blockedByGroup = options?.blockedByGroup === true ? { blockedByGroup: true } : undefined;
 
@@ -539,7 +546,8 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, 
     return 'Adjustment layer: ' + layerRowMetaText(layer, undefined, blockedByGroup) + '. ' + scope;
   }
 
-  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer, undefined, blockedByGroup) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
+  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer, undefined, blockedByGroup) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.')
+    + styleListText(layer);
 }
 
 /**

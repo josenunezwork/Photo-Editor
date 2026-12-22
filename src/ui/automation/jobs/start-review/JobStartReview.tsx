@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AutomationJobStartReviewOwner } from '@/ui/automation/jobs/useAutomationJobStartReview';
 import type { AutomationJobControlCommand } from '@/ui/automation/jobs/automationJobControlOutcomes';
 import { automationJobEarliestStartTime } from '@/ui/automation/jobs/automationJobControlOutcomeCopy';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { JOB_START_EDITOR_COPY } from './jobStartReviewCopy';
 import { jobStartDraft, jobStartDraftProblem, JOB_START_REVIEW_INPUT_LIMIT } from './jobStartReviewModel';
@@ -51,7 +52,7 @@ export function JobStartReview({ owner, dispatch }: {
       <div className="space-y-1">
         <label className="block text-primary" htmlFor={`${id}-minutes`}>{copy.delay}</label>
         <input aria-describedby={`${id}-range ${id}-problem`} aria-invalid={draft.notBeforeAt === null}
-          className="control-field focus-ring h-7 w-full rounded bg-control-fill px-3 tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover sm:w-40 [@media(pointer:coarse)]:h-11"
+          className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' w-full sm:w-40'}
           id={`${id}-minutes`} inputMode="numeric" maxLength={JOB_START_REVIEW_INPUT_LIMIT}
           onChange={(event) => change(event.currentTarget.value)}
           onCompositionStart={() => { composingRef.current = true; }}

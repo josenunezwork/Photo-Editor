@@ -9,6 +9,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
+import { ASK_REFUSAL_STEP_COMMAND, askRefusalStep } from './askRefusalSteps';
 import { createPortal } from 'react-dom';
 import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -36,14 +37,17 @@ import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
+import { holdSendForWaitingMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
+  clearAskMarkedArea,
   isAskMarkedArea,
   resolveActiveAskArea,
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
+import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
@@ -86,6 +90,7 @@ import type { AskBodyView, AskExperienceHostProps, AskInputMeta, AskRequestDraft
 import type { AskStarter } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Lazy Parts — Shared classes, running phases, and the parts loaded on first use.
@@ -108,6 +113,7 @@ const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['i
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
+const AskSetStarters = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStarters }), 'Set Starters', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 // A crop or straighten draft's frame and its two small choices draw only for that draft; agent-ask-surfaces, preloaded
 // with the draft's rows once Ask has painted (preloadAskOpenSurfaces).
@@ -142,6 +148,8 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 /** How long after a send the send button stays Send before it becomes the turn's Stop (a double-click is one send). */
 export const ASK_STOP_SEAT_GUARD_MS = 500;
+/** How long Before may stand with no picture to show (a view change re-reads it) before the draft is called what it is. */
+const BEFORE_LOST_MS = 1500;
 
 /** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
@@ -150,7 +158,7 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
+    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, photo, keptUndo = null } = props;
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
@@ -489,8 +497,10 @@ export function AskExperience(props: AskExperienceProps) {
   const removalTarget = retouchTarget?.target ?? askRemovalTarget(latestWords);
   const pointRequest = !activeAskArea.hasArea && askPointRequest(latestWords), engineAvailable = onOpenEngine !== undefined || onConnectEngine !== undefined;
   // Ask's own sentence for a request the on-device edits cannot serve: first person, naming the tool that can.
-  const sayFailure = (text: string | null, engine = engineAvailable): string | null => text !== ASK_REFUSAL_COPY.unsupported || activeAskArea.hasArea ? text
+  const sayFailure = (text: string | null, engine = engineAvailable): string | null => text !== ASK_REFUSAL_COPY.unsupported ? text : causeLine ? causeLine : activeAskArea.hasArea ? text
     : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engine) : ASK_THREAD_COPY.cannot;
+  // Said in place of the general sentence; `currentFailure` keeps the code's own, which every offer below reads.
+  const causeLine = currentFailure === ASK_REFUSAL_COPY.unsupported ? props.refusalCauseLine ?? null : null;
   const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
   // Every button that calls `onOpenEngine` is named by where that press goes (askEngineOpenRoute), never by its own test.
@@ -725,7 +735,7 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary [transition:color_150ms_var(--ease-out),background-color_150ms_var(--ease-out),border-color_150ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="btn focus-ring ask-focus-ring mo-press group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-transparent bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-4 text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
@@ -787,7 +797,7 @@ export function AskExperience(props: AskExperienceProps) {
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
   const showProgressive = !setReviewOpen && progressive !== null && !settled && view.sourceStatus === 'current'
     && view.publication !== 'committing' && view.publication !== 'uncertain';
-  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
+  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Before,
   // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
   const [holding, setHolding] = useState(false);
   const beforeKeyHeld = useRef(false);
@@ -824,6 +834,9 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
 
+  // Only the box's request about the open photo reads the mark; a project request, “keep it” and the engine's queue do not.
+  const holdSend = (repeat: boolean) => !taskWorkspaceActive && !setReviewOpen && hasOpenPhoto && !projectRequestReady
+    && !isAskKeepConfirmation(draft.text) && holdSendForWaitingMark(repeat);
   const submitComposer = () => {
     // The engine's turn is open: the box never reaches Ask's own input. While its run is live the words join the
     // engine's queue; before the run (its Send card) or after it nothing is sent, so the person's own Start stays the
@@ -860,6 +873,13 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { if (draftOnPhoto) setSettledGone(null); }, [draftOnPhoto]);
   if (draftOnPhoto) hadDraft.current = true;
   useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
+  // A zoom or resize drops the before picture until it is read again. If none comes back the photo shows the draft, so
+  // the bar must stop saying Before.
+  useEffect(() => {
+    if (!holding || beforeAvailable) return undefined;
+    const timer = window.setTimeout(() => setHolding(false), BEFORE_LOST_MS);
+    return () => window.clearTimeout(timer);
+  }, [holding, beforeAvailable]);
   // When the keepable draft on the photo arrived, so the box's Enter-keeps guard can wait out a key already down.
   const keepableDraft = draftOnPhoto && !showProgressive && keepControl.canKeep ? draftKey : null;
   const [draftArrivedAt, setDraftArrivedAt] = useState<number | null>(null);
@@ -896,8 +916,9 @@ export function AskExperience(props: AskExperienceProps) {
   // back by its Undo), the bar leaves its operations out of the name and the count.
   const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
     ? unchangedKeptOperations(lastKept.current.operations, view.currentDraft.graph) : null;
-  const draftGraph = view.currentDraft && keptOperations && lastKept.current
-    ? graphSinceKeep(lastKept.current.operations, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
+  const keptBefore = keptOperations ? lastKept.current?.operations ?? null : null;
+  const draftGraph = view.currentDraft && keptBefore
+    ? graphSinceKeep(keptBefore, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
   // Once committed, the Keep holds the name it was kept under: read again here, the kept graph is no longer told apart
   // from the earlier Keep it was built on, and its largest value would name this one.
   if (view.currentDraft !== null && draftGraph !== null && !(view.publication === 'committed' && keptSummary.current !== null)) {
@@ -910,7 +931,7 @@ export function AskExperience(props: AskExperienceProps) {
     const ownSummary = keptOperations ? describeCreativeAssignmentGraphSummaryV1(ownGraph, { maxItems: 4, capitalise: true }) : graphSummary;
     keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
       ? stripDraftBarTrailingPeriod(draftName.current) : ownSummary ?? draftName.current;
-    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph);
+    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph, keptBefore);
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -1032,7 +1053,7 @@ export function AskExperience(props: AskExperienceProps) {
         canOfferEngine && !engineHeld && !(props.engineAutoOpenPaused === true && declinedRemoval && onReviewDeclinedRemoval !== undefined) && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
-    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal)
+    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal, subjectBackgroundFailure ?? causeLine)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
   const engineFallbackReply = !engineRouted && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
@@ -1062,7 +1083,7 @@ export function AskExperience(props: AskExperienceProps) {
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
-    ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
+    ?? (currentFailure && hasTools && !noStraightenLineHint ? causeLine ?? engineFallbackReply ?? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
@@ -1120,7 +1141,7 @@ export function AskExperience(props: AskExperienceProps) {
         while it has keyboard focus. */}
     <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 sr-only focus-visible:not-sr-only`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
       disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
-      {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
+      <SteadyLabel busy={keepControl.pending} rest={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep} working={ASK_COPY.keeping} /></button>
     {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
@@ -1298,7 +1319,7 @@ export function AskExperience(props: AskExperienceProps) {
         focusAnswer();
       }}>{explicitQuestion ? ASK_COPY.discardQuestionedDraft : ASK_COPY.setRequestAside}</button> : null}
   </div>
-  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-xs text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
+  {answersWaitShown && options?.answers.length ? <p id={answersWaitId} data-ask-answers-wait="true" className="px-1 text-[12px] leading-4 text-muted">{ASK_COPY.answersWaitForWords}</p> : null}
   </> : null;
   // The adapter shows the draft from the same answer: no frame means the draft is already cropped.
   const draftCrop = draftOnPhoto && view.currentDraft ? creativeAssignmentDraftCropFrameV1(view.currentDraft.graph) : null;
@@ -1319,12 +1340,15 @@ export function AskExperience(props: AskExperienceProps) {
   const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
+  // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
+  // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
+  const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
   // The note's save line and next step hand their buttons to the Next row only where that row is drawn beside them.
@@ -1384,7 +1408,7 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.
@@ -1443,7 +1467,7 @@ export function AskExperience(props: AskExperienceProps) {
     if (!container) return;
     // The engine line answers a request the quick edits cannot serve and sits last. Its wrapper is `display: contents`
     // (no box of its own), so what it holds is measured; leaving it out cut the answer's next step off below the fold.
-    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
+    const result = container.querySelectorAll('[data-ask-step-stack], [data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
       + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions], [data-ask-engine-entry]:not([hidden]) > *');
     const bottoms = Array.from(result, node => node.getBoundingClientRect().bottom);
     if (row && container.contains(row)) bottoms.push(row.getBoundingClientRect().bottom);
@@ -1497,7 +1521,7 @@ export function AskExperience(props: AskExperienceProps) {
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest ? null : setReviewOpen ? status(requestReply)
     : question && !explicitQuestion ? status(question, questionKey) : needsAnswer ? null : offTopic ? status(ASK_COPY.photoEditsOnly, replyRequestKey)
     : retouchReply ? status(retouchReply, `retouch-${replyRequestKey}`) : subjectBackgroundFailure && !unservedReply ? status(subjectBackgroundFailure)
-    : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? engineFallbackReply ?? currentFailure, `unserved-${replyRequestKey}`)
+    : keptActionFailure ? status(keptActionFailure.message) : unservedReply || currentFailure && hasTools ? status(unservedReply ?? causeLine ?? engineFallbackReply ?? currentFailure, `unserved-${replyRequestKey}`)
     : kept ? status(ASK_ANNOUNCEMENT_COPY.committed, `kept-${replyRequestKey}`) : enginePrompt.kind === 'full' ? status(enginePrompt.message, `engine-disconnected-${replyRequestKey}`)
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? status(enginePrompt.linkLabel, `engine-disconnected-link-${replyRequestKey}`)
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? status(ASK_COPY.enginePromptForRequest(engineWords), `engine-setup-${replyRequestKey}`)
@@ -1515,7 +1539,20 @@ export function AskExperience(props: AskExperienceProps) {
   const stoppedOutcome = outcomeInConversation && !statusShown && !quietStage && !subjectBackgroundFailure && !simplifiedEmpty && view.execution === 'stopped' ? stageLine : null;
   const outcomeLine = areaWords(sayFailure(failureOutcome)) ?? stoppedOutcome;
   // The refusal points to Ideas, so the photo's best few sit right under it.
-  const refusalStarters = areaRefused && failureOutcome !== null && hasOpenPhoto ? ASK_REFUSAL_EXAMPLE_STARTERS.area
+  // One button for the refusal's own step. With the engine's reply on screen its button keeps that seat.
+  const refusalStep = needsAreaHint || setReviewOpen || taskWorkspaceActive || !replySettled || !hasOpenPhoto || currentRequestDrafted || engineReplyShown && causeLine !== null
+    ? null : askRefusalStep(causeLine ?? currentFailure);
+  const stepCommandId = refusalStep === null ? undefined : ASK_REFUSAL_STEP_COMMAND[refusalStep];
+  const stepCommands = stepCommandId === undefined ? [] : (props.editorCommands ?? []).filter(command => command.id === stepCommandId);
+  const refusalStepButton = refusalStep === 'brush' ? { label: ASK_COPY.brushAreaOnPhoto, run: () => {
+    // The words wait in the box: the person marks the photo, then sends them again.
+    if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
+    setAskAreaToolMode('brush');
+  } } : refusalStep === 'clear-area' && activeAskArea.hasArea ? { label: ASK_AREA_COPY.removeArea, run: () => {
+    if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
+    clearAskMarkedArea(useEditorStore.getState().document);
+  } } : refusalStep === 'white-background' ? { label: ASK_SUBJECT_STARTERS[0]!.label, run: () => writeStarter(ASK_SUBJECT_STARTERS[0]!.text) } : null;
+  const refusalStarters = refusalStepButton || stepCommands.length > 0 ? [] : areaRefused && failureOutcome !== null && hasOpenPhoto ? ASK_REFUSAL_EXAMPLE_STARTERS.area
     : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
@@ -1525,8 +1562,7 @@ export function AskExperience(props: AskExperienceProps) {
   const retriedFor = useRef<string | null>(null);
   const retryKey = `${replyRequestKey}:${view.viewRevision.toString()}`;
   // While stopped, Continue already runs the same words again, so a second button for it is not shown.
-  const retryRefused = !askIsStopped(view) && (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
-    || failureOutcome === ASK_REFUSAL_COPY.cancelled) && latestWords.trim().length > 0
+  const retryRefused = !askIsStopped(view) && failureOutcome !== null && askRefusalStep(causeLine ?? failureOutcome) === 'try-again' && latestWords.trim().length > 0
     // Words the box would route elsewhere (Keep, a project request or review) are not resent from here.
     && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
@@ -1549,7 +1585,7 @@ export function AskExperience(props: AskExperienceProps) {
   const continueInOutcome = continueShown && view.execution === 'stopped' && outcomeLine !== null && outcomeLine === stageLine;
   // Under the stopped sentence it is the row's one next step, a chip as Try Again is; in the band it stays a control.
   const continueButton = continueShown ? <button type="button" className={continueInOutcome ? `${ASK_CHIP_CLASS} w-fit` : ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null;
-  const outcomeChips = threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
+  const outcomeChips = threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported && causeLine === null) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
     {refusalStarters.map(starterButton)}</div> : null);
   const armedPendingKey = useRef<string | null>(null);
   useEffect(() => {
@@ -1684,7 +1720,7 @@ export function AskExperience(props: AskExperienceProps) {
       band, so opening it cannot move the composer. Both data attributes name this one element: it is what the
       header's options and Advanced Details became. Closed, everything in it stays mounted, so an open review keeps
       its state. */}
-  <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
+  <details ref={optionsRef} data-fold="none" data-ask-advanced="true" data-ask-header-options="true"
     onKeyDown={optionsDismissal.onKeyDown} onKeyDownCapture={optionsDismissal.onKeyDownCapture} onPointerDownCapture={optionsDismissal.onPointerDownCapture}
     onToggle={event => { setOptionsOpen(event.currentTarget.open); playAskOptionsEntry(event.currentTarget); }}>
     <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>
@@ -1793,7 +1829,9 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
-        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+        <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} photoName={hasOpenPhoto ? sourceLabel ?? null : null} onClearEarlier={props.onClearEarlier}
+          cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
+          stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
@@ -1804,7 +1842,7 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
-          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen ? null : props.turnRoute ?? null}
+          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
@@ -1822,12 +1860,14 @@ export function AskExperience(props: AskExperienceProps) {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
               setAskAreaToolMode(areaMode);
             }
-          }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm && !liveDraftActive ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null} /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} />
+          }}>{needsLetteringProtection ? ASK_COPY.brushOverLettering : needsLightingPoint ? ASK_COPY.pointAtLightingArea : needsSubjectPointConfirm && !liveDraftActive ? ASK_COPY.pointSubjectOnPhoto : ASK_COPY.brushAreaOnPhoto}</button></div> : null}{refusalStepButton ? <div className="flex flex-wrap gap-2 px-1"><button type="button" data-ask-refusal-step={refusalStep} className={`${ASK_CHIP_CLASS} w-fit`} onClick={refusalStepButton.run}>{refusalStepButton.label}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={stepCommands.length > 0 ? stepCommands : hasTools && refusalStep !== 'brush' ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} introduced={retouchReply !== null || stepCommands.length > 0} /> : null}{retouchEngineAction ? <div className="px-1">{retouchEngineAction}</div> : null}</>} />
         {/* Where the photo is kept (or that it is not): said with the Keep receipt, never as a line above the thread. */}
         {!taskWorkspaceActive && !keptNoteFirst ? slots?.conversationNote : null}
         {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
-        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
+        {/* Stays displayed while the task is open: the task takes focus while its node is still in here, one commit before
+            the move to the Now turn, and a browser refuses focus inside anything hidden. Once moved out it is empty. */}
+        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
         {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
@@ -1901,22 +1941,26 @@ export function AskExperience(props: AskExperienceProps) {
           fit={photo?.starterFit ?? null} />
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
+      {/* The Ideas rows offer the same jobs, and typed words are a request of their own: the chips stand down for both. */}
+      {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests && !jobListOpen && draft.text.trim().length === 0 ? <Suspense fallback={null}>
+        <AskSetStarters sendable={starterSendable} renderChip={starterButton} /></Suspense> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
+      {slots?.setScope}
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
-        placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
+        placeholder={slots?.setPlaceholder ?? (projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
           // The engine's open request takes the photo's clicks away, so the box does not offer them.
-          : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined}
+          : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined)}
         ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        disabledReason={taskWorkspaceActive ? (onEngineFollowUp !== undefined ? null : props.engineStartShown ? ASK_COPY.engineIdleComposer : draft.text.trim() ? ASK_COPY.engineOpenComposer : null) : projectRequestReady ? null : disabledReason}
         reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
         submitKind={needsAnswer ? 'reply' : action === 'steer' ? 'steer' : 'show'}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-        onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
         holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
@@ -1925,7 +1969,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>

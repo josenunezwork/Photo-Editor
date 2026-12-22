@@ -4,15 +4,20 @@ import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/mode
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
 import { applyTextCanvasFont, renderTextToPixels } from '@/lib/text/text';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
+import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import type { InlineTextPress } from '@/ui/canvas/hooks/interactionTypes';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
 import { InlineTextBoxControls } from './InlineTextBoxControls';
+import { inlineTextCaretCasing, inlineTextFrameCasing } from './inlineTextInk';
 import { useInlineTextInput } from './InlineTextInput';
 
 interface Props {
   readonly controlsHost?: RefObject<HTMLElement | null>;
   /** `drag` marks a handle drag's first update ('start') and the rest ('move'): one Undo step per drag. */
   readonly onLayoutChange?: (patch: TextDraftLayout, drag?: 'start' | 'move') => void;
+  /** The press that opened the edit. The caret starts there instead of selecting everything. */
+  readonly openedAt?: InlineTextPress;
   readonly screenScale?: number;
   readonly maxBoxHeight?: number;
   readonly maxBoxWidth?: number;
@@ -119,18 +124,27 @@ function nextClickCount(previous: ClickRecord | null, time: number, x: number, y
   return Math.min(3, previous.count + 1);
 }
 const BOX_HANDLE_CLASS = 'focus-ring absolute border-solid border-accent bg-panel transition-colors duration-150 ease-pro hover:bg-accent';
+/** How far outside the frame a press still takes hold of it, in screen pixels. */
+const FRAME_GRAB_PX = 8;
+/** Cmd-drag moves the text from anywhere on it; Ctrl does on Windows and Linux, while on a Mac Ctrl+click is a right-click. */
+function movesText(event: PointerEvent): boolean {
+  return event.metaKey || (event.ctrlKey && shortcutPlatform(currentPlatformLabel()) !== 'mac');
+}
 type Granularity = 'char' | 'word' | 'line';
 
 /** A desktop caret's pace: half a period on, half off. */
 const CARET_BLINK_MS = 1060;
 /** With focus elsewhere (a size field) the caret only marks the place, and stays still. */
 const CARET_RESTING_OPACITY = 0.4;
+/** The wash lies over the letters, so it is as strong as they can be read through; panels' 18 % veil is lost on a photo. */
+const SELECTION_OPACITY = 0.4;
+const SELECTION_RESTING_OPACITY = 0.2;
 
 function reducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
 }
 
-export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
+export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, openedAt, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
@@ -146,6 +160,8 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   const caretRef = useRef<HTMLSpanElement>(null);
   const [inputFocused, setInputFocused] = useState(true);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity; granularity: Granularity; anchorEnd: number } | null>(null);
+  const moveRef = useRef<{ readonly pointerId: number; readonly grabX: number; readonly grabY: number; readonly x: number; readonly y: number; moved: boolean } | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const lastClickRef = useRef<ClickRecord | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
@@ -206,9 +222,46 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
   }, [inputFocused, selection, value]);
   // Typing or composition can start before the projection mounts.
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
-  const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const sourcePoint = pointerToSource ? pointerToSource({ x: event.clientX, y: event.clientY }) : { x: (event.clientX - rect.left) / zoom + hitLeft, y: (event.clientY - rect.top) / zoom };
+  const sourcePointAt = (event: Pick<InlineTextPress, 'clientX' | 'clientY'>) => {
+    if (pointerToSource) return pointerToSource({ x: event.clientX, y: event.clientY });
+    const rect = editorRef.current?.getBoundingClientRect();
+    return rect ? { x: (event.clientX - rect.left) / zoom + hitLeft, y: (event.clientY - rect.top) / zoom } : null;
+  };
+  // Source points are relative to the text's origin, which the drag itself moves, so both ends are taken from the layer's.
+  const beginMove = (event: PointerEvent<HTMLElement>) => {
+    if (!onLayoutChange || moveRef.current || !event.isPrimary || event.button !== 0 || composing.current) return;
+    const point = sourcePointAt(event);
+    if (!point) return;
+    event.preventDefault();
+    event.stopPropagation();
+    inputRef.current?.focus({ preventScroll: true });
+    moveRef.current = { pointerId: event.pointerId, grabX: point.x + text.x, grabY: point.y + text.y, x: text.x, y: text.y, moved: false };
+    editorRef.current?.setPointerCapture?.(event.pointerId);
+  };
+  const continueMove = (event: PointerEvent<HTMLElement>) => {
+    const move = moveRef.current;
+    if (!move || !onLayoutChange || move.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    const point = sourcePointAt(event);
+    if (!point) return;
+    // Commit keeps the origin on the layer; a box also keeps its far edges there when it fits.
+    const limit = (value: number, room: number) => Math.max(0, Math.min(Math.max(0, Math.floor(room)), Math.round(value)));
+    const x = limit(move.x + point.x + text.x - move.grabX, text.x + maxWidth - (text.boxWidth ?? 1));
+    const y = limit(move.y + point.y + text.y - move.grabY, text.y + maxHeight - (text.boxHeight ?? 1));
+    if (!move.moved && x === Math.round(move.x) && y === Math.round(move.y)) return;
+    onLayoutChange({ x, y }, move.moved ? 'move' : 'start');
+    move.moved = true;
+  };
+  const endMove = (event: PointerEvent<HTMLElement>, cancelled: boolean) => {
+    const move = moveRef.current;
+    if (!move || move.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    moveRef.current = null;
+    if (editorRef.current?.hasPointerCapture?.(event.pointerId)) editorRef.current.releasePointerCapture(event.pointerId);
+    if (cancelled && move.moved) onLayoutChange?.({ x: move.x, y: move.y }, 'move');
+  };
+  const caretStopAt = (event: Pick<InlineTextPress, 'clientX' | 'clientY'>) => {
+    const sourcePoint = sourcePointAt(event);
     if (!sourcePoint) return null;
     const { x, y } = sourcePoint;
     // Hit-test against the measured line boxes rather than dividing by a
@@ -227,8 +280,24 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     }
     return { stop, line };
   };
+  const openingPress = useRef(openedAt);
+  useLayoutEffect(() => {
+    const press = openingPress.current;
+    const node = inputRef.current;
+    if (!press || !node) return;
+    openingPress.current = undefined;
+    // Typing can land before this surface loads; the caret is then already where the person is writing.
+    if (node.selectionStart !== 0 || node.selectionEnd !== node.value.length) return;
+    const hit = caretStopAt(press);
+    if (!hit) return;
+    node.setSelectionRange(hit.stop.offset, hit.stop.offset);
+    readSelection();
+    // Its second press, if one follows, lands on this surface and still counts as a double-click.
+    lastClickRef.current = { time: press.timeStamp, x: press.clientX, y: press.clientY, pointerType: press.pointerType, count: 1 };
+  });
   const beginPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
     if (pointerDragRef.current || !event.isPrimary || event.button !== 0 || composing.current) return;
+    if (onLayoutChange && movesText(event)) { beginMove(event); return; }
     const hit = caretStopAt(event);
     if (!hit) return;
     const { stop, line } = hit;
@@ -389,18 +458,28 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     data-inline-text-effective-font-size={layout.effectiveFontSize}
     onLostPointerCapture={(event) => {
       if (pointerDragRef.current?.pointerId === event.pointerId) pointerDragRef.current = null;
+      if (moveRef.current?.pointerId === event.pointerId) moveRef.current = null;
     }}
-    onPointerCancel={(event) => endPointerSelection(event, false)}
+    onPointerCancel={(event) => { endMove(event, true); endPointerSelection(event, false); }}
     onPointerDown={beginPointerSelection}
-    onPointerMove={extendPointerSelection}
-    onPointerUp={(event) => endPointerSelection(event, true)}
+    onPointerMove={(event) => { continueMove(event); extendPointerSelection(event); }}
+    onPointerUp={(event) => { endMove(event, false); endPointerSelection(event, true); }}
+    ref={editorRef}
     style={{ left: hitLeft * zoom, width: hitWidth * zoom, height: height * zoom }}
   >
-    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)'), boxShadow: `0 0 0 ${(2 / safeScreenScale).toString()}px var(--mark-casing)` } : {}) }}>
+    {onLayoutChange ? (['top', 'right', 'bottom', 'left'] as const).map((side) => {
+      const reach = -FRAME_GRAB_PX / safeScreenScale;
+      const horizontal = side === 'top' || side === 'bottom';
+      return <div aria-hidden="true" className="absolute cursor-move" data-inline-text-move={side} key={side} onPointerDown={beginMove}
+        style={{ [side]: reach, ...(horizontal ? { left: reach, right: reach } : { top: 0, bottom: 0 }), [horizontal ? 'height' : 'width']: -reach }} />;
+    }) : null}
+    {text.boxWidth ? null : <div aria-hidden="true" className="pointer-events-none absolute inset-0" data-inline-text-frame="true"
+      style={{ outline: (1 / safeScreenScale).toString() + 'px solid var(--accent)', boxShadow: inlineTextFrameCasing(1 / safeScreenScale) }} />}
+    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)'), boxShadow: inlineTextFrameCasing(1 / safeScreenScale) } : {}) }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
-      {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
+      {selectionRects.map((rect, index) => <span className="absolute bg-accent" data-inline-text-selection="true" key={'selection-' + index.toString()} style={{ opacity: inputFocused ? SELECTION_OPACITY : SELECTION_RESTING_OPACITY, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? (
         <span
           className="absolute"
@@ -413,7 +492,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
             height: caret.height,
             width: Math.max(1, 2 / safeScreenScale),
             backgroundColor: text.color,
-            boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px var(--bg-canvas)`,
+            boxShadow: `0 0 0 ${Math.max(0.5, 0.75 / safeScreenScale)}px ${inlineTextCaretCasing(text.color)}`,
           }}
         />
       ) : null}

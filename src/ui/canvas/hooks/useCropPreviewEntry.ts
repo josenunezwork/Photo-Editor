@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
-import { sessionCropRect, useCropSession } from '@/tools/cropSession';
+import { refitCropRect, sessionCropRatio, sessionCropRect, useCropSession } from '@/tools/cropSession';
 import type { Compositor } from '@/engine/Compositor';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
@@ -37,7 +37,6 @@ interface Entry {
   revision: number;
   tabId: string | null;
   pendingFocus: boolean;
-  ownsPreview: boolean;
   retired: boolean;
 }
 
@@ -95,7 +94,7 @@ export function useCropPreviewEntry(ports: Ports) {
     entry.retired = true;
     entry.pendingFocus = false;
     entry.opener = null;
-    const owned = entry.ownsPreview && ports.state.interactionRef.current === entry.interaction.deref();
+    const owned = ports.state.interactionRef.current === entry.interaction.deref();
     if (owned) {
       ports.state.interactionRef.current = null;
       ports.state.setInteraction(null);
@@ -123,7 +122,6 @@ export function useCropPreviewEntry(ports: Ports) {
       && !active.closest('[data-crop-preview="true"]'))) {
       entry.pendingFocus = false;
       entry.opener = null;
-      if (!entry.ownsPreview) entryRef.current = null;
       return false;
     }
     const focusGeometry = ports.completionRef.current?.focusGeometry;
@@ -131,7 +129,6 @@ export function useCropPreviewEntry(ports: Ports) {
     // Consume before focus dispatch: synchronous focus handlers cannot replay it.
     entry.pendingFocus = false;
     entry.opener = null;
-    if (!entry.ownsPreview) entryRef.current = null;
     return focusGeometry();
   };
 
@@ -144,33 +141,38 @@ export function useCropPreviewEntry(ports: Ports) {
     if (entry.pendingFocus) focus(entry);
   });
 
-  const start = (source: 'canvas' | 'selection', opener?: HTMLElement, reset = false, drawHorizon = false): boolean => {
+  /**
+   * Opens a crop box, or replaces the open one, from the whole photo or the selection. `refit` (a ratio was chosen)
+   * keeps an open box where it is and only gives it the new shape.
+   */
+  const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
     if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
     const blocked = fullResolutionBlockReason(live.document.id);
     if (blocked) { ports.showToast(blocked, 'info'); return false; }
     if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
-    const priorCrop = ports.state.interactionRef.current;
-    const existing = reset ? null : priorCrop;
-    if (existing && source === 'selection') { ports.showToast(COPY.existingSelection, 'info'); return false; }
+    const open = ports.state.interactionRef.current;
+    // The selection was made on the photo as it stands, so its box starts unturned.
+    const priorCrop = open?.type === 'crop' && source === 'canvas' ? open : null;
     const rect = source === 'selection' ? live.document.selection?.bounds
-      : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
+      : refit && priorCrop && rectHasArea(priorCrop.rect)
+        ? refitCropRect(priorCrop.rect, sessionCropRatio(live.toolOptions.cropAspectRatio, live.document), live.document)
+        : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
       ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');
       return false;
     }
-    const interaction = existing ?? {
+    const interaction = {
       type: 'crop' as const,
-      angle: priorCrop?.type === 'crop' ? priorCrop.angle : undefined,
-      constrain: priorCrop?.type === 'crop' ? priorCrop.constrain : useCropSession.getState().constrain,
+      angle: priorCrop?.angle,
+      constrain: priorCrop ? priorCrop.constrain : useCropSession.getState().constrain,
       ...(drawHorizon ? { drawHorizon: true } : {}),
       start: { x: rect.x, y: rect.y },
       current: { x: rect.x + rect.w, y: rect.y + rect.h },
       rect: { ...rect },
     };
-    const prior = entryRef.current;
     const bridge = live.resourceBridge, canvas = ports.canvasRef.current;
     if (!bridge || !canvas) return false;
     const entry: Entry = {
@@ -180,10 +182,9 @@ export function useCropPreviewEntry(ports: Ports) {
         ? new WeakRef(globalThis.document.activeElement) : null,
       epoch: live.documentReplacementEpoch, revision: live.document.revision,
       tabId: useDocumentTabsStore.getState().activeTabId, pendingFocus: true,
-      ownsPreview: !existing || !!prior?.ownsPreview, retired: false,
+      retired: false,
     };
     entryRef.current = entry;
-    if (existing) return focus(entry) || entry.pendingFocus;
     ports.state.interactionRef.current = interaction;
     ports.state.setInteraction(interaction);
     return true;

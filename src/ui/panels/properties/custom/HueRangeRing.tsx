@@ -39,6 +39,9 @@ export interface HueRangeRingProps {
   onSelect?: (index: number) => void;
 }
 
+/** A press that travels less than this is a click or a double-click, not a drag. */
+const DRAG_SLACK_PX = 2;
+
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 const radians = (degrees: number) => (degrees - 90) * Math.PI / 180;
 const radiusOf = (index: number) => (index === 0 ? INNER : OUTER);
@@ -73,7 +76,7 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
   const [dragging, setDragging] = useState(null as number | null);
   const reduced = usePrefersReducedMotion();
   const ring = useRef<HTMLDivElement>(null);
-  const drag = useRef(null as { index: number; pointerId: number; last: number; handle: EffectGesture<number[]> | null; failed: boolean } | null);
+  const drag = useRef(null as { index: number; pointerId: number; x: number; y: number; moved: boolean; grab: number; last: number; handle: EffectGesture<number[]> | null; failed: boolean } | null);
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => () => { const handle = drag.current?.handle; drag.current = null; handle?.cancel(); }, []);
@@ -99,13 +102,18 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
   const defaultDegrees = (index: number) => (defaultValue?.[index] ?? 0) * DEGREES;
   const entryGesture = (index: number) => mapEffectGesture(createGesture, (next: number) => withEntry(index, next));
 
-  const pointerShift = (event: PointerEvent<HTMLElement>, index: number, last: number): number => {
+  /** Degrees clockwise from the top, or null before the ring has a box. */
+  const pointerHue = (event: PointerEvent<HTMLElement>): number | null => {
     const box = ring.current?.getBoundingClientRect();
-    if (!box) return last;
+    if (!box) return null;
     const cx = box.left + box.width / 2;
     const cy = box.top + box.height / 2;
-    const hue = Math.atan2(event.clientX - cx, -(event.clientY - cy)) * 180 / Math.PI;
-    let delta = wrap(hue - BASE_HUE[index]!);
+    return Math.atan2(event.clientX - cx, -(event.clientY - cy)) * 180 / Math.PI;
+  };
+  const pointerShift = (event: PointerEvent<HTMLElement>, index: number, last: number, grab: number): number => {
+    const hue = pointerHue(event);
+    if (hue === null) return last;
+    let delta = wrap(hue - grab - BASE_HUE[index]!);
     // Crossing the opposite seam would flip the sign in one move: stay at the extreme instead.
     if (Math.abs(delta - last) > 270) delta = last < 0 ? minDeg : maxDeg;
     if (event.shiftKey) delta = Math.round(delta / 15) * 15;
@@ -186,13 +194,18 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
                 event.currentTarget.focus();
                 setSelected(index);
                 event.currentTarget.setPointerCapture(event.pointerId);
-                drag.current = { index, pointerId: event.pointerId, last: shift, handle: null, failed: false };
+                // Where on the node it was taken, so the first move does not pull its centre under the pointer.
+                const taken = pointerHue(event);
+                drag.current = { index, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false,
+                  grab: taken === null ? 0 : wrap(taken - hue), last: shift, handle: null, failed: false };
                 setDragging(index);
               }}
               onPointerMove={event => {
                 const current = drag.current;
                 if (!current || current.pointerId !== event.pointerId || current.index !== index || current.failed) return;
-                const next = pointerShift(event, index, current.last);
+                if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < DRAG_SLACK_PX) return;
+                current.moved = true;
+                const next = pointerShift(event, index, current.last, current.grab);
                 if (next === current.last && !current.handle) return;
                 current.last = next;
                 if (!current.handle) {

@@ -1,22 +1,29 @@
 import type { TextSpliceCommitStatus } from '@/state/editorStore';
+import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import type { TextInputRejectionReason } from '@/lib/text/textInputSplice';
-import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
 export function textInputRefusalMessage(reason: TextInputRejectionReason): string {
-  if (reason === 'invalid-selection') return 'The text selection changed before the edit could be applied. The draft was restored.';
-  if (reason === 'unsupported-input-type') return 'This text input is not supported here. The draft was restored.';
-  return 'That text input could not be represented exactly. The draft was restored.';
+  if (reason === 'invalid-selection') return 'The text selection changed first, so that edit was not applied. Your draft was restored.';
+  if (reason === 'unsupported-input-type') return 'That kind of text entry doesn’t work here. Your draft was restored.';
+  return 'That text could not be entered exactly as typed. Your draft was restored.';
 }
+
+/** The editor closes here, so this must not say the draft is still open. */
+export const textDraftClosedMessage = 'The text you were editing is no longer open, so your draft was closed without being applied.';
 
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
-  if (status === 'publication-unconfirmed') return 'The text edit could not be confirmed. The draft is still open.';
+  if (status === 'publication-unconfirmed') return 'Could not confirm the text edit. Your draft is still open. Check the photo and History before trying again.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This text has too many different styles for one layer. Use fewer font or color changes, then try again. The draft is still open.';
   if (status === 'document-stale' || status === 'content-stale') return 'The text changed while you were editing. Review the draft and try again.';
-  return 'The text edit could not be applied. The draft is still open.';
+  return 'The text edit could not be applied. Your draft is still open. Try again.';
 }
 
-export function textEditUpdatedMessage(layerName: string): string {
-  return 'Updated “' + layerName + '”.';
+/** Why styling the selected letters changed nothing. */
+export function textStyleRefusalMessage(reason: TextRunFormatFailure): string {
+  return reason === 'run-cap-exceeded'
+    ? 'This text has too many different styles. Nothing was changed.'
+    : 'Those letters could not be styled. Nothing was changed.';
 }
 
 export const textPlacementCopy = {
@@ -40,7 +47,7 @@ export const textPlacementCopy = {
  * the Mac glyph pair on a Mac, Ctrl+Enter elsewhere.
  */
 export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): string {
-  return shortcutPlatform(platform) === 'mac' ? 'Esc cancels · ⌘↵ applies' : 'Esc cancels · Ctrl+Enter applies';
+  return 'Esc cancels · ' + shortcutGlyphLabel('Cmd+Enter', platform) + ' applies';
 }
 
 export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
@@ -68,6 +75,15 @@ export const inlineTextStripCopy = {
   cancel: 'Cancel',
   apply: 'Apply',
 };
+
+/** What the end of a canvas text edit says, and the one step it offers. */
+export const inlineTextExitCopy = {
+  cancelled: 'Text edit canceled.',
+  bringBack: 'Bring Back',
+  cannotBringBack: 'That text edit can’t come back: the photo or its text changed since.',
+  emptied: (layerName: string) => '“' + layerName + '” is empty, so nothing shows on the photo.',
+  deleteLayer: 'Delete Layer',
+} as const;
 
 export const inlineTextBoxCopy = {
   overflow: 'Text doesn’t fit',

@@ -189,7 +189,9 @@ export function useCullPreviewPrefetch(
   referenceIndex: number,
   referenceZoomed: boolean,
   challengerZoomed: boolean,
+  keepZoom: boolean,
 ) {
+  const travelRef = useRef<{ index: number; step: 1 | -1 }>({ index: browseIndex, step: 1 });
   useEffect(() => {
     const cache = cacheRef.current;
     if (!cache || !request) return;
@@ -213,16 +215,26 @@ export function useCullPreviewPrefetch(
       const displayKey = cache.keyFor(document);
       if (displayKey) windowKeys.add(displayKey);
     }
-    const nearby = [documents[browseIndex + 1], documents[browseIndex + 2], documents[browseIndex - 1]]
-      .flatMap(document => {
-        if (!document || document === reference || document === browsed) return [];
-        const key = cache.keyFor(document);
-        return key ? [{ document, key }] : [];
-      });
+    // Two photos ahead in the direction of travel and one behind.
+    const travel = travelRef.current;
+    const step = browseIndex === travel.index ? travel.step : browseIndex < travel.index ? -1 : 1;
+    travelRef.current = { index: browseIndex, step };
+    const ahead = documents[browseIndex + step];
+    const nearby = [
+      { document: ahead, full: false },
+      // Moving on at 100% shows the next photo at 100% too, so its own pixels are read early.
+      ...(keepZoom && challengerZoomed ? [{ document: ahead, full: true }] : []),
+      { document: documents[browseIndex + step * 2], full: false },
+      { document: documents[browseIndex - step], full: false },
+    ].flatMap(({ document, full }) => {
+      if (!document || document === reference || document === browsed) return [];
+      const key = previewKey(cache, document, full);
+      return key ? [{ document, key, full }] : [];
+    });
     for (const { key } of nearby) windowKeys.add(key);
     cache.cancelOutside(windowKeys);
-    for (const { document, key } of nearby) {
-      void cache.load(key, signal => readPreview(document, false, signal, false)).catch(() => null);
+    for (const { document, key, full } of nearby) {
+      void cache.load(key, signal => readPreview(document, full, signal, false)).catch(() => null);
     }
-  }, [browseIndex, cacheRef, challengerZoomed, documents, referenceIndex, referenceZoomed, request]);
+  }, [browseIndex, cacheRef, challengerZoomed, documents, keepZoom, referenceIndex, referenceZoomed, request]);
 }

@@ -45,6 +45,20 @@ export function createDocumentCleanHistory() {
         after: position });
       cursors.set(after, { lineage: cursor.lineage, position });
     },
+    /**
+     * The command just pushed (File ▸ Revert to Saved) put the saved state back, so its far side IS the saved position.
+     * A fresh position here would leave the reverted photo marked unsaved, and a moved `saved` would strand the
+     * opened state further down the same timeline.
+     */
+    landOnSaved(history: HistoryState, command: Command): void {
+      const cursor = current(history);
+      const edge = edges.get(command);
+      if (edge?.lineage !== cursor.lineage || edge.after !== cursor.position) return;
+      const position = cursor.lineage.saved ?? cursor.position;
+      cursor.lineage.saved = position;
+      edges.set(command, { ...edge, after: position });
+      cursors.set(history, { lineage: cursor.lineage, position });
+    },
     replay(before: HistoryState, after: HistoryState, command: Command, direction: 'undo' | 'redo'): boolean {
       const cursor = current(before);
       const edge = edges.get(command);

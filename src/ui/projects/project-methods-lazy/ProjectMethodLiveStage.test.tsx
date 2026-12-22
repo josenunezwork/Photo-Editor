@@ -213,3 +213,21 @@ it('fades the new pixels in, and shows them at once under reduced motion', async
   const still = document.querySelector<HTMLElement>('[data-settle-layer]')!;
   expect([still.dataset.settleLayer, still.style.opacity, still.style.transition]).toEqual(['in', '1', '']);
 });
+
+it('asks for the model under a preview that needed it, and draws that preview again only once the question is over', async () => {
+  const preview = vi.fn(async () => null);
+  const need = { photos: 1, skipped: false, round: 0, watch: vi.fn(), start: vi.fn(), finish: vi.fn(), clear: vi.fn(), setSkipped: vi.fn() };
+  localStorage.clear();
+  vi.stubGlobal('caches', { match: async () => undefined });
+  const view = render(<ProjectMethodLiveStage documents={documents} modelNeed={need as never} preview={preview} samples={['a']} settings={settings} />);
+  await flush(DEBOUNCE);
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy());
+  await flush(DEBOUNCE * 2);
+  expect(preview).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+  expect(need.setSkipped).toHaveBeenCalledWith(true);
+  view.rerender(<ProjectMethodLiveStage documents={documents} modelNeed={{ ...need, photos: 0, round: 1 } as never} preview={preview} samples={['a']} settings={settings} />);
+  await flush(DEBOUNCE);
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+});

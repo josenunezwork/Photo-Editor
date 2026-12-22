@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  askObjectSelectorDeclined, askObjectSelectorWorkSize, declineAskObjectSelector, enlargeMask, resetAskObjectSelectorForTests,
+  askObjectSelectorDeclined, askObjectSelectorWorkSize, declineAskObjectSelector, enlargeMask, resetAskObjectSelectorForTests, resumeAskObjectSelector,
   selectAskObject, warmAskObjectSelector,
 } from './askObjectSelector';
 import type { PromptMask, PromptOutcome } from './promptSegmentationClient';
@@ -64,7 +64,7 @@ describe('Ask marks on the on-device object selector', () => {
   });
 
   it('passes every refusal through as a reason, never a mask', async () => {
-    for (const reason of ['cpu-only', 'offline', 'download-failed', 'no-object', 'cancelled', 'invalid-output', 'failed'] as const) {
+    for (const reason of ['cpu-only', 'not-allowed', 'offline', 'download-failed', 'no-object', 'cancelled', 'invalid-output', 'failed'] as const) {
       const client = { select: vi.fn(async () => ({ ok: false as const, reason })) };
       await expect(selectAskObject(base(client))).resolves.toEqual({ ok: false, reason });
     }
@@ -99,12 +99,14 @@ describe('Ask marks on the on-device object selector', () => {
     expect(readAt).toHaveBeenCalledWith(3072);
   });
 
-  it('stops asking for the rest of the session once the person cancels the download', async () => {
+  it('stops asking once the person cancels the download, until they ask for it again', async () => {
     const client = boxClient({ x0: 0, y0: 0, x1: 2, y1: 2 });
     declineAskObjectSelector();
     expect(askObjectSelectorDeclined()).toBe(true);
     await expect(selectAskObject(base(client))).resolves.toEqual({ ok: false, reason: 'cancelled' });
     expect(client.select).not.toHaveBeenCalled();
+    resumeAskObjectSelector();
+    await expect(selectAskObject(base(client))).resolves.toMatchObject({ ok: true });
   });
 
   it('Cancel on the first-use download stops it and keeps the quick pick for the session; a newer mark does not', async () => {

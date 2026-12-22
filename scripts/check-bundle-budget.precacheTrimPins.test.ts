@@ -22,6 +22,17 @@ const PINS: Readonly<Record<string, readonly [chunk: string, emitted: string]>> 
   'src/ui/automation/shared/automationProjectExportNames.ts': ['automation-project-management', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/shared/automationProjectOriginal.ts': ['automation-project-management', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/shared/automationProjectManagementCopy.ts': ['automation-project-management-copy', 'project-automation-lazy/[name]-[hash].js'],
+  // Precache orphans: only first-use chunks (Ask, the Jobs dialog, Project Automation, Cull) import these.
+  'src/ui/automation/jobs/AutomationJobLiveRegion.tsx': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
+  'src/ui/automation/jobs/automationJobNarration.ts': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
+  'src/ui/hooks/useScrollViewportPan.ts': ['review-viewport', 'cull-lazy/[name]-[hash].js'],
+  'src/ui/primitives/modalFocusTrap.ts': ['review-viewport', 'cull-lazy/[name]-[hash].js'],
+  'src/lib/selection/groundedContactShadow.ts': ['set-photo-math', 'marketplace-batch-lazy/[name]-[hash].js'],
+  'src/state/projectPhotoKeepHistory.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
+  'src/ui/hooks/useRealUnmount.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
+  'src/ui/dialogs/accounts/sandboxCopy.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
+  'src/lib/platform/desktopDragOut.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
+  'src/lib/security/imageWorkerOrigin.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
   // A precache orphan only the provenance inspector imports.
   'src/ui/canvas/overlay/pixelProvenanceCopy.ts': ['pixel-provenance-inspector', 'provenance-lazy/[name]-[hash].js'],
 };

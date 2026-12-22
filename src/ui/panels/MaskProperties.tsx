@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
+import { Link2, Unlink2, X } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -184,6 +185,7 @@ function MaskNumber({
             step={1}
             unit={unit}
             value={shown}
+            flush
             variant="inline"
           />
         </div>
@@ -278,9 +280,9 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   };
   return <Popover.Root onOpenChange={() => setCopyResult(null)}>
     <Popover.Trigger asChild>
-      <button type="button" className="focus-ring shrink-0 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
-        <span className="font-medium">{COPY.properties}</span>
-        <span role="status" className="block text-[11px] text-secondary">{target}</span>
+      <button type="button" className="focus-ring flex h-7 min-w-0 max-w-full items-center gap-2 rounded bg-control-fill px-2.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
+        <span className="shrink-0 font-medium">{COPY.properties}</span>
+        <span role="status" className="min-w-0 truncate text-[11px] text-secondary">{target}</span>
       </button>
     </Popover.Trigger>
     <Popover.Portal>

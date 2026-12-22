@@ -1,6 +1,7 @@
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { documentCamera, documentCapturedAt, documentFlag, documentRating } from './browserModel';
+import { foldSearchText } from '@/lib/library/searchFold';
+import { documentCamera, documentCapturedAt, documentFileName, documentFlag, documentRating } from './browserModel';
 import { matchesProjectSource, type ProjectSourceCriteria } from './projectSourceDiscoveryModel';
 
 export const PROJECT_PHOTO_TITLE_LIMIT = 512;
@@ -120,6 +121,19 @@ function photoMatchesText(ref: LibraryDocumentRef, needle: string): boolean {
   );
 }
 
+/** Everything the search field looks in, folded once per saved photo so a keystroke only compares text. */
+const searchTexts = new WeakMap<LibraryDocumentRef, string>();
+function photoSearchText(ref: LibraryDocumentRef): string {
+  let text = searchTexts.get(ref);
+  if (text === undefined) {
+    // Line breaks separate the fields: no search token holds one, so no word can match across two fields.
+    text = [ref.title, documentFileName(ref), ref.product?.sku, ref.product?.handle, ref.product?.title]
+      .map(field => foldSearchText(field ?? '')).join('\n');
+    searchTexts.set(ref, text);
+  }
+  return text;
+}
+
 function stripImageExtension(name: string): string {
   return name.replace(IMAGE_EXTENSION_RE, '');
 }
@@ -205,7 +219,7 @@ function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolea
   return ref.height > ref.width;
 }
 
-function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, tokens: readonly string[],
+function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, matchesTitle: (ref: LibraryDocumentRef) => boolean,
   bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
   changedIds?: ReadonlySet<string>): boolean {
   if (bounds.error !== null) return false;
@@ -216,7 +230,7 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, tokens:
   if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
   else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
-  if (tokens.length > 0 && !tokens.some(token => photoMatchesText(ref, token))) return false;
+  if (!matchesTitle(ref)) return false;
   const flag = documentFlag(ref);
   if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
   const rating = documentRating(ref);
@@ -243,14 +257,45 @@ export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: 
   changedIds?: ReadonlySet<string>): LibraryDocumentRef[] {
   const bounds = dateBounds(query);
   const tokens = parseProjectPhotoSearchTokens(query.title);
-  return refs.filter(ref => matchesPhoto(ref, query, tokens, bounds, lookStates, leftAlone, changedIds));
+  const matchesTitle = (ref: LibraryDocumentRef) => tokens.length === 0 || tokens.some(token => photoMatchesText(ref, token));
+  return refs.filter(ref => matchesPhoto(ref, query, matchesTitle, bounds, lookStates, leftAlone, changedIds));
+}
+
+/** The project page's search field: words in any order, accents and image extensions ignored, original file names included. */
+function searchFieldMatcher(title: string): (ref: LibraryDocumentRef) => boolean {
+  const wordsOf = (text: string) => text.split(' ').filter(Boolean);
+  const entries = title.split(SEARCH_TOKEN_SPLIT_RE).map(part => foldSearchText(part).trim()).filter(Boolean).map(entry => {
+    const stem = stripImageExtension(entry);
+    return { words: wordsOf(entry), stem: stem === entry ? [] : wordsOf(stem) };
+  });
+  return ref => {
+    if (entries.length === 0) return true;
+    const text = photoSearchText(ref);
+    const holds = (words: readonly string[]) => words.every(word => text.includes(word));
+    // Import can drop the extension, so "IMG_0012.jpg" also finds a photo known only as "IMG_0012", but not "IMG_0012.png".
+    return entries.some(({ words, stem }) => holds(words)
+      || (stem.length > 0 && holds(stem) && !text.split('\n').some(field => IMAGE_EXTENSION_RE.test(field))));
+  };
+}
+
+/**
+ * `filterProjectPhotos` with the page's forgiving name search. The command line keeps the literal one: an agent acts on
+ * every photo its query returns, so a wider match there would widen what it changes.
+ */
+export function searchProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery,
+  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
+  changedIds?: ReadonlySet<string>): readonly LibraryDocumentRef[] {
+  if (!projectPhotoQueryActive(query)) return refs;
+  const bounds = dateBounds(query);
+  const matchesTitle = searchFieldMatcher(query.title);
+  return refs.filter(ref => matchesPhoto(ref, query, matchesTitle, bounds, lookStates, leftAlone, changedIds));
 }
 
 export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
   lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
   changedIds?: ReadonlySet<string>): boolean {
   const ref = refs.find(entry => entry.id === refId);
-  return ref !== undefined && !matchesPhoto(ref, query, parseProjectPhotoSearchTokens(query.title), dateBounds(query), lookStates, leftAlone, changedIds);
+  return ref !== undefined && !matchesPhoto(ref, query, searchFieldMatcher(query.title), dateBounds(query), lookStates, leftAlone, changedIds);
 }
 
 /** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */

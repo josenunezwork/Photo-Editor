@@ -28,7 +28,7 @@ export function GeneralImageCandidateInspector(props: Readonly<GeneralImageCandi
       rememberDialogOpener(event.currentTarget);
       setOpened(props);
     }}>{COPY.open}</button>
-    {current ? <Suspense fallback={<p role="status" className="text-[12px] text-secondary">{COPY.loading}</p>}>
+    {current ? <Suspense fallback={<p role="status" className="wait-quiet text-[12px] text-secondary">{COPY.loading}</p>}>
       <InspectorDialog {...props} onClose={() => setOpened(null)} />
     </Suspense> : null}
   </>;

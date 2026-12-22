@@ -1,10 +1,13 @@
-import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { combineModeWithSelection, resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
+import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -15,6 +18,9 @@ import { CROP_PRESETS } from '@/tools/cropPresets';
 import { useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
+import { fontWeightChoices, fontWeightName } from '@/lib/shell/fontWeights';
+import { getLocalFontSessionSnapshot, subscribeLocalFontSession } from '@/lib/shell/localFontSession';
+import { textStyleSummary, wholeTextStyle } from '@/lib/text/textRunFormatting';
 import { linearToSrgbChannel, rgbaToHex } from '@/lib/color/color';
 import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
@@ -83,7 +89,8 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
-import { useCanvasActions, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
+import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
+import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
@@ -96,9 +103,12 @@ import { toolIcons } from './Toolbar';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
+import { MoveAlignControls, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -116,7 +126,7 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
-const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
@@ -151,6 +161,8 @@ export function ToolOptionsBar() {
   const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
   const inlineTextStyle = useInlineTextStyle() ?? actions?.inlineTextStyle ?? null;
+  const inlineTextScope = useInlineTextScope();
+  const installedFontFaces = useSyncExternalStore(subscribeLocalFontSession, getLocalFontSessionSnapshot, getLocalFontSessionSnapshot).faces;
   // Never shows effect values: holds the pre-drag document through a Properties slider drag.
   const document = useDocumentExceptEffectPreview();
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -171,13 +183,13 @@ export function ToolOptionsBar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
+  const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
-  const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
-    ? activeLayer.locked ? 'locked' : 'available'
-    : 'missing';
+  // A lock stops edits, not reading: the pick works on a locked layer.
+  const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
@@ -189,10 +201,17 @@ export function ToolOptionsBar() {
   const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
+  const [alignReference, setAlignChoice] = useAlignReference();
   const askAreaHint = useAskAreaHint();
+  const retouchSourceSet = useEditorStore((state) => cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
     transformMode: options.transformMode,
+    lassoMode: options.lassoMode,
+    marqueeStyle: options.marqueeStyle,
+    selectionMode: options.selectionMode,
+    healSampled: options.healAutomatic === false,
+    retouchSourceSet,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
@@ -308,7 +327,6 @@ export function ToolOptionsBar() {
       setBackgroundColor(meta.color);
     }
 
-    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
   };
   const applyTextToolStylePreset = (presetId: string) => {
     const preset = TEXT_STYLE_PRESETS.find((entry) => entry.id === presetId) ?? customTextStylePresets.find((entry) => entry.id === presetId);
@@ -341,34 +359,33 @@ export function ToolOptionsBar() {
   const selectedText = selectedTextLayer?.text ?? null;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;
-    inlineTextDraftAdmission(actions).runEdit(() => setTextContent(selectedTextLayer.id, patch));
+    inlineTextDraftAdmission(actions).runEdit(() => {
+      const live = findLayerById(useEditorStore.getState().document?.layers, selectedTextLayer.id)?.text;
+      if (live) setTextContent(selectedTextLayer.id, wholeTextStyle(live, patch));
+    });
   };
-  const displayedTextColor = inlineTextStyle?.color ?? selectedText?.color ?? foregroundColor;
-  const displayedTextOptions = inlineTextStyle
+  // The style of what a choice here changes: the letters selected in the draft, or all of the text. Letters that differ
+  // read as mixed; the figure behind a mixed control is the text's own.
+  const editedText = inlineTextStyle ?? selectedText;
+  const textStyle = editedText ? textStyleSummary(editedText, inlineTextStyle ? inlineTextScope?.range ?? null : null) : null;
+  const textStyleIsMixed = textStyle !== null && [textStyle.fontFamily, textStyle.fontSize, textStyle.fontWeight, textStyle.color,
+    textStyle.italic, textStyle.letterSpacing].includes(null);
+  const textWeights = textStyle?.fontFamily ? fontWeightChoices(textStyle.fontFamily, installedFontFaces) : [];
+  const displayedTextColor = textStyle?.color ?? editedText?.color ?? foregroundColor;
+  const displayedTextOptions = editedText && textStyle
     ? {
         ...options,
-        textAlign: inlineTextStyle.align,
-        textBold: inlineTextStyle.bold,
-        textFontFamily: inlineTextStyle.fontFamily,
-        textFontSize: inlineTextStyle.fontSize,
-        textItalic: inlineTextStyle.italic,
-        textLetterSpacing: inlineTextStyle.letterSpacing,
-        textLineHeight: inlineTextStyle.lineHeight,
+        textAlign: editedText.align,
+        textBold: textStyle.bold === true,
+        textFontFamily: textStyle.fontFamily ?? editedText.fontFamily,
+        textFontSize: textStyle.fontSize ?? editedText.fontSize,
+        textItalic: textStyle.italic === true,
+        textLetterSpacing: textStyle.letterSpacing ?? editedText.letterSpacing,
+        textLineHeight: editedText.lineHeight,
       }
-    : selectedText
-      ? {
-          ...options,
-          textAlign: selectedText.align,
-          textBold: selectedText.bold,
-          textFontFamily: selectedText.fontFamily,
-          textFontSize: selectedText.fontSize,
-          textItalic: selectedText.italic,
-          textLetterSpacing: selectedText.letterSpacing,
-          textLineHeight: selectedText.lineHeight,
-        }
-      : options;
+    : options;
   const activeTextToolStyleId = textToolStylePresets.find((preset) => (
-    textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
+    !textStyleIsMixed && textStylePatchMatchesToolOptions(preset.patch, displayedTextOptions, displayedTextColor)
   ))?.id ?? 'manual';
 
   // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
@@ -440,7 +457,7 @@ export function ToolOptionsBar() {
             items={selectionModeToggleItems()}
             label="Selection mode"
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
-            value={options.selectionMode}
+            value={heldCombineMode ?? options.selectionMode}
           />
           {activeTool === 'marquee' ? (
             <ToggleGroup
@@ -581,8 +598,8 @@ export function ToolOptionsBar() {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
-              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
+              <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
               </Tooltip>
@@ -622,21 +639,26 @@ export function ToolOptionsBar() {
               />
             </>
           ) : null}
-          {activeTool === 'clone' && !quickMaskPausesTool ? (
+          {(activeTool === 'clone' || (activeTool === 'heal' && options.healAutomatic === false)) && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneAlignmentToggleItems()}
-              label="Clone source alignment"
+              items={cloneAlignmentToggleItems(activeTool)}
+              label={activeTool === 'heal' ? 'Healing source alignment' : 'Clone source alignment'}
               onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
               value={options.cloneAligned ? 'aligned' : 'fixed'}
             />
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneSampleSourceToggleItems(activeTool)}
-              label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
+              items={cloneSampleSourceToggleItems()}
+              label={activeTool === 'heal' ? 'Heal sample' : 'Clone sample'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
+          ) : null}
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
+            <Tooltip content={toolOptionsBarCopy.retouchLayerTooltip} side="bottom">
+              <button className={GHOST_OPTION_BUTTON_CLASS} onClick={startRetouchLayer} type="button">{toolOptionsBarCopy.retouchLayerAction}</button>
+            </Tooltip>,
           ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
             <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
@@ -844,13 +866,15 @@ export function ToolOptionsBar() {
 
       {activeTool === 'bucket' ? (
         <>
-          <CompactNumber
-            {...compactToolNumberMeta('bucket-threshold')}
-            max={255}
-            min={0}
-            onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
-            value={options.bucketThreshold}
-          />
+          <div data-wand-preview-control="threshold">
+            <CompactNumber
+              {...compactToolNumberMeta('bucket-threshold')}
+              max={255}
+              min={0}
+              onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
+              value={options.bucketThreshold}
+            />
+          </div>
           <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="w-[124px]">
             <Select
@@ -964,9 +988,9 @@ export function ToolOptionsBar() {
               <span className="text-[11px] text-secondary">Auto-select</span>
               <ToggleGroup
                 items={[
-                  { label: 'Off', value: 'off' },
-                  { label: 'Layer', value: 'layer' },
-                  { label: 'Group', value: 'group' },
+                  { label: 'Off', value: 'off', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.off },
+                  { label: 'Layer', value: 'layer', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.layer },
+                  { label: 'Group', value: 'group', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.group },
                 ]}
                 label="Move auto-select"
                 onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
@@ -975,6 +999,13 @@ export function ToolOptionsBar() {
             </div>
           ) : null}
           <ToolGeometryControls layer={activeLayer} tool={activeTool} />
+          {activeTool === 'move' ? (
+            <>
+              <Separator orientation="vertical" />
+              {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
+              {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -1009,6 +1040,12 @@ export function ToolOptionsBar() {
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
+          mixed: {
+            bold: textStyle?.bold === null, color: textStyle?.color === null, fontFamily: textStyle?.fontFamily === null,
+            fontSize: textStyle?.fontSize === null, italic: textStyle?.italic === null, letterSpacing: textStyle?.letterSpacing === null,
+          },
+          weight: textStyle ? textStyle.fontWeight : null,
+          weights: textWeights,
           layerId: selectedTextLayer?.id,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
@@ -1025,7 +1062,8 @@ export function ToolOptionsBar() {
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
-            setForegroundColor(color);
+            // Every tick of a drag; the picker adds the settled color to Recent when it closes.
+            setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             // The swatch can settle after its layer was deleted or undone away.
@@ -1062,6 +1100,12 @@ export function ToolOptionsBar() {
             updateToolOptions({ textLineHeight });
           },
           onReturnFocus: () => actions?.focusInlineText?.(),
+          // New text keeps only Bold as its default, so a weight is for the text at hand.
+          onWeightChange: (fontWeight) => {
+            actions?.updateInlineTextStyle?.({ fontWeight });
+            applyToSelectedTextLayer({ fontWeight });
+            actions?.focusInlineText?.();
+          },
           selectedStylePresetId: activeTextToolStyleId,
           stylePresets: textToolStylePresets,
         }) : null}
@@ -1121,7 +1165,7 @@ export function ToolOptionsBar() {
             crop
             onChange={(cropAspectRatio) => {
               if (cropAspectRatio !== 'custom') { selectCropPreset(cropAspectRatio, actions?.startCropPreview); return; }
-              useCropSession.setState({ custom: true });
+              useCropSession.setState({ custom: true, flipped: false });
               actions?.startCropPreview?.('canvas', undefined, true);
             }}
             value={customCropRatio ? 'custom' : options.cropAspectRatio}
@@ -1203,8 +1247,11 @@ export function ToolOptionsBar() {
               />
               <OptionSwitchButton
                 meta={vectorStrokeSwitchMeta()}
-                onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
-                pressed={options.vectorStrokeEnabled}
+                // The Pen always draws one of the two, so turning off its only paint swaps to Fill.
+                onToggle={() => updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
+                  ? { vectorFillEnabled: true, vectorStrokeEnabled: false }
+                  : { vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+                pressed={vectorPaint.stroke}
               />
             </>
           )}
@@ -1518,6 +1565,14 @@ function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpa
   return { color: rgbaToHex({ r: linearToSrgbChannel(r), g: linearToSrgbChannel(g), b: linearToSrgbChannel(b), a: 1 }), opacity: a };
 }
 
+/** Stop ids differ on every apply, so a preset is recognized by what it paints. */
+function sameRamp(a: readonly GradientStop[], b: readonly GradientStop[]): boolean {
+  return a.length === b.length && a.every((stop, index) => {
+    const other = b[index]!;
+    return stop.offset === other.offset && stop.opacity === other.opacity && stop.color.toLowerCase() === other.color.toLowerCase();
+  });
+}
+
 function GradientRampEditor({
   blendSpace,
   onChange,
@@ -1548,6 +1603,12 @@ function GradientRampEditor({
   const updateStop = (id: string, patch: Partial<GradientStop>) => {
     onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
   };
+  const addStopAt = (offset: number) => {
+    onChange(normalizeGradientStops([
+      ...normalized,
+      { id: nextGradientStopId(normalized), offset, ...gradientStopAt(normalized, offset, blendSpace) },
+    ]));
+  };
   const addStop = () => {
     let widestStart = 0;
     let widestEnd = 1;
@@ -1564,11 +1625,7 @@ function GradientRampEditor({
       }
     }
 
-    const offset = (widestStart + widestEnd) / 2;
-    onChange(normalizeGradientStops([
-      ...normalized,
-      { id: nextGradientStopId(normalized), offset, ...gradientStopAt(normalized, offset, blendSpace) },
-    ]));
+    addStopAt((widestStart + widestEnd) / 2);
   };
 
   return (
@@ -1587,7 +1644,8 @@ function GradientRampEditor({
         <Popover.Content
           align="start"
           aria-label="Custom gradient"
-          className={POPOVER_SURFACE_CLASS + ' w-[330px]'}
+          className={POPOVER_SURFACE_CLASS + ' w-[330px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'}
+          collisionPadding={8}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
               event.preventDefault();
@@ -1607,14 +1665,29 @@ function GradientRampEditor({
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           </div>
-          <GradientStrip className="mb-2 h-8 rounded" stops={cssGradient} />
+          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="bottom">
+            <button
+              aria-label={toolOptionsBarCopy.gradientAddStopHere}
+              className="focus-ring mb-2 block w-full cursor-copy rounded"
+              onClick={(event) => {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                // A key press has no pointer position; it takes the widest gap, as Add stop does.
+                if (event.detail === 0 || bounds.width <= 0) addStop();
+                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 1000) / 1000);
+              }}
+              type="button"
+            >
+              <GradientStrip className="h-8 rounded" stops={cssGradient} />
+            </button>
+          </Tooltip>
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
 
               return (
                 <button
-                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1'}
+                  aria-pressed={sameRamp(presetStops, normalized)}
+                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1 aria-pressed:bg-accent-surface-strong'}
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
@@ -1661,7 +1734,7 @@ function GradientRampEditor({
                 <button
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
-                  className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-danger aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
+                  className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-button-fill"
                   onClick={() => {
                     if (normalized.length <= 2) return;
                     const nextStop = normalized[index + 1] ?? normalized[index - 1];
@@ -1701,10 +1774,16 @@ function GradientRampEditor({
 // ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
 /**
- * The swatch of a committed text layer: a pick shows here and reaches the layer once, when the picking ends. Keyed by
- * layer, so a pick still open when the tool, layer or bar changes settles on its own layer instead of going stale.
+ * The text color swatch. A pick shows here and reaches the text once, when the picking ends. Keyed by layer, so a pick
+ * still open when the tool, layer or bar changes settles on its own layer instead of going stale.
+ * With `onLive` (an open draft) each tick goes to the text instead, except over letters of different colors: the draft
+ * would lose which was which, and Escape could not put them back.
  */
-function LayerColorSwatch({ color, label, onPick }: { color: string; label: string; onPick: (color: string) => void }) {
+function TextColorSwatch({ color, label, mixed, onLive, onPick }: {
+  color: string; label: string; mixed: boolean; onLive?: (color: string) => void; onPick: (color: string) => void;
+}) {
+  const live = useRef(false);
+  const openedWith = useRef(color);
   const [draft, setDraft] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
   const pickRef = useRef(onPick);
@@ -1727,7 +1806,24 @@ function LayerColorSwatch({ color, label, onPick }: { color: string; label: stri
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [picking, settle]);
-  return <ColorSwatch hideLabel label={label} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
+  return (
+    <ColorSwatch
+      hideLabel
+      label={label}
+      mixed={mixed && draft === null}
+      onCancel={() => {
+        if (live.current && color !== openedWith.current) onLive?.(openedWith.current);
+        hold(null);
+      }}
+      onChange={(next) => { if (live.current && onLive) onLive(next); else hold(next); }}
+      onOpenChange={(open) => {
+        if (!open) { settle(); return; }
+        live.current = onLive !== undefined && !mixed;
+        openedWith.current = color;
+      }}
+      value={draft ?? color}
+    />
+  );
 }
 
 function textToolControls({
@@ -1742,6 +1838,7 @@ function textToolControls({
   letterSpacing,
   layerId,
   lineHeight,
+  mixed,
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
@@ -1754,8 +1851,11 @@ function textToolControls({
   onLetterSpacingChange,
   onLineHeightChange,
   onReturnFocus,
+  onWeightChange,
   selectedStylePresetId,
   stylePresets,
+  weight,
+  weights,
 }: {
   align: TextContent['align'];
   bold: boolean;
@@ -1769,6 +1869,8 @@ function textToolControls({
   /** The committed layer being edited: it takes a scrub or a colour pick once, at the end, so each is one Undo step. */
   layerId: string | undefined;
   lineHeight: number;
+  /** Fields in which the letters these controls change differ from each other. */
+  mixed: { readonly [K in 'bold' | 'color' | 'fontFamily' | 'fontSize' | 'italic' | 'letterSpacing']: boolean };
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
@@ -1782,9 +1884,19 @@ function textToolControls({
   onLineHeightChange: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
   onReturnFocus: () => void;
+  onWeightChange: (weight: number) => void;
   selectedStylePresetId: string;
   stylePresets: TextStylePreset[];
+  /** Null when the letters differ. */
+  weight: number | null;
+  /** The font's own weights; empty when it has none beyond Bold, and then there is no Weight control. */
+  weights: readonly number[];
 }) {
+  const weightOptions = [
+    ...(weight === null ? [{ value: 'mixed', label: '—', disabled: true }] : []),
+    ...[...new Set(weight === null ? weights : [...weights, Math.round(weight)])].sort((left, right) => left - right)
+      .map((choice) => ({ value: choice.toString(), label: fontWeightName(choice) })),
+  ];
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
   const builtInStyleOptions = stylePresets
@@ -1801,7 +1913,9 @@ function textToolControls({
 
   return (
     <div className="flex items-center gap-2" onKeyDown={(event) => {
-      if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement) onReturnFocus();
+      // The color picker's fields bubble here through its portal; taking focus would close it before it can cancel.
+      if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement
+        && !event.target.closest('[data-color-picker]')) onReturnFocus();
     }}>
       {group('text-font',
         <div className="flex w-[150px] items-center gap-2">
@@ -1809,6 +1923,7 @@ function textToolControls({
           <div className="min-w-0 flex-1">
             <FontBrowser
               align="start"
+              mixed={mixed.fontFamily}
               onChange={onFontFamilyChange}
               triggerClassName="w-full"
               value={fontFamily}
@@ -1816,29 +1931,40 @@ function textToolControls({
           </div>
         </div>,
       )}
+      {weights.length > 0 ? group('text-weight',
+        <div className="w-[104px]">
+          <Select
+            label="Text weight"
+            onChange={(value) => { if (value !== 'mixed') onWeightChange(Number(value)); }}
+            options={weightOptions}
+            value={weight === null ? 'mixed' : Math.round(weight).toString()}
+          />
+        </div>,
+      ) : null}
       <CompactNumber
         {...compactToolNumberMeta('text-font-size')}
         max={400}
         min={6}
         holdScrubFor={layerId}
+        mixed={mixed.fontSize}
         onValue={onFontSizeChange}
         value={fontSize}
       />
       {group('text-color',
         layerId === undefined
-          ? <ColorSwatch hideLabel label="Text color" onChange={onColorChange} value={color} />
-          : <LayerColorSwatch color={color} key={layerId} label="Text color" onPick={onLayerColorPick} />,
+          ? <TextColorSwatch color={color} key="draft" label="Text color" mixed={mixed.color} onLive={onColorChange} onPick={onColorChange} />
+          : <TextColorSwatch color={color} key={layerId} label="Text color" mixed={mixed.color} onPick={onLayerColorPick} />,
       )}
       {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
-          active={bold}
+          active={mixed.bold ? 'mixed' : bold}
           ariaLabel={boldMeta.ariaLabel}
           icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => onBoldChange(!bold)}
           tooltip={boldMeta.tooltip}
         />
         <TextStyleButton
-          active={italic}
+          active={mixed.italic ? 'mixed' : italic}
           ariaLabel={italicMeta.ariaLabel}
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => onItalicChange(!italic)}
@@ -1868,6 +1994,7 @@ function textToolControls({
         max={80}
         min={-20}
         holdScrubFor={layerId}
+        mixed={mixed.letterSpacing}
         onValue={onLetterSpacingChange}
         step={0.5}
         value={letterSpacing}
@@ -1893,7 +2020,7 @@ function textToolControls({
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>
         <input
           aria-label={textPlacementCopy.newTextDefaults}
-          className="focus-ring h-7 w-[122px] min-w-0 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={FIELD_CLASS.panel + ' w-[122px]'}
           onChange={(event) => onContentChange(event.currentTarget.value)}
           spellCheck={false}
           value={content}
@@ -1910,7 +2037,8 @@ function TextStyleButton({
   onClick,
   tooltip,
 }: {
-  active: boolean;
+  /** 'mixed' when only some of the letters have it; the next press gives it to all of them. */
+  active: boolean | 'mixed';
   ariaLabel: string;
   icon: ReactNode;
   onClick: () => void;
@@ -1921,10 +2049,7 @@ function TextStyleButton({
       <button
         aria-label={ariaLabel}
         aria-pressed={active}
-        className={clsx(
-          'focus-ring grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-          active && 'bg-accent-surface text-primary',
-        )}
+        className={clsx(BUTTON_ICON_TOGGLE, active === 'mixed' && 'relative ' + MIXED_STYLE_MARK_CLASS)}
         onClick={onClick}
         type="button"
       >
@@ -2104,7 +2229,6 @@ function BrushTipPicker({
       if (tipSelectionIntentRef.current === intent) {
         setTipId(decoded.tip.id);
       }
-      actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
     } catch {
       actions?.showToast(EDITOR_ERROR.importBrushTip, 'error');
     }
@@ -2118,6 +2242,16 @@ function BrushTipPicker({
    */
   const tipTriggerRef = useRef<HTMLButtonElement | null>(null);
   const roundTipRef = useRef<HTMLButtonElement | null>(null);
+  const tipListRef = useRef<HTMLDivElement | null>(null);
+  const moveTipFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const tips = [...(tipListRef.current?.querySelectorAll<HTMLButtonElement>('button[aria-pressed]') ?? [])];
+    const from = tips.indexOf(event.target as HTMLButtonElement);
+    const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1
+      : event.key === 'Home' ? 0 : event.key === 'End' ? tips.length - 1 : null;
+    if (from < 0 || to === null) return;
+    event.preventDefault();
+    tips[Math.min(tips.length - 1, Math.max(0, to))]?.focus();
+  };
   const tipDeleteFocusFallback = () => (roundTipRef.current?.isConnected ? roundTipRef.current : tipTriggerRef.current);
 
   const confirmDelete = () => {
@@ -2149,12 +2283,18 @@ function BrushTipPicker({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[286px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+            // Open on the tip in use, scrolled into view, so the arrows start from it.
+            const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+            if (!current) return;
+            event.preventDefault();
+            current.focus();
+          }}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
-            <div className="max-h-72 space-y-1 overflow-y-auto pb-1">
+            <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
                 <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
               </button>
@@ -2171,7 +2311,7 @@ function BrushTipPicker({
                     <span className="truncate">{stored.name}</span>
                   </button>
                   <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
-                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                    <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                   </Tooltip>
                 </div>
               ))}
@@ -2274,7 +2414,7 @@ function PickerLastPickPill({
         size="sm"
         tooltip={meta.oppositeTooltip}
       >
-        <ArrowRightLeft aria-hidden="true" size={14} />
+        <ArrowLeftRight aria-hidden="true" size={14} />
       </TooltipIconButton>
       <TooltipIconButton
         className="border-transparent bg-control-fill hover:bg-control-fill-hover"
@@ -2321,6 +2461,13 @@ function PickerLayerSampleWarningPill({
   );
 }
 
+/** An empty layer shows nothing to copy, so All layers comes on with it. A refused layer leaves the options alone. */
+function startRetouchLayer() {
+  const before = useEditorStore.getState();
+  before.addLayer({ name: toolOptionsBarCopy.retouchLayerName });
+  if (useEditorStore.getState().document !== before.document) before.updateToolOptions({ cloneSampleMerged: true });
+}
+
 /**
  * The pointer route to a clone or healing source point.
  *
@@ -2364,8 +2511,8 @@ function CloneSourceArmToggle({
       aria-describedby={descriptionId}
       aria-pressed={armed}
       className={clsx(
-        'focus-ring h-7 shrink-0 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-        armed ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-control-fill-hover hover:text-primary',
+        'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 transition-colors duration-150 ease-pro',
+        armed ? 'bg-accent-surface-strong text-primary hover:bg-accent-surface-strong' : 'text-secondary hover:bg-button-fill hover:text-primary',
       )}
       disabled={disabled}
       onClick={onToggle}
@@ -2409,7 +2556,17 @@ function CloneSourceStatus({
       ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
       : toolOptionsBarCopy.cloneSourceInvalid;
   }
-  const statusLine = <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;
+  // Always as wide as the longest thing it says while a source is set, so the controls after it never move.
+  const statusLine = (
+    <span
+      className="inline-grid shrink-0 whitespace-nowrap text-[11px] text-secondary after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]"
+      data-reserve={toolOptionsBarCopy.cloneSourcePicking}
+      id={id}
+      role="status"
+    >
+      {text}
+    </span>
+  );
   // Healing's key hint rides the "needed" line as a tooltip; the line itself reads the same as Clone's.
   return tool === 'heal' && text === toolOptionsBarCopy.healSourceNeeded
     ? <Tooltip content={toolOptionsBarCopy.healSourceHint()} side="bottom">{statusLine}</Tooltip>
@@ -2608,6 +2765,7 @@ function CompactNumber({
   value,
   min,
   max,
+  mixed = false,
   onValue,
   step = 1,
   defaultValue,
@@ -2622,6 +2780,8 @@ function CompactNumber({
   value: number;
   min: number;
   max: number;
+  /** The letters this sets differ: the field shows "—", and a scrub starts from `value`. */
+  mixed?: boolean;
   onValue: (value: number) => void;
   step?: number;
   defaultValue?: number;
@@ -2637,7 +2797,7 @@ function CompactNumber({
   const releaseHeld = () => {
     const next = heldRef.current;
     hold(null);
-    if (next && next.layerId === holdScrubFor && next.value !== value) onValue(next.value);
+    if (next && next.layerId === holdScrubFor && (mixed || next.value !== value)) onValue(next.value);
   };
   const shownValue = held && held.layerId === holdScrubFor ? held.value : value;
   // A press on another canvas text opens its edit before this field blurs, and the typed figure would land there.
@@ -2702,6 +2862,7 @@ function CompactNumber({
           math
           max={max}
           min={min}
+          mixed={mixed && held === null}
           onClamp={(typed, committed) => setClampNotice({ committed, text: compactClampNotice(label, typed, committed, unit) })}
           onCommit={onValue}
           scrub={false}

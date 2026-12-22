@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 
-import { MessageSquare, Trash2, X } from 'lucide-react';
+import { MessageSquare, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import type { Annotation } from '@/model/Annotation';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 
 export interface AnnotationScreenPoint {
   x: number;
@@ -128,7 +131,7 @@ function AnnotationEditor({
         <Tooltip content="Close" side="top">
           <button
             aria-label="Close annotation editor"
-            className="focus-ring flex h-6 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={BUTTON_ICON_SMALL}
             onClick={onClose}
             type="button"
           >
@@ -139,7 +142,7 @@ function AnnotationEditor({
       <textarea
         aria-label="Annotation text"
         autoFocus
-        className="focus-ring block min-h-20 w-full shrink-0 resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary placeholder:text-muted"
+        className={TEXT_AREA_CLASS.panel + ' min-h-20 shrink-0 resize-y'}
         onChange={(event) => onTextChange(annotation.id, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -153,7 +156,7 @@ function AnnotationEditor({
       <div className="mt-1.5 flex shrink-0 justify-end">
         <button
           aria-label="Delete annotation"
-          className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface"
+          className="btn btn-ghost btn-danger-ghost focus-ring mo-press inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface"
           onClick={() => onDelete(annotation.id)}
           type="button"
         >

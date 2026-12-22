@@ -83,10 +83,10 @@ afterEach(() => {
 });
 
 describe('ExportDeliveryReceiptOwner and ExportDeliveryReceiptReview', () => {
-  it('renders a DialogIconTile, DialogStatRow, and quiet borderless actions with no legacy bg-input wells', () => {
+  it('settles a clean send with the exported drawing, DialogStatRow, and quiet borderless actions with no legacy bg-input wells', () => {
     const { container } = renderOwner();
-    const tile = container.querySelector('[data-dialog-icon-tile]');
-    expect(tile?.getAttribute('data-dialog-icon-tile')).toBe('success');
+    expect(container.querySelector('[data-spot="exported"]')).not.toBeNull();
+    expect(container.querySelector('[data-dialog-icon-tile]')).toBeNull();
 
     expect(screen.getByText('Finished')).toBeTruthy();
     expect(screen.getByText('studio-vase-blue · 1 file')).toBeTruthy();

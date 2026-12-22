@@ -10,7 +10,7 @@ import {
   type AppliedEffectStepDirection,
 } from '@/lib/shell/lastAppliedEffect';
 import { useEditorStore } from '@/state/editorStore';
-import { Tooltip } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { INSTANT_EFFECT_PILL_COPY } from './InstantEffectPill.copy';
 import { INSTANT_EFFECT_PILL_SEAT_CLASS } from './canvasCornerSeats';

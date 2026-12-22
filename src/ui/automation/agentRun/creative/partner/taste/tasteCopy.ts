@@ -1,5 +1,4 @@
 import { numberText } from '@/lib/shell/copyFormat';
-import { BUTTON_SECONDARY_WRAPPING } from '@/ui/primitives/buttonStyles';
 
 export const TASTE_COPY = Object.freeze({
   compare: 'Compare Two Treatments', compareExposure: 'Compare Exposure', compareWarmth: 'Compare Warmth',
@@ -28,4 +27,3 @@ export const TASTE_COPY = Object.freeze({
   temperature: (value: number) => `Temperature adjustment: ${numberText(value / 1000, 3)}`,
   exposure: (value: number) => `Exposure adjustment: ${numberText(value / 1000, 3)} EV`,
 });
-export const TASTE_BUTTON = BUTTON_SECONDARY_WRAPPING;

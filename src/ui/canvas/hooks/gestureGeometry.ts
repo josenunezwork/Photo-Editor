@@ -10,17 +10,18 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
+import { layerContentBounds, layerContentCorners, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
+import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
-  layerDocumentBounds,
   layerHasLockedAncestry,
   layerHasVisibleAncestry,
   layerMoveCarriesLock,
   nearestLayerGroup,
-  sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
+import { guideSnapTargets, type GuideSnapTarget } from '@/lib/shell/guideSnap';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
@@ -87,15 +88,6 @@ export function strokeAxisPoint(
   if (!lock.axis) return lock.origin;
   return lock.axis === 'x' ? { x: point.x, y: lock.origin.y } : { x: lock.origin.x, y: point.y };
 }
-/**
- * Where a Polygon Lasso's next vertex lands: Shift turns the edge to the nearest
- * 45° step, except over the close target, where the line meets the pointer.
- */
-export function polygonLassoPoint(points: readonly PointShape[], pointer: LocalPoint, shiftKey: boolean, zoom: number): LocalPoint {
-  const previous = points[points.length - 1];
-  if (!previous || (points.length >= 3 && lassoStartVertexClose(points[0], pointer, zoom))) return pointer;
-  return snapAngleEndpoint(previous, pointer, shiftKey);
-}
 /** Drops the duplicate joint vertices where consecutive traced segments meet. */
 export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   const joined: PointShape[] = [];
@@ -126,6 +118,8 @@ function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolea
     && localPoint.y >= layer.text.y
     && localPoint.x <= layer.text.x + layer.text.boxWidth
     && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
+  // Measured, not rendered: a hover asks this on every move, and rendering the
+  // words into a document-sized mask would stall a large photo.
   const bounds = textSourceInkBounds(layer.text, layerSourceSize(layer));
   const padding = Math.max(4, layer.text.fontSize * 0.15);
   return Boolean(
@@ -146,6 +140,7 @@ export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoin
       || !layerHasVisibleAncestry(document, layer)
       || !layerContainsDocumentPoint(layer, point)
       || (layer.text && !textLayerContainsDocumentPoint(layer, point))
+      || (layer.vector && !shapeContainsDocumentPoint(layer, point))
     ) continue;
     matches.push(layer);
   }
@@ -177,13 +172,6 @@ export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mod
  */
 export function moveSelectionIds(target: Layer, selectedLayerIds: readonly string[] | undefined): readonly string[] | undefined {
   return selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(target.id) ? selectedLayerIds : undefined;
-}
-/**
- * True when the selection would carry a locked layer: one is locked, sits in a
- * locked group, or is a group holding a locked layer. The whole move is refused.
- */
-export function moveSelectionLocked(document: EditorDocument, selectedLayerIds: readonly string[]): boolean {
-  return document.layers.some((layer) => selectedLayerIds.includes(layer.id) && layerMoveCarriesLock(document, layer));
 }
 export function moveTargetOffsets(
   document: EditorDocument,
@@ -227,22 +215,42 @@ export function moveHistoryLabel(
   return target.type === 'group' ? verb + ' group' : verb + ' layer';
 }
 /**
- * The box a Move drag snaps to guides: the union of the visible pixel layers it
+ * The box a Move drag snaps by: the union of the visible pixel layers it
  * carries, each by the box the person sees (a quad's corners, a rotated
- * layer's turned box). Groups add their layers, not their own frame. Null when
+ * layer's turned box, the words or the shape itself). Groups add their layers, not their own frame. Null when
  * the drag carries no pixel layer.
  */
 export function moveTargetVisibleBounds(document: EditorDocument, offsets: Record<string, LocalPoint>): GuideRect | null {
   const moved = document.layers.filter((layer) => layer.type === 'raster' && offsets[layer.id]);
   const shown = moved.filter((layer) => layer.visible);
-  let union = null as { x0: number; y0: number; x1: number; y1: number } | null;
-  for (const layer of shown.length > 0 ? shown : moved) {
-    const box = layerDocumentBounds(layer);
-    union = union
-      ? { x0: Math.min(union.x0, box.x), y0: Math.min(union.y0, box.y), x1: Math.max(union.x1, box.x + box.w), y1: Math.max(union.y1, box.y + box.h) }
-      : { x0: box.x, y0: box.y, x1: box.x + box.w, y1: box.y + box.h };
-  }
-  return union ? { x: union.x0, y: union.y0, w: union.x1 - union.x0, h: union.y1 - union.y0 } : null;
+  return unionBox((shown.length > 0 ? shown : moved).map(layerContentBounds));
+}
+/** The lines a Move drag can land on: the canvas and every visible pixel layer the drag leaves behind. */
+export function moveSnapLines(document: EditorDocument, offsets: Record<string, LocalPoint>): SnapLine[] {
+  return layerSnapLines(document, document.layers
+    .filter((layer) => layer.type === 'raster' && !offsets[layer.id] && layerHasVisibleAncestry(document, layer))
+    .map(layerContentBounds));
+}
+/**
+ * The outlines the Move tool draws, one per layer or group named. A pixel layer
+ * that fills the canvas gets none: its outline would only frame the photo.
+ */
+export function moveOutlines(document: EditorDocument, layerIds: readonly string[]): LocalPoint[][] {
+  return layerIds.flatMap((id) => {
+    const target = document.layers.find((layer) => layer.id === id);
+    if (!target || target.type === 'adjustment') return [];
+    const ids = target.type === 'group' ? getLayerAndDescendantIds(document, id) : new Set([id]);
+    const shown = document.layers.filter((layer) => ids.has(layer.id) && layer.type === 'raster' && layerHasVisibleAncestry(document, layer));
+    const box = unionBox(shown.map(layerContentBounds));
+    if (!box || (box.x <= 0 && box.y <= 0 && box.x + box.w >= document.width && box.y + box.h >= document.height)) return [];
+    if (target.type === 'raster') return [layerContentCorners(target)];
+    return [[{ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y }, { x: box.x + box.w, y: box.y + box.h }, { x: box.x, y: box.y + box.h }]];
+  });
+}
+/** Screen px a Move press must travel before the layer follows, so a click that selects never nudges or snaps it. */
+const MOVE_DRAG_SLOP = 3;
+export function moveDragStarted(start: LocalPoint, current: LocalPoint, zoom: number): boolean {
+  return Math.hypot(current.x - start.x, current.y - start.y) * zoom >= MOVE_DRAG_SLOP;
 }
 export function updateMovedLayerOffsets(
   document: EditorDocument,
@@ -286,6 +294,11 @@ export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number |
   if (aspectRatio === '16:9') return 16 / 9;
   return null;
 }
+/** Everything a dragged guide can land on: the canvas and each visible layer, by edges and centre. */
+export function documentGuideSnapTargets(document: EditorDocument, orientation: GuideOrientation): GuideSnapTarget[] {
+  const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible);
+  return guideSnapTargets(orientation, document, layers.map(layerContentBounds));
+}
 export function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
   return orientation === 'vertical' ? point.x : point.y;
 }
@@ -301,16 +314,14 @@ export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint,
   }
   return nearest;
 }
-export function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
-}
 
 /**
  * The crop box an Escape-cancelled drag goes back to: the box the drag started
  * from, or none when the drag was drawing the first box (nothing to keep).
  */
-export function cancelledCropDragRect(drag: { baseRect: RectShape }): RectShape | null {
-  return drag.baseRect.w >= 1 && drag.baseRect.h >= 1 ? { ...drag.baseRect } : null;
+export function cancelledCropDragRect(drag: { baseRect: RectShape; priorRect?: RectShape }): RectShape | null {
+  const rect = drag.priorRect ?? drag.baseRect;
+  return rect.w >= 1 && rect.h >= 1 ? { ...rect } : null;
 }
 
 /** CSS px one wheel "line" moves: a 3-line notch then moves about what a pixel-mode notch does (~100 px). */
