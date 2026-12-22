@@ -207,6 +207,33 @@ export function selectProjectWaitingReview(
   return { job: primary?.job ?? first, waiting: primary?.waiting ?? null, secondaryWaiting: checksWaiting };
 }
 
+/**
+ * How many photos each finished run marked for a check are still open, by run id, with the rules the project page uses:
+ * a photo the person settled, removed, or prepared again with a compatible newer run no longer waits. A run with no
+ * ledger in `itemsByJobId` is left out.
+ */
+export function openLookRunChecks(
+  jobs: readonly AutomationJobRecord[],
+  itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
+  project: Pick<LibraryProject, 'documents'>,
+  fixedPhotoIds: ReadonlySet<string>,
+): ReadonlyMap<string, number> {
+  const refsById = new Map(project.documents.map(ref => [ref.id, ref]));
+  const settledByLook = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
+  for (const job of orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)))) {
+    const items = itemsByJobId.get(job.id);
+    if (!items) continue;
+    const key = reviewLookKey(job);
+    const newer = key ? settledByLook.get(key) ?? new Set<string>() : new Set<string>();
+    const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds);
+    const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id) && !fixedPhotoIds.has(id))]);
+    counts.set(job.id, items.filter(item => item.needsCheck && open.has(item.documentRefId)).length);
+    if (key) settledByLook.set(key, new Set([...newer, ...run.settledPhotoIds]));
+  }
+  return counts;
+}
+
 /** Loads finished item ledgers newest-first, or just the latest live run's progress metadata. */
 export async function resolveProjectWaitingReview(
   jobs: readonly AutomationJobRecord[],

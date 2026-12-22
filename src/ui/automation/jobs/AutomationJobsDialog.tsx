@@ -55,6 +55,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
+import { useLookRunOpenChecks } from './useLookRunOpenChecks';
 import { ActivityExportsSection, ActivityRunningExports, useActivityExportRows } from './ActivityExportsSection';
 import { RunStarterNote } from './RunStarterNote';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
@@ -939,6 +940,7 @@ function JobRow({
   scopeProjects,
   scopeRevalidationStatus,
   compactLook = false,
+  openChecks,
   earlier = false,
 }: {
   controlPending: AutomationJobControlKind | null;
@@ -977,6 +979,8 @@ function JobRow({
   scopeProjects: readonly LibraryProject[] | null;
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
   compactLook?: boolean;
+  /** Checks of this run still open; undefined until read. */
+  openChecks?: number;
   /** An older run folded under a newer one of the same work: its time tells it apart, so its time is its heading. */
   earlier?: boolean;
 }) {
@@ -1085,10 +1089,11 @@ function JobRow({
   const requiresReview = automationJobRequiresReview(job);
   const isLook = job.plan.kind === 'project-method-v1';
   // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
-  const statCounts = automationJobStatCounts(job);
+  const statCounts = automationJobStatCounts(job, openChecks);
   const batchStats = statCounts ? [
     { label: 'Done', value: String(statCounts.processed) },
     { label: 'Skipped', value: String(statCounts.skipped) },
+    ...(statCounts.resolved ? [{ label: 'Resolved', value: String(statCounts.resolved) }] : []),
     ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: String(statCounts.needsCheck) }] : []),
     ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
   ] : null;
@@ -1235,7 +1240,7 @@ function JobRow({
       // A running Look keeps Stop out of the row's line; it ends More, apart from the rest, with the same confirm.
       stop: isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
         <button
-          className="btn btn-quiet [&>[data-reserve]]:justify-items-start focus-ring mo-press ml-auto inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet focus-ring mo-press ml-auto inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           disabled={
             rowPending !== null || copyPending !== null ||
             job.control.kind === 'cancel'
@@ -1244,7 +1249,7 @@ function JobRow({
           type="button"
         >
           <Square aria-hidden="true" className="h-3.5 w-3.5" />
-          <SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
+          <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
         </button>
       ) : null,
     }} />
@@ -1393,7 +1398,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className="btn btn-quiet [&>[data-reserve]]:justify-items-start focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             disabled={
               rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'
@@ -1402,7 +1407,7 @@ function JobRow({
             type="button"
           >
             <Square aria-hidden="true" className="h-3.5 w-3.5" />
-            <SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
+            <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
           </button>
         ) : null}
       </div>
@@ -2067,6 +2072,7 @@ export function AutomationJobsDialog({
     0,
   );
   const exportRows = useActivityExportRows(activeProjectId);
+  const openChecks = useLookRunOpenChecks(jobs, projects);
   const runningExports = exportRows.filter(row => row.kind === 'running');
   const finishedExports = exportRows.filter(row => row.kind === 'finished');
   const attentionCount =
@@ -3181,6 +3187,7 @@ export function AutomationJobsDialog({
       isClipboardBusy={() => clipboardBusyRef.current}
       job={job}
       key={job.id}
+      openChecks={openChecks.get(job.id)}
       copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
       copyResult={summaryCopyResults.get(job.id) ?? null}
       onCopyJobSummary={copyJobSummary}
@@ -3533,7 +3540,7 @@ export function AutomationJobsDialog({
                                         aria-hidden="true"
                                         className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/earlier:rotate-90"
                                       />
-                                      {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job)?.needsCheck ?? 0) > 0).length)}
+                                      {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job, openChecks.get(job.id))?.needsCheck ?? 0) > 0).length)}
                                     </summary>
                                     <div className="mb-1 ml-3.5 space-y-2 border-l border-hairline pl-3 pt-1">
                                       {earlier.map((job) => renderJobRow(job, { ...historyRowOptions(job), earlier: true }))}

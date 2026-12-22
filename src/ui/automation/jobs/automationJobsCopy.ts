@@ -160,7 +160,7 @@ export function automationJobsBatchOutcomeSummary(
  */
 export function activityLookRunSummary(
   status: AutomationJobRecord['status'],
-  counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number } | null,
+  counts: { readonly processed: number; readonly skipped: number; readonly needsCheck: number; readonly resolved?: number } | null,
   /** Photos the run ended before reaching; a finished run has none. */
   notReached = 0,
 ): string {
@@ -168,6 +168,7 @@ export function activityLookRunSummary(
   if (counts) {
     if (counts.processed > 0) parts.push(`${counts.processed} done`);
     if (counts.skipped > 0) parts.push(`${counts.skipped} skipped`);
+    if (counts.resolved) parts.push(`${counts.resolved} resolved`);
     if (counts.needsCheck > 0) parts.push(`${counts.needsCheck} ${counts.needsCheck === 1 ? 'needs' : 'need'} you`);
   }
   if (status === 'succeeded') {

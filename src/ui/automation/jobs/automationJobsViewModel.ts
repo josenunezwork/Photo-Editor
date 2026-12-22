@@ -905,6 +905,8 @@ export interface AutomationJobStatCounts {
   readonly processed: number;
   readonly skipped: number;
   readonly needsCheck: number;
+  /** Photos the run left to the person that they have since resolved; absent when there are none. */
+  readonly resolved?: number;
   readonly exported: number;
 }
 
@@ -912,9 +914,11 @@ export interface AutomationJobStatCounts {
  * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
  * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
  * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
+ * `openChecks` is how many of those checks are still open (`useLookRunOpenChecks`); without it all of them are.
  */
 export function automationJobStatCounts(
   job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
+  openChecks?: number,
 ): AutomationJobStatCounts | null {
   if (job.status === 'queued') return null;
   const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
@@ -924,6 +928,9 @@ export function automationJobStatCounts(
     return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
   const counts = job.batchSummary ?? metrics;
   if (!counts) return null;
-  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
-  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
+  const recorded = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
+  const needsCheck = Math.min(recorded, openChecks ?? recorded);
+  const resolved = recorded - needsCheck;
+  return { processed: counts.processed, skipped: counts.skipped - recorded, needsCheck,
+    ...(resolved > 0 ? { resolved } : {}), exported: counts.exported };
 }
