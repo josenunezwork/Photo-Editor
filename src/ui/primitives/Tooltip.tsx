@@ -82,11 +82,12 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}
-          sideOffset={8}
+          collisionPadding={8}
+          sideOffset={6}
           // Radix gives content an inline pointer-events value inside a modal menu.
           style={{ pointerEvents: 'none' }}
         >
@@ -96,7 +97,6 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
               <kbd className="shrink-0 whitespace-nowrap rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
             </span>
           ) : content}
-          <TooltipPrimitive.Arrow className="fill-panel-raised" />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

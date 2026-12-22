@@ -14,7 +14,7 @@ export function LayerBlendModeExplanation({ layer }: { readonly layer: Layer | n
   if (!mode.compositeAtop && !removesBackdrop) return null;
   const explanation = removesBackdrop ? COPY.removesBackdrop(mode.label) : COPY.backdrop(mode.label);
   return <div className="absolute right-0.5 top-2 text-[11px] text-secondary" role="note">
-    <Tooltip content={<p className="max-w-[240px] leading-4">{explanation}</p>} side="left"
+    <Tooltip content={explanation} side="left"
       open={open} onOpenChange={setOpen}>
       <button aria-label={explanation} className="focus-ring flex h-6 w-6 items-center justify-center rounded text-left transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11"
         onClick={(event) => { event.preventDefault(); setOpen(true); }} type="button">

@@ -21,6 +21,9 @@ describe('Tooltip hit testing and menu ownership', () => {
     const content = screen.getByRole('tooltip').closest<HTMLElement>('[data-side]');
     expect(content?.style.pointerEvents).toBe('none');
     expect(content?.classList.contains('pointer-events-none')).toBe(true);
+    // A long sentence wraps, and no opaque arrow hangs off the translucent bubble.
+    expect(content?.classList.contains('max-w-[280px]')).toBe(true);
+    expect(content?.querySelector('svg')).toBeNull();
     const trigger = screen.getByRole('button');
     expect(trigger.style.pointerEvents).not.toBe('none');
     fireEvent.click(trigger);
