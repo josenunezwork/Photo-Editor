@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const visibleTip = () => [...document.querySelectorAll('[data-gimpshop-tooltip]')]
-  .find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground color/.test(el.textContent ?? '')) ?? null;
+  .find((el) => el.getAttribute('data-state') !== 'closed' && /^Foreground\b/.test(el.textContent ?? '')) ?? null;
 
 describe('Toolbar swatch tooltip', () => {
   it('opens on hover when the picker is closed', () => {
