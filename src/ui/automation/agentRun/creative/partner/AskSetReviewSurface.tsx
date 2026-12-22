@@ -457,7 +457,7 @@ function InspectionOverlay({
           <AskTip content={askKeyTitle(COPY.inspectNext, '→')}><button type="button" className={INSPECT_ICON_CLASS}
             aria-label={COPY.inspectNext} aria-keyshortcuts="ArrowRight" aria-disabled={nextRefused || undefined}
             onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
-          {inspection.afterUrl ? <button
+          {inspection.afterUrl ? <AskTip content={askKeyTitle(COPY.beforeTag, 'hold H')}><button
             type="button"
             className={INSPECT_BEFORE_CLASS}
             aria-pressed={showingBefore}
@@ -465,9 +465,9 @@ function InspectionOverlay({
             onClick={() => setShowingBefore(prev => !prev)}
           >
             {COPY.beforeTag}
-          </button> : null}
+          </button></AskTip> : null}
           {showKeep && tile ? (
-            <button
+            <AskTip content={showingBefore ? COPY.inspectKeepNeedsAfter : askKeyTitle(keepLabel, 'K')}><button
               type="button"
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
@@ -475,16 +475,21 @@ function InspectionOverlay({
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
-            </button>
+            </button></AskTip>
+          ) : tile && !inspection.loading && (tile.status === 'kept' || tile.skipped) ? (
+            <span data-ask-set-inspection-state="true"
+              className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 ${tile.status === 'kept' ? 'bg-ask-muted text-primary' : 'bg-control-fill text-secondary'}`}>
+              {tile.status === 'kept' ? COPY.keptBadge : COPY.skippedBadge}
+            </span>
           ) : null}
-          <button
+          <AskTip content={askKeyTitle(COPY.inspectClose, 'Esc')}><button
             type="button"
             data-ask-set-inspection-close="true"
             className={ASK_CONTROL_CLASS}
             onClick={onClose}
           >
             {COPY.inspectClose}
-          </button>
+          </button></AskTip>
         </div>
         <p aria-live="polite" data-ask-set-inspection-note="true" className="basis-full text-[11px] leading-4 text-secondary empty:hidden">
           {keepNote}
