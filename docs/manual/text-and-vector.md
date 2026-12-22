@@ -282,8 +282,10 @@ Three of those rows are labeled for their role rather than their family: the Geo
 JetBrains Mono, and Impact stacks read simply **Serif**, **Mono**, and **Display**, exactly as
 they do in the Text tool's four-entry font list.
 
-Two more groups appear conditionally:
+Three more groups appear conditionally:
 
+- **Brand kits** — first in the list when a [brand kit](project-hub.md#brand-kits) on this device has fonts.
+  Each row says the kit and whether it is the heading or body font, and is not repeated further down.
 - **Current document** — shown when the selected layer's font stack is not one of the
   entries above (for example a font that arrived from a PSD import). Its row detail reads
   *Stored with this document*.

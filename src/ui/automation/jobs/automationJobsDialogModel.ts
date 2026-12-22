@@ -189,6 +189,9 @@ export function automationJobInterruptedMessage(
   return `This run stopped during ${names}. Its effects are not confirmed and it will not restart automatically.`;
 }
 
+/** What to do before another run when this one's effects are not confirmed. */
+export const AUTOMATION_JOB_REVIEW_FIRST_COPY = 'Review the project before starting another run.';
+
 /** Uncertainty applies equally to failed/cancelled runs: an external export may already exist. */
 export function automationJobUncertaintyMessage(
   job: Pick<AutomationJobRecord, 'steps'>
@@ -198,7 +201,7 @@ export function automationJobUncertaintyMessage(
   );
   if (uncertainSteps.length === 0) return null;
   const names = uncertainSteps.map((step) => step.label).join(', ');
-  return `Effects or exports from ${names} are not confirmed. Review the project before starting another run.`;
+  return `Effects or exports from ${names} are not confirmed. ${AUTOMATION_JOB_REVIEW_FIRST_COPY}`;
 }
 
 export function automationJobProgress(
@@ -223,12 +226,14 @@ export function automationJobBatchProgressLabel(
 /**
  * This deliberately uses only durable wall-clock boundaries. It describes
  * observed serial browser throughput, never a provider or parallelism claim.
+ * Only a running job has a time left: a paused or stopped one is not getting any closer.
  */
 export function automationJobThroughput(
-  job: Pick<AutomationJobRecord, 'attempts'>,
+  job: Pick<AutomationJobRecord, 'attempts' | 'status'>,
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'total'>,
   now = Date.now()
 ): AutomationJobThroughput | null {
+  if (job.status !== 'running') return null;
   if (progress.completed < 1 || progress.total <= progress.completed)
     return null;
   const elapsedMs = automationJobActiveElapsedMs(job, now);
@@ -430,15 +435,16 @@ export function automationJobLiveStatus(
   );
 }
 
+/** A project in Recently deleted is still in the list but its page cannot open, so it is not available. */
 export function automationJobProjectIdentity(
   job: Pick<AutomationJobRecord, 'plan'>,
-  projects: readonly Pick<LibraryProject, 'id' | 'name'>[]
+  projects: readonly Pick<LibraryProject, 'id' | 'name' | 'deletedAt'>[]
 ): { name: string; id: string; available: boolean; } | null {
   const target = job.plan.target;
   if (target.kind !== 'project') return null;
   const current = projects.find((project) => project.id === target.projectId);
   return current
-    ? { name: current.name, id: current.id, available: true }
+    ? { name: current.name, id: current.id, available: current.deletedAt === undefined }
     : {
       name: target.projectName ?? 'Deleted Project',
       id: target.projectId,

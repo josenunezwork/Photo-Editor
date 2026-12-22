@@ -308,6 +308,7 @@ export type ProjectMethodSaveOptions = GeneralImageRecipeSaveOptions & {
 export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: ProjectMethodSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
+  if (existing.status === 'ready' && existing.unreadableMethodIds) return 'failed';
   const existingMethods = existing.status === 'ready' ? existing.methods : [];
   let protectedContentDigests = options?.protectedContentDigests;
   const sameMethodExisting = existingMethods.filter(v => v.methodId === current.version.methodId);

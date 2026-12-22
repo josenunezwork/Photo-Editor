@@ -2,13 +2,15 @@ import { recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger'
 import { writeMultiPresetExportRecord } from '@/lib/library/exportRecord/multiPresetExportRecord';
 import type { SettledExportResult } from '@/lib/library/exportRecord/exportAccount';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
-import { recordProjectExportReceipt, newProjectExportReceiptId, type ProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
+import { recordProjectExportReceipt, type ProjectExportInFlight, type ProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import { type HeldPresetExportSettlement, type ProjectExportRecordHold } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
   let receipts: ProjectExportReceipt[] = [];
   let captured: HeldPresetExportSettlement[] = [];
+  let running = null as ProjectExportInFlight | null;
+  const endRunning = () => { running?.end(); running = null; };
   return {
     hold: (write, receipt) => {
       pending.push(write);
@@ -23,8 +25,10 @@ export function createProjectExportRecordHold(): ProjectExportRecordHold {
       receipts = [];
       captured = [];
       for (const write of writes) write();
+      endRunning();
     },
-    drop: () => { pending = []; receipts = []; captured = []; },
+    drop: () => { pending = []; receipts = []; captured = []; endRunning(); },
+    inFlight: begin => { running ??= begin(); },
     receipts: () => receipts,
     settlements: () => captured,
   };
@@ -37,20 +41,24 @@ export function createProjectExportRecordHold(): ProjectExportRecordHold {
 export function recordAggregatePresetExport(
   recordHold: ProjectExportRecordHold,
   options: {
-    readonly outcome: ProjectExportActivityOutcome;
+    readonly outcome: Exclude<ProjectExportActivityOutcome, 'interrupted'>;
     readonly merged: ControlledProjectExportResult | null;
     /** Photos written by every preset; empty when a preset was not run, stopped early, or the ZIP was not saved. */
     readonly delivered: readonly string[];
     readonly filesSaved: boolean;
+    /** Given when the presets were asked for different photos: every photo asked, once. */
+    readonly askedIds?: readonly string[];
   }
 ): void {
   const captured = recordHold.settlements?.() ?? [];
   const first = captured[0] ?? null;
   recordHold.drop();
   if (!first) return;
-  const receiptId = newProjectExportReceiptId();
+  // The batch's running-export record has this id too, so a stale copy of it can never file a finished batch as interrupted.
+  const receiptId = first.receipt.id;
   const at = Date.now();
-  const total = first.receipt.total;
+  const { askedIds } = options;
+  const total = askedIds?.length ?? first.receipt.total;
   const deliveredSet = new Set(options.delivered);
   const failedCount = options.merged ? options.merged.summary.failed.length : first.receipt.failed;
   const requestedCount = options.filesSaved ? Math.min(Math.max(0, total - failedCount), deliveredSet.size) : 0;
@@ -73,7 +81,7 @@ export function recordAggregatePresetExport(
       projectCreatedAt: first.receipt.projectCreatedAt,
       receiptId,
       at,
-      heads: first.deliveryHeads,
+      heads: askedIds ? new Map(captured.flatMap(entry => [...entry.deliveryHeads])) : first.deliveryHeads,
       delivered: options.delivered,
     });
   }
@@ -95,11 +103,12 @@ export function recordAggregatePresetExport(
       destination: first.receipt.delivery,
       outcome: options.outcome,
       projectPhotoIds: first.projectPhotoIds,
-      askedIds: first.askedIds,
+      askedIds: askedIds ?? first.askedIds,
       mergedResult: mergedForRecord,
       deliveredIds: deliveredSet,
-      parts: captured.map(entry => ({ tee: entry.tee, result: entry.result })),
-      contentKeys: first.contentKeys,
+      parts: captured.map(entry => ({ tee: entry.tee, result: entry.result, ...(askedIds ? { askedIds: entry.askedIds } : {}) })),
+      contentKeys: askedIds
+        ? Promise.all(captured.map(entry => entry.contentKeys)).then(all => new Map(all.flatMap(keys => [...keys]))) : first.contentKeys,
     });
   }
 }
@@ -115,7 +124,7 @@ export function recordDroppedArchiveReceipt(recordHold: ProjectExportRecordHold,
   recordHold.drop();
   if (!first) return;
   recordProjectExportReceipt({
-    ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome,
+    ...first, at: Date.now(), outcome,
     requested: 0, failed: 0, unrequested: first.total
   });
 }

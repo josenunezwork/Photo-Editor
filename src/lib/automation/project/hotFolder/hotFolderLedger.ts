@@ -25,6 +25,8 @@ export interface HotFolderLedgerEntry {
 export interface HotFolderLedger {
   readonly version: typeof HOT_FOLDER_LEDGER_VERSION;
   readonly entries: Readonly<Record<string, HotFolderLedgerEntry>>;
+  /** Malformed entries as they were stored, by key; absent when there are none. */
+  readonly unreadable?: Readonly<Record<string, unknown>>;
 }
 
 export const emptyHotFolderLedger = (): HotFolderLedger => ({ version: HOT_FOLDER_LEDGER_VERSION, entries: {} });
@@ -68,21 +70,30 @@ export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger 
   const raw = parsed as Record<string, unknown>;
   if (raw.version !== HOT_FOLDER_LEDGER_VERSION) throw new HotFolderLedgerDamagedError('unsupported version');
   if (typeof raw.entries !== 'object' || raw.entries === null || Array.isArray(raw.entries)) throw new HotFolderLedgerDamagedError('no entries');
-  const entries: Record<string, HotFolderLedgerEntry> = {};
+  const entries: [string, HotFolderLedgerEntry][] = [];
+  const unreadable: [string, unknown][] = [];
   for (const [path, value] of Object.entries(raw.entries as Record<string, unknown>)) {
     const entry = isShortString(path) ? readEntry(value) : null;
-    if (!entry) throw new HotFolderLedgerDamagedError('a malformed entry');
-    entries[path] = entry;
+    if (entry) entries.push([path, entry]);
+    else unreadable.push([path, value]);
   }
-  return { version: HOT_FOLDER_LEDGER_VERSION, entries };
+  if (unreadable.length && !entries.length) throw new HotFolderLedgerDamagedError('no readable entry');
+  return {
+    version: HOT_FOLDER_LEDGER_VERSION, entries: Object.fromEntries(entries),
+    ...(unreadable.length ? { unreadable: Object.fromEntries(unreadable) } : {}),
+  };
 }
 
 export function serializeHotFolderLedger(ledger: HotFolderLedger): Uint8Array {
-  return new TextEncoder().encode(`${JSON.stringify({ version: ledger.version, entries: ledger.entries })}\n`);
+  return new TextEncoder().encode(`${JSON.stringify({ version: ledger.version, entries: { ...ledger.unreadable, ...ledger.entries } })}\n`);
 }
 
-/** True when the ledger has no record of this exact file (new path, or a new size or modified time). */
+/**
+ * True when the ledger has no record of this exact file (new path, or a new size or modified time). A path whose entry
+ * is unreadable is never new: it may be a finished photo.
+ */
 export function isNewToHotFolderLedger(ledger: HotFolderLedger, path: string, size: number, modified: number): boolean {
+  if (ledger.unreadable && Object.hasOwn(ledger.unreadable, path)) return false;
   const entry = ledger.entries[path];
   return !entry || entry.size !== size || entry.modified !== modified;
 }
@@ -110,5 +121,5 @@ export function hotFolderSourcePath(key: string, entry: HotFolderLedgerEntry): s
 
 export function withHotFolderLedgerEntry(ledger: HotFolderLedger, path: string, entry: HotFolderLedgerEntry): HotFolderLedger {
   // Entries are never dropped: a forgotten finished photo would run again. A listing holds at most 5,000 files.
-  return { version: ledger.version, entries: { ...ledger.entries, [path]: entry } };
+  return { ...ledger, entries: { ...ledger.entries, [path]: entry } };
 }

@@ -235,7 +235,7 @@
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, centered between rail and dock, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
-   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
+   * notice arrives. Two four-line notices fit whole; past that the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
   .app-chrome[data-hub-open='false'] > .editor-notice-seat {
@@ -245,7 +245,7 @@
     inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 8rem;
+    max-height: 10rem;
     overflow-x: hidden;
     padding: 0.25rem 0;
     pointer-events: none;
@@ -568,6 +568,16 @@
 
   .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
     background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  /* On the pale tiles of Light the grey wash reads as a half-ticked box, so an empty box there is white. */
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(222, 222, 222, 0.95);
   }
 
   .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
@@ -982,17 +992,17 @@
 }
 
 /*
- * An open More on a one-line run keeps its place in that line. Without a box of its own, the disclosure leaves its
- * heading in the row and only its content wraps to a full-width line below.
+ * An open disclosure in a one-line row (More on a run, Details on a result) keeps its place in that line. Without a box
+ * of its own, it leaves its heading in the row and only its content wraps to a full-width line below.
  */
 @supports selector(::details-content) {
-  [data-automation-job-more-inline] {
+  [data-details-inline] {
     display: contents;
   }
-  [data-automation-job-more-inline]::details-content {
+  [data-details-inline]::details-content {
     display: none;
   }
-  [data-automation-job-more-inline][open]::details-content {
+  [data-details-inline][open]::details-content {
     display: block;
     order: 1;
     flex: 0 0 100%;

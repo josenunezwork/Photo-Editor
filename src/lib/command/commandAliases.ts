@@ -28,6 +28,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   new: 'new document new canvas create blank document canvas start',
   open: 'import load file browse',
   'place as layer': 'import embed insert picture photo logo watermark',
+  'brand kits': 'brand kit colors fonts logo my brand house style',
   'try sample': 'demo example layered sample showcase tour',
   'try sample: editable type': 'editable type demo text typography properties headline sample tour',
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',

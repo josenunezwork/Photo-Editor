@@ -837,6 +837,12 @@ it('explains plainly when saved looks come from a newer version and offers no de
   expect(screen.queryByRole('button', { name: COPY.deleteVersion })).toBeNull();
   quarantined.unmount();
 
+  ports.saved.mockResolvedValue({ methods: [method], unreadableMethodIds: ['damaged-look'] });
+  const partly = mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  expect(screen.getAllByText(COPY.unreadableLooks(1))).toHaveLength(1);
+  partly.unmount();
+
   ports.saved.mockResolvedValue({ methods: [method] });
   mount({ project, selectedIds: [] });
   await screen.findByText(method.name);

@@ -18,7 +18,8 @@ export function ProjectPhotoQuickFilters({ query, count, onChange }: Readonly<{
       return <button aria-pressed={pressed}
         className={BUTTON_CHIP_TOGGLE}
         key={filter.label} onClick={() => onChange(pressed ? filter.off : filter.on)} type="button">
-        {filter.label}{' '}<span className="numeric text-[11px] text-muted" data-project-photo-chip-count="true">{counts[index]}</span>
+        {/* Bright words where there are photos to show; a filter that would show none stays pressable, and stands back. */}
+        <span className={(counts[index] ?? 0) > 0 ? 'text-primary' : undefined}>{filter.label}</span>{' '}<span className="numeric text-[11px] text-muted" data-project-photo-chip-count="true">{counts[index]}</span>
       </button>;
     })}
   </div>;

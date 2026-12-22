@@ -122,8 +122,69 @@ describe('brandKitStore', () => {
   it('is never read by hosted sync code', () => {
     const hosted = import.meta.glob<string>(['/src/lib/hosted/*.ts', '!/src/lib/hosted/*.test.ts'], { query: '?raw', import: 'default', eager: true });
     expect(Object.keys(hosted).length).toBeGreaterThan(3);
-    for (const [file, text] of Object.entries(hosted)) {
+    for (const [file, source] of Object.entries(hosted)) {
+      // Erasing this device's data names the logo database to delete it; nothing there may read it.
+      const text = file.endsWith('/localPrivacy.ts') ? source.replace("  'gimpshop-brand-kits',\n", '') : source;
       expect({ file, hit: /brandKit|brand-kit|brandKits/i.test(text) }).toEqual({ file, hit: false });
     }
+  });
+
+  const logo = { id: 'bl-0123456789abcdef', width: 640, height: 200, bytes: 9_000 };
+  const dark = { ...logo, id: 'bl-fedcba9876543210' };
+  const fonts = { heading: 'Impact, "Arial Black", sans-serif', body: 'Inter, system-ui, sans-serif' };
+
+  it('loads and re-saves a kit from before logos and fonts byte for byte', () => {
+    const old = { schema: BRAND_KIT_SCHEMA, id: 'bk-0123456789abcdef', name: 'Old', createdAt: 5, updatedAt: 5, swatches: ['#ffffff'], lookName: 'Pure white', lookText };
+    const text = JSON.stringify({ schema: 'gimpshop-brand-kits-v1', revision: 1, kits: [old] });
+    const storage = memoryStorage({ [BRAND_KITS_STORAGE_KEY]: text });
+    const read = readBrandKits(storage);
+    expect(read).toEqual({ status: 'ok', kits: [old], revision: 1, unreadableCount: 0 });
+    expect(saveBrandKit(old, storage, 5).status).toBe('saved');
+    expect(storage.getItem(BRAND_KITS_STORAGE_KEY)).toBe(text.replace('"revision":1', '"revision":2'));
+  });
+
+  it('keeps a logo and fonts through an edit that leaves them out, and names the logos a write stopped using', () => {
+    const storage = memoryStorage();
+    const made = saveBrandKit({ ...input(), logo, logoDark: dark, fonts }, storage, 1);
+    if (made.status !== 'saved') throw new Error('save failed');
+    expect(made.released).toEqual([]);
+    const id = made.kit.id;
+    const renamed = saveBrandKit({ ...input(), id, name: 'Renamed' }, storage, 2);
+    expect(renamed).toMatchObject({ status: 'saved', released: [], kit: { logo, logoDark: dark, fonts } });
+    const swapped = saveBrandKit({ ...input(), id, logo: { ...logo, id: 'bl-1111111111111111' }, fonts: null }, storage, 3);
+    expect(swapped).toMatchObject({ status: 'saved', released: [logo.id] });
+    expect(swapped.status === 'saved' && 'fonts' in swapped.kit).toBe(false);
+    expect(deleteBrandKit(id, storage)).toEqual({ status: 'deleted', released: ['bl-1111111111111111', dark.id] });
+  });
+
+  it('refuses a logo or font outside its limits', () => {
+    const saved = saveBrandKit({ ...input(), logo, fonts }, memoryStorage(), 10);
+    if (saved.status !== 'saved') throw new Error('save failed');
+    const { kit } = saved;
+    expect(validateBrandKit(kit)).toEqual(kit);
+    for (const bad of [
+      null, undefined, { ...logo, id: '../x' }, { ...logo, width: BRAND_KIT_LIMITS.maxLogoDimension + 1 }, { ...logo, height: 0 },
+      { ...logo, bytes: BRAND_KIT_LIMITS.maxLogoBytes + 1 }, { ...logo, fileName: 'logo.png' },
+    ]) expect(validateBrandKit({ ...kit, logo: bad })).toBeNull();
+    for (const bad of [
+      null, {}, { heading: '' }, { heading: 'x'.repeat(BRAND_KIT_LIMITS.maxFontChars + 1) }, { body: 'Inter; color: red' }, { body: 'a\nb' },
+      { body: 'url(https://example.com/f)' }, { body: 'Inter, "Open' }, { body: 'Inter !important' }, { body: 'Inter /* x */' }, { body: 'In\\74 er' }, { caption: 'Inter' },
+    ]) expect(validateBrandKit({ ...kit, fonts: bad })).toBeNull();
+  });
+
+  it('writes fonts to a kit file and never the logo', () => {
+    const saved = saveBrandKit({ ...input(), logo, logoDark: dark, fonts }, memoryStorage(), 10);
+    if (saved.status !== 'saved') throw new Error('save failed');
+    const text = serializeBrandKitFile(saved.kit);
+    expect(Object.keys(JSON.parse(text)).sort()).toEqual(['fonts', 'lookName', 'lookText', 'name', 'schema', 'swatches']);
+    for (const id of [logo.id, dark.id]) expect(text).not.toContain(id);
+    expect(parseBrandKitFile(text)).toMatchObject({ fonts });
+    expect(parseBrandKitFile(text.replace('"fonts"', '"logo": {},\n  "fonts"'))).toBeNull();
+  });
+
+  it('says there is no room when the browser is out of space', () => {
+    const storage = memoryStorage();
+    storage.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+    expect(saveBrandKit(input(), storage)).toEqual({ status: 'full' });
   });
 });

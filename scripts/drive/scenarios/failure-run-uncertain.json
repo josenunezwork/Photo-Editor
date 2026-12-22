@@ -1,0 +1,24 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-run-uncertain",
+  "description": "A run canceled while a photo was being worked on: that photo may or may not be finished.",
+  "steps": [
+    { "step": "seed", "seed": "sampleProject" },
+    { "step": "goto", "screen": "project" },
+    { "step": "wait", "anchor": "project-detail" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "seed", "seed": "storedRun", "kind": "batch", "ending": "canceled-uncertain" },
+    { "step": "goto", "screen": "hub" },
+    { "step": "click", "role": "button", "name": "Activity", "exact": false },
+    { "step": "wait", "anchor": "automation-job" },
+    { "step": "pause", "ms": 800 },
+    { "step": "views", "name": "row" },
+    { "step": "click", "anchor": "automation-job-more" },
+    { "step": "click", "anchor": "automation-job-files" },
+    { "step": "pause", "ms": 400 },
+    { "step": "hover", "anchor": "automation-job-report" },
+    { "step": "pause", "ms": 400 },
+    { "step": "views", "name": "report" }
+  ]
+}

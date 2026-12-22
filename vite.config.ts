@@ -44,7 +44,11 @@ import {
   colorComparisonOnDemandChunkRoot,
   libraryOrganizationOnDemandChunkRoot,
   projectDuplicatesOnDemandChunkRoot,
+  projectDeliverablesOnDemandChunkRoot,
+  projectHomeOnDemandChunkRoot,
   projectFamiliesOnDemandChunkRoot,
+  projectOverviewOnDemandChunkRoot,
+  projectProductsOnDemandChunkRoot,
   selectionRefinementOnDemandChunkRoot,
   maskReuseOnDemandChunkRoot,
   gradientRampOnDemandChunkRoot,
@@ -342,7 +346,11 @@ function hostedArtifactPostBuild() {
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
         projectDuplicates: emittedFiles(resolve(dist, 'project-duplicates-lazy')),
+        projectDeliverables: emittedFiles(resolve(dist, 'project-deliverables-lazy')),
+        projectHome: emittedFiles(resolve(dist, 'project-home-lazy')),
         projectFamilies: emittedFiles(resolve(dist, 'project-families-lazy')),
+        projectOverview: emittedFiles(resolve(dist, 'project-overview-lazy')),
+        projectProducts: emittedFiles(resolve(dist, 'project-products-lazy')),
         selectionRefinement: emittedFiles(resolve(dist, 'selection-refinement-lazy')),
         maskReuse: emittedFiles(resolve(dist, 'mask-reuse-lazy')),
         gradientRamp: emittedFiles(resolve(dist, 'gradient-ramp-lazy')),
@@ -888,6 +896,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitLogo.tsx' },
   // Read by Brand Kits and Project Methods, which loads brand-kits; in a shared chunk every install would fetch it unused.
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/projects/SavedLookThumbnail.tsx' },
   // Recorded leaves that project methods (ProjectRoleMethods) import statically: the hold-reason words and the
@@ -1242,7 +1251,33 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/projectDocumentSelectionInspectorModel.ts' },
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/ProjectDocumentSelectionResults.tsx' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
+  { chunk: 'project-deliverables-window', match: 'prefix', path: 'src/ui/projects/deliverables-lazy/window/' },
+  { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/destinationSettings.ts' },
+  { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/preflight.ts' },
+  { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/deliveryReport.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/ProjectDeliverables.tsx' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliverablesCopy.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliveryReports.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/useProjectDeliveries.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/destination.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
+  { chunk: 'project-home', match: 'prefix', path: 'src/ui/projects/home-lazy/' },
+  // Project backup and restore, and opening a file over the size limits. They share the ZIP reader and are rare, so no install pays for them.
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchive.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchiveZip.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/projectBackupDetails.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/ProjectRestoreDialog.tsx' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/canvas/hooks/oversizedOpen.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedArchive.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedDocument.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedPng.ts' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/OversizedFileDialogHost.tsx' },
+  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/oversizedFileCopy.ts' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
+  { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
+  { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
+  { chunk: 'project-products', match: 'prefix', path: 'src/lib/library/products-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
@@ -1301,6 +1336,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     chunk: 'project-method-batch', match: 'exact', modes: ['standalone', 'hosted'], path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
+  // The rules a backup's looks are read by: Project Methods lists those looks and already loads brand-kits.
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBackupLooks.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveDetails.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/project/projectArchiveRecord.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
@@ -1543,7 +1585,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // load.
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/AutomationJobLiveRegion.tsx' },
   { chunk: 'automation-job-live-region', match: 'exact', path: 'src/ui/automation/jobs/automationJobNarration.ts' },
-  { chunk: 'review-viewport', match: 'exact', path: 'src/ui/hooks/useScrollViewportPan.ts' },
   // The hosted sign-in gate reads the focus trap at start-up, so that build leaves it shared.
   { chunk: 'review-viewport', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/ui/primitives/modalFocusTrap.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/groundedContactShadow.ts' },
@@ -2333,8 +2374,16 @@ export function emittedChunkFileName(chunkName: string): string {
   if (libraryOrganizationRoot) return `${libraryOrganizationRoot}/[name]-[hash].js`;
   const projectDuplicatesRoot = projectDuplicatesOnDemandChunkRoot(chunkName);
   if (projectDuplicatesRoot) return `${projectDuplicatesRoot}/[name]-[hash].js`;
+  const projectDeliverablesRoot = projectDeliverablesOnDemandChunkRoot(chunkName);
+  if (projectDeliverablesRoot) return `${projectDeliverablesRoot}/[name]-[hash].js`;
+  const projectHomeRoot = projectHomeOnDemandChunkRoot(chunkName);
+  if (projectHomeRoot) return `${projectHomeRoot}/[name]-[hash].js`;
   const projectFamiliesRoot = projectFamiliesOnDemandChunkRoot(chunkName);
+  const projectOverviewRoot = projectOverviewOnDemandChunkRoot(chunkName);
   if (projectFamiliesRoot) return `${projectFamiliesRoot}/[name]-[hash].js`;
+  if (projectOverviewRoot) return `${projectOverviewRoot}/[name]-[hash].js`;
+  const projectProductsRoot = projectProductsOnDemandChunkRoot(chunkName);
+  if (projectProductsRoot) return `${projectProductsRoot}/[name]-[hash].js`;
   const selectionRefinementRoot = selectionRefinementOnDemandChunkRoot(chunkName);
   if (selectionRefinementRoot) return `${selectionRefinementRoot}/[name]-[hash].js`;
   const maskReuseRoot = maskReuseOnDemandChunkRoot(chunkName);

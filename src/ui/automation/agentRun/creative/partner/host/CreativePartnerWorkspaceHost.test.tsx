@@ -65,6 +65,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
+import { takeProjectInstructionsRequest } from '@/ui/projects/projectMethodsRequest';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
@@ -3215,6 +3216,12 @@ it('keeps an open photo’s conversation per document and shows the project thre
   options.open = true;
   fireEvent(options, new Event('toggle'));
   expect(within(options).queryByRole('button', { name: ASK_PROJECT_COPY.startFreshRow })).toBeNull();
+  // Edit goes to the project's page, which unfolds the instructions there.
+  fireEvent.click(screen.getByRole('button', { name: ASK_PROJECT_COPY.editLabel }));
+  expect(useEditorStore.getState().hubOpen).toBe(true);
+  expect(takeProjectInstructionsRequest('another-project')).toBe(false);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(true);
+  expect(takeProjectInstructionsRequest(project.id)).toBe(false);
   act(() => useEditorStore.setState({ document: null }));
   expect(await screen.findByText('project-wide words')).toBeTruthy();
   const projectOptions = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;

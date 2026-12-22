@@ -209,5 +209,7 @@ export async function writeExportRecord(input: {
 export interface MultiPresetExportRecordPart {
   readonly tee: ExportTee;
   readonly result: SettledExportResult | null;
+  /** The photos this part was asked for, when the parts do not all take the export's photos. */
+  readonly askedIds?: readonly string[];
 }
 

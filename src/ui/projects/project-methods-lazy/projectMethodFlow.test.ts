@@ -30,6 +30,7 @@ import { acceptProjectSample, deriveProjectMethodRowFreshness, passingOrdinals, 
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
+import { savedLookDeleted } from './projectMethodSavedLooks';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
@@ -146,6 +147,35 @@ describe('project method proof and Save', () => {
     const withFutureSchema = await rows();
     expect(await readSavedProjectMethods('project')).toEqual({ methods: [], unavailableCount: 1 });
     expect(await rows()).toEqual(withFutureSchema);
+  });
+
+  it.each([['years ahead', Date.UTC(2099, 0, 1)], ['at the start of 1970', 0]])('loads a look saved by a clock that was %s', async (_when, savedAt) => {
+    const { context, proof, version } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const row = (await rows()).find((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && 'version' in entry)!;
+    await runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => { store.put({ ...row, savedAt }); });
+    const saved = await readSavedProjectMethods('project');
+    expect(saved?.methods.map(look => look.methodId)).toEqual([version.methodId]);
+    expect(saved?.unreadableMethodIds).toBeUndefined();
+  });
+
+  it('leaves out the whole look when one of its versions cannot be read, names it, and keeps the other looks', async () => {
+    const { context, proof, version } = await provenOnSamples();
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('saved');
+    const row = (await rows()).find((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && 'version' in entry)!;
+    const put = (methodId: string) => runImageMethodTransaction('project', 'readwrite', (_incarnation, _values, store) => {
+      store.put({ ...row, id: JSON.stringify(['image-method', 'project', methodId, 'f'.repeat(64)]) });
+    });
+    await put('damaged-look');
+    expect(await readSavedProjectMethods('project')).toMatchObject({ methods: [{ methodId: version.methodId }], unreadableMethodIds: ['damaged-look'] });
+    expect(await savedLookDeleted('project', 'damaged-look')).toBe(false);
+    expect(await savedLookDeleted('project', 'never-saved')).toBe(true);
+    await put(version.methodId);
+    const before = await rows();
+    const saved = await readSavedProjectMethods('project');
+    expect(saved).toEqual({ methods: [], unreadableMethodIds: ['damaged-look', version.methodId].sort() });
+    expect(await saveProvenProjectMethod('project', context, proof)).toBe('failed');
+    expect(await rows()).toEqual(before);
   });
 
   it('re-proves an engine-authored look on-device and appends a successor while retaining the previous proof and Keep coverage', async () => {

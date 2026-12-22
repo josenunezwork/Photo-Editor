@@ -78,7 +78,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const message = phase === 'preparing' ? COPY.preparing : phase === 'releasing' ? COPY.releasing : phase === 'requesting' ? COPY.requesting
     : phase === 'ready' ? COPY.ready : state.result?.status === 'download-requested' ? COPY.requested
       : state.result?.status === 'download-unconfirmed' ? COPY.unconfirmed
-        : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' ? COPY.notRequested : '';
+        : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' && !state.error?.includes(COPY.notRequested) ? COPY.notRequested : '';
 
   const subtitle = (() => {
     if (details) {
