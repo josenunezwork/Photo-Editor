@@ -34,7 +34,7 @@ function admitted(retainedBytes: number, workingBytes: number): boolean {
 }
 
 /** Text set again at its new size, and the pixels that go with it; null when this text can only be stretched. */
-function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap): { next: Layer; resources: TextResources; backupId: string } | null {
+function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pending: { bytes: number }): { next: Layer; resources: TextResources; backupId: string } | null {
   const scale = evenScaleOf(map);
   const bridge = useEditorStore.getState().resourceBridge;
   if (!layer.text || !bridge || scale === null || scale === 1) return null;
@@ -49,7 +49,7 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap): { 
     layer, plannedLayer: next, beforeId: backupId, getState: useEditorStore.getState,
     render: (target, width, height) => renderTextToPixels(target.text!, width, height),
     renderCurrent: () => undefined,
-    admit: (retained, perPixel, working) => admitted(retained, working ?? size.w * size.h * perPixel),
+    admit: (retained, perPixel, working) => admitted(pending.bytes + retained, working ?? size.w * size.h * perPixel),
     onCleanupFailure: () => undefined,
   });
   return { next, resources, backupId };
@@ -60,18 +60,23 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap): { 
  * at its new size and stays sharp; a group's own mask is written where it lands. False when nothing changed.
  */
 export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: MirrorAxis): boolean {
+  const owner = useEditorStore.getState();
+  if (owner.automationDocumentIsolationActive || owner.automationIsolationQuarantine || owner.studioPublicationTransitionQuarantine) return false;
+  // A stroke still being written must land as its own step before its mask or pixels are copied and rewritten.
+  flushPendingRasterCommit();
   const state = useEditorStore.getState();
   const before = state.document;
   const target = liveLayerSetTarget();
   const frame = target && layerSetFrame(target);
   if (!before || !target || !frame) return false;
-  if (state.automationDocumentIsolationActive || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return false;
   if (isTranslation(map) && map.e === 0 && map.f === 0) return false;
   const bridge = state.resourceBridge;
   const changed = new Map<string, Layer>();
   const flips: string[] = [];
   const texts: { layer: Layer; resources: TextResources; backupId: string; stretched: Layer }[] = [];
   const placed: Layer[] = [];
+  // Bytes the texts set so far hold but History does not yet bill, so many of them cannot each pass alone.
+  const pending = { bytes: 0 };
 
   for (const layer of target.members) {
     const mirrorsPixels = mirror !== undefined && !layer.text && !layer.vector;
@@ -79,7 +84,7 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     const next = mappedLayer(layer, map, mirrorsPixels ? mirror : undefined);
     if (!next) return false;
     if (mirrorsPixels) flips.push(layer.id);
-    const text = resetText(layer, before.layers, map);
+    const text = resetText(layer, before.layers, map, pending);
     if (text) texts.push({ layer, resources: text.resources, backupId: text.backupId, stretched: next });
     changed.set(layer.id, text?.next ?? next);
   }
@@ -88,6 +93,19 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     if (!next) return false;
     if (next.quad) placed.push(next);
     changed.set(layer.id, next.quad ? settledMaskLayer(layer) : next);
+  }
+  // Undo keeps an RGBA8 copy of every rewritten mask. Copies that would fill the whole session limit alone are refused
+  // before anything is written; a few are held as for any other mask edit.
+  const copies = admitPredictedDocumentByteGrowth({
+    beforeDocument: null, predictedAfterRetainedBytes: placed.reduce((sum, { sourceSize }) => sum + sourceSize.w * sourceSize.h * 4, 0),
+    historyBytes: 0, additionalCommandHistoryBytes: 0,
+  });
+  if (!copies.admitted) {
+    // Counted below zero, apart from the store's own numbers, so the canvas shows it once.
+    useEditorStore.setState(({ documentByteAdmissionWarning: last }) => ({
+      documentByteAdmissionWarning: { id: -(Math.abs(last?.id ?? 0) + 1), message: copies.refusal.message },
+    }));
+    return false;
   }
   const document = () => ({ ...before, layers: before.layers.map((layer) => changed.get(layer.id) ?? layer) });
   let after = document();
@@ -99,11 +117,16 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     // The document still reads as before here, so each owner is looked up in it.
     for (const { resources } of texts.slice(0, done).reverse()) resources.undo(before, before);
   };
+  let replaying = false;
   // Each text write can refuse, so those run first and a refusal puts back the ones already written.
   const redoTexts = () => {
     let done = 0;
     try {
-      for (const { resources } of texts) { resources.redo(before, after); done += 1; }
+      for (const { resources } of texts) {
+        resources.redo(before, after);
+        done += 1;
+        if (!replaying) pending.bytes += resources.memoryBytes ?? 0;
+      }
     } catch (error) {
       undoTextsWritten(done);
       throw error;
@@ -120,6 +143,9 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
     texts.length = 0;
     after = document();
   }
+
+  replaying = true;
+  pending.bytes = 0;
 
   const maskBackups = placed.map((layer) => ({ layer, backupId: createId('mask-before') }));
   for (const { layer, backupId } of maskBackups) bridge?.copyMask(layer.id, backupId);
@@ -153,7 +179,7 @@ export function commitLayerSetMap(label: string, map: LayerSetMap, mirror?: Mirr
       backupIds, bytes, { onRetire: () => { for (const { resources } of texts) resources.retire(); } });
   }
   const moved = liveLayerSetTarget();
-  if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, map, mirror));
+  if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, map, mirror), mirror !== undefined);
   return true;
 }
 

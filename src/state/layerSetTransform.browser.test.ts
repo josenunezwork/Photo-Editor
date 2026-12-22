@@ -137,6 +137,64 @@ describe('a group transformed as one, in real pixels', () => {
     expect(result).toMatchObject({ undone: 0, redone: 0, stored: { offset: { x: 0, y: 0 }, rotation: 0, quad: null }, hiddenBefore: 0, hiddenAfter: 0, shownAfter: 255 });
   }, 60_000);
 
+  it('hides nothing new when a group whose mask shows its edges is turned, enlarged and brought back', async () => {
+    const result = await run<{ first: number[]; turned: number[]; back: number[]; hole: number[]; grown: number[]; preview: number; tokens: string[]; undone: number }>(`
+      // The words are left out: a preview stretches them and the commit sets them again.
+      open({ set: { hasMask: true }, words: { visible: false }, paint: { offset: { x: 0, y: 20 } } });
+      renderer.createMask(doc().layers[3], 1);
+      // Everything shows but a small hole in the green half.
+      renderer.uploadMaskDataTopDown('set', W, H, Float32Array.from({ length: W * H }, (_, i) => i % W >= 28 && i % W < 34 && Math.floor(i / W) >= 30 && Math.floor(i / W) < 40 ? 0 : 1));
+      const first = read(), tokens = [renderer.maskGeometryToken('set')], center = { x: 100, y: 80 };
+      const target = set.liveLayerSetTarget(), half = geometry.mappedLayerSet(target, { a: 0.5, b: 0, c: 0, d: 0.5, e: 50, f: 40 });
+      renderer.invalidate();
+      const shown = Array.from(renderer.readCompositePixelsSrgb({ ...doc(), revision: 900, layers: doc().layers.map(l => half.get(l.id) ?? l) }).data);
+      const turn = angle => set.commitLayerSetMap('Free transform', geometry.rotationMap(center, angle));
+      turn(Math.PI / 2);
+      tokens.push(renderer.maskGeometryToken('set'));
+      const turned = read();
+      turn(-Math.PI / 2);
+      const back = read();
+      set.commitLayerSetMap('Free transform', { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
+      set.commitLayerSetMap('Free transform', { a: 0.5, b: 0, c: 0, d: 0.5, e: 60, f: 40 });
+      const grown = read();
+      for (let i = 0; i < 4; i += 1) useEditorStore.getState().undo();
+      const undone = worst(read(), first);
+      tokens.push(renderer.maskGeometryToken('set'));
+      set.commitLayerSetMap('Free transform', { a: 0.5, b: 0, c: 0, d: 0.5, e: 50, f: 40 });
+      return { first: at(first, 5, 30), turned: [at(turned, 144, 5)[3], at(turned, 144, 11)[3]], back: at(back, 5, 30), hole: at(back, 31, 35), grown: at(grown, 65, 70), preview: worst(shown, read()), tokens, undone };`);
+    const red = [220, 20, 20, 255];
+    expect(result.first).toEqual(red);
+    expect(result.back).toEqual(red);
+    expect(result.grown).toEqual(red);
+    // (25,35) turns to (145,5), and the hole's (31,35) to (145,11).
+    expect(result.turned).toEqual([255, 0]);
+    expect(result.hole[3]).toBe(0);
+    expect(result.preview).toBeLessThanOrEqual(1);
+    expect(result.undone).toBe(0);
+    // Recovery must not put a mask stored before the turn back under the turned layers.
+    expect(result.tokens[1]).not.toBe(result.tokens[0]);
+    expect(result.tokens[2]).toBe(result.tokens[0]);
+  }, 60_000);
+
+  it('keeps what a moved group’s mask hid, and a shrunken mask’s edge smooth', async () => {
+    const result = await run<{ first: number; flipped: number; levels: number }>(`
+      open({ set: { hasMask: true, offset: { x: 30, y: 0 } }, paint: { offset: { x: 0, y: 20 } } });
+      renderer.createMask(doc().layers[3], 1);
+      // The mask came along with the group, so the strip left of it hides the paint there.
+      const first = read();
+      set.commitLayerSetMap('Free transform', geometry.mirrorMap({ x: 100, y: 80 }, 'horizontal'), 'horizontal');
+      const flipped = read();
+      open({ set: { hasMask: true }, paint: { size: { w: 200, h: 160 }, offset: { x: 0, y: 0 } } });
+      renderer.uploadMaskDataTopDown('set', W, H, Float32Array.from({ length: W * H }, (_, i) => i % W < 97 + Math.floor(i / W) / 16 ? 1 : 0));
+      set.commitLayerSetMap('Free transform', { a: 0.25, b: 0, c: 0, d: 0.25, e: 0, f: 0 });
+      const small = read(), alphas = new Set();
+      for (let y = 2; y < 38; y += 1) for (let x = 20; x < 30; x += 1) alphas.add(at(small, x, y)[3]);
+      return { first: at(first, 10, 30)[3], flipped: at(flipped, 189, 30)[3], levels: alphas.size };`);
+    expect(result).toMatchObject({ first: 0, flipped: 0 });
+    // One read per pixel jumps between shown and hidden; averaging gives the steps between.
+    expect(result.levels).toBeGreaterThanOrEqual(4);
+  }, 60_000);
+
   it('carries a layer’s own mask and its shadow along', async () => {
     const result = await run<{ first: number[]; after: number[]; undone: number }>(`
       open({ paint: { hasMask: true, styles: [layers.createLayerStyle('drop-shadow')] } });

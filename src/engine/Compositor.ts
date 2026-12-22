@@ -217,6 +217,20 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
   program.setUniform('uBlendIfUnder', blendIfRangeStops(layer.blendIf.underlying));
 }
 
+/**
+ * How a group's or adjustment layer's mask is read while Free Transform places it through a quad: `shift` is where the mask
+ * already lay on the canvas, `samples` how many reads per side keep a shrunken edge smooth. Null for every other mask.
+ */
+function placedMaskSampling(layer: Layer, mapped: readonly { x: number; y: number }[], width: number, height: number): { shift: [number, number]; samples: number } | null {
+  const corner = layer.type === 'raster' ? undefined : layer.quad?.corners[0];
+  if (!corner) return null;
+  const moved = layer.maskProperties?.offset ?? { x: 0, y: 0 };
+  const own = documentToSourcePoint(layer, { x: corner.x + moved.x, y: corner.y + moved.y });
+  const step = Math.max(Math.hypot(mapped[1]!.x - mapped[0]!.x, mapped[1]!.y - mapped[0]!.y) / width,
+    Math.hypot(mapped[3]!.x - mapped[0]!.x, mapped[3]!.y - mapped[0]!.y) / height);
+  return { shift: [layer.offset.x + own.x, layer.offset.y + own.y], samples: Math.max(1, Math.min(4, Math.ceil(step - 1e-3))) };
+}
+
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 /** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
@@ -5952,6 +5966,10 @@ export class Compositor {
       this.maskPropertiesProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.maskPropertiesProgram.setUniform('uSize', [width, height]);
       this.maskPropertiesProgram.setUniform('uSourceToMask', homographyToColumnMajor(transform, this.homographyScratch));
+      const placing = placedMaskSampling(layer, mapped, width, height);
+      this.maskPropertiesProgram.setUniform('uPlaced', { kind: 'int', value: placing ? 1 : 0 });
+      this.maskPropertiesProgram.setUniform('uShift', placing ? placing.shift : [0, 0]);
+      this.maskPropertiesProgram.setUniform('uSamples', { kind: 'int', value: placing ? placing.samples : 1 });
       this.maskPropertiesProgram.setUniform('uDensity', properties.density ?? 1);
       this.maskPropertiesProgram.setUniform('uInverted', { kind: 'int', value: properties.inverted ? 1 : 0 });
       this.quad.drawFullscreen(this.maskPropertiesProgram);
@@ -5978,6 +5996,7 @@ export class Compositor {
     const placed = this.withScissorDisabled(() => this.buildProcessedMask({ ...layer, maskProperties: offset ? { offset } : undefined }, raw, 'bake'));
     if (placed === raw) return false;
     try { this.copyTexture(placed, raw); } finally { drop(); }
+    this.maskMoved(layer.id);
     this.bumpLayerSourceRevision(layer.id);
     this.invalidate();
     return true;

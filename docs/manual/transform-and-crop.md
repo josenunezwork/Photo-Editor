@@ -198,7 +198,8 @@ move, measured by the artwork and not by the empty layer around it.
 - A layer that is tilted inside the set and stretched in one direction leans, as it would on paper. It
   is stored as a perspective until the stretch is undone.
 - Linked masks and layer styles follow. A group's own linked mask goes along; turning, scaling or
-  flipping it rewrites the mask at its new place, and Undo restores the earlier mask exactly.
+  flipping it rewrites the mask at its new place, and Undo restores the earlier mask exactly. Past the
+  old canvas edge the mask goes on as it was at that edge, so turning a group and back hides nothing new.
 - Locked and hidden layers stay where they are. The options bar says how many, for example
   `1 locked layer stays put`.
 - One release is one Undo step, and **Esc** during a drag puts every layer back.
