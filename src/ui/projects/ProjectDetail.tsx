@@ -81,6 +81,7 @@ import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/p
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { sharedMenuMarks } from './projectMenuMarks';
+import { ProjectSelectionAnnouncer } from './ProjectSelectionAnnouncer';
 import { ProjectGridRow, projectGridCellId } from './ProjectGridRow';
 import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
@@ -4464,6 +4465,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       </>)}
 
+      <ProjectSelectionAnnouncer hidden={selection.ids.size - visibleSelectedCount} total={selection.ids.size} />
       <ProjectDocumentSelectionToolbar
         onAddToProject={opener => {
           if (documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null
