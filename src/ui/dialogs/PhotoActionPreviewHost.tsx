@@ -380,7 +380,7 @@ export function PhotoActionPreviewHost({
     >
       <canvas
         aria-label={`${label} live preview`}
-        className="block h-44 w-full object-contain"
+        className="block h-[clamp(176px,30vh,272px)] w-full object-contain"
         data-photo-action-preview="true"
         data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
         data-photo-action-preview-seq={previewState.seq.toString()}
