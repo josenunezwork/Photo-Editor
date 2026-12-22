@@ -1331,7 +1331,8 @@ export function AskExperience(props: AskExperienceProps) {
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
   // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
-  const keptRouteLine = nextMoment === 'kept' && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
+  // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
+  const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}

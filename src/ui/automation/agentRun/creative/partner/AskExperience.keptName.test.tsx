@@ -103,4 +103,24 @@ describe('the kept line names the change this Keep made', () => {
     rendered.rerender(<AskExperience {...props({ available: true, onUndo: vi.fn(), redone: true })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).toBe('Warmer +23%');
   });
+
+  it('joins where the turn ran to the kept note only under that turn, never under a Keep a Redo put back', async () => {
+    let view = await draftOf([warm], 'Warmer, +23 %', 10);
+    const line = 'On this device · nothing sent';
+    const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23 %', replyDrafted: true }];
+    const props = (keptUndo: AskExperienceProps['keptUndo'], shown = messages): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
+      onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep: vi.fn(), presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
+      onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages: shown, photo: ports(), keptUndo, turnRoute: { requestId: 'm1', line } });
+    const rendered = render(<AskExperience {...props(null)} />);
+    await act(async () => { await keepFor(() => view)(); });
+    view = committed(view);
+    const joined = () => [...document.querySelectorAll('p span[data-ask-turn-route]')].map(span => span.textContent);
+    rendered.rerender(<AskExperience {...props({ available: true, onUndo: vi.fn() })} />);
+    expect(joined()).toEqual([line]);
+    // Redo can put back another turn's Keep, the image engine's included, while this device turn is still the latest.
+    rendered.rerender(<AskExperience {...props({ available: true, onUndo: vi.fn(), redone: true })} />);
+    expect(joined()).toEqual([]);
+    rendered.rerender(<AskExperience {...props({ available: true, onUndo: vi.fn() }, [{ ...messages[0]!, discarded: true }])} />);
+    expect(joined()).toEqual([]);
+  });
 });
