@@ -20,6 +20,17 @@ export interface PromptMask {
   readonly decodeMs: number;
 }
 
+/** A mark's outline read again up close: soft 0..255 coverage at the size of the photo copy it was read from. */
+export interface PromptRefinedMask {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+  /** Tiles read along the edge, and how many agreed with the mark. */
+  readonly tiles: number;
+  readonly accepted: number;
+  readonly refineMs: number;
+}
+
 /**
  * Why the on-device selector gave no answer. None is an error the caller shows; each means "use the classical pick".
  * - `cpu-only`: no WebGPU, or the model would not run fully on it (the CPU path takes ~15 s per photo, measured).
@@ -46,7 +57,9 @@ export type PromptSegmentationRequest =
    * read only when a zoom window is about to be encoded (sam2ZoomSelection.ts).
    */
   | { readonly kind: 'decode'; readonly id: number; readonly sampleKey: string; readonly points: readonly PromptPoint[]; readonly mode: PromptMode; readonly output: { readonly width: number; readonly height: number }; readonly source?: boolean }
-  /** The answer to a `source-request` of decode `id`: the photo at most `maxEdge` on its long edge, or null. */
+  /** Reads the outline of `mask` (0/255, the whole encoded photo at its own size) again up close; `points` are in its pixels. */
+  | { readonly kind: 'refine'; readonly id: number; readonly sampleKey: string; readonly mask: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }; readonly points: readonly PromptPoint[]; readonly source?: boolean }
+  /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
   | { readonly kind: 'cancel'; readonly id: number }
@@ -61,4 +74,5 @@ export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'ready' }
   | { readonly id: number; readonly kind: 'encoded'; readonly sampleKey: string; readonly encodeMs: number; readonly reused: boolean }
   | { readonly id: number; readonly kind: 'mask'; readonly mask: PromptMask }
+  | { readonly id: number; readonly kind: 'refined'; readonly mask: PromptRefinedMask }
   | { readonly id: number; readonly kind: 'unavailable'; readonly reason: PromptUnavailableReason; readonly detail?: string };

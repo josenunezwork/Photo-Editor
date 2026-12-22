@@ -31,21 +31,27 @@ export function brushFalloff(distance: number, hardness: number, linear = false)
   return f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
 }
 
+/** The stamp's outline, `grow` pixels outside its edge: a circle, or the turned oval of a non-square image tip. */
+function traceBrush(context: CanvasRenderingContext2D, center: LocalPoint, { outerRadius, ellipse }: BrushCursorMetrics, grow: number): void {
+  context.beginPath();
+  if (ellipse) context.ellipse(center.x, center.y, ellipse.radiusX + grow, ellipse.radiusY + grow, ellipse.angle, 0, Math.PI * 2);
+  else context.arc(center.x, center.y, outerRadius + grow, 0, Math.PI * 2);
+}
+
 export function drawBrushFalloff(
   context: CanvasRenderingContext2D,
   center: LocalPoint,
-  radius: number,
+  metrics: BrushCursorMetrics,
   adjusting: NonNullable<BrushHud['adjusting']>,
   ink: (alpha: number) => string,
 ): void {
-  const fill = context.createRadialGradient(center.x, center.y, 0, center.x, center.y, radius);
+  const fill = context.createRadialGradient(center.x, center.y, 0, center.x, center.y, metrics.outerRadius);
   for (let step = 0; step <= FALLOFF_STEPS; step += 1) {
     const distance = step / FALLOFF_STEPS;
     fill.addColorStop(distance, ink(0.5 * brushFalloff(distance, adjusting.hardness, adjusting.linear)));
   }
   context.fillStyle = fill;
-  context.beginPath();
-  context.arc(center.x, center.y, radius, 0, Math.PI * 2);
+  traceBrush(context, center, metrics, 0);
   context.fill();
 }
 
@@ -60,23 +66,23 @@ export function drawBrushRing(
   light: (alpha: number) => string,
 ): void {
   if (metrics.outerRadius < BRUSH_RING_MIN_RADIUS) return;
-  const circle = (radius: number, stroke: string) => {
+  const outline = (ring: BrushCursorMetrics, grow: number, stroke: string) => {
     context.strokeStyle = stroke;
-    context.beginPath();
-    context.arc(center.x, center.y, radius, 0, Math.PI * 2);
+    traceBrush(context, center, ring, grow);
     context.stroke();
   };
   context.lineWidth = 1;
   context.setLineDash([]);
-  circle(metrics.outerRadius + 1, 'rgba(0,0,0,0.7)');
-  circle(metrics.outerRadius, light(0.95));
+  outline(metrics, 1, 'rgba(0,0,0,0.7)');
+  outline(metrics, 0, light(0.95));
   if (metrics.innerRadius !== null && metrics.innerRadius >= BRUSH_RING_MIN_RADIUS) {
+    const core = { innerRadius: null, outerRadius: metrics.innerRadius };
     // Dark dashes fill the gaps between the light ones.
     context.setLineDash([3, 3]);
     context.lineDashOffset = 3;
-    circle(metrics.innerRadius, 'rgba(0,0,0,0.5)');
+    outline(core, 0, 'rgba(0,0,0,0.5)');
     context.lineDashOffset = 0;
-    circle(metrics.innerRadius, light(0.7));
+    outline(core, 0, light(0.7));
     context.setLineDash([]);
   }
 }

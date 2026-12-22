@@ -31,6 +31,8 @@ export interface ProjectQuickLookProps {
   readonly count: number;
   /** The photos walked are the selected ones, not every shown photo. */
   readonly ofSelection?: boolean;
+  /** The photo's place in the grid, given only while another shown photo has the same name. */
+  readonly nameNumber?: number;
   /** The photo's look state in the grid's own word, shown in Photo Info. */
   readonly status?: string | null;
   readonly onNavigate: (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => void;
@@ -46,7 +48,7 @@ interface Comparison {
   error?: string;
 }
 
-export function ProjectQuickLook({ photo, index, count, ofSelection = false, status: lookStatus = null, onNavigate, onClose }: ProjectQuickLookProps) {
+export function ProjectQuickLook({ photo, nameNumber, index, count, ofSelection = false, status: lookStatus = null, onNavigate, onClose }: ProjectQuickLookProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ photoId: string; url: string | null; unavailable: boolean } | null>(null);
@@ -246,7 +248,7 @@ export function ProjectQuickLook({ photo, index, count, ofSelection = false, sta
       icon={Eye}
       onOpenChange={open => { if (!open) onClose(); }}
       open
-      subtitle={photo.title}
+      subtitle={nameNumber === undefined ? photo.title : `${photo.title} · #${nameNumber}`}
       surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]"
       title={COPY.quickLook}
       tone="tool"

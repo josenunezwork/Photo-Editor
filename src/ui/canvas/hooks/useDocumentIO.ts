@@ -2758,7 +2758,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         };
         busyHeld = true;
         acquireTabBusy();
-        if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
+        let releaseClosedRenderer = () => {};
+        if (compositorRef.current) {
+          const paging = await import('./documentTabPaging');
+          releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositorRef.current);
+          if (closingDocument) releaseClosedRenderer = paging.closedDocumentRelease(() => compositorRef.current, closingDocument);
+        }
         assertNoEffectDraft();
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
 
@@ -2780,13 +2785,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: source.documentReplacementEpoch,
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
-            if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session);
-            void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+            try { if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session); }
+            finally { releaseClosedRenderer(); }
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
             showToast(IO_COPY.closedCleanup, 'error');
           }
+          // The tab is gone and its close was confirmed, so a failure to free memory must not leave a copy to offer at next launch.
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           return;
         }
 
@@ -2857,13 +2864,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             epoch: restored.documentReplacementEpoch,
           } }; } catch { /* Optional evidence cannot interrupt native cleanup. */ }
           try {
-            useEditorStore.getState().disposeDocumentSession(sourceSession);
-            void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+            try { useEditorStore.getState().disposeDocumentSession(sourceSession); } finally { releaseClosedRenderer(); }
           } catch (error) {
             observationError = error;
             outcome = { ...outcome, disposition: 'completed-with-cleanup', code: 'cleanup' };
             showToast(IO_COPY.closedCleanup, 'error');
           }
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
         } catch (error) {
           observationError = error;
           outcome = { ...outcome,

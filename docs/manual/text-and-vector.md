@@ -138,6 +138,7 @@ inline editor over the canvas. A single click with the Text tool on an existing 
 text layer opens it too, with the caret where you clicked; a double-click with Move starts with all
 the text selected. Opened from another tool, the edit borrows the **Text** tool, so the options bar
 shows the text's settings, and gives the earlier tool back when it ends.
+Double-clicking the layer's **T** in the Layers panel also opens it, with any tool active.
 
 The editor is a floating text area, positioned and rotated to match the layer, and styled
 with that layer's font, size, weight, width, style, tracking, line height, alignment, and
@@ -229,7 +230,7 @@ locked text layer refuses instead of editing, and names the layer: *“Poster ti
 the text layer first.* The click is consumed, so it will not drop a new text layer on top of the
 locked one; unlock the layer to edit its text in place. A click outside the locked layer's text box
 still creates a new text layer as usual, and where a locked text layer overlaps an unlocked one the
-unlocked layer's editor still opens.
+unlocked layer's editor still opens. Text inside a locked group is locked in the same way: unlock the group.
 
 ---
 
@@ -239,7 +240,8 @@ Select a word on the canvas, or in the Adjust panel content field, and the font,
 weight, color, bold and italic controls change only that word. The panel's heading reads **Selected
 Text** with the words beside it; **Style Whole Text** goes back to all of the text. A choice made for
 all of the text replaces what single words had for that setting. Underline, strikethrough and caps are
-always for the whole text.
+always for the whole text. The line stays where it is when part of it gets its own style; text
+that clips to a box moves down slightly.
 
 To change several settings in one History step, select the words in the content field and choose
 **Format Selected Text…**.

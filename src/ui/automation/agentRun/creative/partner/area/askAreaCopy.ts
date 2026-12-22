@@ -29,6 +29,8 @@ export const ASK_AREA_COPY = Object.freeze({
   finderAsk: (megabytes: number) => `To outline the object you mark, Ask needs a one-time ${megabytes} MB download. It runs on this device.`,
   /** Beside that question when Send was pressed while a clicked object waits on it; the next press sends. */
   finderSendHeld: 'Your mark is not included until you answer this question; press Send again to send without it.',
+  /** Said when a send was pressed while a clicked object is still being found; the next press sends. */
+  pickSendHeld: 'Your mark is still being found, so it is not included yet. Wait a moment, or press Send again to send without it.',
   /** After Not Now or Cancel: what is missing, with the way back to the question beside it. */
   finderWithout: 'Without the download, Ask outlines objects less exactly. You can still brush over the part to change.',
   finderAskAgain: 'Download…',

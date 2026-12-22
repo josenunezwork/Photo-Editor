@@ -84,7 +84,8 @@ history command labeled **Move layer** (or **Move group** when the target is a g
   - `Off` — the drag always moves the currently active layer, regardless of what is under the pointer.
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
-- **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
+- **X / Y** numeric fields for where the layer's artwork starts: its words, shape or paint, not an empty
+  document-sized frame. These are shared with the Free Transform tool, whose box fits the artwork too.
 - **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute
   buttons. With several layers selected they line up with each other unless you choose otherwise.
   Distribute leaves equal gaps: it needs three layers, or two across the canvas or a selection. A
@@ -114,7 +115,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   marks the area for Ask instead.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
-**Lining up.** While you drag, the layer's edges and centre snap to the edges and centre of the canvas
+**Lining up.** While you drag, the layer's edges and center snap to the edges and center of the canvas
 and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
 label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
 Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
@@ -257,9 +258,9 @@ first"*, *"Use the Text fit controls for editable text"*.
   center, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
   **Snap to Selection** submenus.
 
-All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
-raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an
-active selection.
+All of these move the layer's offset only; nothing is resampled or cropped. They go by
+what you see of the layer: its words, shape or paint, turned as it is. The `…to Selection` variants
+require an active selection.
 
 ---
 
@@ -296,8 +297,9 @@ in an important way:
 - The layer **rotations** add ±90° to the layer's rotation *metadata*. They do not swap the layer's
   width and height, so a non-square layer will visibly stick out past its former box. Undo restores
   the previous angle.
-- The layer **flips** mirror the layer's stored texture *and* its mask on the GPU. Undo re-applies the
-  same flip, which restores the original pixels exactly.
+- The layer **flips** mirror the artwork about its own middle, so paint, shapes and text stay where
+  they are; **Image ▸ Flip** mirrors about the canvas. The layer's stored texture *and* its mask are
+  mirrored on the GPU. Undo re-applies the same flip, which restores the original pixels exactly.
 
 Both require an unlocked raster layer.
 
@@ -417,7 +419,7 @@ would go, and gives the new size as you change the settings.
   canvas.
 
 When there is nothing to remove, or the whole photo matches, the dialog says so and **Trim** is
-unavailable. On apply (history label **Trim**), a toast reads *Trim applied.* It is one Undo step, and
+unavailable. On apply (history label **Trim**), the canvas changes at once. It is one Undo step, and
 like Crop it changes the frame only: layer pixels outside the new canvas are preserved. The photo is
 read on this device.
 
@@ -459,7 +461,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - Under it, the uncompressed size in megabytes and the print size at the document's resolution. They appear
   only when the values would change the size.
 
-On apply (history label **Canvas size**), a toast reads *Canvas size applied.* One Undo takes back the
+On apply (history label **Canvas size**), the canvas changes at once. One Undo takes back the
 size and the color together. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
 the new document size. Guides shift with the content. An active selection is dropped if its dimensions

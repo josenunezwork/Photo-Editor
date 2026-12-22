@@ -79,8 +79,12 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(setter).toContain('inlineTextVisibilityTargetRef.current = null;');
     expect(setter).toContain('dirtyRef.current = true;');
     expect(invalidation).toContain('inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId');
-    expect(invalidation).toContain('if (layer.locked) {');
-    expect(invalidation).toContain('lockedTextDraftRetainedMessage(layer.name)');
+    // A lock on any parent group holds the draft exactly as the layer's own lock does.
+    expect(invalidation).toContain('layerHasLockedAncestry(document, layer)');
+    expect(invalidation).toContain('lockedTextDraftRetainedMessage(layer.name, !layer.locked)');
+    expect(begin).toContain('layerHasLockedAncestry(currentDocument, layer)');
+    expect(begin).toContain('layerHasLockedAncestry(editDocument, editLayer)');
+    expect(commit).toContain('layerHasLockedAncestry(beforeEdit.document, layer)');
     expect(invalidation).toContain('setInlineTextEdit(null);');
     expect(begin).toContain('inlineTextVisibilityTargetRef.current = {');
     expect(begin).toContain('documentId: editDocument.id');
