@@ -77,4 +77,7 @@ describe('pastePlacement', () => {
 
 it('centredPlacement keeps a Place in the middle of the photo', () => {
   expect(centredPlacement(photo, { w: 4000, h: 800 })).toEqual({ size: { w: 1000, h: 200 }, offset: { x: 0, y: 300 }, scale: 0.25 });
+  // A logo takes its share of the photo, and a small one is never blown up to it.
+  expect(centredPlacement(photo, { w: 4000, h: 800 }, undefined, 0.4)).toMatchObject({ size: { w: 400, h: 80 }, offset: { x: 300, y: 360 } });
+  expect(centredPlacement(photo, { w: 100, h: 20 }, undefined, 0.4)).toMatchObject({ size: { w: 100, h: 20 }, scale: 1 });
 });

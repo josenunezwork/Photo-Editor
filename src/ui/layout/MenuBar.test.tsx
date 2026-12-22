@@ -39,6 +39,7 @@ const searchCommands = vi.hoisted(() => ({ current: [] as readonly PaletteComman
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
+    openImageFile?: (file: File, mode: string, options: object) => Promise<boolean>;
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
@@ -326,6 +327,11 @@ vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
   DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
 }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
+vi.mock('@/ui/hub/BrandKitsDialog', () => ({
+  BrandKitsDialog: ({ onPlaceLogo, open }: { onPlaceLogo?: (file: File) => Promise<boolean>; open: boolean }) => (
+    open ? <button onClick={() => { void onPlaceLogo?.(new File(['logo'], 'logo.png')); }} type="button">{onPlaceLogo ? 'Kits with Place Logo' : 'Kits'}</button> : null
+  ),
+}));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
 vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () => null }));
@@ -709,7 +715,7 @@ describe('File on the Project Hub', () => {
       const file = capturedMenu('File');
       expect(file.map(item => item.label)).toEqual([
         'New Project…', 'Import Folder…', '-',
-        'New Canvas…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…',
+        'New Canvas…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…', 'Brand Kits…',
         'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
       ]);
       file[0]!.onSelect!();
@@ -2617,7 +2623,7 @@ describe('File and View task regrouping', () => {
       'Open Folder in Tabs…',
     ]);
     expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Close Document']);
+    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Brand Kits…', 'Close Document']);
     expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
     expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
     expect(fileSections[4]).toEqual([
@@ -2948,5 +2954,30 @@ describe('Window ▸ Panels checks a panel only while it is visible', () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe('Brand Kits', () => {
+  const openKits = async () => {
+    const row = capturedMenu('File').find(item => item.commandId === 'editor.file.brand-kits');
+    expect(row?.disabled).toBeFalsy();
+    act(() => { row!.onSelect!(); });
+    return screen.findByRole('button', { name: /^Kits/ }, { timeout: 30_000 });
+  };
+
+  it('opens from the File menu with no photo, offers no Place Logo there, and stays out of the agent catalog', async () => {
+    useEditorStore.setState({ document: null });
+    render(<MenuBar />);
+    expect((await openKits()).textContent).toBe('Kits');
+    expect(registeredCommands.current.some(command => command.id === 'editor.file.brand-kits')).toBe(false);
+  });
+
+  it('places a kit logo as a layer at part of the photo, and leaves Open Recent alone', async () => {
+    const openImageFile = vi.fn(async () => true);
+    canvasActionsMock.current = { openImageFile };
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+    render(<MenuBar />);
+    fireEvent.click(await openKits());
+    await waitFor(() => expect(openImageFile).toHaveBeenCalledWith(expect.any(File), 'place', { placeWithin: 0.4, recordRecent: false }));
   });
 });

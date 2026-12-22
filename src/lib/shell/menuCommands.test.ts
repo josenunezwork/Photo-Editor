@@ -35,7 +35,7 @@ describe('isHubMenuCommandTitle', () => {
     for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
       expect(isHubMenuCommandTitle('File', title)).toBe(true);
     }
-    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images']);
+    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New Project', 'Import Folder', 'New', 'Open', 'Open Recent', 'Review Recovery Copies', 'Open Folder in Tabs', 'Prepare Image Sizes', 'Make Marketplace-Ready Images', 'Brand Kits']);
   });
 
   it('keeps Appearance in View on the Hub and rejects document-scoped View items', () => {
