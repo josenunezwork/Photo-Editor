@@ -79,7 +79,7 @@ rewritten.
 
 ## Qualification performed
 
-`src/lib/automation/agent/creativePartner/nativeRanges.parity.browser.test.ts` drives the real WebGL2 pipeline
+`nativeRanges.parity.browser.test.ts` drives the real WebGL2 pipeline
 (headless Chromium, float working precision and the forced RGBA8 fallback) from an 8-bit 24 × 16 source. For
 temperature (−1000, 500, 1000), exposure (−8000, 3000, 8000), contrast (−1000, 600, 1000), brightness 1000 with
 contrast −1000, vibrance (−1000, 700, 1000), saturation (−1000, 600, 1000) and clarity (−1000, 600, 1000 at radius 8),

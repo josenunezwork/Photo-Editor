@@ -9,7 +9,7 @@
  * (`toolHints.ts`), the guide pills (`toolStatus.ts`) and the Tool Options refusals and
  * recipes (`@/ui/layout/toolOptionsBarCopy`) — and they sit in two layers that may not
  * import each other (`src/lib` must not reach into `src/ui`; see
- * `eslintLayering.lint.test.ts`). Hanging the constants off either shell module instead
+ * `eslint.config.js`). Hanging the constants off either shell module instead
  * puts `toolStatus` and `toolHints` in an import cycle, which leaves `SHORTCUTS`
  * undefined at module-evaluation time. Importing nothing, this file can be read by all
  * three, so no surface can go back to naming one hand.

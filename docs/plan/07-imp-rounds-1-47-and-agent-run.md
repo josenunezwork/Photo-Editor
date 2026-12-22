@@ -1702,7 +1702,7 @@ afterwards rather than deferring to the owner, because two lanes' tests turned o
 neither lane could have known. Final state on the integration branch: **7,674 tests / 587 of 588
 files green**, all six gates (`typecheck`, `docs:check`, `automation:check`,
 `automation:artifacts:check`, `ui:contract:check`, `agent:parity:check`) green after every merge.
-The single red file, `src/lib/vectorToolWiring.test.ts`, is **pre-existing and unrelated**: it
+The single red file, `vectorToolWiring.test.ts`, is **pre-existing and unrelated**: it
 asserts `toContain('drag')` against a hint reading "Drag to draw…", was reproduced failing at the
 round base `a3b2df7` in a clean worktree, and is untouched by every IMP18 branch. It most likely
 dates to IMP16, whose suite verification was also waived — this was the first full-suite run since.

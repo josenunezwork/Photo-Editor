@@ -6,8 +6,7 @@
  * `src/ui/projects` swatch picker and hub filter chips, the automation project
  * commands, the `src/lib/library` IndexedDB load guard, the `.gimpshoproj`
  * archive codec, and the hosted project-sync row validator. `src/lib` may not
- * import `src/ui` (the layering block in `eslint.config.js`, proven by
- * `src/lib/eslintLayering.lint.test.ts`), so the list cannot live beside the
+ * import `src/ui` (the layering block in `eslint.config.js`), so the list cannot live beside the
  * UI-owned hex map in `@/ui/projects/projectColor`; that map's key order is
  * asserted equal to this order by `projectColor.test.ts` instead.
  *

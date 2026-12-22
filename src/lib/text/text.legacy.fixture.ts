@@ -5,9 +5,7 @@
  * CS3a-1's headline acceptance is that a run-free document renders
  * byte-identically to the build before it (`.codex/cs3a-rich-text-runs.md` §5.1).
  * That claim is only falsifiable against the old code, so the old code lives
- * here and both implementations run side by side over one corpus:
- * `text.legacyParity.test.ts` compares layout in node, and
- * `text.browser.test.ts` compares real Chromium pixels.
+ * here and `text.browser.test.ts` compares both implementations' real Chromium pixels.
  *
  * NOTHING in `src/` imports this module outside tests, so it costs no shipped
  * bytes. Do not "fix" it, do not modernize it, and do not let it drift toward

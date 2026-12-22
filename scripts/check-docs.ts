@@ -1053,7 +1053,7 @@ export function citedSourcePaths(markdown: string): string[] {
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
   '.codex/ax11-decision-surfaces.md': 2,
   '.codex/ax13-reference-attachments.md': 9,
-  '.codex/ax14-region-briefs.md': 5,
+  '.codex/ax14-region-briefs.md': 6,
   '.codex/ax15-standing-project-brief.md': 5,
   '.codex/ax16-scope-pill.md': 7,
   '.codex/ax17-project-fanout.md': 4,
@@ -1068,7 +1068,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/ax30-critic-bench.md': 1,
   '.codex/ax32-procedure-provenance.md': 2,
   '.codex/ax33-touch-review.md': 1,
-  '.codex/ax4-authority-round.md': 7,
+  '.codex/ax4-authority-round.md': 9,
   '.codex/ax5-brief-object-and-queue.md': 2,
   '.codex/ax6-assignment-record.md': 2,
   '.codex/ax7-trust-track-record.md': 1,
@@ -1094,7 +1094,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/imp19-b-color-managed-tiff.md': 3,
   '.codex/imp19-c-human-byte-admission.md': 5,
   '.codex/imp19-d-quick-mask.md': 2,
-  '.codex/imp19-e-structure-hygiene.md': 11,
+  '.codex/imp19-e-structure-hygiene.md': 12,
   '.codex/imp20-f-carried-debt.md': 1,
   '.codex/imp28-pixel-provenance-inspector.md': 1,
   '.codex/imp32-photo-action-parameters.md': 1,
@@ -1117,15 +1117,15 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).
   '.codex/north-star-ux-agent-improvements.md': 33,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 33,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 34,
   '.codex/ux5-20260914-finish-what-you-start.md': 3,
-  '.codex/ux6-20260914-check-the-thing-itself.md': 2,
+  '.codex/ux6-20260914-check-the-thing-itself.md': 3,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 25,
-  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 2,
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 30,
+  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 3,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
   'docs/adr/0060-per-document-interactive-review.md': 1,
@@ -1140,13 +1140,13 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/ac1-turn-two-consent-fence.md': 1,
   '.codex/ax10-goal-composition.md': 1,
   '.codex/cr1-canvas-reply.md': 14,
-  '.codex/cr2-numbers-are-our-job.md': 15,
+  '.codex/cr2-numbers-are-our-job.md': 16,
   '.codex/cr3-the-handle.md': 26,
   '.codex/cr4-undo-is-the-consent.md': 17,
-  '.codex/cr5-the-fan.md': 14,
-  '.codex/cr6-marks-on-the-photo.md': 29,
-  '.codex/cr7-circle-it.md': 11,
-  '.codex/cr8-the-critics-speak.md': 15,
+  '.codex/cr5-the-fan.md': 15,
+  '.codex/cr6-marks-on-the-photo.md': 31,
+  '.codex/cr7-circle-it.md': 15,
+  '.codex/cr8-the-critics-speak.md': 16,
   '.codex/north-star-canvas-reply.md': 1,
   '.codex/north-star-frontier-agency-plan.md': 1,
   '.codex/rh1-consumer-audit/REPORT.md': 6,
@@ -1159,10 +1159,10 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/cc3-continuous-canvas-experience.md': 1,
   '.codex/cc6-references-and-series-memory.md': 4,
   // +2 after retiring the dormant AX17 project fan-out substrate (agentProjectFanOutPlan.ts citations).
-  '.codex/cr9-do-this-to-the-rest.md': 5,
+  '.codex/cr9-do-this-to-the-rest.md': 6,
   '.codex/north-star-creative-continuity.md': 2,
   '.codex/ux7-20260915-feel-finished.md': 1,
-  '.codex/ux9-20260916-close-the-census.md': 2,
+  '.codex/ux9-20260916-close-the-census.md': 3,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc0-contracts-and-authority.md': 1,
   '.codex/cc4-instruments-and-directions.md': 1,
@@ -1174,6 +1174,11 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/mkt2-marketplace-editor-ui.md': 7,
   '.codex/ux166-delayed-review-presentation-ownership.md': 1,
   '.codex/ux4-20260914-name-the-thing.md': 1,
+  // Specs that cite tests or modules deleted in the 2026-12-22 library test cull.
+  '.codex/cc2-regions-and-preservation.md': 1,
+  '.codex/imp56-convention-becomes-enforcement.md': 1,
+  '.codex/imp61a-fa7-benchmark-landing.md': 1,
+  '.codex/ux164-delayed-resume-presentation-ownership.md': 1,
 };
 
 export interface DanglingCitation {
