@@ -152,6 +152,8 @@ interface ColorPickerPanelProps {
   /** `#rrggbb`, or `#rrggbbaa` when `alpha`. */
   value: string;
   onChange: (value: string) => void;
+  /** Enter in a value field with nothing left to apply: the host closes. */
+  onDone?: () => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
   alpha?: boolean;
   /** Notifies a popover host while the screen eyedropper is active so focus loss does not dismiss it. */
@@ -163,7 +165,7 @@ interface ColorPickerPanelProps {
  * an optional opacity strip, a hex field and the recent colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
@@ -410,7 +412,8 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              commitHexDraft('flag');
+              if (hexDraft === null) onDone?.();
+              else commitHexDraft('flag');
             } else if (event.key === 'Escape' && hexDraft !== null) {
               // The popover leaves this Escape alone (escapeBelongsToActiveDraft); the next one closes it.
               revertHexDraft();

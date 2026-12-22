@@ -116,6 +116,23 @@ function closePick(element: HTMLElement): void {
 }
 
 describe('Vector colour pick history', () => {
+  it('leaves no entry when Escape cancels the pick, and never undoes newer work', () => {
+    renderShapeInspector();
+    const before = labels();
+    const cancel = () => act(() => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' }); });
+    pickTicks(input(COPY.fillColor), ['#110000', '#220000']);
+    cancel();
+    expect(shape().fill.color).toBe('#ff0000');
+    expect(labels()).toEqual(before);
+
+    pickTicks(input(COPY.fillColor), ['#110000']);
+    act(() => { const s = useEditorStore.getState(); s.setLayerOpacity(s.document!.activeLayerId!, 0.5); });
+    const after = labels();
+    cancel();
+    expect(layerOpacity()).toBe(0.5);
+    expect(labels()).toEqual(after);
+  });
+
   it('three fill ticks then change make one entry whose undo restores the original colour', () => {
     renderShapeInspector();
     const before = labels().length;

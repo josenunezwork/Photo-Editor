@@ -157,6 +157,7 @@ import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
+import { undoColorPick } from './properties/undoColorPick';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
@@ -3195,15 +3196,28 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     undoDocument: Document;
     owned: { document: Document | null; history: object; replacementEpoch: number } | null;
   } | null>(null);
-  const lastWritten = useRef<string | null>(null);
+  const pickColors = useRef<{ start: string; latest: string } | null>(null);
+  const shownColor = useRef(value);
+  shownColor.current = value;
   // Owner changes remount this control, so its first pick must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
 
   const endGesture = useCallback(() => {
     gesture.current = null;
-    lastWritten.current = null;
+    pickColors.current = null;
   }, []);
+  const cancelPick = () => {
+    const open = gesture.current;
+    endGesture();
+    undoColorPick(open && { key: open.key, document: open.owned?.document ?? null });
+  };
+  /** A pick that ends on the color it started from is not an edit. */
+  const settlePick = () => {
+    const colors = pickColors.current;
+    if (colors && colors.latest.toLowerCase() === colors.start.toLowerCase()) cancelPick();
+    else endGesture();
+  };
 
   const write = useCallback((next: string) => {
     if (!admitEdit()) {
@@ -3234,7 +3248,7 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
     }
 
     const openGesture = gesture.current;
-    lastWritten.current = next;
+    pickColors.current = { start: pickColors.current?.start ?? shownColor.current, latest: next };
     onSet(next, { coalesceKey: openGesture.key, undoDocument: openGesture.undoDocument });
     const after = useEditorStore.getState();
     openGesture.owned = { document: after.document, history: after.history, replacementEpoch: after.documentReplacementEpoch };
@@ -3242,7 +3256,7 @@ function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, va
 
   return (
     <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-      <PickerSwatch hideLabel label={accessibleLabel} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={value} />
+      <PickerSwatch hideLabel label={accessibleLabel} onCancel={cancelPick} onChange={write} onOpenChange={(open) => { if (!open) settlePick(); }} value={value} />
       <span className="font-mono text-[11px] uppercase text-secondary">{value}</span>
     </div>
   );

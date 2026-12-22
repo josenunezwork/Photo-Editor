@@ -1897,7 +1897,16 @@ describe('preset and specialist controls', () => {
     fireEvent.change(hex, { target: { value: '#111111' } });
     fireEvent.keyDown(hex, { key: 'Enter' });
     expect(layerText()?.color).toBe('#336633');
-    await user.keyboard('{Escape}');
+    // Escape drops the pick; Enter with nothing left to apply closes the picker and keeps it.
+    fireEvent.keyDown(hex, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(layerText()?.color).toBe('#336633');
+    expect(undoLabels()).toHaveLength(before);
+    await user.click(screen.getByRole('button', { name: 'Text color' }));
+    const again = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(again, { target: { value: '#111111' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    fireEvent.keyDown(again, { key: 'Enter' });
     await waitFor(() => expect(layerText()?.color).toBe('#111111'));
     expect(useEditorStore.getState().foregroundColor).toBe('#111111');
     expect(undoLabels().slice(before)).toEqual(['Edit text']);

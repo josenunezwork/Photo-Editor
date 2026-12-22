@@ -1727,7 +1727,7 @@ function LayerColorSwatch({ color, label, onPick }: { color: string; label: stri
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [picking, settle]);
-  return <ColorSwatch hideLabel label={label} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
+  return <ColorSwatch hideLabel label={label} onCancel={() => hold(null)} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
 }
 
 function textToolControls({
