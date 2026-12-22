@@ -1733,7 +1733,7 @@ are removed with them; current Ask guards retain their assertions.
 This contradicts the earlier audit's inference in section 22 that there was no
 unreachable code to evict: a bundler-reachable callback can be unreachable from the
 product. [ADR 0130](../adr/0130-retire-unused-creative-session-gateway.md) records
-the retirement. `scripts/ask-retired-session.contract.test.ts` fails if either
+the retirement. ask-retired-session.contract.test.ts (since removed) fails if either
 removed gateway or its runtime returns.
 
 The other-photo review already used a conditional dynamic import, but the broad

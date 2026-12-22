@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach } from 'vitest';
 
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { ENGINE_SEND_EVENT_RULES, MAX_SENT_TO, type EngineSendEventRule } from './engineSendEvents';
-import { MAX_RECORD_EVENT_BYTES } from './recordEvents';
+import { MAX_RECORD_EVENT_BYTES, decodeRecordEvent, type NewRecordEvent } from './recordEvents';
 import { H, INSTALL, PROJECT } from './recordTestFixtures';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { NewSentEvent, NewSpentEvent } from '@/lib/automation/project/groupEngine/groupSendRecord';
+import { createProjectRecordDb, type ProjectRecordDb } from './projectRecordDb';
 
 // A local copy of `decodeRecordEvent`'s per-rule read (recordEvents.ts): exact keys, actor, refId and jobId needs, then
 // the payload check. The real decoder reads these rules only after the mount; this lets the rules be tested before it.
@@ -81,5 +85,44 @@ describe('engine send record rows', () => {
     const maxSent = sentRow({ projectId: longest(256), refId: longest(256), jobId: longest(600), sentTo: longest(MAX_SENT_TO) });
     const maxSpent = spentRow({ projectId: longest(256), jobId: longest(600), settledMicros: 1e12, limitMicros: 1e12, photos: 5_000, ended: 'stopped' });
     for (const row of [maxSent, maxSpent]) expect(new TextEncoder().encode(JSON.stringify(row)).length).toBeLessThan(MAX_RECORD_EVENT_BYTES);
+  });
+});
+
+// Red until `recordEvents.ts` joins the two rows (mount note A of ps-m6-record): the record then stores and decodes them.
+describe('engineSendEvents.mount', () => {
+  const sent: NewSentEvent = {
+    ...PROJECT, actor: 'person', refId: 'ref-1', jobId: 'job-1', type: 'sent', approvalDigest: H('a'), sentTo: 'Image engine', whole: false, first: true,
+  };
+  const spent: NewSpentEvent = {
+    ...PROJECT, actor: 'person', refId: null, jobId: 'job-1', type: 'spent', approvalDigest: H('a'), settledMicros: 0, limitMicros: 2_000_000, photos: 1, ended: 'stopped',
+  };
+  // Before the mount these two types are not `NewRecordEvent` members; after it the cast is a no-op.
+  const asNew = (event: unknown) => event as NewRecordEvent;
+
+  let n = 0;
+  let record: ProjectRecordDb;
+  beforeEach(async () => {
+    n += 1;
+    const database = new AutomationJobsDatabase({ databaseName: `engine-send-mount-${n}`, indexedDb: new IDBFactory() });
+    await database.list();
+    record = createProjectRecordDb(database, { now: () => 10, keyRange: IDBKeyRange });
+  });
+
+  describe('engine send rows in the record', () => {
+    it('stores and decodes a sent and a spent row', async () => {
+      for (const event of [sent, spent]) {
+        const write = await record.appendEvent(asNew(event));
+        expect(write.ok).toBe(true);
+        if (write.ok) expect(decodeRecordEvent(write.value)).toMatchObject(event);
+      }
+      const read = await record.readEventsOfType(PROJECT, asNew(sent).type);
+      expect(read.unreadable).toBe(0);
+      expect(read.rows).toHaveLength(1);
+    });
+
+    it('refuses a sent row written by a run', async () => {
+      const write = await record.appendEvent(asNew({ ...sent, actor: 'run' }));
+      expect(write.ok).toBe(false);
+    });
   });
 });

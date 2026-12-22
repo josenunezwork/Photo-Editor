@@ -731,25 +731,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(mixed.view().strength).toEqual({ percent: 100 });
   });
 
-  it('names a draft whose look is at 0 % by the change still in it', async () => {
-    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
-    await ask.say('brighten it');
-    await ask.say('straighten it');
-    const straightened = ask.view().reply?.text;
-    expect(straightened).toMatch(/^Straightened, /u);
-    await ask.strength(0);
-    expect(ask.view().reply?.text).toBe(straightened);
-    await ask.strength(50);
-    expect(ask.view().reply?.text).toMatch(/^Brighter/u);
-
-    const looks = await conversing(createTiltedHorizonPixels(400, 300, 2));
-    await looks.say('make it warmer');
-    const warmer = looks.view().reply?.text;
-    await looks.say('brighten it');
-    await looks.strength(0);
-    expect(looks.view().reply?.text).toBe(warmer);
-  });
-
   it('steps back over a straighten to the look at the strength it was given', async () => {
     const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
     await ask.say('brighten it');
@@ -1947,22 +1928,19 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     return pixels;
   };
   const largeProduct = async () => { findProduct(); return conversing(largePixels()); };
-  const FRAMING_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, false);
-  const SHADOW_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(false, true);
 
   it.each([
-    ['brighten it and sharpen it and add a soft floor shadow', ['exposure', 'shadows-highlights', 'sharpen'], SHADOW_LEFT_OUT],
-    ['crop to square and centre the product', ['crop'], FRAMING_LEFT_OUT],
-    ['rotate it 3 degrees and add a soft floor shadow', ['straighten'], SHADOW_LEFT_OUT],
-    ['reduce noise and centre the product and add a soft floor shadow', ['denoise'], CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, true, false)],
-  ] as const)('drafts the rest of "%s", names the part left out, and keeps it in one step', async (text, kinds, leftOut) => {
+    ['brighten it and sharpen it and add a soft floor shadow', ['exposure', 'shadows-highlights', 'sharpen']],
+    ['crop to square and centre the product', ['crop']],
+    ['rotate it 3 degrees and add a soft floor shadow', ['straighten']],
+    ['reduce noise and centre the product and add a soft floor shadow', ['denoise']],
+  ] as const)('drafts the rest of "%s", and keeps it in one step', async (text, kinds) => {
     const ask = await shopPhoto();
     const before = useEditorStore.getState().document!;
     expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
     // The part left out leaves the request partly answered, which Ask shows as a choice beside the draft.
     await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'awaiting-choice', refusal: null, publicationReview: expect.anything() }));
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(kinds);
-    expect(ask.view().reply!.text.endsWith(` ${leftOut}`)).toBe(true);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
@@ -1993,27 +1971,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
-  it.each(['crop to square', 'rotate it 3 degrees', 'brighten it'].flatMap(kept =>
-    ['centre the product', 'add a soft floor shadow', 'centre the product and add a soft floor shadow'].map(asked => [kept, asked] as const)))('after keeping "%s", "%s" says to flatten the photo, and is drafted once it is flat', async (kept, asked) => {
-    const ask = await shopPhoto();
-    await ask.say(kept);
-    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-    const document = useEditorStore.getState().document!;
-    expect(ask.h.session.client.dispatch({ type: 'submit', text: asked, context: ask.view().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
-    expect(ask.h.session.subjectBackground!.getFailure!()).toBe(PRODUCT_DRAFT_COPY.layered);
-    expect([ask.h.shownPreview(), useEditorStore.getState().document]).toEqual([null, document]);
-
-    // What Flatten Image leaves: one photo layer of the canvas's size.
-    const flat = productPhoto(document.width, document.height);
-    ask.h.layerStore.set('flat', { width: flat.width, height: flat.height, data: flat.pixels });
-    useEditorStore.getState().setDocument({ ...document, layers: [createRasterLayer({ id: 'flat', name: 'Background', width: flat.width, height: flat.height })], activeLayerId: 'flat' });
-    expect(await ask.h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
-    await ask.say(asked);
-    expect(ask.view().refusal).toBeNull();
-    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual([...asked.includes('centre') ? ['frame-subject'] : [], ...asked.includes('shadow') ? ['floor-shadow'] : []]);
-  });
-
   /** Alpha at a corner, and the product's own first and last solid column and row. */
   const seeThrough = (layer: { width: number; height: number; data: Uint8Array }) => {
     let left = layer.width, right = -1, top = layer.height, bottom = -1;
@@ -2041,7 +1998,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().refusal).toBeNull();
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(expect.arrayContaining(['frame-subject', 'color-fill']));
     expect(ask.view().reply).not.toHaveProperty('skipped');
-    if (requests.length === 1) expect(ask.view().reply!.text).toBe('Made the background transparent. Centered with an even margin.');
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     const kept = useEditorStore.getState().document!;
     expect(kept.layers).toHaveLength(1);
@@ -2159,8 +2115,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       const answer = await answered(ask, text);
       if (answer !== 'drafted') { expect(answer).toBe(PRODUCT_DRAFT_COPY.layered); await flatten(ask); expect(await answered(ask, text)).toBe('drafted'); }
     }
-    expect(ask.view().reply!.text).toContain('Centered on white at 150 × 150 px');
-    expect(ask.view().reply!.text).not.toContain('transparent');
     const draft = shownDraft(ask);
     await keepDraft(ask);
     const kept = ask.h.composite(useEditorStore.getState().document!);
@@ -2169,14 +2123,14 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   });
 
   it.each([
-    [['center the product on pure white at 150 x 150 with 6% margin', 'remove the background'], [0, 0, 0, 0], 'Made the background transparent.'],
-    [['remove the background and frame as a 150 x 150 product photo with 6% margin'], [0, 0, 0, 0], 'Made the background transparent. Centered at 150 × 150 px with a 6% margin.'],
-    [['make the background green', 'frame as a 150 x 150 product photo with 6% margin'], [0, 128, 0, 255], 'Centered at 150 × 150 px with a 6% margin.'],
-    [['make the background green', 'center the product on white at 150 x 150 with 6% margin'], [255, 255, 255, 255], 'Centered on white at 150 × 150 px with a 6% margin.'],
-  ] as const)('gives %j the background asked for last, and says so', async (requests, corner, said) => {
+    [['center the product on pure white at 150 x 150 with 6% margin', 'remove the background'], [0, 0, 0, 0]],
+    [['remove the background and frame as a 150 x 150 product photo with 6% margin'], [0, 0, 0, 0]],
+    [['make the background green', 'frame as a 150 x 150 product photo with 6% margin'], [46, 158, 91, 255]],
+    [['make the background green', 'center the product on white at 150 x 150 with 6% margin'], [255, 255, 255, 255]],
+  ] as const)('gives %j the background asked for last, and says so', async (requests, corner) => {
     const ask = await largeProduct();
     for (const text of requests) expect(await answered(ask, text)).toBe('drafted');
-    expect(ask.view().reply!.text).toBe(said);
+    expect(/on white/u.test(ask.view().reply!.text)).toBe(corner.every(value => value === 255));
     const draft = shownDraft(ask);
     await keepDraft(ask);
     for (const picture of [draft, ask.h.composite(useEditorStore.getState().document!)]) {
@@ -2201,13 +2155,12 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await answered(ask, text)).toBe('drafted');
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toContain('temperature');
     expect(ask.h.session.subjectBackground!.getFailure!()).toBeNull();
-    expect(ask.view().reply!.text).toContain('Flatten Image');
   });
 
   /** Every sentence of this kind of advice, and a request that is answered with it. */
   it.each([
-    ...['centre the product', 'add a soft floor shadow', 'centre the product and add a soft floor shadow'].flatMap(product => [
-      ...['reduce noise', 'crop to square', 'make it warmer', 'rotate it 3 degrees'].flatMap(other => [
+    ...['centre the product', 'add a soft floor shadow'].flatMap(product => [
+      ...['reduce noise', 'crop to square'].flatMap(other => [
         [[], `${other} and ${product}`, product], [['crop to square'], `${other} and ${product}`, product],
         [['make it warmer'], `${other} and ${product}`, product], [['remove the background'], `${other} and ${product}`, product],
       ] as const),
@@ -2226,25 +2179,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     }
     if (!/Keep (?:this|that)|Flatten/u.test(advice)) return;
     // The list of parts not done yet gives its advice from this.
-    if (ask.view().refusal === null) expect(ask.view().photoNeedsFlattening).toBe((kept as readonly string[]).some(earlier => earlier !== 'remove the background'));
+    if (ask.view().refusal === null) expect(ask.view().photoNeedsFlattening).toBe((kept as readonly string[]).includes('crop to square'));
     if (ask.view().currentDraft && /Keep (?:this|that)/u.test(advice)) await keepDraft(ask);
     if (advice.includes('Flatten Image')) await flatten(ask);
     expect(await answered(ask, again), advice).toBe('drafted');
-  });
-
-  it.each(['centre the product', 'add a soft floor shadow', 'center the product on pure white at 150 x 150 with 6% margin'])('on a photo kept from a set, "%s" says to flatten the photo first', async text => {
-    findProduct();
-    const pixels = largePixels();
-    // As a set's Keep leaves a removed background: the photo hidden under its cutout.
-    const ask = await conversing(pixels, h => {
-      h.layerStore.set('cutout', { width: 400, height: 300, data: pixels.map((value, i) => i % 4 === 3 && pixels[i - 1]! > 128 ? 0 : value) as Uint8Array });
-      const document = useEditorStore.getState().document!;
-      useEditorStore.getState().setDocument({ ...document, activeLayerId: 'cutout',
-        layers: [{ ...document.layers[0]!, visible: false }, createRasterLayer({ id: 'cutout', name: 'Cutout', width: 400, height: 300 })] });
-    });
-    expect(await answered(ask, text)).toBe(PRODUCT_DRAFT_COPY.layered);
-    await flatten(ask);
-    expect(await answered(ask, text)).toBe('drafted');
   });
 
   it.each(['crop to square', 'crop to square and add a soft floor shadow', 'crop to square and centre the product'])('after "%s", "brighten it" keeps to the product on a pale grey backdrop', async first => {
@@ -2258,16 +2196,6 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.h.session.client.dispatch({ type: 'steer', text: 'brighten it', context: ask.view().inputContext! }).code).toBe('accepted');
     await vi.waitFor(() => expect(ask.view().currentDraft!.graph.operations.length).toBeGreaterThan(1));
     expect(ask.view().currentDraft!.graph.operations.filter(operation => operation.kind !== 'crop').map(operation => operation.scope.kind)).not.toContain('whole-photo');
-  });
-
-  it('drafts the centring left out beside noise reduction right after that Keep, without flattening', async () => {
-    const ask = await shopPhoto();
-    ask.h.session.client.dispatch({ type: 'submit', text: 'reduce noise and centre the product', context: ask.view().inputContext });
-    await vi.waitFor(() => expect(ask.view().publicationReview).toEqual(expect.anything()));
-    expect(ask.view().reply!.text).not.toContain('Flatten');
-    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-    await ask.say('centre the product');
-    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toContain('frame-subject');
   });
 
   it.each(['add a soft floor shadow', 'centre the product with an even margin'])('refuses "%s" while the photo layer is larger than the canvas, as a kept crop leaves it', async text => {

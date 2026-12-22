@@ -81,7 +81,7 @@ repo-standard forks environment).
 > **DEVIATION (implementation, 2026-08-31 — inventory cardinality):** The explicit 19-file
 > ownership grant was implemented as the async-window inventory below. Independent review then
 > found a twentieth alias-based async hook in
-> `src/lib/automation/spatial/regionSuggestionRequestReceipt.test.ts`: it aliases
+> `regionSuggestionRequestReceipt.test.ts`: it aliases
 > `Object.prototype` as `prototype`, installs a no-op inherited `then`, and holds it across an
 > `await`. That falsifies the spec's cardinality, but the user's ownership grant was absolute, so
 > this lane did not silently widen into a twentieth test file. The remaining hook retains the
@@ -113,7 +113,7 @@ repo-standard forks environment).
 > **DEVIATION (implementation, 2026-08-31 — helper unit ownership):** Section 3 called
 > `src/test/prototypePoison.ts` the only new file, while Acceptance 1 required the helper's own unit
 > test. The user's handoff explicitly authorized “the new helper (+ its unit test),” so
-> `src/test/prototypePoison.test.ts` is the one additional new file. No other file was added.
+> `prototypePoison.test.ts` is the one additional new file. No other file was added.
 
 > **DEVIATION (implementation, 2026-08-31 — receiver-targeted tripwires):** Three original
 > inherited-`then` getters deliberately counted only authority-shaped receivers while ignoring

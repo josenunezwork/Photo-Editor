@@ -27,8 +27,8 @@ export const ASK_SHORT_CHROME_MAX_HEIGHT = 820;
  * literals, written once. The frame, the header and the composer all read them
  * from here, so the threshold cannot be raised in one of the three and forgotten
  * in the other two, which is exactly how R94 arrived: three rules keyed to 640 and
- * a shell that had stopped agreeing with them. `AskWorkspaceFrame.test.tsx` pins
- * every value to `ASK_SHORT_CHROME_MAX_HEIGHT`.
+ * a shell that had stopped agreeing with them. Every
+ * value here must equal `ASK_SHORT_CHROME_MAX_HEIGHT`.
  */
 export const ASK_SHORT_CHROME = {
   /** Header: the involvement control, last because CP1 §3 calls it secondary. */

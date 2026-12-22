@@ -44,7 +44,7 @@ exact durable job identity, resource accounting and fixed bundle limits.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/hooks/useAgentRunReceipt.test.ts src/ui/automation/agentRun/hooks/useAgentRunReceiptActions.test.ts src/ui/automation/agentRun/AgentRunWorkspace.test.tsx src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx src/ui/automation/jobs/AutomationCurrentRun.test.ts
+npm test -- src/ui/automation/agentRun/hooks/useAgentRunReceipt.test.ts src/ui/automation/agentRun/hooks/useAgentRunReceiptActions.test.ts src/ui/automation/agentRun/AgentRunWorkspace.test.tsx AutomationJobsDialog.cancel.test.tsx AutomationCurrentRun.test.ts
 npm run verify:quick
 npm run gate
 ```

@@ -58,6 +58,8 @@ export function objectModelDevice({ cached = false }: { readonly cached?: boolea
 
 /** Ends the page's model worker, so the next test starts its own. */
 export async function closeObjectModelDevice(): Promise<void> {
+  // A test may end while the worker's module still loads; it writes to `self`, so it must be in before the page goes.
+  await loading;
   const { pageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
   pageObjectSegmentation().close();
   window.dispatchEvent(new Event('pagehide'));

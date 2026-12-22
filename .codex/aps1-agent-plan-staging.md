@@ -30,7 +30,7 @@ Owned paths:
 - `src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx`.
 - `src/ui/automation/agentRun/AgentRunWorkspace.planSeat.test.ts` (move).
 - `src/ui/automation/agentRun/plan/agentPlanCanvasStaging.ts` (new).
-- `src/ui/automation/agentRun/plan/agentPlanCanvasStaging.test.ts` (destination).
+- `agentPlanCanvasStaging.test.ts` (destination).
 
 Other source-reader changes require concrete failure evidence and a recorded scope adjustment.
 Canvas measurement hooks, editor-store slices, a new run controller, and Cloud backup repairs are
