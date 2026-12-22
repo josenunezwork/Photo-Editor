@@ -1,5 +1,5 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -36,6 +36,7 @@ import {
   DialogIconTile,
   type DialogChoice,
 } from '@/ui/primitives/dialogParts';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
@@ -51,6 +52,8 @@ import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
 // section.
 
 export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
+
+const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('./away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
 
 const PRESET_BUFFER_MS = 5 * 60_000;
 const SUBMIT_REASON_CLASS =
@@ -143,7 +146,8 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
 function refusalLine(entry: ScheduledRun, look: string): string | null {
   if (entry.state !== 'not-started') return null;
   const why = refusals.get(entry.id);
-  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look) : null;
+  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look)
+    : why === 'model-not-on-device' ? UNATTENDED_COPY.scheduleNeedsModel(look) : null;
 }
 
 function realScheduler(): RunScheduler | null {
@@ -406,6 +410,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   const upcoming = entries.filter(entry => entry.state === 'waiting' || entry.state === 'starting');
   const earlier = entries.filter(entry => !upcoming.includes(entry)).sort((a, b) => b.at - a.at);
 
+  // One question for the model however many runs stopped for it: under the newest.
+  const modelAskEntry = earlier.find(entry => entry.state === 'not-started' && refusals.get(entry.id) === 'model-not-on-device')?.id;
+
   const viewInActivity = () => {
     setOpen(false);
     // The same request as Project Activity… in ⋯; focus comes back to the project's options from there.
@@ -427,6 +434,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             </span>
           </div>
           {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
+          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk /></Suspense> : null}
         </div>
         {entry.state === 'waiting' ? (
           <button
