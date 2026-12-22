@@ -1595,7 +1595,8 @@ describe('preset and specialist controls', () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     await user.click(trigger);
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(1))).not.toBeNull();
-    expect(screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(2) })).not.toBeNull();
+    // The handles load with the first gradient edited.
+    expect(await screen.findByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(2) })).not.toBeNull();
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(3))).not.toBeNull();
     expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(3);
 
@@ -1688,7 +1689,7 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe(deletedColor);
 
     // The stop position is the shared Slider now: End moves the thumb to the top of the track.
-    screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) }).focus();
+    (await screen.findByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) })).focus();
     await user.keyboard('{End}');
     expect(ordinalFor(editedStop.id)).toBeGreaterThan(ordinalFor(deletedStop.id));
 

@@ -1,4 +1,4 @@
-# ADR 0321 — An unfinished path takes Undo, and folding a group is not a History step
+# ADR 0324 — An unfinished path takes Undo, and folding a group is not a History step
 
 Status: accepted (lane mb-s17-i, 2026-12-22). Both changes to what Undo does were approved by the owner.
 
