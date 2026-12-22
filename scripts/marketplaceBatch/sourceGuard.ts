@@ -4,8 +4,9 @@
  * with thousands of scans). `decodeSource` applies this to every photo; a mask or other PNG from disk goes through
  * `readPng`, never through `PNG.sync.read` directly.
  */
-import { inflateSync } from 'node:zlib';
+import { constants, inflateRawSync, inflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
+import { MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/documentColorSettings';
 
 export const MAX_SOURCE_PIXELS = 64_000_000;
 /** Real photos have about ten scans. A few bytes can ask for one more pass over every pixel, thousands of times. */
@@ -14,18 +15,37 @@ const MAX_JPEG_SCANS = 200;
 const view = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /**
- * Whether pngjs can be given this PNG. It obeys the last of several headers, whatever the first one said, and inflates
- * interlaced data without a limit. An interlaced PNG is therefore inflated once here, no further than its size allows.
+ * The profile reader (fflate) keeps 16 MiB of a profile but unpacks all of it: 3 MB took 30 s. fflate also takes streams
+ * zlib calls invalid, so only a profile too small to matter (64 KB unpacks to 66 MB at most) passes when zlib gives up.
+ */
+function boundedProfile(compressed: Buffer): boolean {
+  try {
+    inflateRawSync(compressed.subarray(2), { maxOutputLength: MAX_EMBEDDED_ICC_PROFILE_BYTES, finishFlush: constants.Z_SYNC_FLUSH });
+    return true;
+  } catch (error) { return compressed.length <= 64 * 1024 && (error as NodeJS.ErrnoException).code !== 'ERR_BUFFER_TOO_LARGE'; }
+}
+
+/**
+ * Whether the decoders can be given this PNG. pngjs obeys the last of several headers, whatever the first one said, and
+ * inflates interlaced data without a limit. That data, and the profile that will be read, are therefore inflated once
+ * here, no further than allowed.
  */
 export function boundedPng(source: Uint8Array): boolean {
   const bytes = view(source), data: Buffer[] = [];
+  let profile = null as Buffer | null, ended = false;
   for (let at = 8; at + 12 <= bytes.length;) {
     const length = bytes.readUInt32BE(at), type = bytes.toString('latin1', at + 4, at + 8);
-    if ((type === 'IHDR') !== (at === 8)) return false;
-    if (type === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + length));
-    if (type === 'IEND') break;
+    if (!ended && (type === 'IHDR') !== (at === 8)) return false;
+    if (!ended && type === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + length));
+    if (type === 'iCCP' && !profile) {
+      // The reader takes the first profile with a name and compression method 0, even one after the end marker.
+      const body = bytes.subarray(at + 8, at + 8 + length), end = body.indexOf(0);
+      if (end > 0 && body[end + 1] === 0) profile = body.subarray(end + 2);
+    }
+    if (type === 'IEND') ended = true;
     at += 12 + length;
   }
+  if (profile && !boundedProfile(profile)) return false;
   if (bytes.length < 33 || bytes[28] === 0) return true;
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20), channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[bytes[25]!];
   if (!channels) return false;
@@ -98,7 +118,7 @@ export function declaredContainer(source: Uint8Array, format: 'jpeg' | 'png' | '
 }
 
 const RESAVE = 'Open it in a photo editor and save it as an sRGB JPEG or PNG.';
-const PNG_REFUSED = 'photo-unsafe: This PNG has a second header, or unpacks to more data than its size allows. Export it again.';
+const PNG_REFUSED = 'photo-unsafe: This PNG is damaged, has a second header, or unpacks to more data than its size allows. Export it again.';
 
 /** Why the decoders must not be given this file, or null. The caller has already checked the header's pixel count. */
 export function refusal(bytes: Uint8Array, format: 'jpeg' | 'png', declared: DeclaredContainer): string | null {

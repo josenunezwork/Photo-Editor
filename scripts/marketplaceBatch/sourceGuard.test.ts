@@ -35,6 +35,11 @@ describe('files that ask the decoders for too much', () => {
     expect(() => readPng(png(new Uint8Array(9), header(60_000, 0)))).toThrow('too-large');
   });
 
+  it('refuses a PNG whose colour profile unpacks past the 16 MiB a profile may take', () => {
+    const profile = chunk('iCCP', Buffer.concat([Buffer.from('x\0\0', 'latin1'), deflateSync(Buffer.alloc((16 << 20) + 1))]));
+    expect(reason(png(new Uint8Array(8 * 25), header(8, 0), profile))).toContain('photo-unsafe');
+  });
+
   it('still decodes an ordinary interlaced PNG exactly', () => {
     const raw: number[] = [];
     for (const [x0, y0, dx, dy] of [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] as const) {
