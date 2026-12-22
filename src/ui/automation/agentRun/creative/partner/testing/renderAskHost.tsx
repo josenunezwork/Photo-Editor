@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -16,14 +17,16 @@ import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendin
 import { CreativePartnerWorkspaceHost } from '@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost';
 import { renderStrict } from './renderStrict';
 
+type AskHostPresentation = ComponentProps<typeof CreativePartnerWorkspaceHost>['presentation'];
+
 /**
  * The real Ask host as the app seats it: StrictMode, the command registry and tooltips around it, hub Ask retired by
  * the app shell's own rule, and the host mounted from the moment Ask first opens (`open || retained`, as the shell
  * keeps it). Tests reach a state only through `askApp`'s moves, which call the functions the app calls; they never
  * write Ask's scope, hub Ask or the hub's project into a store.
  */
-export function renderAskHost(options: { readonly shellSeat?: boolean } = {}) {
-  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat shellSeat={options.shellSeat ?? false} /></TooltipProvider></EditorCommandRegistryProvider>);
+export function renderAskHost(options: { readonly shellSeat?: boolean; readonly presentation?: AskHostPresentation } = {}) {
+  return renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CanvasArea /><AskSeat shellSeat={options.shellSeat ?? false} presentation={options.presentation ?? 'column'} /></TooltipProvider></EditorCommandRegistryProvider>);
 }
 
 /**
@@ -47,7 +50,7 @@ export const hiddenByTheHub = (element: Element) => element.closest('.invisible,
  * shows or a group run is sending (`useAskSeatForSendingRun`), as `AppShell` (`hubProjectAskActive`) hides it; without
  * it the column is always on screen.
  */
-function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
+function AskSeat({ shellSeat, presentation }: { readonly shellSeat: boolean; readonly presentation: AskHostPresentation }) {
   useHubAskRetirement();
   const open = useAgentWorkspaceStore(state => state.open);
   const retained = useAgentWorkspaceStore(state => state.retained);
@@ -69,7 +72,7 @@ function AskSeat({ shellSeat }: { readonly shellSeat: boolean }) {
     }
   };
   return open || retained || seatForSendingRun
-    ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open || seatForSendingRun} onClose={closeAsk} presentation="column" /></div>
+    ? <div className={seated ? 'contents' : 'hidden'}><CreativePartnerWorkspaceHost active={open || seatForSendingRun} onClose={closeAsk} presentation={presentation} /></div>
     : null;
 }
 

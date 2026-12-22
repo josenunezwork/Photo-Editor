@@ -88,6 +88,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const launchSection = useRef<HTMLElement>(null);
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  /** What had focus when the task was asked for; leaving the task without a result gives focus back to it. */
+  const opener = useRef<HTMLElement | null>(null);
   const [exportFailed, setExportFailed] = useState(false);
   const [completion, setCompletion] = useState<(GeneralImageTaskCompletion & { readonly localFrame?: true }) | null>(null);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
@@ -133,7 +135,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       const target = firstStep(task.current, revealAddress);
       target?.focus({ preventScroll: target.matches('[data-general-image-send-card]') });
     }
-    else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
+    else if (restoreFocus.current) { (returnTarget(opener.current) ?? askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; opener.current = null; }
   // A new host moves focus; closing or reconnecting can return it to the composer or launch button.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Host, hostVisible, reconnecting, connection.needsReconnect]);
@@ -211,6 +213,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setFailed(false);
     const pending = {};
     opening.current = pending;
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
     void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => {
       if (!mounted.current || opening.current !== pending) return;
@@ -234,6 +237,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(result); }
     setCompletion(request?.localFrameCapture ? { ...result, localFrame: true } : result);
     restoreFocus.current = true;
+    opener.current = null;
     onOpenChange?.(false);
     setHostVisible(false);
     if (result.outcome === 'discarded' || request?.localFrameCapture) { setHost(null); setRequest(null); }
@@ -289,7 +293,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
-  const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); dropHost(); }} /></div> : null;
+  const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; opener.current = null; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; askRoot.current = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? askRoot.current; onOpenChange?.(false); dropHost(); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
@@ -301,6 +305,17 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.disconnect()}>{COPY.engineDisconnect}</button> : null}
     </div>}
   </section></> : null}</>;
+}
+
+/**
+ * The control that opened the task, if it can take focus again. The composer's own Send gives way to the box, so a second
+ * Enter never sends. Ask's sheets take the set review away while the task is open, so its button is found again.
+ */
+function returnTarget(opener: HTMLElement | null): HTMLElement | null {
+  if (!opener || opener === document.body || opener.getAttribute('type') === 'submit') return null;
+  const target = opener.isConnected ? opener
+    : opener.matches('[data-ask-set-open-engine]') ? document.querySelector<HTMLElement>('[data-ask-set-open-engine]') : null;
+  return target && !target.matches(':disabled') && !target.closest('[hidden], [inert], [aria-hidden="true"]') ? target : null;
 }
 
 /** Focus the address when requested, then the send card, reconnect control, request box or first available control. */
