@@ -84,11 +84,14 @@ describe('Photographic Merge review', () => {
   });
 
   it('moves the explanations behind Details and keeps them reachable', () => {
-    open();
+    open({ review: review({ members: [member('bottom', { effectCount: 2 }), member('top', { inputIndex: 2 })] }) });
     const hidden = closedDetailsText();
-    for (const line of [COPY.complete, COPY.behavior, COPY.fidelity, COPY.memoryCaveat, COPY.memory(9600, 50000, 1e9, 2e9), COPY.effects(0)]) {
+    for (const line of [COPY.complete, COPY.behavior, COPY.fidelity, COPY.memoryCaveat, COPY.memory(9600, 50000, 1e9, 2e9), COPY.effects(2)]) {
       expect(hidden).toContain(line);
     }
+    // A layer with none says nothing about them.
+    expect(hidden).not.toContain(COPY.effects(0));
+    expect(hidden).not.toContain(COPY.styles(0));
     expect(screen.getByText(COPY.sources).closest('details')).toBeNull();
   });
 

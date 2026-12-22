@@ -152,8 +152,8 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
                 {member.ancestorHidden ? <p className="text-muted">{COPY.ancestorHidden}</p> : null}
                 {member.locked ? <p className="text-muted">{COPY.locked}</p> : null}
                 {member.mask ? <p className="text-muted">{member.maskEnabled ? COPY.mask : COPY.maskDisabled}</p> : null}
-                <p className="text-muted">{COPY.effects(member.effectCount)}</p>
-                <p className="text-muted">{COPY.styles(member.styleCount)}</p>
+                {member.effectCount > 0 ? <p className="text-muted">{COPY.effects(member.effectCount)}</p> : null}
+                {member.styleCount > 0 ? <p className="text-muted">{COPY.styles(member.styleCount)}</p> : null}
                 {member.clipped ? <p className="text-muted">{COPY.clipped}</p> : null}
               </li>)}
             </ol>
