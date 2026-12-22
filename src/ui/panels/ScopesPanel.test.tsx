@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -100,6 +100,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // The panel remembers its scope for the session; put it back for the next test.
+  const waveform = screen.queryByRole('button', { name: 'Waveform' });
+  if (waveform) fireEvent.click(waveform);
   cleanup();
   useEditorStore.setState({ document: null, resourceBridge: null });
   vi.restoreAllMocks();
@@ -147,6 +150,18 @@ describe('ScopesPanel', () => {
     expect(createImageData).toHaveBeenLastCalledWith(200, 200);
     expect(putImageData).toHaveBeenCalledTimes(3);
     expect(lastScopeDigest()).toBe('2f03d296');
+  });
+
+  it('opens on the scope last chosen after the panel is folded and opened again', async () => {
+    installSampleBridge();
+    const user = userEvent.setup();
+    const first = render(<ScopesPanel />);
+    await user.click(screen.getByRole('button', { name: 'Parade' }));
+    first.unmount();
+
+    render(<ScopesPanel />);
+    expect(screen.getByRole('button', { name: 'Parade' }).getAttribute('aria-pressed')).toBe('true');
+    expect(lastScopeDigest()).toBe('6c0afbd7');
   });
 
   it('shows the scope and how to read it, with no sample sizes or copy menu below', () => {

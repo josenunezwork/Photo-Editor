@@ -42,6 +42,9 @@ function buildScope(mode: ScopeMode, sample: { width: number; height: number; da
   return buildLumaWaveform(sample, WAVEFORM_WIDTH, WAVEFORM_HEIGHT);
 }
 
+// Folding the panel unmounts it, so the chosen scope is kept here until the page reloads.
+let lastScopeMode: ScopeMode = 'waveform';
+
 export function ScopesPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
@@ -49,7 +52,7 @@ export function ScopesPanel() {
   // A replacement can keep the id and revision (a reopened document), so the epoch is part of the owner.
   const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
   const hasDocument = documentId !== null;
-  const [mode, setMode] = useState<ScopeMode>('waveform');
+  const [mode, setMode] = useState<ScopeMode>(lastScopeMode);
   const [noSample, setNoSample] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasOwnerRef = useRef({ documentId, documentEpoch, bridge });
@@ -138,7 +141,10 @@ export function ScopesPanel() {
 
   return (
     <div className="flex flex-col gap-2 p-2">
-      <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
+      <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => {
+        lastScopeMode = value as ScopeMode;
+        setMode(lastScopeMode);
+      }} value={mode} />
       <div className="overflow-hidden rounded bg-canvas">
         {hasDocument ? (
           <>
