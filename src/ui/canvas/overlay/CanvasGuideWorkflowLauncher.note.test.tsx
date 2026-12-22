@@ -47,7 +47,8 @@ describe('CanvasGuideWorkflowLauncher refusal note', () => {
     const note = screen.getByRole('status');
     expect(note.closest('[data-canvas-bottom-controls]')).toBeNull();
     expect(note.parentElement).toBe(screen.getByTestId('seat'));
-    expect(note.className).toContain('absolute right-3 z-20 max-w-[220px] truncate');
+    expect(note.className).toContain('absolute right-3 z-20');
+    expect(note.className).not.toContain('truncate');
     expect(container.querySelector('[data-canvas-bottom-controls] [data-guide-launcher-note]')).toBeNull();
   });
 

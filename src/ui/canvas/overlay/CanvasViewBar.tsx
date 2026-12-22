@@ -18,7 +18,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
+import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -325,7 +325,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       </>}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
-    {zoomDraft.notice ? <p className="absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md" id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE} title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
+    {zoomDraft.notice ? <p className={VIEW_BAR_NOTE_CLASS} id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTICE_STYLE}>{zoomDraft.notice}</p> : null}
     </>
   );
 });

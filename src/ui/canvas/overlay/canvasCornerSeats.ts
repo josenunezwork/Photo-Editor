@@ -46,6 +46,9 @@ export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVA
 /** A note that belongs to the view bar but must not widen it floats 40 px above the bar's seat, as a sibling. */
 export const VIEW_BAR_NOTE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
 
+/** The look of such a note. It wraps: a cut-off sentence would hide its last words, which say what to do next. */
+export const VIEW_BAR_NOTE_CLASS = 'absolute right-3 z-20 w-max max-w-[240px] rounded bg-elevated px-2 py-1 text-[11px] leading-4 text-secondary shadow-md';
+
 /**
  * The view bar's own height, in the two pointer tiers, as the parts it is made
  * of: `p-1` twice and one control. Its hairline is an inset ring, which takes

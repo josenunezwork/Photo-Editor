@@ -6,7 +6,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-import { VIEW_BAR_NOTE_STYLE } from './canvasCornerSeats';
+import { VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE } from './canvasCornerSeats';
 import { GUIDE_WORKFLOW_LAUNCHER_COPY as COPY } from './guideWorkflowLauncherCopy';
 import type { GuideEditorState, GuideFocusDestination, GuideVisit, GuideWorkspaceComponent } from './guideWorkflowTypes';
 
@@ -87,7 +87,7 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
     if (!visit || visit.retired) return;
     visit.retired = true;
     stopObservation();
-    setReview((previous) => previous.visit === visit ? { ...previous, Body: visit.presented ? previous.Body : null, message: COPY.retired } : previous);
+    setReview((previous) => previous.visit === visit ? { ...previous, Body: visit.presented ? previous.Body : null, message: visit.presented ? COPY.retired : COPY.retiredLoading } : previous);
   }, [stopObservation]);
   const available = useCallback((visit: GuideVisit): boolean => {
     const records = observationRef.current?.observer.takeRecords() ?? [];
@@ -246,8 +246,8 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
   // and the bell, Jobs capsule and action bar read that width. Standing alone (no bar) it stays inline.
   const note = (message: string, anchor: HTMLElement | null) => {
     const host = anchor?.closest('[data-canvas-bottom-controls]')?.parentElement;
-    const text = <p className={host ? 'absolute right-3 z-20 max-w-[220px] truncate rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-md' : 'max-w-[240px] shrink-0 text-[11px] leading-[14px] text-secondary'}
-      data-guide-launcher-note="true" role="status" style={host ? VIEW_BAR_NOTE_STYLE : undefined} title={message}>{message}</p>;
+    const text = <p className={host ? VIEW_BAR_NOTE_CLASS : 'max-w-[240px] shrink-0 text-[11px] leading-[14px] text-secondary'}
+      data-guide-launcher-note="true" role="status" style={host ? VIEW_BAR_NOTE_STYLE : undefined}>{message}</p>;
     return host ? createPortal(text, host) : text;
   };
   return <>
