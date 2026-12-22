@@ -337,7 +337,6 @@
     border-radius: 4px;
     background-color: var(--field-fill);
     box-shadow: inset 0 0 0 1.5px var(--control-edge);
-    color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
     transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
@@ -351,7 +350,9 @@
     content: '';
     width: 11px;
     height: 11px;
-    background-color: currentColor;
+    /* The token itself, not currentColor: Preflight's `input { color: inherit }` outranks this :where rule, so the mark
+       took the label's ink and vanished on its own fill. */
+    background-color: var(--on-accent);
     transform: scale(0);
   }
 

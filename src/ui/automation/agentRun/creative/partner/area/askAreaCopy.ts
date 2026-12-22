@@ -32,7 +32,7 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Brush's sentence, said on the marking surface while it has keyboard focus, and as its accessible name. */
   keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc finishes',
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
-  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
+  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its center · Esc cancels',
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
   pickBackground: 'That picked up the background. Click the object again or use Brush.',
   /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */

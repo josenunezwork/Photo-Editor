@@ -58,7 +58,7 @@ describe('Search Commands understands requests the device serves', () => {
     const options = screen.getAllByRole('option');
     expect(options[0]).toBe(servedRow());
     expect(servedRow()!.getAttribute('data-active')).toBe('true');
-    expect(servedRow()!.textContent).toContain('Warmer, +48 %');
+    expect(servedRow()!.textContent).toContain('Warmer, +48%');
     expect(servedRow()!.textContent).toContain('“make it warmer”');
     expect(servedRow()!.textContent).toContain(COMMAND_PALETTE_EFFECT_COPY.draft);
     expect(servedRow()!.textContent).not.toContain(ASK_ENTRY_COPY.offer);

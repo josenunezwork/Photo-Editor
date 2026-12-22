@@ -209,10 +209,10 @@ describe('clauseLedger and indefinite steering conversations', () => {
     expect(reply?.text).toContain('Applied ');
     expect(reply?.text).toContain('One part was left out.');
 
-    expect(describeCreativeAssignmentClauseBudgetHintV1('Warmer, +48 %')).toEqual({
+    expect(describeCreativeAssignmentClauseBudgetHintV1('Warmer, +48%')).toEqual({
       kind: 'hint',
       reason: 'already-there',
-      text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptEarlierDraft('Warmer, +48 %'),
+      text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptEarlierDraft('Warmer, +48%'),
     });
     expect(describeCreativeAssignmentClauseBudgetHintV1(null)).toEqual({
       kind: 'hint',

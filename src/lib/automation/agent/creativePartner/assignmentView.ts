@@ -13,7 +13,7 @@ export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'set-strength' | '
 export type CreativeAssignmentReplyPartV1 = Readonly<{ quality: string; direction: 'more' | 'less' }>;
 /**
  * MAGIC1 L5: Ask's own reply, derived from the request's words and the graph it produced, never from
- * a model. `draft` describes the change on the photo ("Warmer, +48 %", "Brighter and more contrast",
+ * a model. `draft` describes the change on the photo ("Warmer, +48%", "Brighter and more contrast",
  * "Matte Fade look", "A little less warm"); `hint` says what to ask instead when nothing changed
  * ("Say what to change first, …"). The text is the one product sentence the domain writes
  * (`replyLine.ts` holds all of it); a surface shows it as given.

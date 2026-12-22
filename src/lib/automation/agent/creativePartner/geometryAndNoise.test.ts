@@ -277,7 +277,7 @@ describe('Ask crop, straighten and noise reduction compiler', () => {
       expect(res.brief.clauses[0]?.support).toBe('executable');
       expect(res.graph.operations).toMatchObject([{ kind: 'denoise', denoisePermille: expected }]);
       expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: res.graph })?.text)
-        .toBe(`Reduced noise, ${Math.round(expected / 10)} %`);
+        .toBe(`Reduced noise, ${Math.round(expected / 10)}%`);
     });
 
     it('steers denoise strength with Less, More and the percentage strength control', () => {
