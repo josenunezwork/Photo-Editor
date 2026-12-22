@@ -1650,7 +1650,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/engineDoorCommandOnAsk.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/engineDoorCopy.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorFocus.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/engineDoorFocus.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/engineDoorSeat.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/engineDoorView.ts': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts': ['agent-run', 'agent-image-task'],

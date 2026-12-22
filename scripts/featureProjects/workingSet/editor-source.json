@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "80588a99650dfc056e1e4901046d1913aaa0b680",
-  "editorRevision": "80588a99650dfc056e1e4901046d1913aaa0b680",
+  "qualifiedBase": "a01cb5be1cab80c208993cd4d7a8324e2263a56a",
+  "editorRevision": "a01cb5be1cab80c208993cd4d7a8324e2263a56a",
   "files": [
     {
       "path": "index.html",
@@ -11185,6 +11185,11 @@
       "bytes": 2549
     },
     {
+      "path": "src/lib/shell/canvasViewDefaults.ts",
+      "sha256": "515f1ea2a7a2d6300a0ce5d7ef324f189d8e80e973b3b013a795a2ac04280d48",
+      "bytes": 319
+    },
+    {
       "path": "src/lib/shell/channelsMeta.ts",
       "sha256": "7afe437f171acaeaa3b143749ababb642942bff4bb436902dcbd729f201d6816",
       "bytes": 4608
@@ -11546,8 +11551,8 @@
     },
     {
       "path": "src/lib/shell/workspaceReset.ts",
-      "sha256": "6fc61f9b777df24013fa6ee403d1470a0ab398c45a1e682c81afacdad93f00d7",
-      "bytes": 6086
+      "sha256": "2d0fe4ee54fe48e6bf4b732e01725d05cd2bf6917142ff5547c7926af006f267",
+      "bytes": 5910
     },
     {
       "path": "src/lib/shell/workspaceSummary.ts",
@@ -11976,8 +11981,8 @@
     },
     {
       "path": "src/state/slices/workspaceSlice.ts",
-      "sha256": "51edd65ec794663d1d4e68dc9fdb18a1b607664596afe2b83b469ca82e3e6d43",
-      "bytes": 27033
+      "sha256": "b814a2ba586f1b2f9894063f59441adc005d81c081688762b4dabb79c990fe7a",
+      "bytes": 27037
     },
     {
       "path": "src/state/textSourceHistory.ts",
@@ -21831,8 +21836,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "3b7853d57673a2a62dbb49d211bf6f2e61b3a170bf48aee8050aa3bc18c73a44",
-      "bytes": 202726
+      "sha256": "74c6d1b40445829030e679a6dcb91833f1d917638c2d704cf251704c084ba14e",
+      "bytes": 203012
     }
   ]
 }

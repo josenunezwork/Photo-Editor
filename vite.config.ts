@@ -1660,6 +1660,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // The engine door is drawn by the connection status and the reconnect control (agent-run), and Ask's paused line
     // reads the failure card's words; on the generalImage/ prefix they put the whole image task in Ask's static closure.
     'src/ui/automation/agentRun/generalImage/engineDoorCopy.ts',
+    // Ask's door popover (agent-run) and the engine door return focus through it; on the generalImage/ prefix it put
+    // the image task in agent-run's static closure and the project-methods closure over its ceiling.
+    'src/ui/automation/agentRun/generalImage/engineDoorFocus.ts',
     'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',

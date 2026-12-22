@@ -1,3 +1,4 @@
+import { DEFAULT_SHOW_RULERS } from './canvasViewDefaults';
 import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
@@ -11,10 +12,6 @@ import {
   visiblePanelDockPanelIds,
   type PanelDockPanelId,
 } from './panelDock';
-
-/** Rulers start hidden with no stored canvas-view preference, and Reset Workspace hides them;
- * a stored choice is still read as-is (rulers compete with the photo for a person using Ask). */
-export const DEFAULT_SHOW_RULERS = false;
 
 export type WorkspacePanelId = PanelDockPanelId;
 
