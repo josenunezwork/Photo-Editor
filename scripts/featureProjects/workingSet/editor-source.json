@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b94c97acfe312c2dcd40443f891bd3b5408f8265",
-  "editorRevision": "b94c97acfe312c2dcd40443f891bd3b5408f8265",
+  "qualifiedBase": "4823110534b2af00e2145f493b8f23d15346a639",
+  "editorRevision": "4823110534b2af00e2145f493b8f23d15346a639",
   "files": [
     {
       "path": "index.html",
@@ -12506,8 +12506,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/AgentDiffViewer.tsx",
-      "sha256": "d0d650edb59600663764ac4e97d5e8a9508df3324bcf4e474b875015d13b7a94",
-      "bytes": 15987
+      "sha256": "b50054f7ad16cab85635e63d0ad8302abe2d6cd6b1e2d725caa9f0435e0250fe",
+      "bytes": 15930
     },
     {
       "path": "src/ui/automation/agentRun/AgentProjectBriefEditor.tsx",
@@ -12596,8 +12596,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "661e0e80ca1728f8aa55b46aabdf1c169b041dedc580610134448fcc66cd4e3e",
-      "bytes": 182282
+      "sha256": "d5b61fe67067e27da11586ff018c4e078a2b5df06e25c92e4fa57e3f4832ec67",
+      "bytes": 182219
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -15166,8 +15166,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
-      "sha256": "d2a8fed673066ef2c1cb350a9ba128e2b2231fced496b77339a8f2c9118143a2",
-      "bytes": 161402
+      "sha256": "293df7a534855237df8764526d28d89e62355efa4d627680f84e1ebad3a5bb9e",
+      "bytes": 161362
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsHistorySearch.tsx",
@@ -15491,8 +15491,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "b90e8c4c5691af0d7bab505ad13d231ad5de58a6b667991bdeaf4bfc732efe81",
-      "bytes": 629115
+      "sha256": "b9066d7e668cec67b18f0921134f7f6c572f8d3141407ac0ef409f631fe67276",
+      "bytes": 629084
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -18061,8 +18061,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "e3f5862b6983c6b427d1b67a53f397395d306f2ae6936b00ba17848cc5040631",
-      "bytes": 98269
+      "sha256": "c6a2bae7172741a95d716201d30db86654d45aa69e2354d9801e06a331c4619d",
+      "bytes": 98224
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -18641,8 +18641,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "122b083ce183b89fdb90d10d8c7a4628c2ab58acad66ca3262c97f1b30c8729b",
-      "bytes": 111344
+      "sha256": "77e73f9bc906c0ec55bb73ad2ec734122ed6265c91af5852e9ecd9157dc1e0ef",
+      "bytes": 111268
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -18696,8 +18696,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "517961ffef877b75bd0a1d7e5f02a83619f0aa658b2059d04a09f5983965f506",
-      "bytes": 214763
+      "sha256": "c913ea25c9d6e70cf79e75b61c2a020e3fe77cbe9c081fdd8831a061485a36ea",
+      "bytes": 214632
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -20686,8 +20686,8 @@
     },
     {
       "path": "src/ui/projects/away/sinceCopy.ts",
-      "sha256": "a4dd03c35cbcfa9cd06e1fb1f406312f4236e32203ae66ca5ef17aac12a928eb",
-      "bytes": 2903
+      "sha256": "3f93aba55beca7da226de0a58191cc53541abe95176d0b1974a5dc3f603992df",
+      "bytes": 2833
     },
     {
       "path": "src/ui/projects/away/steadyTimer.ts",
@@ -20961,8 +20961,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/runDetailsCopy.ts",
-      "sha256": "6d1ee4c1a16abbc22ea210525adfd1df204dfa45b52f0bee511e486effaaec7d",
-      "bytes": 2890
+      "sha256": "cbc9f3cb44b2bebf7a32c876b0a115eb77958eaab02b2b7d1132e3dfa1b3ecfc",
+      "bytes": 2811
     },
     {
       "path": "src/ui/projects/catalogue-flow/runDetailsModel.ts",
@@ -21156,8 +21156,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "1a2ad65fb1823aff7f48ba855883b79174d90652e2e6a5d2b1ebdb99acb99056",
-      "bytes": 86964
+      "sha256": "8d0cabf2c85a5caf05206e1514ac7d4ffd6d24771e40f2cd551bd26eb0d23839",
+      "bytes": 86897
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",

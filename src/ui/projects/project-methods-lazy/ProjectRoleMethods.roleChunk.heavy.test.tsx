@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
@@ -101,20 +101,6 @@ function makeProject(count: number, id = 'p-large'): LibraryProject {
       source: { kind: 'file' },
     })),
   } as unknown as LibraryProject;
-}
-
-function makeMockMethod(toneSync: 'set-median' | 'preserve' | undefined): ProjectRoleMethod {
-  return {
-    methodId: 'm-tone',
-    version: 1,
-    contentDigest: 'd-tone',
-    program: {
-      name: 'Match brightness',
-      description: 'Match brightness',
-      policies: { personProtection: 'fail-closed', browserFallback: 'degrade', ...(toneSync ? { toneSync } : {}) },
-    },
-    proof: { samples: [] },
-  } as unknown as ProjectRoleMethod;
 }
 
 function syntheticPhoto(size: number, luma = 80) {

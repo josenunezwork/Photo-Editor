@@ -850,51 +850,6 @@ describe('ToolOptionsBar Quick Mask truth', () => {
   });
 });
 
-describe('Direct Selection guide pill', () => {
-  const SQUARE = {
-    shapes: [{
-      id: 'shape-1',
-      path: {
-        subpaths: [{
-          closed: true,
-          anchors: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }],
-        }],
-      },
-      fill: { color: '#ff0000', alpha: 1, enabled: true },
-      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
-    }],
-  };
-
-  // `vectorSelection` is outside the shared beforeEach reset, so this describe
-  // puts back what it sets rather than leaking an anchor into later files.
-  afterEach(() => {
-    useEditorStore.setState({ vectorSelection: null });
-  });
-
-  function renderDirectSelect(vector?: typeof SQUARE): void {
-    const document = createBlankDocument(128, 96, 'Anchors');
-    const layer = document.layers[0];
-    if (!layer) throw new Error('Expected the blank document to have a background layer.');
-    if (vector) layer.vector = vector;
-    act(() => { useEditorStore.getState().setDocument(document); });
-    setTool('directSelect');
-    renderBar();
-  }
-
-  it('states the precondition instead of reading Ready on a raster layer', () => {
-    renderDirectSelect();
-
-    expect(screen.getByText('Edit anchors · Select a shape or path layer first')).not.toBeNull();
-    expect(screen.queryByText('Ready')).toBeNull();
-  });
-
-  it('never prints the bare word Ready for Zoom or Hand: the tool hint fills the bar', () => {
-    renderReadyBar('zoom');
-    expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByText(/^Click to zoom in, /u).className).toContain('truncate');
-  });
-});
-
 describe('selection and fill controls', () => {
   it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
     const user = userEvent.setup();

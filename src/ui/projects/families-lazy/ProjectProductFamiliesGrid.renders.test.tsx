@@ -53,7 +53,7 @@ const mounted = () => document.querySelectorAll('[data-product-family-tile]').le
 beforeEach(() => {
   bandHeight = 0;
   useLibraryStore.setState({ hubSearchHitRefId: null });
-  vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, onProgress) => { return new Promise(() => undefined); });
+  vi.mocked(scanProjectFamilyShapes).mockImplementation(() => new Promise(() => undefined));
   // Each family is a 66 px header over its body; jsdom has no layout of its own.
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const pane = this.closest<HTMLElement>('[data-project-detail]');

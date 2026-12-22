@@ -3,12 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
-import {
-  prepareProjectRoleSample,
-  synthesizeProjectRoleMethod,
-  type ProjectRoleMethod,
-} from '@/lib/automation/generalImage/projectMethodSynthesis';
-import { ROLE_PROGRAM_SCHEMA, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { ProjectRoleMethod } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
 

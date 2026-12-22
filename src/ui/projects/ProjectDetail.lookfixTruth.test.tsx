@@ -391,7 +391,7 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
     expect(band()).toContain('3 drafts ready · 3 need you · 3 kept so far');
     expect(band()).not.toContain('nothing kept yet');
-    expect(document.querySelector('[data-need-you-heading]')?.textContent).toBe('3 need you');
+    await waitFor(() => expect(document.querySelector('[data-need-you-heading]')?.textContent).toBe('3 need you'));
     for (const id of fixedIds) {
       const tile = document.querySelector(`[data-project-doc-tile="${id}"]`)!;
       expect(tile.querySelector('[data-project-look-state="fixed"]')?.textContent).toBe('Fixed');

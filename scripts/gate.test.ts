@@ -494,7 +494,8 @@ describe('the actual parallel config preserves the selected file union', () => {
 
   it.each(LISTED_GROUPS.map(value => ({ value })))('for %j', async ({ value }) => {
     const expected = tree()
-      .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
+      // The heavy tier runs only through `npm run test:heavy`.
+      .filter(file => /\.test\.tsx?$/.test(file) && !/\.heavy\.test\./.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
     const discover = () => parallelListing(`group ${JSON.stringify(value)}`);
     // Unsupported platforms retain the runner's refusal instead of widening its admission.
     if (!qualification.candidatePlatforms.includes(process.platform)

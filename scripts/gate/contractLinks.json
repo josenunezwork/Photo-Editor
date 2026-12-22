@@ -637,10 +637,6 @@
       "reason": "Reads temporary graphics-pack pipeline directories created inside each test."
     },
     {
-      "test": "scripts/list-source-pins.test.ts",
-      "reason": "Contains readdirSync only inside a string-literal fixture fed to parseSourceReaderTest."
-    },
-    {
       "test": "scripts/marketplaceBatch/localObjectModel.test.ts",
       "reason": "Reads temporary marketplace-batch model directories created inside each test."
     },
