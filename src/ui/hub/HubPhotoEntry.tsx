@@ -7,7 +7,7 @@ import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_GHOST, BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
-import { FIRST_RUN_COPY } from './firstRunCopy';
+import { FIRST_RUN_COPY, SAMPLE_PHOTO_FILE } from './firstRunCopy';
 import { HubSampleProject, HubSampleTile } from './HubSampleProject';
 import samplePhotoUrl from './sample-citrus.jpg';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
@@ -32,6 +32,8 @@ export interface HubPhotoEntryProps {
   onImportFolderAsProject?: () => void;
   /** When given, the sample row has a project tile; it runs before the sample project is requested. */
   onSampleProject?: () => void;
+  /** The person's own recent files. They take the sample row's place, and the samples move into More. */
+  recent?: ReactNode;
   /** When given, More holds "Open Sample Document". */
   onCreateSample?: () => void;
   /** More's open state, when the owner remembers it; left out, the entry keeps it for this visit. */
@@ -43,7 +45,6 @@ export interface HubPhotoEntryProps {
 
 /** The More panel's id; the owner's further options render inside it. */
 const HUB_ENTRY_MORE_ID = 'empty-start-more-options';
-const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 const WARM = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
 /** One titled group in the More drawer: the heading style Start already uses, a wrapping row, then anything that sits under the row. */
@@ -60,9 +61,9 @@ function MoreGroup({ title, children, after }: { title: string; children: ReactN
 
 /**
  * Start's one door: a drop target with Choose…, one row to try a sample (one photo, one project),
- * and everything else under More. The same entry on an empty device and above the saved-project grid.
+ * and everything else under More. Someone with recent files sees those in the sample row's place.
  */
-export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, onImportFolderAsProject, onSampleProject, onCreateSample, moreOpen, onMoreOpenChange, moreGroups, prominent = true }: HubPhotoEntryProps) {
+export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, onImportFolderAsProject, onSampleProject, onCreateSample, recent, moreOpen, onMoreOpenChange, moreGroups, prominent = true }: HubPhotoEntryProps) {
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
   const sampleDocument = emptyCanvasActionMeta('sample');
@@ -155,6 +156,21 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       if (notice) actions?.showToast(notice, result.status === 'not-taken' ? 'info' : 'error');
     });
   };
+  const sampleTiles = (
+    <div className="grid grid-cols-2 gap-5">
+      <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
+        hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto}
+        button={{
+          onClick: (event) => void openSamplePhoto(event.currentTarget),
+          onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),
+        }}
+        picture={<img alt="" className="h-full w-full object-cover" draggable={false} height={400} src={samplePhotoUrl} width={640} />} />
+      {onSampleProject ? (
+        <HubSampleProject beforeRequest={onSampleProject} blocked={busyTile === 'photo'} variant="tile"
+          onBusyChange={(busy) => setBusyTile(busy ? 'project' : null)} />
+      ) : null}
+    </div>
+  );
   return (
     <div className="py-8 [@media(max-height:760px)]:py-5 [@media(min-height:840px)]:pt-14" data-hub-photo-entry="welcome">
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
@@ -179,23 +195,13 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         </div>
       </div>
 
-      <section aria-label={FIRST_RUN_COPY.sampleRow} className="mx-auto mt-6 max-w-[480px]" data-start-sample-row="true">
-        <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
-        <div className="grid grid-cols-2 gap-5">
-          <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
-            hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto}
-            button={{
-              onClick: (event) => void openSamplePhoto(event.currentTarget),
-              onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),
-            }}
-            picture={<img alt="" className="h-full w-full object-cover" draggable={false} height={400} src={samplePhotoUrl} width={640} />} />
-          {onSampleProject ? (
-            <HubSampleProject beforeRequest={onSampleProject} blocked={busyTile === 'photo'} variant="tile"
-              onBusyChange={(busy) => setBusyTile(busy ? 'project' : null)} />
-          ) : null}
-        </div>
-        <p aria-label={FIRST_RUN_COPY.sampleRow} aria-live="polite" className="sr-only" role="status">{busyTile === 'photo' ? START_SECTION_COPY.sampleLoading : busyTile === 'project' ? FIRST_RUN_COPY.trySamplesBusy : ''}</p>
-      </section>
+      {recent ? <div className="mx-auto mt-6 max-w-[480px]">{recent}</div> : (
+        <section aria-label={FIRST_RUN_COPY.sampleRow} className="mx-auto mt-6 max-w-[480px]" data-start-sample-row="true">
+          <h3 className={`mb-3 ${DIALOG_SECTION_LABEL_CLASS}`}>{FIRST_RUN_COPY.sampleRow}</h3>
+          {sampleTiles}
+        </section>
+      )}
+      <p aria-label={FIRST_RUN_COPY.sampleRow} aria-live="polite" className="sr-only" role="status">{busyTile === 'photo' ? START_SECTION_COPY.sampleLoading : busyTile === 'project' ? FIRST_RUN_COPY.trySamplesBusy : ''}</p>
 
       <div className="mx-auto max-w-[480px]" data-start-more-seat="true"><button aria-controls={HUB_ENTRY_MORE_ID} aria-expanded={more}
         className="focus-ring mt-5 inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
@@ -244,8 +250,8 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             {moreGroups?.blank}
           </MoreGroup>
           {moreGroups?.catalogue ? <MoreGroup title={FIRST_RUN_COPY.groupCatalogueTools}>{moreGroups.catalogue}</MoreGroup> : null}
-          {onCreateSample || moreGroups?.samples ? (
-            <MoreGroup title={FIRST_RUN_COPY.groupSamples} after={moreGroups?.samples}>
+          {onCreateSample || moreGroups?.samples || recent ? (
+            <MoreGroup title={FIRST_RUN_COPY.groupSamples} after={<>{more && recent ? <div className="mt-2">{sampleTiles}</div> : null}{moreGroups?.samples}</>}>
               {more && onCreateSample ? (
                 <Tooltip content={sampleDocument.tooltip} side="bottom">
                   <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>

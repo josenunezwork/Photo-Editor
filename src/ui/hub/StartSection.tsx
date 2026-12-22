@@ -1,7 +1,7 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { FolderInput, Ruler, Store } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
@@ -92,6 +92,8 @@ export interface StartSectionProps {
   onOpenProjects: () => void;
   /** Show Projects just before the drawn sample project is requested there. */
   onSampleProject?: () => void;
+  /** The person's recent files, shown in the sample row's place. */
+  recent?: ReactNode;
 }
 
 /** Buttons that open the editor start loading its chrome on hover, focus or press, as HubPhotoEntry's do. */
@@ -111,6 +113,7 @@ export function StartSection({
   onCreateNewDocument,
   onOpenProjects,
   onSampleProject,
+  recent,
 }: StartSectionProps) {
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
@@ -130,7 +133,7 @@ export function StartSection({
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
         <HubPhotoEntry onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
-          onCreateSample={onCreateSample} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreGroups={{
+          onCreateSample={onCreateSample} recent={recent} moreOpen={moreOpen} onMoreOpenChange={toggleMore} moreGroups={{
           blank: (
             /* Opens tabs and makes no project, so it sits with the other ways to start without one. */
             <Tooltip content={folderMeta.tooltip} side="top">

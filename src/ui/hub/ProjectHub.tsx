@@ -42,7 +42,8 @@ import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryChec
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
-import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
+import { RecentsSection, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
+import { SAMPLE_PHOTO_FILE } from './firstRunCopy';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
@@ -115,7 +116,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject'>,
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -759,6 +760,15 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
 
+  // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
+  const ownRecents = useMemo(() => props.recentPreview.filter((entry) => entry.name !== SAMPLE_PHOTO_FILE), [props.recentPreview]);
+  // The link goes with the page it is on, so focus moves to the rail item for the page that replaces it.
+  const showAllRecents = () => {
+    navigate('recents');
+    // An export still running may ask first; the link then stays, and so does focus.
+    if (useLibraryStore.getState().hubSection === 'recents') desktopRailRefs.current.get('recents')?.focus({ preventScroll: true });
+  };
+
   // File's hub rows call these exact handlers through the latest render's closures.
   const hubFileMenuHandlers = useRef({ startNewProject, importFolderAsProject });
   hubFileMenuHandlers.current = { startNewProject, importFolderAsProject };
@@ -1260,6 +1270,9 @@ export function ProjectHub(props: ProjectHubProps) {
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
                 quickCanvasRequest={props.quickCanvasRequest}
+                recent={ownRecents.length > 0 ? (
+                  <StartRecentRow entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} />
+                ) : undefined}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
               />

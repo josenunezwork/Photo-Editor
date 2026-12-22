@@ -29,6 +29,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
+import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 export interface RecentsSectionProps {
@@ -112,6 +113,140 @@ function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectE
   );
 }
 
+interface RecentCardSource {
+  readonly canReopen: boolean;
+  readonly projectName?: string;
+  readonly thumbnail?: string;
+}
+
+function useRecentCardSources(
+  entries: readonly RecentFileEntry[],
+  recentAssets: Record<string, RecentAsset>,
+  projects: readonly LibraryProject[],
+): ReadonlyMap<string, RecentCardSource> {
+  // Focus and expansion re-render the grid; a catalogue-sized library is searched only when it changes.
+  return useMemo(() => new Map(entries.map((entry) => {
+    const ownHandle = recentAssetHasHandle(recentAssets, entry);
+    const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
+    return [entry.id, {
+      canReopen: ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects),
+      projectName: photo?.projectName,
+      thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
+    }] as const;
+  })), [entries, recentAssets, projects]);
+}
+
+/** One recent file: its picture, name and time. The whole card reopens it, or asks for the file again. */
+function RecentCard({ entry, source, id, onOpen, onFocus, onKeyDown, buttonRef, tabIndex }: {
+  entry: RecentFileEntry;
+  source: RecentCardSource;
+  /** Prefix for the ids that describe the button. */
+  id: string;
+  onOpen: (entry: RecentFileEntry) => void;
+  onFocus?: () => void;
+  onKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  buttonRef?: (node: HTMLButtonElement | null) => void;
+  tabIndex?: number;
+}) {
+  const { canReopen: hasHandle, projectName, thumbnail } = source;
+  const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
+  const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
+  const exactTime = formatRecentExactTime(entry.timestamp);
+  const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
+  const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
+
+  return (
+    <div
+      className="group relative flex flex-col overflow-visible rounded"
+      data-recent-card-wrap={entry.id}
+      role="listitem"
+      onFocusCapture={onFocus}
+    >
+      <Tooltip
+        content={(
+          <span className="block max-w-[320px]">
+            <span className="block break-words">{entry.name}</span>
+            {exactTime ? <span className="numeric block text-secondary">{exactTime}</span> : null}
+          </span>
+        )}
+        side="top"
+      >
+        <button
+          aria-describedby={`${id}-when${note ? ` ${id}-note` : ''}`}
+          aria-label={action}
+          className="focus-ring flex w-full flex-col rounded-floating text-left"
+          data-recent-card={entry.id}
+          onClick={() => onOpen(entry)}
+          onFocus={warmEditorEntry}
+          onKeyDown={onKeyDown}
+          onPointerDown={warmEditorEntry}
+          onPointerEnter={warmEditorEntry}
+          ref={buttonRef}
+          tabIndex={tabIndex}
+          type="button"
+        >
+          <span
+            className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]"
+            data-recent-card-cover-frame=""
+          >
+            {thumbnail ? (
+              <img alt="" className="block h-full w-full object-contain" draggable={false} src={thumbnail} />
+            ) : (
+              <span className="grid h-full w-full place-items-center text-muted">
+                <KindIcon aria-hidden="true" className="h-8 w-8" />
+              </span>
+            )}
+          </span>
+          <span className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
+            <span className="min-w-0 truncate text-[13px] font-medium text-primary">
+              {entry.name}
+            </span>
+            <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id} id={`${id}-when`}>
+              {metaLine}
+            </span>
+            {note ? (
+              <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id} id={`${id}-note`}>
+                {note}
+              </span>
+            ) : null}
+          </span>
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
+const START_RECENT_COUNT = 3;
+
+/** Start's own recent files: the newest few as the same cards Recents shows, with a way to the rest. */
+export function StartRecentRow({ entries, recentAssets, onOpenRecent, onShowAll }: {
+  entries: readonly RecentFileEntry[];
+  recentAssets: Record<string, RecentAsset>;
+  onOpenRecent: (entry: RecentFileEntry) => void;
+  onShowAll: () => void;
+}) {
+  const projects = useLibraryStore(state => state.projects);
+  const headingId = useId();
+  const cardSources = useRecentCardSources(entries, recentAssets, projects);
+  return (
+    <section aria-labelledby={headingId} data-start-recent-row="true">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{RECENTS_SECTION_COPY.startHeading}</h3>
+        {entries.length > START_RECENT_COUNT ? (
+          <button aria-label={RECENTS_SECTION_COPY.showAllLabel} className={TEXT_LINK} data-start-recent-all="true" onClick={onShowAll} type="button">
+            {RECENTS_SECTION_COPY.showAll}
+          </button>
+        ) : null}
+      </div>
+      <div aria-labelledby={headingId} className="grid grid-cols-3 gap-4" role="list">
+        {entries.slice(0, START_RECENT_COUNT).map((entry, index) => (
+          <RecentCard entry={entry} id={`${headingId}-${index.toString()}`} key={entry.id} onOpen={onOpenRecent} source={cardSources.get(entry.id)!} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /**
  * The Project Hub's recent-activity grid pairs each entry with its thumbnail,
  * kind, and relative time. Its accessible action distinguishes a stored handle
@@ -124,16 +259,7 @@ export function RecentsSection({
   onOpenFilePicker,
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
-  // Focus and expansion re-render the grid; a catalogue-sized library is searched only when it changes.
-  const cardSources = useMemo(() => new Map(recentPreview.map((entry) => {
-    const ownHandle = recentAssetHasHandle(recentAssets, entry);
-    const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
-    return [entry.id, {
-      canReopen: ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects),
-      projectName: photo?.projectName,
-      thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
-    }] as const;
-  })), [recentPreview, recentAssets, projects]);
+  const cardSources = useRecentCardSources(recentPreview, recentAssets, projects);
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
   const descriptionId = useId();
   const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
@@ -185,76 +311,21 @@ export function RecentsSection({
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
       >
         {recentPreview.map((entry, index) => {
-          const { canReopen: hasHandle, projectName, thumbnail } = cardSources.get(entry.id)!;
-          const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
-          const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
-          const exactTime = formatRecentExactTime(entry.timestamp);
-          const isRovingActive = entry.id === rovingRecentId;
-          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
-          const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
-
           return (
-            <div
-              className="group relative flex flex-col overflow-visible rounded"
-              data-recent-card-wrap={entry.id}
+            <RecentCard
+              buttonRef={(node) => {
+                if (node) recentButtonRefs.current.set(entry.id, node);
+                else recentButtonRefs.current.delete(entry.id);
+              }}
+              entry={entry}
+              id={`${descriptionId}-${index.toString()}`}
               key={entry.id}
-              role="listitem"
-              onFocusCapture={() => setActiveRecentId(entry.id)}
-            >
-              <Tooltip
-                content={(
-                  <span className="block max-w-[320px]">
-                    <span className="block break-words">{entry.name}</span>
-                    {exactTime ? <span className="numeric block text-secondary">{exactTime}</span> : null}
-                  </span>
-                )}
-                side="top"
-              >
-                <button
-                  aria-describedby={`${descriptionId}-${index.toString()}-when${note ? ` ${descriptionId}-${index.toString()}-note` : ''}`}
-                  aria-label={action}
-                  className="focus-ring flex w-full flex-col rounded-floating text-left"
-                  data-recent-card={entry.id}
-                  onClick={() => onOpenRecent(entry)}
-                  onFocus={() => { setActiveRecentId(entry.id); warmEditorEntry(); }}
-                  onKeyDown={(event) => handleRecentKeyDown(index, event)}
-                  onPointerDown={warmEditorEntry}
-                  onPointerEnter={warmEditorEntry}
-                  ref={(node) => {
-                    if (node) recentButtonRefs.current.set(entry.id, node);
-                    else recentButtonRefs.current.delete(entry.id);
-                  }}
-                  tabIndex={isRovingActive ? 0 : -1}
-                  type="button"
-                >
-                  <span
-                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]"
-                    data-recent-card-cover-frame=""
-                  >
-                    {thumbnail ? (
-                      <img alt="" className="block h-full w-full object-contain" draggable={false} src={thumbnail} />
-                    ) : (
-                      <span className="grid h-full w-full place-items-center text-muted">
-                        <KindIcon aria-hidden="true" className="h-8 w-8" />
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-                    <span className="min-w-0 truncate text-[13px] font-medium text-primary">
-                      {entry.name}
-                    </span>
-                    <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id} id={`${descriptionId}-${index.toString()}-when`}>
-                      {metaLine}
-                    </span>
-                    {note ? (
-                      <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id} id={`${descriptionId}-${index.toString()}-note`}>
-                        {note}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              </Tooltip>
-            </div>
+              onFocus={() => setActiveRecentId(entry.id)}
+              onKeyDown={(event) => handleRecentKeyDown(index, event)}
+              onOpen={onOpenRecent}
+              source={cardSources.get(entry.id)!}
+              tabIndex={entry.id === rovingRecentId ? 0 : -1}
+            />
           );
         })}
       </div>

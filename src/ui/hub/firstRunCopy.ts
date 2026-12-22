@@ -1,3 +1,6 @@
+/** What the sample photo is called once open. Start does not count it as one of the person's own recent files. */
+export const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
+
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
   dropHere: 'Drop photos here',

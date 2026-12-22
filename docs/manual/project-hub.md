@@ -112,7 +112,9 @@ visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
 draws six product photos on this device and makes them into a project, so you can try the project
-flow without your own photos. Once you have it, the same tile opens it again.
+flow without your own photos. Once you have it, the same tile opens it again. When you have recent files
+of your own, a **Recent** row with your three newest takes this place (**Show All** opens Recents) and
+the two samples move under **More ways to start**.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
 Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
