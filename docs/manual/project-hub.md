@@ -542,7 +542,12 @@ the criteria while keeping sort order. **Sort documents** orders by:
 | **Rating** | Highest first; unrated documents last |
 | **Name** | Case-insensitive A→Z |
 
-An empty result says that no documents match the filters. Unrated and unflagged describe stored
+The quick filters at the top of the drawer (**Needs you**, **Ready**, **Kept**, **Picks**, **Rejects** and
+more) each show how many photos the grid holds with that one on. Every filter that is on stays named under the
+filter row, with the drawer open or closed; click its × to end just that one.
+
+An empty result names the filters that are on. With several on, it also names the one hiding the most
+photos and offers to clear only that one, beside **Clear Filters**. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
 
 Within **Saved Sources**, combine three more choices:
@@ -587,7 +592,8 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 ### Work with a chosen set
 
-Choose **Select**, then use tile checkboxes or **Select Shown**. Sorting and filtering
+Choose **Select**, then use tile checkboxes or **Select All** on the selection bar. While filters hide some
+photos the button reads **Select Shown** and takes only the ones on the page. Sorting and filtering
 retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.

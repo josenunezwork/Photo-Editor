@@ -1,25 +1,24 @@
+import { useMemo } from 'react';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUICK_FILTERS, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
 
-export function ProjectPhotoQuickFilters({ query, onChange, pressedOnly = false }: Readonly<{
+/** The one-click filters. Mount it only while the drawer is open: each chip's number reads the whole project. */
+export function ProjectPhotoQuickFilters({ query, count, onChange }: Readonly<{
   query: ProjectPhotoQuery;
+  /** How many photos a query would show. Each chip's number is what the grid shows with that chip on. */
+  count: (query: ProjectPhotoQuery) => number;
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
-  /** Collapsed bar: show only the chips that are pressed, and nothing when none is. */
-  pressedOnly?: boolean;
 }>) {
-  const chips = [
-    { label: COPY.picks, pressed: query.flag === 'pick', patch: { flag: query.flag === 'pick' ? 'any' : 'pick' } },
-    { label: COPY.rejects, pressed: query.flag === 'reject', patch: { flag: query.flag === 'reject' ? 'any' : 'reject' } },
-    { label: COPY.fourStars, pressed: query.rating === 4, patch: { rating: query.rating === 4 ? 'any' : 4 } },
-    { label: COPY.unrated, pressed: query.rating === 'unrated', patch: { rating: query.rating === 'unrated' ? 'any' : 'unrated' } },
-    { label: COPY.under1000, pressed: query.size === 'under-1000', patch: { size: query.size === 'under-1000' ? 'any' : 'under-1000' } },
-    { label: COPY.needsCheckLook, pressed: query.lookState === 'needs-check', patch: { lookState: query.lookState === 'needs-check' ? 'any' : 'needs-check' } },
-  ] satisfies { label: string; pressed: boolean; patch: Partial<ProjectPhotoQuery> }[];
-  const shown = pressedOnly ? chips.filter(chip => chip.pressed) : chips;
-  if (shown.length === 0) return null;
+  const counts = useMemo(() => PROJECT_PHOTO_QUICK_FILTERS.map(filter => count({ ...query, ...filter.on })), [count, query]);
   return <div aria-label={COPY.quickFilters} className="flex flex-wrap items-center gap-1.5" role="group">
-    {shown.map(chip => <button aria-pressed={chip.pressed}
-      className="focus-ring h-6 whitespace-nowrap rounded-full border border-transparent bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
-      key={chip.label} onClick={() => onChange(chip.patch)} type="button">{chip.label}</button>)}
+    {PROJECT_PHOTO_QUICK_FILTERS.map((filter, index) => {
+      const pressed = projectPhotoQuickFilterPressed(query, filter);
+      return <button aria-pressed={pressed}
+        className="focus-ring inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
+        key={filter.label} onClick={() => onChange(pressed ? filter.off : filter.on)} type="button">
+        {filter.label}{' '}<span className="numeric text-[11px] text-muted" data-project-photo-chip-count="true">{counts[index]}</span>
+      </button>;
+    })}
   </div>;
 }

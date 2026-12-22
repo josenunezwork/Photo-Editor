@@ -9,7 +9,8 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridLookState } from './ProjectGridTile';
 import { loadHoldsWithAsides, setHold } from './projectMethodReviewHolds';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoFilterSummary } from './projectPhotoQueryCopy';
+import { projectPhotoActiveFilters } from './projectPhotoActiveFilters';
+import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { useProjectPhotoHoldReason, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 
 vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({ installedLocalMethodCatalog: async () => null }));
@@ -90,8 +91,7 @@ it('shows a held photo as Held on its tile and under the Held filter only', () =
     filterProjectPhotos(project.documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState }, states).map(doc => doc.id);
   expect(ids('held')).toEqual(['b']);
   expect(ids('ready')).toEqual(['a', 'c']);
-  expect(projectPhotoFilterSummary({ ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'held' }))
-    .toContain(`${PROJECT_PHOTO_QUERY_COPY.lookState}: ${PROJECT_PHOTO_QUERY_COPY.heldLook}`);
+  expect(projectPhotoActiveFilters({ ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'held' })[0]?.label).toBe(PROJECT_PHOTO_QUERY_COPY.heldLook);
 });
 
 it('resolves busy-scene, uncertain, and storage-full hold reasons from job items', async () => {

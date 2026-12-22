@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useLibraryStore } from '@/state/libraryStore';
 import { describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 import { writeProjectGridView } from './projectGridViewState';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage } from './projectPhotoQueryCopy';
+import { projectPhotoQueryEmptyMessage } from './projectPhotoActiveFilters';
+import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_FOOTER_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
@@ -53,8 +54,8 @@ describe('project page copy found in the desktop tour', () => {
 
   it('says what the search found nothing for, in the project’s own noun', () => {
     expect(projectPhotoQueryEmptyMessage({ ...EMPTY_PROJECT_PHOTO_QUERY, title: ' zzz ' }, true)).toBe('No photos match “zzz”.');
-    expect(projectPhotoQueryEmptyMessage({ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'pick' }, true)).toBe('No photos match these filters.');
-    expect(projectPhotoQueryEmptyMessage({ ...EMPTY_PROJECT_PHOTO_QUERY, title: 'zzz', flag: 'pick' }, false)).toBe('No documents match these filters.');
+    expect(projectPhotoQueryEmptyMessage({ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'pick' }, true)).toBe('No photos match this filter: Picks.');
+    expect(projectPhotoQueryEmptyMessage({ ...EMPTY_PROJECT_PHOTO_QUERY, title: 'zzz', flag: 'pick' }, false)).toBe('No documents match these filters together: “zzz”, Picks.');
   });
 
   it('closes Quick Look with Close, and ends the sample count as its own sentence', () => {
@@ -75,6 +76,19 @@ describe('a search that matches nothing', () => {
     expect(document.querySelector('[data-doc-batch-bar]')).toBeNull();
     expect(screen.getAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear })).toHaveLength(1);
     expect(document.querySelector('[data-doc-filter-empty] button')?.textContent).toBe(PROJECT_PHOTO_QUERY_COPY.clear);
+  });
+
+  it('names the filter that hides the photos and clears only that one', async () => {
+    const shown = project('project-1', [{ ...versionedDocument(), title: 'Port', flag: 'reject' as const }, { ...versionedDocument(), id: 'ref-2', title: 'Port two' }]);
+    useLibraryStore.setState({ projects: [shown] });
+    writeProjectGridView('project-1', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Port', flag: 'pick' } });
+    renderDetail(shown);
+    await waitFor(() => expect(document.querySelector('[data-project-photo-hiding]')?.textContent).toMatch(/^The Picks filter hides 2 (?:photo|document)s\.$/));
+    fireEvent.click(document.querySelector('[data-project-photo-clear-hiding]')!);
+    await waitFor(() => expect(document.querySelector('[data-doc-filter-empty]')).toBeNull());
+    expect(document.querySelector<HTMLInputElement>('[data-project-photo-title]')!.value).toBe('Port');
+    expect(document.querySelector('[data-project-photo-active-filters]')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-project-photo-title]'));
   });
 
   it('keeps the export bar while the filter still shows photos', async () => {

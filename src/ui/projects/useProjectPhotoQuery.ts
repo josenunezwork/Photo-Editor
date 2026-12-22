@@ -46,17 +46,19 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   const change = (patch: Partial<ProjectPhotoQuery>) => setScope(current => current.projectId !== projectId ? current : {
     ...current, query: { ...current.query, ...patch,
       ...(patch.title !== undefined ? { title: patch.title.slice(0, PROJECT_PHOTO_TITLE_LIMIT) } : {}) },
+    // Typing patches one date; only a clear empties both, and it must also drop a half-typed native date (see the bar's key).
+    ...(patch.from === '' && patch.to === '' ? { resetVersion: current.resetVersion + 1 } : {}),
   });
   const clear = useCallback(() => setScope(current => current.projectId !== projectId ? current : {
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
-  const visibleDocuments = useMemo(
-    () => sortDocuments(filterProjectPhotos(documents, query, lookStates, leftAlone, changedIds), sort),
-    [changedIds, documents, leftAlone, lookStates, query, sort],
-  );
+  /** The photos any query would show, unsorted: what the chips' counts and the empty message count. */
+  const matching = useCallback((other: ProjectPhotoQuery) => filterProjectPhotos(documents, other, lookStates, leftAlone, changedIds),
+    [changedIds, documents, leftAlone, lookStates]);
+  const visibleDocuments = useMemo(() => sortDocuments(matching(query), sort), [matching, query, sort]);
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
-  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
+  return { query, expanded, change, clear, setExpanded, matching, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
     active: projectPhotoQueryActive(query), dateError: projectPhotoDateError(query) };
 }
