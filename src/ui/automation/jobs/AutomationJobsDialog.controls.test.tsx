@@ -196,7 +196,8 @@ it('opens the exact look results, includes Look runs in project activity, and cl
   const recipe = await seed('local-recipe');
   const otherRecipe = { ...recipe, id: 'other-recipe',
     plan: { ...recipe.plan, target: { kind: 'project' as const, projectId: 'project-2' } } };
-  const look = { ...recipe, id: 'catalogue-look', plan: { ...recipe.plan, kind: 'project-method-v1' as const } };
+  const look = { ...recipe, id: 'catalogue-look', plan: { ...recipe.plan, kind: 'project-method-v1' as const },
+    batchSummary: { ...recipe.batchSummary!, completed: 3, total: 10 } };
   const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
   useLibraryStore.setState({ projects: [project] });
   useAutomationJobsStore.setState({ jobs: [recipe, look, otherRecipe] });
@@ -278,6 +279,26 @@ it('shows a running look’s progress, Review Results and Pause, then More holdi
   act(() => useAutomationJobsStore.setState({ jobs: [look, { ...recipe, id: 'queued-recipe' }] }));
   expect(screen.getByRole('region', { name: 'Activity summary' }).textContent)
     .toBe(ACTIVITY_COPY.runningCount(1) + ACTIVITY_COPY.queuedCount(1));
+});
+
+it('offers the project, not results, for a queued look that has not done a photo', async () => {
+  const recipe = await seed();
+  const plan = { ...recipe.plan, kind: 'project-method-v1' as const };
+  const project = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
+  useLibraryStore.setState({ projects: [project] });
+  const onOpenProject = vi.fn();
+  const queued = { ...recipe, plan, batchSummary: { ...recipe.batchSummary!, completed: 0, total: 10 } };
+  useAutomationJobsStore.setState({ jobs: [queued] });
+  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={onOpenProject} />);
+  expect(within(row()).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  // One Open Project, in the row; More does not repeat it.
+  fireEvent.click(within(row()).getByRole('button', { name: ACTIVITY_COPY.openProject }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id);
+
+  // Paused part way and queued again: the photos it did can be reviewed.
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...queued, batchSummary: { ...queued.batchSummary, completed: 3 } }] }));
+  fireEvent.click(within(row()).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults }));
+  expect(onOpenProject).toHaveBeenLastCalledWith(project.id, queued.id);
 });
 
 it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead of bare min-h-11', async () => {

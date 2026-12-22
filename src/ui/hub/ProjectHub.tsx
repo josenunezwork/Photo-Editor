@@ -1289,7 +1289,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
           {/* Keyed: going to another project page or back is the person's move, and its strip is there at once. */}
           <ContinueStrip key={inProjectDetail ? hubProjectId : null} activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
-          <ProjectCleanupNotice />
+          <ProjectCleanupNotice className="mx-4 mt-2" />
 
           {shownSection === 'projects' ? (
             <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
