@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImageSizePack } from './ImageSizePack';
@@ -182,6 +182,10 @@ it('binds ZIP completion to its intent and ignores valid replies for another int
   expect(receipt.textContent).toContain(COPY.zipFact);
   expect(receipt.textContent).toContain(COPY.downloaded);
   expect(receipt.textContent).not.toContain(COPY.saved);
+  // Spoken: the outcome, and never the file list, which changes with every file.
+  const spoken = within(receipt as HTMLElement).getByRole('status').textContent;
+  expect(spoken).toContain(COPY.zipRequested(1));
+  expect(spoken).not.toContain(COPY.downloaded);
 });
 it.each([null, {}, { id: 'current', zip: 'bad' }, { generation: 'wrong-phase', done: true }])('refuses malformed ZIP replies without download: %j', async data => {
   mount(); start(); await ready();
@@ -279,6 +283,13 @@ it('keeps Prepare focusable and says why while the colour confirmation is off', 
   expect(prepare().hasAttribute('aria-disabled')).toBe(false);
   fireEvent.click(prepare());
   expect(worker.postMessage).toHaveBeenCalledOnce();
+});
+it('names each size’s fields as a group, and its buttons as one', () => {
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  expect(within(screen.getByRole('group', { name: 'Size 2' })).getByRole('button', { name: COPY.removeSize(1) })).toBeTruthy();
+  expect(within(screen.getByRole('group', { name: COPY.delivery })).getByRole('button', { name: /^Prepare/u })).toBeTruthy();
+  expect(screen.queryByRole('contentinfo')).toBeNull();
 });
 it('holds both delivery buttons with their reason until an output is selected', async () => {
   window.showDirectoryPicker = vi.fn();

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -23,6 +23,7 @@ import { ProjectHoldGlyph } from './projectHoldGlyphs';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
+import { projectTileSpokenName } from './projectTileSpokenName';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { useProjectPhotoHoldReason, useProjectReadyDraft } from './useProjectPhotoLookStates';
 
@@ -292,7 +293,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
-        aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
+        aria-label={PROJECT_GRID_COPY.renameNamed(productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : photo.title)}
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
         onClick={event => { if (event.detail === 0) onRename?.(); }}
         onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
@@ -385,6 +386,7 @@ function ProjectGridTileView({
   // Read from the ref when the menu opens, so the tile does not re-render for them on every metadata change.
   const [menuMarks, setMenuMarks] = useState<ProjectMenuMarks>({ flag: null, rating: null });
   const target = useRef<HTMLButtonElement>(null);
+  const reasonId = useId();
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
   // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
   // it clears the flag there and a later keyboard activation is not swallowed.
@@ -429,7 +431,9 @@ function ProjectGridTileView({
       data-project-doc-flag={flag ?? 'none'}
     >
       <div className={'relative w-full overflow-hidden rounded-lg ' + (selected ? 'bg-accent-surface ' : 'bg-panel ') + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
-        <button ref={target} aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
+        <button ref={target} aria-pressed={selected}
+          aria-label={projectTileSpokenName(ref, { runState, lookState, lookStateWord, fixKind, holdReason, edited: showEditedBadge })}
+          aria-describedby={triageReason !== undefined ? reasonId : undefined}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
           onPointerDown={event => {
@@ -512,7 +516,7 @@ function ProjectGridTileView({
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. A compact tile is outside the windowed grid and its caption is a short
           phrase, so its box is one line and leaves no empty line above the name. */}
-      {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
+      {triageReason !== undefined ? <p id={reasonId} data-project-triage-reason={ref.id} title={triageReason}
         className={(compact ? 'h-6 truncate px-0.5' : 'line-clamp-2 h-10 overflow-hidden px-1.5') + ' py-1 text-[11px] leading-4 text-secondary'}>{triageReason}</p> : null}
       <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished} compact={compact}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>

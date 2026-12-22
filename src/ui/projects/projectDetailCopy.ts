@@ -240,6 +240,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
+  selectionCleared: 'Selection cleared',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
   appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,

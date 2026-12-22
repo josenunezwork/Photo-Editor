@@ -274,6 +274,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const confirmingDelete = chosen !== null && confirmingId === chosen.id;
   const selectRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
+  const saveLinkRef = useRef<HTMLButtonElement>(null);
   // Keeping the preset brings the Delete button back; focus returns to it once it is mounted.
   const refocusDelete = useRef(false);
   useLayoutEffect(() => {
@@ -293,7 +294,10 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
     commit(added.presets);
     setChosenId(added.preset.id);
     setNaming(false); setName(''); setProblem(null); setStatus(null); setConfirmingId(null);
+    // The name field goes; the picker now shows the preset it made.
+    selectRef.current?.focus();
   };
+  const cancelNaming = () => { setNaming(false); setProblem(null); (saveLinkRef.current ?? selectRef.current)?.focus(); };
   const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
@@ -326,7 +330,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
           />
           {showSaveLink && canSave ? (
             <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
-              onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
+              onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} ref={saveLinkRef} type="button">
               {COPY.presets.save}
             </button>
           ) : null}
@@ -393,12 +397,12 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             onChange={(event) => { setName(event.target.value); setProblem(null); }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); trySave(); }
-              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setNaming(false); setProblem(null); }
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelNaming(); }
             }}
             value={name}
           />
           <button className={SECONDARY} onClick={trySave} type="button">{COPY.presets.nameSave}</button>
-          <button className={GHOST} onClick={() => { setNaming(false); setProblem(null); }} type="button">{COPY.presets.nameCancel}</button>
+          <button className={GHOST} onClick={cancelNaming} type="button">{COPY.presets.nameCancel}</button>
           {problem ? <p className={META_CLASS} id={`${id}-problem`} role="alert">{problem}</p> : null}
         </div>
       ) : null}
@@ -1504,7 +1508,7 @@ export function ProjectBatchExportReviewDialog({
             {templateProblem === null && previewNames.length > 0 ? (
               <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-template-names="true">
                 <span className={META_CLASS}>{COPY.template.firstNames}</span>
-                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                <ul className="grid gap-0.5" role="list">
                   {previewNames.slice(0, 3).map(entry => (
                     <li className="break-words font-medium text-primary" key={entry.id}>{entry.fileName}</li>
                   ))}
@@ -1632,7 +1636,7 @@ export function ProjectBatchExportReviewDialog({
             {altTextPreview.length > 0 ? (
               <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-alt-text-preview="true">
                 <span className={META_CLASS}>{ALT_COPY.firstRows}</span>
-                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                <ul className="grid gap-0.5" role="list">
                   {altTextPreview.map(row => (
                     <li className="break-words font-medium text-primary" key={row.id}>{row.text}</li>
                   ))}

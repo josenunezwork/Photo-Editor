@@ -450,7 +450,7 @@ it('reserves the uniform two-line SKU footer slot across grouped tiles when matc
   const skuBadge = document.querySelector<HTMLElement>('[data-project-doc-sku="l1"]')!;
   expect(skuBadge.textContent).toBe('61362GY-A');
   const matchedTitle = screen.getByRole('button', {
-    name: PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A'),
+    name: PROJECT_GRID_COPY.renameNamed(PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A')),
   });
   expect(matchedTitle.contains(skuBadge)).toBe(true);
   expect(matchedTitle.getAttribute('title')).toContain('61362GY-A · Standard Metal Locker - Single Tier - Gray');

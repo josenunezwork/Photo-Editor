@@ -328,6 +328,13 @@ function focusAskComposer(event: { preventDefault: () => void }): void {
   composer.focus();
 }
 
+/** The grid's one tab stop is a windowed tile with no id, so its skip link looks for it. A filter that hides every photo leaves the page itself. */
+function focusProjectPhoto(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+  const hub = document.querySelector<HTMLElement>('#project-hub');
+  (hub?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]') ?? hub?.querySelector<HTMLElement>('[data-project-detail]') ?? hub)?.focus();
+}
+
 const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
 
 /*
@@ -1254,6 +1261,7 @@ export function AppShell() {
    * button, the restore button, or the agent column that replaces it.
    */
   const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  const projectPhotosShown = useLibraryStore(state => state.hubProjectId !== null && (state.projects.find(project => project.id === state.hubProjectId)?.documents.length ?? 0) > 0);
   // Ask's box is the one place a keyboard user types a request; without this link it sat ~48 Tab presses from the top.
   const askSkipLinkMounted = agentWorkspaceActive && ((agentWorkspaceOpen && agentWorkspaceSurface === 'ask') || askSeatForSendingRun);
   const panelDockMounted =
@@ -1315,6 +1323,11 @@ export function AppShell() {
                 <a className={SKIP_LINK_CLASS} href={hubOpen ? '#project-hub' : '#canvas-workspace'}>
                   {hubOpen ? 'Skip to Projects' : 'Skip to canvas'}
                 </a>
+                {hubOpen && projectPhotosShown ? (
+                  <a className={SKIP_LINK_CLASS} href="#project-hub" onClick={focusProjectPhoto}>
+                    Skip to photos
+                  </a>
+                ) : null}
                 {askSkipLinkMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
                     Skip to Ask

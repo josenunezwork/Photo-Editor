@@ -32,7 +32,7 @@ const BEFORE_SEATS = '<section aria-label="Project status: 3 photos kept, not ex
   + '<path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
   + '<p class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
   + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span>`
-  + '<span aria-atomic="true" aria-live="polite" class="sr-only" role="status">3 photos kept, not exported yet</span></section>';
+  + '</section>';
 
 describe('CatalogueBand: lines mounted under the row', () => {
   it('puts them inside the band, after the row', () => {

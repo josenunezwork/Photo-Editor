@@ -396,7 +396,7 @@ describe('Project Detail import ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(options?.signal?.aborted).toBe(true);
     expect(document.querySelector('[data-ingest-progress]')?.textContent).toContain(PROJECT_INGEST_STOPPING);
-    expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Stop' }).getAttribute('aria-disabled')).toBe('true');
 
     await act(async () => resolveIngest({ added: 1, skipped: [], total: 1, stopped: true }));
     expect(document.querySelector('[data-ingest-progress]')).toBeNull();
