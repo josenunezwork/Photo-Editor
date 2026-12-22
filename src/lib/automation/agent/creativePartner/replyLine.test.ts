@@ -409,14 +409,14 @@ describe('creativeAssignmentHistoryLabelV1 names a marked recolour by its new co
       const prepared = prepareSubjectRecolor(readSubjectRecolor(`recolour the product ${colour}`)!, { width: 8, height: 8, data },
         new Uint8Array(64).fill(255), new AbortController().signal, false)!;
       expect(prepared.operation.kind).toBe('color-range');
-      expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe(`Ask: recoloured ${colour}`);
+      expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe(`Ask: recolored ${colour}`);
     });
 
   it('labels a marked "make this blue" by the colour it painted', () => {
     const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [120 + (i % 5), 112, 48, 255]).flat());
     const prepared = prepareSubjectRecolor(readSubjectRecolor('make this blue')!, { width: 8, height: 8, data },
       new Uint8Array(64).fill(255), new AbortController().signal, true)!;
-    expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe('Ask: recoloured blue');
+    expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe('Ask: recolored blue');
   });
 
   it('keeps a small hue nudge described as an adjusted range', () => {
