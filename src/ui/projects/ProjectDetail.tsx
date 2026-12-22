@@ -4299,8 +4299,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
-      {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
-        <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
+      {rename.view && rename.view.phase !== 'draft' ? <div className="space-y-2 has-[[aria-live]]:mt-3">
+        <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} titleShowsName workflow={rename} />
         {rename.readOnly && !rename.busy ? <button
           className={SECONDARY}
           onClick={event => { handRenameFocus(event.currentTarget, detailTitleRef); rename.close(); }} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
