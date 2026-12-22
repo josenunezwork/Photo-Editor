@@ -186,7 +186,7 @@ describe('HotFolderPanel', () => {
   it('offers the picker when the folder can no longer be read, as after a lost permission', async () => {
     runAs({ kind: 'paused', reason: 'failed', ...counts });
     await openRunningPanel(COPY.launch);
-    expect(screen.getByRole('dialog').textContent).toContain('Check that GIMPshop can still open the folder, then resume or choose it again.');
+    expect(screen.getByRole('dialog').textContent).toContain('Make sure GIMPshop can still open the folder, then resume or choose it again.');
     expect(screen.getByRole('button', { name: COPY.chooseFolder })).toBeTruthy();
   });
 

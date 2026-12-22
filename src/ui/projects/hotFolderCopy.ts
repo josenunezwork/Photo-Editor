@@ -53,7 +53,7 @@ export const HOT_FOLDER_COPY = {
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
-      case 'failed': return `Watching “${folder}” stopped because something went wrong. Check that GIMPshop can still open the folder, then resume or choose it again.`;
+      case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure GIMPshop can still open the folder, then resume or choose it again.`;
       default: return `New photos in “${folder}”, and results you keep, wait until you resume.`;
     }
   },
