@@ -51,6 +51,15 @@ describe('the live list of what was asked', () => {
     expect(marks(view.container)).toEqual(['open', 'done', 'active']);
   });
 
+  it('counts the met parts beside the heading, over every part, and says nothing before the first is met', () => {
+    const count = () => view.container.querySelector('[data-general-image-requirement-count]')?.textContent ?? null;
+    const view = render(<GeneralImageLiveRequirements requirements={three()} activeRequirementIds={['r1']} />);
+    expect(count()).toBeNull();
+    // A skipped part stays in the total and is not counted as done; so do parts folded past the fourth row.
+    view.rerender(<GeneralImageLiveRequirements requirements={[...three(['met', 'open', 'declined']), part('r4', 'Keep the logo', 'kept'), part('r5', 'Crop to square')]} activeRequirementIds={[]} />);
+    expect(count()).toBe('2 of 5 done');
+  });
+
   it('counts the parts past the fourth row without an expander', () => {
     const many = [...three(), part('r4', 'Brighten the shadows'), part('r5', 'Crop to square')];
     const { container } = render(<GeneralImageLiveRequirements requirements={many} activeRequirementIds={[]} />);
