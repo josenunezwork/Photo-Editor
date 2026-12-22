@@ -66,6 +66,15 @@ describe('ColorPanel entry feel', () => {
     expect(document.activeElement?.getAttribute('aria-label') ?? '').toMatch(/#abcdef/i);
   });
 
+  it('steps a channel by ten with Shift', () => {
+    renderPanel();
+    const red = screen.getAllByRole<HTMLInputElement>('spinbutton')[0]!;
+    fireEvent.focus(red);
+    const start = Number(red.value);
+    fireEvent.keyDown(red, { key: 'ArrowUp', shiftKey: true });
+    expect(Number(red.value)).toBe(start + 10);
+  });
+
   it('says when a channel value was clamped, and clears it on the next edit', () => {
     renderPanel();
     const red = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Foreground red channel' });

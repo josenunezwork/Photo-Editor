@@ -6,6 +6,7 @@ import type { RectShape } from '@/model/Selection';
 import type { VectorShapeKind } from '@/model/VectorContent';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
+import { NumberInput } from '@/ui/primitives/NumberInput';
 
 export interface LocalPoint {
   x: number;
@@ -521,13 +522,13 @@ export function CropGeometryInput({
   }
 
   return (
-    <label className="flex items-center gap-1 text-[11px] text-secondary">
-      <span>{label}</span>
-      <input
+    <div className="shrink-0 [&>label]:gap-1 [&>label>span]:min-w-0">
+      <NumberInput
         aria-describedby={invalidReasonId}
         aria-invalid={invalidReasonId ? true : undefined}
         aria-label={accessibleLabel}
-        className="focus-ring numeric h-7 w-14 rounded bg-control-fill px-1.5 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger"
+        className="!w-14 !px-1.5"
+        label={label}
         max={max}
         min={min}
         onBlur={() => {
@@ -548,11 +549,23 @@ export function CropGeometryInput({
             setUnfinishedText(event.currentTarget.value);
           }
         }}
-        onFocus={() => setFocused(true)}
+        onFocus={(event) => { setFocused(true); event.currentTarget.select(); }}
+        onKeyDown={(event) => {
+          // The browser steps by one whatever is held; Shift is ten here as in every other number field.
+          if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing
+            || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+          event.preventDefault();
+          const field = event.currentTarget;
+          const typed = field.valueAsNumber;
+          const next = Math.min(max, Math.max(min, (Number.isFinite(typed) ? typed : value) + (event.key === 'ArrowUp' ? 10 : -10)));
+          if (field.value === String(next)) return;
+          // Typed into the field, so the strip drops an old reason and the box follows as for any other edit.
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, String(next));
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }}
         step={1}
-        type="number"
         value={unfinishedText ?? value}
       />
-    </label>
+    </div>
   );
 }
