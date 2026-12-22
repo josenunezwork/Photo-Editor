@@ -288,10 +288,8 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — Bring in a folder of photos to review and edit together."*
-and, beneath the buttons, *"Projects are saved in this browser, and the browser can clear them when space runs low. Keep a
-file copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second line instead reads that
-it will not clear them to make space. In the desktop app it reads *"Projects are stored on this Mac."*
+With nothing at all: *"No projects yet — Drop a folder or several photos here, or use Import Folder."*
+with its buttons. The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable

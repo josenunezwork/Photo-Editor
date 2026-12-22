@@ -1696,7 +1696,6 @@ export function ProjectsSection() {
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
                 ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
                 icon={FolderKanban}
-                meta={persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                 primary={hasDirectoryPicker
                   ? {
                       'aria-busy': importingFolder || undefined,
