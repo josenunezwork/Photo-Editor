@@ -125,7 +125,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
-    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -875,7 +875,9 @@ export function ProjectHub(props: ProjectHubProps) {
   // here"; a header Ask asking for a photo there would be a second front door, so it
   // waits for the first photo. A live legacy run (its refusal) or a sending group run (its reopen)
   // keeps the button, because hiding it would strand that run.
-  const showHeaderAsk = searchVisible || hasLiveDocument || props.continueTabs.length > 0
+  // The editor keeps an empty tab when nothing is open; it is not an open photo.
+  const hasOpenDocument = props.continueTabs.some(tab => tab.kind === 'document');
+  const showHeaderAsk = searchVisible || hasLiveDocument || hasOpenDocument
     || legacyRunActive || groupEngineSending;
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
@@ -909,7 +911,7 @@ export function ProjectHub(props: ProjectHubProps) {
     <section
       aria-label="Project Hub"
       aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
-      className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
+      className="cq-inline absolute inset-0 z-page flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
@@ -917,7 +919,7 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
@@ -1074,7 +1076,7 @@ export function ProjectHub(props: ProjectHubProps) {
                  space that `aria-activedescendant` and `activeIndex` share.
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
-              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
+              <div className="absolute right-0 top-full z-cover mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
                 {/* The chips earn their row only when they can reach something hidden:
                     more matches than shown, or a narrowed kind to step back from.
                     Empty kinds drop out (the active one stays) so one line holds them. */}
@@ -1219,7 +1221,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
         <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
-            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
+            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} showTrigger={hasOpenDocument || recoverable} tabs={continueTabs} />
         </div>
 
       </header>
@@ -1274,6 +1276,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
+                onOpenProjects={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}

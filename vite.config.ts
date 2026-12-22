@@ -2372,6 +2372,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/filters2-wasm/filters2.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/heal-wasm/heal.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/fill-wasm/fill.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
   { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },

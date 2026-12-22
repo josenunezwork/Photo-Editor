@@ -36,6 +36,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/theme/layers.contract.test.ts",
+      "reason": "Scans component sources and CSS for app-wide stacking numbers outside the layer tokens.",
+      "include": ["^src/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/askLiving.contract.test.ts",
       "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
       "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],

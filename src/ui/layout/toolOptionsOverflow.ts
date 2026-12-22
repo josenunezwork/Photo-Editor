@@ -54,6 +54,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-criterion',
     'selection-feather',
     'magnetic-edge-source',
+    'selection-subject',
     'marquee-size',
   ],
   /** Bucket Fill and Gradient. */

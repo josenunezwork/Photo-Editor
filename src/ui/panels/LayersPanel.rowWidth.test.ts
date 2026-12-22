@@ -207,7 +207,7 @@ describe('the rename affordance does not spend name width', () => {
 describe('layer list overlay scrollbar', () => {
   it('uses a Radix viewport so overflow does not subtract a native gutter', () => {
     expect(SOURCE).toContain('data-layer-list-scroll="true"');
-    expect(SOURCE).toContain('<ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5"');
+    expect(SOURCE).toContain('<ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5');
     expect(SOURCE).not.toContain('flex-1 overflow-y-auto overscroll-contain');
   });
 

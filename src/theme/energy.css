@@ -366,7 +366,7 @@
 .energy-drain,
 .energy-landing {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-over-dialog);
   pointer-events: none;
 }
 

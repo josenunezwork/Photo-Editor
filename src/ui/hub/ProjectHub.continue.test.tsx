@@ -13,6 +13,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 
+import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
@@ -79,6 +80,14 @@ describe('Project Hub Continue ownership', () => {
     expect(card('first').getAttribute('data-hub-tab-current')).toBe('true');
     expect(card('second').getAttribute('aria-current')).toBeNull();
     expect(card('second').getAttribute('data-hub-tab-current')).toBeNull();
+  });
+
+  it('says Current only when there is another card to tell it from', () => {
+    const { rerender } = renderHub(async () => false);
+    expect(card('first').textContent).toContain(CONTINUE_STRIP_COPY.current);
+    rerender(<TooltipProvider><ProjectHub {...props(async () => false)} continueTabs={tabs.slice(0, 1)} /></TooltipProvider>);
+    expect(card('first').textContent).toBe('Retouch');
+    expect(card('first').getAttribute('aria-current')).toBe('page');
   });
 
   it('tells two open documents with one title apart by their tab number', () => {

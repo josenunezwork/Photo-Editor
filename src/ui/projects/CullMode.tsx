@@ -1627,7 +1627,7 @@ export function CullMode() {
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
       // Focus rests here between keys, so no ring: P or X would otherwise frame the whole screen.
-      className="absolute inset-0 z-40 flex flex-col bg-app outline-none"
+      className="absolute inset-0 z-cover flex flex-col bg-app outline-none"
       data-cull-mode="true"
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
@@ -1844,7 +1844,7 @@ export function CullMode() {
               align="end"
               aria-label={CULL_SHORTCUTS_LABEL}
               collisionPadding={8}
-              className="z-50 w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-dialog w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-primary shadow-floating focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-cull-key-legend="true"
               onPointerDown={(event) => event.stopPropagation()}
               sideOffset={8}

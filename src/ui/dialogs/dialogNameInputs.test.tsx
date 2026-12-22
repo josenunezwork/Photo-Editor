@@ -26,6 +26,7 @@ import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { SavedSelectionDialog } from './SavedSelectionDialog';
+import { SAVED_SELECTION_LOAD_REVIEW_COPY } from './saved-selection-reuse-lazy/savedSelectionLoadReviewCopy';
 import { SAVED_SELECTION_LOAD_WORKFLOW_COPY } from './savedSelectionLoadWorkflowCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
@@ -155,7 +156,9 @@ describe('dialog name inputs', () => {
         const picker = await screen.findByRole('combobox', { name: 'Stored selection' });
         expect((picker as HTMLSelectElement).disabled).toBe(false);
         expect(screen.getByRole('button', { name: SAVED_SELECTION_LOAD_WORKFLOW_COPY.done })).toBe(target);
-        expect(document.activeElement).toBe(target);
+        // Once the review can load, Enter must load, not close: focus moves on to the review's own button.
+        const primary = screen.getByRole('button', { name: new RegExp(`^(${SAVED_SELECTION_LOAD_REVIEW_COPY.apply}|${SAVED_SELECTION_LOAD_REVIEW_COPY.review})$`) });
+        await waitFor(() => expect(document.activeElement).toBe(primary));
       }
     } finally {
       canvas.remove();
