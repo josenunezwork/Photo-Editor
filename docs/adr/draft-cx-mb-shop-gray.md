@@ -28,4 +28,4 @@ every `plain-background` photo; the grid is capped at 800 cells a side. A new op
 `operations.mendedBackdrop`, records what was mended.
 
 Fix and check reruns reuse a photo only when its settings digest matches. That digest now holds
-`CONSISTENCY_PHOTO_RULES` (`consistencyIO.ts`), so files made by the earlier rules are made again.
+`CONSISTENCY_PHOTO_RULES` (`consistency.ts`), so files made by the earlier rules are made again.

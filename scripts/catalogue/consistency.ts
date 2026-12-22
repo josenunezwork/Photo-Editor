@@ -18,6 +18,8 @@ import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropT
 
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
 export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
+/** Raise when `cutout`, `measure` or `correct` gives different pixels or numbers for the same photo, or a rerun keeps files made by the old rules. */
+export const CONSISTENCY_PHOTO_RULES = 'backdrop-patches-1';
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
 export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
   CLIPPED_BACKDROP,
