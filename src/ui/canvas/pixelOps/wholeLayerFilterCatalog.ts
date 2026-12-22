@@ -104,7 +104,7 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
   },
   cannyEdges: {
     label: 'Canny edges',
-    successMsg: 'Canny edge detection applied',
+    successMsg: 'Canny edges applied',
     noLayerMsg: 'Select an unlocked raster layer for edge detection.',
   },
   generateNormalMap: {
@@ -118,7 +118,7 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select an unlocked raster layer to denoise.',
   },
   crosshatchImage: {
-    label: 'Crosshatch',
+    label: 'Crosshatch sketch',
     successMsg: 'Crosshatch sketch applied',
     noLayerMsg: 'Select an unlocked raster layer to sketch.',
   },
@@ -134,7 +134,7 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
   },
   equalizeImage: {
     label: 'Equalize',
-    successMsg: 'Histogram equalization applied',
+    successMsg: 'Equalize applied',
     noLayerMsg: 'Select an unlocked raster layer to equalize.',
   },
 } satisfies Record<string, WholeLayerFilterCatalogEntry>;

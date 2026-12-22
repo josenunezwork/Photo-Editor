@@ -29,7 +29,7 @@ export function AskWaitingRow({ sentence, onCancel, reveal = false }: AskWaiting
   }, [reveal, sentence]);
   return <div ref={row} data-ask-waiting="true" data-ask-thread-row="waiting" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
     <p className="flex min-w-0 items-start gap-1.5 text-[13px] leading-5 text-primary">
-      <svg ref={pointer} data-ask-waiting-mark="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 14}
+      <svg ref={pointer} data-ask-waiting-mark="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5 * 16 / 14}
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="mt-[3px] shrink-0 text-ask"><path d={POINTER} /></svg>
       <span className="min-w-0 break-words">{sentence}</span>
     </p>

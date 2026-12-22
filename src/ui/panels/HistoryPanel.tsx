@@ -1,3 +1,5 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -6,7 +8,6 @@ import {
   Bookmark,
   BookmarkPlus,
   CircleHelp,
-  Eraser,
   FileText,
   History as HistoryPanelIcon,
   Layers,
@@ -14,19 +15,15 @@ import {
   MoreHorizontal,
   Move,
   MousePointerSquareDashed,
-  Paintbrush,
-  PaintBucket,
-  Pencil,
   RotateCcw,
   RotateCw,
   Search,
-  SlidersHorizontal,
-  Sparkles,
-  SquareArrowOutUpRight,
-  Trash2,
+  ExternalLink,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { Brush, Eraser, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
 import {
   Fragment,
   memo,
@@ -102,6 +99,10 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_ICON_CLASS, MENU_ROW_STACKED_CLASS,
+  MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
+} from '@/ui/primitives/menuStyles';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const ClearHistoryDialog = retryableSurface(async () => ({
@@ -201,15 +202,17 @@ import {
   historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
-  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
+import { useRovingRows, type RovingStopProps } from './useRovingRows';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
@@ -218,6 +221,7 @@ import {
   historyBookmarkReturnReviewLabel,
   type HistoryBookmarkReturnResult,
 } from './historyBookmarkReturnReviewCopy';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -229,6 +233,7 @@ import {
 
 // ── 1. Panel contracts and annotations ───────────────────────────────────────
 
+const BOOKMARK_ROW_STOPS = ['jump', 'menu'] as const;
 /** Shared by the enabled and the refused menu item so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
 
@@ -240,16 +245,9 @@ const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
 export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
 
 const HISTORY_SMALL_ACTION_CLASS =
-  'focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95';
-const HISTORY_MENU_CONTENT_CLASS =
-  'z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[200px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
-const HISTORY_MENU_ITEM_BASE_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MORE_MENU_ITEM_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MENU_PLAIN_CLASS = 'text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-const HISTORY_MENU_ITEM_CLASS = `${HISTORY_MENU_ITEM_BASE_CLASS} ${HISTORY_MENU_PLAIN_CLASS}`;
-const HISTORY_MENU_DANGER_CLASS = 'text-ai-error-raised data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
+  BUTTON_ICON;
+const HISTORY_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS}`;
+const HISTORY_MORE_MENU_ITEM_CLASS = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -943,7 +941,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       commitBookmarks(result.bookmarks);
       setBookmarkDialog(null);
       setBookmarkNotice(null);
-      actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
+      const createdId = result.bookmark.id;
+      // The new row is the confirmation unless the search or kind filter hides it.
+      if (!historySnapshotDiscovery(entries, reconcileHistoryBookmarks(result.bookmarks, history).resolved, historySearch, historyKindFilter)
+        .bookmarks.some((bookmark) => bookmark.id === createdId)) {
+        actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
+      }
       return;
     }
 
@@ -975,7 +978,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       historySearch,
       historyKindFilter,
     );
-    if (!renamedDiscovery.bookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId)) {
+    const renamedShown = renamedDiscovery.bookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId);
+    if (!renamedShown) {
       bookmarkFocusRequestRef.current = {
         bookmarkId: renamedDiscovery.bookmarks[renamedDiscovery.bookmarks.length - 1]?.id ?? null,
         documentId,
@@ -985,23 +989,27 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
-    actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
+    if (!renamedShown) actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
   };
 
-  const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
-    // Only the row's own click waits for a load; the return review needs its answer at once.
-    const outcome = snapshotWorkflow.jump(bookmark, documentId, present ? (loaded) => {
+  /** `showInReview` is the return review's own report; when it says the review has closed, the panel reports instead. */
+  const jumpToBookmark = (
+    bookmark: HistoryBookmark, showInReview?: (result: HistoryBookmarkReturnResult) => boolean,
+  ): HistoryBookmarkReturnResult | { readonly status: 'loading' } => {
+    const present = !showInReview;
+    const outcome = snapshotWorkflow.jump(bookmark, documentId, (loaded) => {
+      if (showInReview?.(loaded)) return;
       // A photo switched to during the load has its own notices.
       if (useEditorStore.getState().document?.id !== documentId) return;
       if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
       setBookmarkNotice(null);
-      actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
-    } : undefined);
+      // The preview was closed mid-load, so say why the photo changed. After a row's own click the timeline shows it.
+      if (showInReview) actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
+    });
 
     if (outcome.status === 'loading') {
       setBookmarkNotice(null);
-      // Not there yet. The row's caller ignores this value; the callback above reports the real outcome.
-      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+      return { status: 'loading' };
     }
 
     if (outcome.status === 'missing') {
@@ -1016,7 +1024,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       return outcome;
     }
     setBookmarkNotice(null);
-    if (present) actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
     return outcome;
   };
 
@@ -1197,7 +1204,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
               type="button"
             >
-              <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
+              <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
             </button>
           </Tooltip>
         </div>
@@ -1258,10 +1265,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         {recordedSession ? null : (
           <Tooltip content={recordHint} side="bottom">
             <button
-              className={clsx(
-                'focus-ring inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]',
-                'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary aria-disabled:active:scale-100',
-              )}
+              className={BUTTON_CHIP}
               aria-disabled={documentId === null || undefined}
               aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
               data-testid="drive-history-record"
@@ -1303,8 +1307,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className={clsx(HISTORY_MENU_CONTENT_CLASS, 'min-w-[230px]')}
-                collisionPadding={8}
+                {...MENU_PLACEMENT}
+                className={'min-w-[230px] ' + MENU_SURFACE_CLASS}
                 data-gimpshop-focus-layer="true"
                 onCloseAutoFocus={(event) => {
                   const pending = recipeSelectionPendingRef.current;
@@ -1325,11 +1329,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 {/* The refused item stays focusable and names its reason, as the refused button did:
                     Radix's `disabled` would skip it in keyboard navigation. */}
                 <DropdownMenu.Item
-                  aria-disabled={recipeRecorderDisabled || undefined}
+                  {...(recipeRecorderDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={recipeRecorderDisabled
                     ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
                     : RECIPE_RECORDER_LABEL}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                  className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (recipeRecorderDisabled) {
@@ -1339,13 +1343,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'recipe';
                   }}
                 >
-                  <span className={clsx(recipeRecorderDisabled && 'opacity-55')}>{RECIPE_RECORDER_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{RECIPE_RECORDER_LABEL}</span>
                   <span className="text-[11px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
-                  aria-disabled={copySummaryDisabled || undefined}
+                  {...(copySummaryDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={copyMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                  className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (copySummaryDisabled) {
@@ -1355,13 +1359,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     void copyHistorySummary();
                   }}
                 >
-                  <span className={clsx(copySummaryDisabled && 'opacity-55')}>{HISTORY_COPY_SUMMARY_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{HISTORY_COPY_SUMMARY_LABEL}</span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+                <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
                 <DropdownMenu.Item
-                  aria-disabled={clearDisabled || undefined}
+                  {...(clearDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={clearMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled ? clsx(HISTORY_MENU_PLAIN_CLASS, 'cursor-not-allowed') : HISTORY_MENU_DANGER_CLASS)}
+                  className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_STACKED_CLASS}`}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (clearDisabled) {
@@ -1371,7 +1375,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'clear';
                   }}
                 >
-                  <span className={clsx(clearDisabled && 'opacity-55')}>{HISTORY_CLEAR_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{HISTORY_CLEAR_LABEL}</span>
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -1416,10 +1420,10 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                       <button
                         aria-pressed={active}
                         className={clsx(
-                          'focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
+                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                           active
-                            ? 'bg-accent-surface font-medium text-primary'
-                            : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+                            ? 'bg-accent-surface-strong text-primary'
+                            : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
                         )}
                         onClick={() => {
                           setHistoryFindOpen(true);
@@ -1439,7 +1443,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <Tooltip content={HISTORY_CLEAR_FILTERS_LABEL} side="bottom">
                   <button
                     aria-label={HISTORY_CLEAR_FILTERS_LABEL}
-                    className="focus-ring inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    className={BUTTON_CHIP_GHOST}
                     onClick={clearHistoryFilters}
                     type="button"
                   >
@@ -1595,20 +1599,20 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           </p> : BookmarkReturnReview ? <BookmarkReturnReview
             key={bookmarkReturnReview.visit.id}
             workflow={bookmarkReturnReview}
-            jump={bookmark => jumpToBookmark(bookmark, false)}
+            jump={jumpToBookmark}
             timelineRef={historyTimelineRef}
             clearPreview={clearHistoryPreview}
             clearFilters={clearTimelineReturnFilters}
             filtering={filtering}
           /> : null}
-          <button className="btn btn-ghost focus-ring min-h-8 rounded px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          <button className="btn btn-ghost focus-ring mo-press min-h-8 rounded px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
             onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
         </section>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
           <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
-            <Suspense fallback={null}>
+            <Suspense fallback={<DialogWait name="Clear History" shape={{ rows: 2, title: null }} onClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />}>
               <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
             </Suspense>
           </HistoryClearLoadBoundary>
@@ -1644,7 +1648,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      {recipeWorkflow.review && !RecipeRecorder ? <p className="text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
+      {recipeWorkflow.review && !RecipeRecorder ? <p className="wait-quiet text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
       {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
         <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
         <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
@@ -1661,7 +1665,6 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 export {
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
-  historySnapshotJumpedToast,
   historySnapshotRenamedToast,
 };
 
@@ -1694,6 +1697,8 @@ function HistoryBookmarks({
   onReveal: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
   onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
 }) {
+  const newestFirst = [...bookmarks].reverse();
+  const roving = useRovingRows(newestFirst.map((bookmark) => bookmark.id), BOOKMARK_ROW_STOPS, { part: 'jump' });
   const createLabel = createDisabled
     ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
     : HISTORY_SNAPSHOT_CREATE_LABEL;
@@ -1765,8 +1770,8 @@ function HistoryBookmarks({
           {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       )) : (
-        <ul aria-label="Named history bookmarks" className="divide-y divide-hairline border-t border-hairline pb-1">
-          {[...bookmarks].reverse().map((bookmark) => (
+        <ul aria-description="Arrow keys move between bookmarks" aria-label="Named history bookmarks" onKeyDownCapture={roving.onKeyDownCapture} className="divide-y divide-hairline border-t border-hairline pb-1">
+          {newestFirst.map((bookmark) => (
             <HistoryBookmarkRow
               bookmark={bookmark}
               current={bookmark.entryIndex === currentIndex}
@@ -1776,6 +1781,7 @@ function HistoryBookmarks({
               onRename={onRename}
               onReveal={onReveal}
               onReview={onReview}
+              stops={{ jump: roving.stop(bookmark.id, 'jump'), menu: roving.stop(bookmark.id, 'menu') }}
             />
           ))}
         </ul>
@@ -1792,6 +1798,7 @@ export function HistoryBookmarkRow({
   onRename,
   onReveal,
   onReview,
+  stops,
 }: {
   bookmark: ResolvedHistoryBookmark;
   current: boolean;
@@ -1800,6 +1807,8 @@ export function HistoryBookmarkRow({
   onRename: (bookmark: HistoryBookmark) => void;
   onReveal: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
   onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
+  /** Which of the list's buttons holds its one Tab stop; without it both buttons are Tab stops. */
+  stops?: { jump: RovingStopProps; menu: RovingStopProps };
 }) {
   const stateLabel = historyBookmarkStateLabel(bookmark.entryIndex, bookmark.targetLabel);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1824,6 +1833,7 @@ export function HistoryBookmarkRow({
           data-history-snapshot-id={bookmark.id}
           onClick={() => onJump(bookmark)}
           type="button"
+          {...stops?.jump}
         >
           <Bookmark aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0', current ? 'fill-accent text-accent' : 'text-muted')} />
           <span className="min-w-0 flex-1">
@@ -1838,11 +1848,12 @@ export function HistoryBookmarkRow({
           <DropdownMenu.Trigger asChild>
             <button
               aria-label={actionsLabel}
-              className="focus-ring mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className={`${BUTTON_ICON} mr-1`}
               data-history-snapshot-reveal-id={bookmark.id}
               onKeyDown={imeSafeActivation}
               ref={menuTriggerRef}
               type="button"
+              {...stops?.menu}
             >
               <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </button>
@@ -1851,8 +1862,8 @@ export function HistoryBookmarkRow({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="end"
-            className={HISTORY_MENU_CONTENT_CLASS}
-            collisionPadding={8}
+            {...MENU_PLACEMENT}
+            className={'min-w-[200px] ' + MENU_SURFACE_CLASS}
             data-gimpshop-focus-layer="true"
             onCloseAutoFocus={(event) => {
               const pending = pendingActionRef.current;
@@ -1912,10 +1923,10 @@ export function HistoryBookmarkRow({
               <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               <span>Rename…</span>
             </DropdownMenu.Item>
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <DropdownMenu.Item
               aria-label={historyBookmarkDeleteLabel(bookmark.name)}
-              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, HISTORY_MENU_DANGER_CLASS)}
+              className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_ICON_CLASS}`}
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'delete'; }}
             >
@@ -2040,7 +2051,7 @@ function HistoryBookmarkNameDialog({
           <input
             aria-label={HISTORY_BOOKMARK_NAME_INPUT_LABEL}
             autoFocus
-            className="focus-ring h-9 w-full rounded bg-control-fill px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted"
+            className={TEXT_FIELD_CLASS.dialog}
             id={nameInputId}
             maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
             onChange={(event) => onNameChange(event.currentTarget.value)}
@@ -2088,23 +2099,21 @@ function HistoryEmptyState({
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
 }) {
-  const Icon = state.kind === 'clear-search' ? Search : HistoryPanelIcon;
-
   return (
-    <div className="flex flex-col items-center justify-center px-3 py-6 text-center">
-      <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-      <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
-      {state.kind === 'clear-search' ? (
+    <DockPanelEmpty
+      action={state.kind === 'clear-search' ? (
         <button
-          className="focus-ring mt-3 h-7 rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={onClearSearch}
           type="button"
         >
           Clear Search
         </button>
-      ) : null}
-    </div>
+      ) : undefined}
+      body={state.body}
+      spot={state.kind === 'clear-search' ? 'searchMiss' : 'historySteps'}
+      title={state.title}
+    />
   );
 }
 
@@ -2391,10 +2400,12 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      className="relative h-7 w-9 shrink-0 overflow-hidden rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill"
       data-history-thumbnail-status={status}
       role="img"
-    />
+    >
+      {status === 'pending' ? <span className="wait-quiet absolute inset-0"><SkeletonSheen /></span> : null}
+    </span>
   );
 }
 
@@ -2432,7 +2443,7 @@ function isAskStepLabel(label: string): boolean {
 
 function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
   if (icon === 'brush') {
-    return Paintbrush;
+    return Brush;
   }
 
   if (icon === 'fill') {

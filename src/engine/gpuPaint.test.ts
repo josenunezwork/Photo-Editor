@@ -174,7 +174,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
     const applied = evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-1', width, height,
       { x: 256, y: 128, w: 64, h: 64 },
-      [{ x: 288, y: 160, radiusX: 32, radiusY: 32, flow: 0.6, hardness: 0.5, pencil: false }],
+      [{ x: 288, y: 160, radiusX: 32, radiusY: 32, flow: 0.6, buildUp: 0, hardness: 0.5, pencil: false }],
       true,
       [0, 0, 0, 1],
       1,
@@ -212,7 +212,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-edge', width, height,
       { x: 0, y: 0, w: 20, h: 20 },
-      [{ x: 8, y: 8, radiusX: 10, radiusY: 10, flow: 1, hardness: 1, pencil: false }],
+      [{ x: 8, y: 8, radiusX: 10, radiusY: 10, flow: 1, buildUp: 0, hardness: 1, pencil: false }],
       true,
       [0, 0, 0, 1],
       1,
@@ -234,7 +234,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-edge', width, height,
       { x: 500, y: 500, w: 12, h: 12 },
-      [{ x: 506, y: 506, radiusX: 6, radiusY: 6, flow: 1, hardness: 1, pencil: false }],
+      [{ x: 506, y: 506, radiusX: 6, radiusY: 6, flow: 1, buildUp: 0, hardness: 1, pencil: false }],
       false,
       [0, 0, 0, 1],
       1,
@@ -260,7 +260,7 @@ describe('GpuPaintEvaluator convolve mode (uMode == 5)', () => {
     evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-brush', width, height,
       { x: 100, y: 100, w: 40, h: 40 },
-      [{ x: 120, y: 120, radiusX: 20, radiusY: 20, flow: 0.5, hardness: 0.5, pencil: false }],
+      [{ x: 120, y: 120, radiusX: 20, radiusY: 20, flow: 0.5, buildUp: 0, hardness: 0.5, pencil: false }],
       true,
       [1, 0, 0, 1],
       1,
@@ -294,7 +294,7 @@ describe('GpuPaintEvaluator.applyCloneDabs selection clipping', () => {
     const applied = evaluator.applyCloneDabs(
       'layer-1', 'backup-1', 'clone-1', 512, 512,
       { x: 100, y: 100, w: 64, h: 64 },
-      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, hardness: 0.6, pencil: false }],
+      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, buildUp: 0, hardness: 0.6, pencil: false }],
       true,
       0.75,
       false,
@@ -318,7 +318,7 @@ describe('GpuPaintEvaluator.applyCloneDabs selection clipping', () => {
     const applied = evaluator.applyCloneDabs(
       'layer-1', 'backup-1', 'clone-2', 512, 512,
       { x: 100, y: 100, w: 64, h: 64 },
-      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, hardness: 0.6, pencil: false }],
+      [{ x: 132, y: 132, radiusX: 20, radiusY: 20, flow: 0.8, buildUp: 0, hardness: 0.6, pencil: false }],
       true,
       1,
       false,

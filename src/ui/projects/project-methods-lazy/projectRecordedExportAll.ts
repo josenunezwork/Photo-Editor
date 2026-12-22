@@ -163,10 +163,6 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
     }
   }
 
-  export function exportAllAvailable(rows: readonly ExportAllRow[]): boolean {
-    return rows.some(row => row.output !== null);
-  }
-
   /** Browser folder picker when supported; undefined sends the export to a zip. */
   export function browserDirectoryPicker(): (() => Promise<ExportAllDirectory>) | undefined {
     const picker = (globalThis as { showDirectoryPicker?: (options?: { mode: 'readwrite' }) => Promise<ExportAllDirectory> }).showDirectoryPicker;

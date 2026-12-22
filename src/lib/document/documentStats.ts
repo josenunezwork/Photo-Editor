@@ -81,6 +81,8 @@ export type ProjectCollectionSaveStatus = {
   readonly projectName: string;
 } & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed' | 'detached'; readonly reason: string });
 
+const DOWNLOAD_REQUESTED = 'Download requested';
+
 export function documentSaveStatusText(
   document: Document | null,
   dirty: boolean,
@@ -108,7 +110,7 @@ export function documentSaveStatusText(
 
   if (!savedProjectName) return 'Not saved yet';
   if (savedProjectDestination === 'on-disk') return 'Saved to disk';
-  if (savedProjectDestination === 'downloaded') return 'Download requested';
+  if (savedProjectDestination === 'downloaded') return DOWNLOAD_REQUESTED;
   return 'Saved project';
 }
 
@@ -163,8 +165,11 @@ export function documentSaveStatusMeta(
   savedProjectName: string | null,
   savedProjectDestination: DocumentSaveDestination | null = null,
   projectCollection: ProjectCollectionSaveStatus | null = null,
+  /** True in the desktop app, which writes to Downloads itself: no browser was asked for anything. */
+  savesStraightToDownloads = false,
 ): DocumentStatusMeta {
-  const label = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection);
+  const text = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection);
+  const label = savesStraightToDownloads && text === DOWNLOAD_REQUESTED ? 'Saved to Downloads' : text;
 
   if (!document) {
     return {
@@ -180,7 +185,9 @@ export function documentSaveStatusMeta(
       ? savedProjectDestination === 'on-disk'
         ? 'Saved to ' + savedProjectName + ' on disk'
         : savedProjectDestination === 'downloaded'
-          ? 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
+          ? savesStraightToDownloads
+            ? 'Saved ' + savedProjectName + ' to Downloads'
+            : 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
           : 'Project file ' + savedProjectName
       : 'No project file saved yet';
 

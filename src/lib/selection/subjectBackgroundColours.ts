@@ -27,18 +27,18 @@ const NAMED_BACKGROUND_COLOURS: Readonly<Record<string, Readonly<{ rgb: readonly
   black: { rgb: [0, 0, 0], label: 'Black' },
   'pure black': { rgb: [0, 0, 0], label: 'Black' },
   'jet black': { rgb: [0, 0, 0], label: 'Black' },
-  grey: { rgb: [158, 162, 168], label: 'Grey' },
-  gray: { rgb: [158, 162, 168], label: 'Grey' },
-  'neutral grey': { rgb: [158, 162, 168], label: 'Grey' },
-  'neutral gray': { rgb: [158, 162, 168], label: 'Grey' },
-  'mid grey': { rgb: [158, 162, 168], label: 'Grey' },
-  'mid gray': { rgb: [158, 162, 168], label: 'Grey' },
-  'light grey': { rgb: [226, 228, 231], label: 'Light grey' },
-  'light gray': { rgb: [226, 228, 231], label: 'Light grey' },
-  'pale grey': { rgb: [232, 234, 237], label: 'Light grey' },
-  'pale gray': { rgb: [232, 234, 237], label: 'Light grey' },
-  'dark grey': { rgb: [58, 61, 66], label: 'Dark grey' },
-  'dark gray': { rgb: [58, 61, 66], label: 'Dark grey' },
+  grey: { rgb: [158, 162, 168], label: 'Gray' },
+  gray: { rgb: [158, 162, 168], label: 'Gray' },
+  'neutral grey': { rgb: [158, 162, 168], label: 'Gray' },
+  'neutral gray': { rgb: [158, 162, 168], label: 'Gray' },
+  'mid grey': { rgb: [158, 162, 168], label: 'Gray' },
+  'mid gray': { rgb: [158, 162, 168], label: 'Gray' },
+  'light grey': { rgb: [226, 228, 231], label: 'Light gray' },
+  'light gray': { rgb: [226, 228, 231], label: 'Light gray' },
+  'pale grey': { rgb: [232, 234, 237], label: 'Light gray' },
+  'pale gray': { rgb: [232, 234, 237], label: 'Light gray' },
+  'dark grey': { rgb: [58, 61, 66], label: 'Dark gray' },
+  'dark gray': { rgb: [58, 61, 66], label: 'Dark gray' },
   charcoal: { rgb: [52, 55, 60], label: 'Charcoal' },
   silver: { rgb: [206, 210, 216], label: 'Silver' },
   red: { rgb: [214, 48, 49], label: 'Red' },
@@ -108,7 +108,7 @@ const SHADED_HUES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple
 /** Nearest plain-language name for a fill colour, so every surface names a replacement the same way. */
 export function nearestBackgroundColourLabel(red: number, green: number, blue: number, transparent: boolean): string {
   if (transparent) return 'Transparent';
-  let bestLabel = 'Coloured';
+  let bestLabel = 'Colored';
   let bestDist = Infinity;
   const consider = (entry: Pick<NamedBackgroundColour, 'rgb' | 'label'> | null): void => {
     if (!entry) return;
@@ -132,9 +132,9 @@ export function nearestBackgroundColourLabel(red: number, green: number, blue: n
   if (maxC - minC <= 10) {
     if (maxC >= 245) return 'White';
     if (maxC <= 15) return 'Black';
-    if (maxC >= 195) return 'Light grey';
-    if (maxC <= 85) return 'Dark grey';
-    return 'Grey';
+    if (maxC >= 195) return 'Light gray';
+    if (maxC <= 85) return 'Dark gray';
+    return 'Gray';
   }
   for (const word of SHADED_HUES) { consider(shadeColour('Light', word)); consider(shadeColour('Dark', word)); }
   return bestLabel;

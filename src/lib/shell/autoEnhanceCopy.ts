@@ -50,16 +50,16 @@ export function autoEnhanceHistogramRefusalMessage(
   reason: AutoEnhanceHistogramRefusalReason,
 ): string {
   if (reason === 'empty') {
-    return command + ' was not applied because this layer has no visible pixels to analyze. Add visible pixels or select another layer and try again.';
+    return command + ' was not applied because nothing on this layer is visible. Select another layer and try again.';
   }
 
   if (layerType === 'adjustment') {
-    return command + ' was not applied because adjustment layers do not own pixels to sample. Select a layer with its own pixels and try again.';
+    return command + ' was not applied because an adjustment layer has no pixels of its own. Select a photo layer and try again.';
   }
 
   if (layerType === 'group') {
-    return command + ' was not applied because groups do not expose a single pixel source. Select a layer with its own pixels and try again.';
+    return command + ' was not applied because a group has no pixels of its own. Select a layer inside it and try again.';
   }
 
-  return command + ' was not applied because the layer histogram is unavailable. Wait for the canvas to finish rendering, then try again.';
+  return command + ' was not applied because this layer’s tones could not be read yet. Try again in a moment.';
 }

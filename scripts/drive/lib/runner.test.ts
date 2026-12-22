@@ -51,10 +51,10 @@ function fakePage(o: FakeOptions = {}) {
 
 const sample = async (file: string) => ({ name: file.slice('samples/'.length), type: 'image/png' as const, bytes: 'AA==' });
 
-async function play(steps: DriveStep[], o: FakeOptions = {}, events: RunEvents = emptyRunEvents(), allowNetwork?: 'models') {
+async function play(steps: DriveStep[], o: FakeOptions = {}, events: RunEvents = emptyRunEvents(), settle?: () => Promise<void>) {
   const fake = fakePage(o);
-  const scenario = validateScenario({ name: 'fake', description: 'fake', ...(allowNetwork ? { allowNetwork } : {}), steps });
-  const record = await runScenario(scenario, { page: fake.page, events, outDir: '/out', readSample: sample, clock: fakeClock() });
+  const scenario = validateScenario({ name: 'fake', description: 'fake', steps });
+  const record = await runScenario(scenario, { page: fake.page, events, outDir: '/out', readSample: sample, clock: fakeClock(), ...(settle ? { settle } : {}) });
   return { record, ...fake };
 }
 
@@ -135,15 +135,27 @@ describe('runScenario', () => {
     expect(record.failure).toMatch(/the page threw 1 error\(s\): TypeError/);
   });
 
-  it('exits 1 on a non-loopback request unless the scenario allows model downloads, and lists it either way', async () => {
-    const egress = () => { const events = emptyRunEvents(); events.nonLoopbackRequests.push('https://models.example/a.onnx', 'https://models.example/a.onnx'); return events; };
+  it('exits 1 on a blocked address, lists it without its query, and passes when the host is allowed', async () => {
+    const egress = (allowHosts: string[] = []) => { const events = emptyRunEvents(allowHosts); events.egress.seen('https://models.example/a.onnx?key=secret'); events.egress.seen('https://models.example/a.onnx'); return events; };
     const refused = await play([{ step: 'clearToasts' }], {}, egress());
     expect(refused.record.exitCode).toBe(1);
-    expect(refused.record.failure).toMatch(/allowNetwork/);
-    const allowed = await play([{ step: 'clearToasts' }], {}, egress(), 'models');
+    expect(refused.record.failure).toMatch(/blocked 1 address.*models\.example\/a\.onnx\).*allowHosts/);
+    expect(refused.record.blockedRequests).toEqual(['models.example/a.onnx']);
+    expect(JSON.stringify(refused.record)).not.toContain('secret');
+    const allowed = await play([{ step: 'clearToasts' }], {}, egress(['models.example']));
     expect(allowed.record.exitCode).toBe(0);
-    expect(allowed.record.nonLoopbackRequests).toEqual(['https://models.example/a.onnx']);
-    expect(allowed.record.allowNetwork).toBe('models');
+    expect(allowed.record).toMatchObject({ allowHosts: ['models.example'], blockedRequests: [], allowedRequests: ['models.example/a.onnx'] });
+  });
+
+  it('judges blocked addresses after settling, and leaves out errors that closing the page adds', async () => {
+    const events = emptyRunEvents();
+    events.egress.refuse('https://www.gstatic.com:443');
+    const settle = async (): Promise<void> => {
+      events.egress.explain([{ url: 'https://www.gstatic.com/keys', by: 'browser', type: 'request', initiator: null }]);
+      events.pageErrors.push('closed');
+    };
+    const { record } = await play([{ step: 'clearToasts' }], {}, events, settle);
+    expect(record).toMatchObject({ exitCode: 0, blockedRequests: [], blockedDetails: [], browserOwnBlocked: ['www.gstatic.com/keys'], pageErrors: [] });
   });
 
   it('records frames with marks and stops a recording left running', async () => {

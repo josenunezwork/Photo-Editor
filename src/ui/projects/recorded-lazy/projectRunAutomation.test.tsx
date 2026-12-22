@@ -61,6 +61,10 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
     cleanup();
+    // The project screen draws the same line in the shared empty state.
+    render(<ProjectRunAutomationPicker emptyView={(message) => <div data-testid="empty-view">{message}</div>} onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
+    expect((await screen.findByTestId('empty-view')).textContent).toBe(PROJECT_RUN_AUTOMATION_COPY.empty);
+    cleanup();
     // A stored value that is not a list at all is the only "cannot be read" case now.
     const notAList = { getItem: (key: string) => (key === RECORDED_AUTOMATIONS_STORAGE_KEY ? '{"bad":true}' : null), setItem: vi.fn(), removeItem: vi.fn() };
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={notAList} />);
@@ -127,11 +131,20 @@ describe('project Run Automation… routing', () => {
     expect(screen.queryByText(/can't be opened in this version/)).toBeNull();
   });
 
+  it('each row says how many steps it has, or that it cannot run on a project, before it is chosen', async () => {
+    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={vi.fn()} storage={storageWith([resize, roleOnly])} />);
+    const describedBy = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby')!)!.textContent;
+    expect(describedBy(await screen.findByRole('button', { name: 'Square canvas' }))).toBe(PROJECT_RUN_AUTOMATION_COPY.cannotRun);
+    expect(describedBy(screen.getByRole('button', { name: 'Brighten' }))).toBe('1 step');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('counts skipped rows in plain words', () => {
     expect(PROJECT_RUN_AUTOMATION_COPY.label).toBe('Run Automation…');
     expect(PROJECT_RUN_AUTOMATION_COPY.close).toBe('Close');
     expect(PROJECT_RUN_AUTOMATION_COPY.title).toBe('Run Automation');
-    expect(PROJECT_RUN_AUTOMATION_COPY.empty).toBe('No automations yet. Record one from History.');
+    expect(PROJECT_RUN_AUTOMATION_COPY.empty).toBe('No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps….');
     expect(projectRunAutomationUnreadableRowsCopy(1)).toBe("1 saved automation can't be opened in this version.");
     expect(projectRunAutomationUnreadableRowsCopy(2)).toBe("2 saved automations can't be opened in this version.");
   });

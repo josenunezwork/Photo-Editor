@@ -8,7 +8,7 @@ export const COLLECTION_INDIVIDUAL_COPY = {
   cancel: 'Cancel Individual Editing',
   failed: 'The exact original could not be opened for individual editing. Check the selected photo and the saved collection.',
   opened: 'The original opened, but its checked source capture was unavailable. The document remains visible and no task started.',
-  cancelled: 'Individual editing was cancelled.',
+  cancelled: 'Individual editing was canceled.',
   resumeReview: 'Resume Trial Review',
   resumeReviewMeaning: 'Reopen the retained trial checkpoint for review. This does not process another photo or continue the collection automatically.',
 } as const;

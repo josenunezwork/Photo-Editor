@@ -77,8 +77,8 @@ describe('canvas bottom-right view bar', () => {
     expect(seat).toContain('disabled={!hasDocument}');
     // The click still does both halves of the shipped action.
     expect(seat).toContain('onClick={buttons.actualSize}');
-    const action = CANVAS_VIEW_BAR.slice(CANVAS_VIEW_BAR.indexOf('    actualSize: () => {'), CANVAS_VIEW_BAR.indexOf('    },', CANVAS_VIEW_BAR.indexOf('    actualSize: () => {')));
-    expect(action).toContain('actualSize();');
+    const action = /^ {4}actualSize: .*$/mu.exec(CANVAS_VIEW_BAR)?.[0] ?? '';
+    expect(action).toContain('glideViewportChange(useEditorStore.getState, actualSize)');
     // The field already shows the new zoom: the bar flashes no second readout chip over the canvas.
     expect(action).not.toContain('onZoomReadout');
     expect(CANVAS_VIEW_BAR).not.toContain('onZoomReadout');
@@ -98,7 +98,8 @@ describe('canvas bottom-right view bar', () => {
     expect(fit).toContain('aria-disabled={disabled || undefined}');
     expect(seat).toContain('label={fitMeta.label}');
     expect(seat).toContain('tooltip={fitMeta.tooltip}');
-    expect(seat).toContain('onClick={fitToWindow}');
+    expect(seat).toContain('onClick={buttons.fit}');
+    expect(CANVAS_VIEW_BAR).toContain('fit: () => glideViewportChange(useEditorStore.getState, fitToWindow),');
     expect(bar).not.toContain('Maximize2');
     // Order: zoom in | Fit, 100% | Compare.
     expect(bar.indexOf('<ViewBarFitButton ')).toBeLessThan(bar.indexOf('<ViewBarActualSizeButton '));

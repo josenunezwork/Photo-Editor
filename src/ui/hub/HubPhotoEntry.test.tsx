@@ -82,7 +82,7 @@ describe('Start has one door', () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain('Drop photos hereSeveral photos or a folder become one project. One photo opens in the editor.Choose Photos…');
+    expect(target.textContent).toContain('Drop photos hereOne photo opens in the editor. Several, or a folder, become a project.Choose Photos…');
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
@@ -117,7 +117,7 @@ describe('Start has one door', () => {
     expect(within(rows[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(document.querySelectorAll('[data-sample-tile]')).toHaveLength(2);
     // The old doors are gone: no second sample heading, no separate "Try a Sample Project" button.
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
+    expect(screen.queryByText('Or Try a Sample')).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
   });
 

@@ -54,6 +54,7 @@ import { ColorRangeDialogHost } from '@/ui/dialogs/ColorRangeDialogHost';
 import {
   COLOR_RANGE_COMPUTE_ERROR,
   COLOR_RANGE_DOCUMENT_CHANGED_ERROR,
+  COLOR_RANGE_NO_MATCH_ERROR,
   COLOR_RANGE_SAMPLE_ERROR,
 } from '@/ui/dialogs/colorRangeDialogCopy';
 import {
@@ -362,6 +363,43 @@ describe('ColorRangeDialogHost', () => {
     expect(showToast).toHaveBeenCalledWith(COLOR_RANGE_COMPUTE_ERROR, 'error');
     expect(useColorRangeDialogStore.getState().open).toBe(true);
     expect(useEditorStore.getState().document?.selection).toBeNull();
+  });
+
+  it.each([
+    ['sync', 'replace'], ['sync', 'intersect'], ['async', 'replace'], ['async', 'add'], ['async', 'subtract'], ['async', 'intersect'], ['warm preview', 'replace'],
+  ] as const)('refuses an empty match (%s, %s) and keeps the existing selection', async (path, mode) => {
+    const pixels = splitPixels(16, 8);
+    canvasActionsMock.current = {
+      ...(path === 'sync' ? {} : {
+        computeColorRangeSelectionAsync: async (next: ColorRangeSettings) => colorRangeSelectionFromPixels(pixels, next),
+      }),
+      previewSelectionOverlay: vi.fn(),
+      sampleMergedPixels: vi.fn(() => pixels),
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Empty match') });
+    render(<ColorRangeDialogHost />);
+    act(() => { openColorRangeDialog(); });
+    const redHalf = colorRangeSelectionFromPixels(pixels, { ...useColorRangeDialogStore.getState().settings, color: '#ff0000' });
+    act(() => { useEditorStore.getState().setSelectionDirect(redHalf, 'Prior selection'); });
+    const before = useEditorStore.getState();
+    act(() => { dialogPropsMock.current?.onSettingsChange({ antialias: false, color: '#00ff00', feather: 4, mode, threshold: 0 }); });
+    if (path === 'warm preview') {
+      await act(async () => { vi.advanceTimersByTime(200); await Promise.resolve(); });
+      expect(dialogPropsMock.current?.previewReady).toBe(true);
+    }
+    await act(async () => { dialogPropsMock.current?.onSubmit(); await Promise.resolve(); });
+
+    expect(dialogPropsMock.current?.submitError).toBe(COLOR_RANGE_NO_MATCH_ERROR);
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    // Any change clears the refusal, and a color that matches still applies.
+    act(() => { dialogPropsMock.current?.onSettingsChange({ color: '#ffffff', feather: 0, mode: 'replace' }); });
+    expect(dialogPropsMock.current?.submitError).toBeNull();
+    await act(async () => { dialogPropsMock.current?.onSubmit(); await Promise.resolve(); });
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 8, x: 8, y: 0 });
   });
 
   it('says the photo changed and applies nothing when the document is swapped mid-compute', async () => {

@@ -5,7 +5,12 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { projectChangeName } from '@/lib/library/projectChangeNames';
+import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
+import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { createProjectMethodGroupDecisions, decideOnePhoto } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, MAX_PROJECT_METHOD_FIXES, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 
@@ -236,5 +241,187 @@ describe('useCatalogueCheckQueue: Undo and rollback put back what the press repl
     const after = fixes()!;
     expect(after.filter(fix => fix.jobId === 'job').map(fix => [fix.ordinal, fix.kind])).toEqual([[3, 'by-hand']]);
     expect(after.filter(fix => fix.jobId === 'older-job').map(fix => fix.ordinal)[0]).toBe(4);
+  });
+});
+
+describe('Use the Original and Leave It Out in the project’s undo order', () => {
+  const step = () => newestProjectChange('p', 1);
+  const decisionsKey = 'gimpshop.projectMethodGroupDecisions:["p",1]';
+  /** Every saved record, without the clock the store only ever moves forward. */
+  const saved = () => [localStorage.getItem(ledgerKey), JSON.stringify((JSON.parse(localStorage.getItem(decisionsKey) ?? '{"entries":[]}') as { entries: unknown }).entries)];
+  const cmdZ = () => act(async () => { await undoProjectGridChange(step()!); });
+  const redo = async () => { let said = ''; await act(async () => { said = await redoProjectGridChange(newestTakenBackChange('p', 1)!); }); return said; };
+  async function begin(reasons: readonly Reason[] = ['cropped', 'cropped', 'cropped', 'overlay']) {
+    clearProjectChanges('p');
+    await setup(reasons, [], 'p0');
+    useLibraryStore.setState({ projects: [project] });
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => { seedOtherFixes(); fixByHandBefore(1); });
+  }
+  afterEach(() => { clearProjectChanges('p'); useLibraryStore.setState({ projects: [] }); });
+
+  it('takes a whole group press back as one step to the same bytes, and makes it again', async () => {
+    await begin();
+    const before = saved();
+    press('L', { shiftKey: true });
+    await waitFor(() => expect(step()?.changes).toHaveLength(3));
+    expect(projectChangeName(step()!)).toBe('Leave Out');
+    await cmdZ();
+    expect(saved()).toEqual(before);
+    expect(step()).toBeNull();
+    expect(await redo()).toBe(PROJECT_DOCUMENT_SELECTION_COPY.redone('Leave Out'));
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+    await cmdZ();
+    expect(saved()).toEqual(before);
+  });
+
+  it('leaves the order when U takes the press back, and U skips a press Cmd+Z took back', async () => {
+    await begin();
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    press('u');
+    await act(async () => { await Promise.resolve(); });
+    expect(step()).toBeNull();
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    await cmdZ();
+    press('u');
+    expect(message()).not.toBe(COPY.undoChanged);
+    expect(decisions()).toEqual([]);
+  });
+
+  it('refuses to take back a choice settled again since, and keeps the newer one', async () => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const store = createProjectMethodGroupDecisions(project);
+    act(() => {
+      store.undo({ jobId: 'job', entries: decisions()! });
+      decideOnePhoto(store, 'job', { ordinal: 0, documentRefId: 'p0', recordedHead: head(0) }, 'left-out');
+    });
+    let said = '';
+    await act(async () => { said = await undoProjectGridChange(step()!); });
+    expect(said).toBe(PROJECT_DOCUMENT_SELECTION_COPY.deliveryNothingToUndo);
+    expect(decisions()!.map(record => record.kind)).toEqual(['omit']);
+    expect(newestTakenBackChange('p', 1)).toBeNull();
+  });
+
+  it.each(['a running run', 'a new saved photo', 'a fix made since', 'a removed photo'])('never makes a choice again over %s', async what => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    await cmdZ();
+    act(() => {
+      if (what === 'a running run') useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job, status: 'running' }) as AutomationJobRecord) }));
+      if (what === 'a new saved photo') useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.map(ref => ({ ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'new' } })) }] });
+      if (what === 'a fix made since') fixByHandBefore(0);
+      if (what === 'a removed photo') useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(1) }] });
+    });
+    const before = saved();
+    expect(await redo()).toBe(PROJECT_DOCUMENT_SELECTION_COPY.redoChanged);
+    expect(saved()).toEqual(before);
+    expect(step()).toBeNull();
+  });
+
+  it('keeps the step when storage refuses the write, for another try', async () => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const made = step();
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    await expect(undoProjectGridChange(made!)).rejects.toThrow();
+    spy.mockRestore();
+    expect(step()).toBe(made);
+    expect(ordinals(decisions())).toEqual([0]);
+  });
+
+  it('U takes back the press Redo made again, never an older one, and the line under the photos follows', async () => {
+    await begin();
+    press('l');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const older = step();
+    press('o');
+    await waitFor(() => expect(step()).not.toBe(older));
+    const settled = ordinals(decisions());
+    expect(settled).toHaveLength(2);
+    const line = message();
+    await cmdZ();
+    expect(message()).toBe('');
+    await redo();
+    expect(message()).toBe(line);
+    expect(ordinals(decisions())).toEqual(settled);
+    press('u');
+    expect(decisions()!.map(record => record.kind)).toEqual(['omit']);
+    expect(step()).toBe(older);
+    // Redo after U makes the same press again; its own line about needing a check goes, and U still reaches it.
+    await redo();
+    expect(message()).toBe('');
+    expect(ordinals(decisions())).toEqual(settled);
+    press('u');
+    expect(step()).toBe(older);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(step()).toBeNull();
+    press('u');
+    expect(decisions()).toEqual([]);
+  });
+
+  it('leaves the records of a photo removed since alone, and says it is gone', async () => {
+    await begin();
+    press('L', { shiftKey: true });
+    await waitFor(() => expect(step()).not.toBeNull());
+    act(() => useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(1) }] }));
+    let said = '';
+    await act(async () => { said = await undoProjectGridChange(step()!); });
+    expect(said).toBe(PROJECT_DOCUMENT_SELECTION_COPY.undoPartly(PROJECT_DOCUMENT_SELECTION_COPY.deliveryUndone, PROJECT_DOCUMENT_SELECTION_COPY.undoSkipped(0, 1)));
+    expect(ordinals(decisions())).toEqual([0]);
+    expect(newestTakenBackChange('p', 1)).toBeNull();
+  });
+
+  it.each([['removed', 'undoPhotosGone'], ['deleted', 'undoProjectDeleted']] as const)('writes nothing for a photo or project %s since', async (what, copy) => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    act(() => useLibraryStore.setState({ projects: [what === 'removed' ? { ...project, documents: project.documents.slice(1) } : { ...project, deletedAt: 5 }] }));
+    const before = saved();
+    let said = '';
+    await act(async () => { said = await undoProjectGridChange(step()!); });
+    expect(said).toBe(PROJECT_DOCUMENT_SELECTION_COPY[copy]);
+    expect(saved()).toEqual(before);
+  });
+
+  it('keeps Redo, and writes nothing, when storage refuses it', async () => {
+    await begin();
+    press('L', { shiftKey: true });
+    await waitFor(() => expect(step()).not.toBeNull());
+    await cmdZ();
+    const before = saved();
+    const undone = newestTakenBackChange('p', 1);
+    const setItem = window.localStorage.setItem.bind(window.localStorage);
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === decisionsKey) throw new Error('full');
+      setItem(key, value);
+    });
+    await act(async () => { await expect(redoProjectGridChange(undone!)).rejects.toThrow(); });
+    spy.mockRestore();
+    expect(saved()).toEqual(before);
+    expect(newestTakenBackChange('p', 1)).toBe(undone);
+    await redo();
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+  });
+
+  it('U that storage refuses says so and leaves the choice to U and Cmd+Z', async () => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const made = step();
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    press('u');
+    spy.mockRestore();
+    expect(message()).toBe(COPY.undoNotSaved);
+    expect(step()).toBe(made);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(step()).toBeNull();
   });
 });

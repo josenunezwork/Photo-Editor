@@ -12,6 +12,8 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import type { ObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import type { HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -53,12 +55,14 @@ function trialCandidate(trial: ProjectSampleTrial | null) {
  * the one in flight and runs when it returns. The stage offers no decision: accepting samples, saving and running stay
  * with Try on samples.
  */
-export function ProjectMethodLiveStage({ settings, samples, documents, preview, disabled }: {
+export function ProjectMethodLiveStage({ settings, samples, documents, preview, disabled, modelNeed }: {
   readonly settings: HandBuiltMethodSettings;
   readonly samples: readonly string[];
   readonly documents: ReadonlyMap<string, LibraryDocumentRef>;
   readonly preview: ProjectMethodLivePreview;
   readonly disabled?: boolean;
+  /** Set when the previews may need the look model: its question goes under the picture that stopped for it. */
+  readonly modelNeed?: ObjectModelNeed;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const active = chosen && samples.includes(chosen) ? chosen : samples[0] ?? null;
@@ -75,6 +79,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
   const latestSettings = useRef(settings);
   latestSettings.current = settings;
   const live = useRef(true);
+  const modelRound = modelNeed?.round ?? 0;
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; run.current?.controller.abort(); };
@@ -101,7 +106,8 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
       run.current = { controller, done };
     }, PROJECT_METHOD_LIVE_PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [settingsKey, active, disabled, preview]);
+    // A preview that stopped for the look model is drawn again once the model is here (`modelRound`); it changes no photo.
+  }, [settingsKey, active, disabled, preview, modelRound]);
 
   const current = shown && shown.refId === active ? shown.trial : null;
   const candidate = trialCandidate(current);
@@ -151,7 +157,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           <RgbaView className="max-h-full max-w-full bg-inset" fit
             label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
         </SettleIn> : <SkeletonSheen />}
-        {pixels ? <div className="absolute left-2 top-2">
+        {pixels ? <div className={`absolute left-2 top-2 rounded ${OVERLAY}`}>
           <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
             onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
         </div> : null}
@@ -166,6 +172,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
       </div>
       <EnergyEdge ask={false} shape="frame" size="small" view={busy && pixels ? energyView('working') : ENERGY_REST} />
     </div>
+    {modelNeed ? <ObjectModelNeedLine need={modelNeed} /> : null}
     {inspecting && inspectable ? <ProjectMethodSampleInspector candidate={inspectable} onClose={() => setInspecting(false)}
       returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}
   </section>;

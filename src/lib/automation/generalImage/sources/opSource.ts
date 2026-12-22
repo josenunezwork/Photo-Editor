@@ -344,7 +344,7 @@ export function harmonizeLayerSource(
   if (!result.ok) throw new SourceUnavailableError('op:harmonize-appearance', `No scene lighting to match: ${result.reason}.`);
   if (result.measurements.clampedPct > HARMONIZE_MAX_CLAMPED_SHARE) {
     throw new SourceUnavailableError('op:harmonize-appearance',
-      'Matching the scene would change the object’s own colours too much; adjust its tone directly instead.');
+      'Matching the scene would change the object’s own colors too much; adjust its tone directly instead.');
   }
   const data = rgbCrop.data.slice();
   if (!result.params.identity) {

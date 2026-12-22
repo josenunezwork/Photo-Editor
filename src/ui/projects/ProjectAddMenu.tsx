@@ -4,9 +4,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Plus } from 'lucide-react';
 
 import type { PersonEvent } from '@/lib/platform/photosLibraryImport';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import type { ProjectOptionsAction } from './ProjectOptionsMenu';
-
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * An Add item. `onSelect` receives the person's own event that chose it: Radix's select event is
@@ -50,15 +49,15 @@ export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          className="z-50 min-w-[220px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+          {...MENU_PLACEMENT}
+          className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           sideOffset={4}
         >
           {items.map(item => (
             <DropdownMenu.Item
               aria-describedby={item.detail ? detailIdPrefix + item.key : undefined}
-              aria-disabled={item.refused ? true : undefined}
               aria-label={item.ariaLabel ?? item.label}
-              className={ITEM}
+              className={MENU_ROW_CLASS}
               key={item.key}
               onClick={notePersonEvent}
               onKeyDown={notePersonEvent}
@@ -72,10 +71,11 @@ export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
                 }
                 item.onSelect(trigger);
               }}
+              {...(item.refused ? REFUSED_ROW_PROPS : {})}
               {...{ [item.dataAttribute]: 'true' }}
             >
               <span>
-                <span className="block text-primary">{item.label}</span>
+                <span className={'block ' + MENU_ROW_DIM_CLASS}>{item.label}</span>
                 {item.detail ? <span className="block text-[11px] text-secondary" id={detailIdPrefix + item.key}>{item.detail}</span> : null}
               </span>
             </DropdownMenu.Item>

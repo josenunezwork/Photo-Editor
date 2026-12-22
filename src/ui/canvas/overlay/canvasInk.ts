@@ -23,10 +23,8 @@ export function inkAlpha(ink: string, alpha: number): string {
   return /^#[0-9a-f]{6}$/iu.test(ink) ? ink + Math.round(alpha * 255).toString(16).padStart(2, '0') : ink;
 }
 
-/** The fill inside a square or diamond handle. A dark fill swallows the light theme's dark ink, so it turns white there. */
-export function inkHandleFill({ light }: CanvasInk): string {
-  return light ? '#ffffff' : '#1f1f22';
-}
+/** The fill inside a handle at rest. White in both appearances: with the ink outline and its casing it reads on any photo. */
+export const HANDLE_FILL = '#ffffff';
 
 /** The line drawn under an ink stroke so it separates from the photo. */
 export function inkCasing({ light }: CanvasInk, alpha: number): string {

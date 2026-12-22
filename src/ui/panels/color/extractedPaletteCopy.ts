@@ -7,7 +7,7 @@ export const EXTRACTED_PALETTE_WORKFLOW_COPY = {
   loading: 'Loading palette review… Cancel leaves the Saved palette unchanged.',
   capturing: 'Capturing image colors… Cancel leaves the Saved palette unchanged.',
   failed: 'Could not load palette review. Cancel and reopen to try again. Offline first use may need a connection.',
-  captureFailed: 'Could not capture image colors. Cancel and reopen to make a new capture.',
+  captureFailed: 'Could not read the image’s colors. Cancel and reopen to try again.',
   unavailable: 'The image is not ready. Cancel and try again in a moment.',
   retired: 'This review is out of date. Cancel and reopen to try again.',
   empty: 'This image has no visible pixels to sample. The Saved palette is unchanged.',

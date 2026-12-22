@@ -7,6 +7,7 @@ import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organ
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { IconButton, Select, Tooltip } from '@/ui/primitives';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_BODY_CLASS,
@@ -270,9 +271,7 @@ export function ProjectImportResultDialog({
                           onClick={() => workflow.retryUpgrade?.(result.id)}
                           type="button"
                         >
-                          {workflow.isRetryingUpgrade?.(result.id)
-                            ? UPGRADE_COPY.retryingAction
-                            : UPGRADE_COPY.tryAgainAction}
+                          <SteadyLabel busy={workflow.isRetryingUpgrade?.(result.id)} rest={UPGRADE_COPY.tryAgainAction} working={UPGRADE_COPY.retryingAction} />
                         </button>
                       ) : null}
                       {result.upgrade.undoReceipt ? (
@@ -284,7 +283,7 @@ export function ProjectImportResultDialog({
                             onClick={() => workflow.undoUpgrade?.(result.id)}
                             type="button"
                           >
-                            {result.upgrade.undoing ? UPGRADE_COPY.undoingAction : UPGRADE_COPY.undoAction}
+                            <SteadyLabel busy={result.upgrade.undoing} rest={UPGRADE_COPY.undoAction} working={UPGRADE_COPY.undoingAction} />
                           </button>
                         </>
                       ) : null}
