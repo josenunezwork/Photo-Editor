@@ -620,22 +620,22 @@ describe('text option metadata', () => {
   it('explains the next bold toggle action from active state', () => {
     expect(textStyleToggleMeta('bold', false)).toEqual({
       ariaLabel: 'Turn bold text on',
-      tooltip: 'Apply bold weight to new text',
+      tooltip: 'Make text bold',
     });
     expect(textStyleToggleMeta('bold', true)).toEqual({
       ariaLabel: 'Turn bold text off',
-      tooltip: 'Bold is enabled; click to return text to regular weight',
+      tooltip: 'Remove bold',
     });
   });
 
   it('explains the next italic toggle action from active state', () => {
     expect(textStyleToggleMeta('italic', false)).toEqual({
       ariaLabel: 'Turn italic text on',
-      tooltip: 'Apply italic style to new text',
+      tooltip: 'Make text italic',
     });
     expect(textStyleToggleMeta('italic', true)).toEqual({
       ariaLabel: 'Turn italic text off',
-      tooltip: 'Italic is enabled; click to return text to upright style',
+      tooltip: 'Remove italic',
     });
   });
 });

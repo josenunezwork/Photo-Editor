@@ -2689,7 +2689,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
         />
       </div>
       <InspectorInlineDisclosure
