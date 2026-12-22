@@ -49,5 +49,5 @@ export const PROJECT_COLLECTION_APPEND_COPY = {
   refreshFailed: 'Projects could not be refreshed. Choose Refresh Projects to try again; it does not add the photos twice.',
   opening: 'Checking the saved destination before opening…',
   absent: 'The destination project could not be checked. Refresh Projects before adding the photos again.',
-  openFailed: 'The photos were added, but the project did not open. Choose Open Project to try again.',
+  openFailed: 'The photos were added, but the project did not open. Choose Open Project to try again; it does not add the photos twice.',
 } as const;

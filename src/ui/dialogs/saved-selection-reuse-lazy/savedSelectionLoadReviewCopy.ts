@@ -27,7 +27,7 @@ export const SAVED_SELECTION_LOAD_REVIEW_COPY = {
   retired: 'Choose Review Current Source before applying another selection.',
   refused: 'The editor is busy with something else. Finish it, then choose Review Current Source.',
   applying: 'Applying the reviewed selection…',
-  unconfirmed: 'Could not confirm the selection changed. Check the canvas and History before trying again.',
+  unconfirmed: 'Could not confirm the selection changed. It was not retried or undone for you. Check the canvas and History before trying again.',
   unchanged: 'The selection did not change. Review it before applying again.',
   renewedFailed: 'The selection changed, but this list could not be refreshed. Choose Review Current Source before continuing.',
   bounds: (x: number, y: number, w: number, h: number) => `Bounds: ${dimensionText(w, h)} at (${x.toString()}, ${y.toString()}).`,
