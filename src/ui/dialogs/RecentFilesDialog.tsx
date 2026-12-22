@@ -13,11 +13,12 @@ import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
-import { formatRecentExactTime, formatRecentWhen, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { formatRecentExactTime, formatRecentWhen, recentLibraryHandle, recentLibraryLink, recentLibraryPhoto } from '@/lib/library/recentAssetView';
 import {
   filterRecentFiles,
   recentFileKindLabel,
   recentFilePickAgainMeta,
+  recentFileProjectLabel,
   recentFilesEmptyState,
   recentFilesOverviewMeta,
   type RecentFileEntry,
@@ -212,7 +213,8 @@ export function RecentFilesDialog({
             {reviewEntries.map((entry) => {
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
-              const thumbnail = asset?.thumbnail;
+              const photo = asset?.handle ? undefined : recentLibraryPhoto(entry, projects);
+              const thumbnail = asset?.thumbnail ?? photo?.thumbnail;
               const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
               // Resolved as the Hub's openRecentEntry does: a captured handle,
               // then the Library photo's handle, then its folder link. A handle
@@ -272,11 +274,17 @@ export function RecentFilesDialog({
                         <span aria-hidden="true">·</span>
                         {fullTime ? (
                           <Tooltip content={fullTime} side="bottom">
-                            <time className="numeric truncate" dateTime={isoTime}>{relativeTime}</time>
+                            <time className="numeric shrink-0" dateTime={isoTime}>{relativeTime}</time>
                           </Tooltip>
                         ) : (
-                          <span className="numeric truncate">{relativeTime}</span>
+                          <span className="numeric shrink-0">{relativeTime}</span>
                         )}
+                        {photo?.projectName ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="min-w-0 truncate" data-recent-project="true">{recentFileProjectLabel(photo.projectName)}</span>
+                          </>
+                        ) : null}
                       </span>
                     </span>
                     <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro group-hover:text-primary">

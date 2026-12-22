@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
@@ -16,10 +16,11 @@ import {
   recentAssetHasHandle,
   recentLibraryHandle,
   recentLibraryLink,
+  recentLibraryPhoto,
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
-import { recentFileKindLabel, type RecentFileEntry } from '@/lib/recent/recent';
+import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } from '@/lib/recent/recent';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -123,6 +124,16 @@ export function RecentsSection({
   onOpenFilePicker,
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
+  // Focus and expansion re-render the grid; a catalogue-sized library is searched only when it changes.
+  const cardSources = useMemo(() => new Map(recentPreview.map((entry) => {
+    const ownHandle = recentAssetHasHandle(recentAssets, entry);
+    const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
+    return [entry.id, {
+      canReopen: ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects),
+      projectName: photo?.projectName,
+      thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
+    }] as const;
+  })), [recentPreview, recentAssets, projects]);
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
   const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
   const recentButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -176,8 +187,7 @@ export function RecentsSection({
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
       >
         {recentPreview.map((entry, index) => {
-          const thumbnail = recentAssetThumbnail(recentAssets, entry);
-          const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
+          const { canReopen: hasHandle, projectName, thumbnail } = cardSources.get(entry.id)!;
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
           const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
           const isRovingActive = entry.id === rovingRecentId;
@@ -227,6 +237,11 @@ export function RecentsSection({
                     <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
                       {metaLine}
                     </span>
+                    {projectName ? (
+                      <span className="min-w-0 truncate text-[11px] text-muted" data-recent-card-note={entry.id}>
+                        {recentFileProjectLabel(projectName)}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </Tooltip>

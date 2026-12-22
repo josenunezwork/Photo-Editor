@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { RecentsSection } from './RecentsSection';
@@ -17,6 +18,7 @@ const desktopHost = Object.freeze({
 afterEach(() => {
   cleanup();
   installPlatformHost(webPlatformHost);
+  useLibraryStore.setState({ projects: [] });
 });
 
 it('shows the action for each recent file before the user hovers or opens it', () => {
@@ -165,4 +167,22 @@ it('navigates recent cards as one Tab stop with Arrow keys, Home, and End', asyn
 
   await user.keyboard('{Home}');
   expect(document.activeElement).toBe(buttons[0]);
+});
+
+it('says which project a card reopens from, and stays silent when the card has its own file', () => {
+  const handle = { name: 'Shop.jpg' } as FileSystemFileHandle;
+  useLibraryStore.setState({ projects: [{ id: 'p', name: 'Shelf', createdAt: 1, updatedAt: 1, documents: [{
+    id: 'd', title: 'Shop', width: 1, height: 1, layerCount: 1, thumbnail: 'data:image/png;base64,LIB', addedAt: 1, source: { kind: 'handle', handle },
+  }] }] });
+  const entry = { id: 'image:Shop.jpg', name: 'Shop.jpg', kind: 'image', timestamp: 1 } as const;
+  const view = (recentAssets: Parameters<typeof RecentsSection>[0]['recentAssets']) => (
+    <TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={recentAssets} recentPreview={[entry]} /></TooltipProvider>
+  );
+  const { container, rerender } = render(view({}));
+  expect(container.querySelector('[data-recent-card-note]')?.textContent).toBe('From Shelf');
+  expect(container.querySelector('[data-recent-card-cover-frame] img')?.getAttribute('src')).toBe('data:image/png;base64,LIB');
+
+  rerender(view({ [entry.id]: { id: entry.id, handle, updatedAt: 1 } }));
+  expect(container.querySelector('[data-recent-card-note]')).toBeNull();
+  expect(container.querySelector('[data-recent-card-cover-frame] img')).toBeNull();
 });

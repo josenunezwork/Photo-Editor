@@ -143,6 +143,11 @@ export function recentFileKindLabel(kind: RecentFileKind): string {
   return 'Image';
 }
 
+/** Where a file lives, for one that reopens from a project's photo. */
+export function recentFileProjectLabel(projectName: string): string {
+  return 'From ' + projectName;
+}
+
 export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {
   return {
     ariaLabel: 'Choose “' + entry.name + '” again',
