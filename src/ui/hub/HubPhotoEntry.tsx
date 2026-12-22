@@ -159,8 +159,9 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     <div className="py-8 [@media(max-height:760px)]:py-5" data-hub-photo-entry="welcome">
       {/* The door, the samples, More and its opened drawer share one centred 480 px column, so group headings start
           at the toggle's left edge. Left-aligned, the column sat against one edge of a 960 px block and the page read as lopsided. */}
-      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border-2 border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
-        <h2 className="text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
+      <div className="mx-auto flex max-w-[480px] flex-col items-center rounded-panel border border-dashed border-strong px-6 py-8 text-center [@media(max-height:760px)]:py-5" data-hub-drop-hint="true">
+        <Images aria-hidden="true" className="h-6 w-6 text-muted" />
+        <h2 className="mt-3 text-[20px] font-semibold leading-tight text-primary">{FIRST_RUN_COPY.dropHere}</h2>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <Tooltip content="Choose photos or a .gimpshop project from this device" side="bottom">
             <button className={prominent ? BUTTON_PRIMARY_LARGE : BUTTON_SECONDARY_LARGE} data-start-primary="choose" onClick={onOpenFilePicker} type="button" {...WARM}>
