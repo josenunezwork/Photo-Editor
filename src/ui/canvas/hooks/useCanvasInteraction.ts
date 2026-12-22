@@ -190,6 +190,7 @@ import {
   cornersScaledFromHandle,
   cropCursorClass,
   cursorClassForTransformHandle,
+  turningCursorClass,
   hitCropTarget,
   hitTransformHandle,
   isCropResizeHandle,
@@ -9371,7 +9372,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'
-    ? 'cursor-transform-rotate'
+    ? interaction.corners ? turningCursorClass(interaction.corners, interaction.current) : 'cursor-transform-rotate'
     : interaction?.type === 'transform' && interaction.startCorners
       ? cursorClassForTransformHandle(
           interaction.mode === 'corner' || interaction.mode === 'edge'

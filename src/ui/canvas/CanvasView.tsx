@@ -60,6 +60,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { canvasCursor } from './cursors/canvasCursors';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
@@ -11308,6 +11309,9 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
+  const penCursorState = interaction?.type !== 'pen' ? null
+    : interaction.drag ? 'bending'
+      : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom) ? 'closing' : null;
   const previousInteractionRef = useRef(interaction);
   useEffect(() => {
     const prev = previousInteractionRef.current;
@@ -11565,6 +11569,9 @@ export function CanvasView() {
         ? [wandPreviewSelection.bounds.x, wandPreviewSelection.bounds.y, wandPreviewSelection.bounds.w, wandPreviewSelection.bounds.h].join(',')
         : undefined}
       id="canvas-workspace"
+      style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
+        ? canvasCursor('cursor-crosshair', { tool: null })
+        : canvasCursor(cursorClass, { tool: activeTool, pen: penCursorState }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
@@ -11821,8 +11828,8 @@ export function CanvasView() {
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
             onFocus={() => setSelectedGuideId(guide.id)}
             style={vertical
-              ? { height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
-              : { height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
+              ? { cursor: canvasCursor('cursor-ew-resize', { tool: null }), height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
+              : { cursor: canvasCursor('cursor-ns-resize', { tool: null }), height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
             title={guideTooltip({ ...guide, position })}
             type="button"
           />
