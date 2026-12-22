@@ -11,6 +11,7 @@ import {
   subscribeRunSchedule,
   type RunScheduler,
   type ScheduledRun,
+  type ScheduledRunNotStartedCause,
   type ScheduledRunStartResult,
   type ScheduledRunState,
 } from '@/lib/automation/project/schedule/runSchedule';
@@ -39,7 +40,7 @@ import {
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
+import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
@@ -64,7 +65,7 @@ type Submit = ReturnType<typeof useAutomationJobCoordinator>['submitProjectMetho
 /** The newest coordinator's submit, so the scheduler (made once) never calls a stale one. */
 let latestSubmit = null as Submit | null;
 /** Why a schedule entry did not start, for its row. In memory only: after a relaunch the row says what the state says. */
-const refusals = new Map<string, UnattendedRefusal>();
+const refusals = new Map<string, ScheduledRunNotStartedCause>();
 const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
 
 /**
@@ -101,7 +102,8 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
 export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
   const submit = latestSubmit;
   const due = currentProject(entry.projectId);
-  if (!submit || !due || due.deletedAt !== undefined) return 'failed';
+  if (!due || due.deletedAt !== undefined) return 'project-deleted';
+  if (!submit) return 'failed';
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
   const wasOn = await tick() === 'on';
@@ -114,22 +116,30 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const project = currentProject(entry.projectId);
   const saved = await readSavedProjectMethods(entry.projectId);
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
-  if (!project || project.createdAt !== due.createdAt || !latest || latest.stale) return 'failed';
+  if (!project || project.createdAt !== due.createdAt || project.deletedAt !== undefined) return 'project-deleted';
+  if (!saved) return 'project-unreadable';
+  if (!latest) return 'look-missing';
+  if (latest.stale) return 'look-outdated';
   const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
-  if (!newIds) return 'failed';
+  if (!newIds) return 'project-unreadable';
   const gate = await unattendedStart({
     project: projectKey(project), startedBy: 'schedule', identity,
     targets: project.documents.map(ref => ref.id), newTargets: newIds, modelOnDevice: await lookModelReady(latest.version.definition),
   });
   if (!gate.ok) {
-    if (gate.why === 'not-turned-on' && wasOn && await tick() === 'off') return 'cancelled';
-    refusals.set(entry.id, gate.why);
-    return 'failed';
+    const { why } = gate;
+    // The gate answers an unreadable tick as one that is off, or as refused; only the tick itself tells them apart.
+    const now = why === 'not-turned-on' || why === 'refused' ? await tick() : 'on';
+    if (why === 'not-turned-on' && wasOn && now === 'off') return 'cancelled';
+    const cause = now === 'unreadable' ? 'setting-unreadable' : why === 'refused' ? 'failed' : why;
+    refusals.set(entry.id, cause);
+    return cause;
   }
   refusals.delete(entry.id);
   const ids = gate.targets;
   // Device only: a schedule approves nothing, so a Look that would need a paid or cloud step is not started.
   let withdrawn = false;
+  let cause: ScheduledRunNotStartedCause = 'failed';
   const outcome = await startProjectMethodRun(entry.projectId, ids.length, async (progress, signal) => {
     // This run's own controller, taken now: a check that ends late must never stop a later run of the project.
     const reading = projectMethodRunStart(entry.projectId);
@@ -150,10 +160,10 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
     const now = await tick();
     if (now === 'off') withdraw();
     signal.throwIfAborted();
-    if (now !== 'on') throw new Error('The tick could not be read.');
+    if (now !== 'on') { cause = 'setting-unreadable'; throw new Error('The tick could not be read.'); }
     // Moved to the trash, or removed, while its photos were read.
     const still = currentProject(entry.projectId);
-    if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) throw new Error('The project is gone.');
+    if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) { cause = 'project-deleted'; throw new Error('The project is gone.'); }
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };
@@ -169,7 +179,7 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
       limits: gate.limits, targetCount: ids.length,
     });
   }
-  return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
+  return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : cause;
 }
 
 /** The row's line for an entry that did not start because of the gate; null otherwise. */
@@ -191,7 +201,7 @@ function realScheduler(): RunScheduler | null {
     setTimer: (callback, ms) => setTimeout(callback, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
     start: startScheduledRun,
-    onOutcome: (entry, state) => { showNotice(entry, state); },
+    onOutcome: (entry, state, cause) => { showNotice(entry, state, cause); },
     async hold() {
       const reply = await background.hold({});
       if (!reply.ok) return null;
