@@ -175,3 +175,45 @@ describe('the thread glide never draws an opening row over the rows under it', (
     expect(clips).toEqual([['s1', 'inset(0 0 84.0px 0)']]);
   });
 });
+
+describe('what Ask needs from the person arrives like its replies', () => {
+  const answers = <div data-ask-clarification-actions="true"><button type="button" data-ask-follow-up="warmer">Warmer</button><button type="button" data-ask-follow-up="cooler">Cooler</button></div>;
+  const waiting = { sentence: 'Click the part to change.', onCancel: () => undefined };
+  const animated = (animate: ReturnType<typeof spyAnimate>, selector: string) => animate.mock.contexts.filter(context => (context as Element).matches(selector)).length;
+
+  it('says a new question and brings its answers in turn', () => {
+    reduce(false);
+    const animate = spyAnimate();
+    const shown = render(<AskConversation view={view} messages={messages} />);
+    shown.rerender(<AskConversation view={view} messages={messages} question="Warmer or cooler?" questionActions={answers} />);
+    expect(animated(animate, '[data-ask-question] > p')).toBe(1);
+    expect(revealed(animate)).toEqual(['warmer', 'cooler']);
+    shown.rerender(<AskConversation view={view} messages={messages} question="Warmer or cooler?" questionActions={answers} />);
+    expect(animated(animate, '[data-ask-question] > p')).toBe(1);
+  });
+
+  it('brings a new pointing prompt in and beats its pointer once', () => {
+    reduce(false);
+    const animate = spyAnimate();
+    const shown = render(<AskConversation view={view} messages={messages} />);
+    shown.rerender(<AskConversation view={view} messages={messages} waiting={waiting} />);
+    shown.rerender(<AskConversation view={view} messages={messages} waiting={{ ...waiting }} />);
+    expect(animated(animate, '[data-ask-waiting="true"]')).toBe(1);
+    expect(animated(animate, '[data-ask-waiting-mark]')).toBe(1);
+  });
+
+  it('leaves a question or prompt that was there when the thread opened still, and everything still under reduced motion', () => {
+    reduce(false);
+    const animate = spyAnimate();
+    render(<AskConversation view={view} messages={messages} question="Warmer or cooler?" questionActions={answers} />);
+    cleanup();
+    render(<AskConversation view={view} messages={messages} waiting={waiting} />);
+    expect(animate).not.toHaveBeenCalled();
+    cleanup();
+    reduce(true);
+    const shown = render(<AskConversation view={view} messages={messages} />);
+    shown.rerender(<AskConversation view={view} messages={messages} waiting={waiting} />);
+    shown.rerender(<AskConversation view={view} messages={messages} question="Warmer or cooler?" questionActions={answers} />);
+    expect(animate).not.toHaveBeenCalled();
+  });
+});

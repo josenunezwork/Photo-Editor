@@ -335,6 +335,15 @@ function AskOutcome({ line, action, reveal }: Readonly<{ line: string; action: R
   </div>;
 }
 
+/** A question from Ask, said like its replies, with its answers under it. The live region announces the same words, so this copy is hidden from screen readers. */
+function AskQuestion({ question, actions, reveal }: Readonly<{ question: string; actions: ReactNode; reveal: boolean }>) {
+  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(question, reveal);
+  return <div ref={rowRef} data-ask-question="true" className="grid min-w-0 gap-2 px-1">
+    <p ref={lineRef} aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
+    {actions}
+  </div>;
+}
+
 /** How long a working line stays before the next one replaces it. */
 const ASK_WORKING_LINE_HOLD_MS = 400;
 /** A request that answers faster than this never shows a working line: one that came and went would read as a glitch. Edits made on the device answer in under 400 ms. */
@@ -456,10 +465,10 @@ function lightAskHistoryOnce(target: Element | null): void {
   document.body.append(light);
 }
 
-const ASK_REVEALED_CHIPS = '[data-ask-follow-up], [data-ask-refusal-starters] button';
+const ASK_REVEALED_CHIPS = '[data-ask-follow-up], [data-ask-refusal-starters] button, [data-ask-clarification-actions] button';
 
 /**
- * Follow-up chips and the chips under a refusal arrive one after another (*reveal*, staggered), but only those that
+ * Follow-up chips, the answers under a question and the chips under a refusal arrive one after another (*reveal*, staggered), but only those that
  * were not there on the previous commit: chips on screen when the thread opened, or still there after a re-render, stay
  * still. The next-step row (`AskNextWords`) staggers its own chips and is not touched here.
  */
@@ -515,8 +524,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     const row = workingNow ? threadRef.current?.querySelector<HTMLElement>('[data-ask-working]:not([inert])') : null;
     if (row) workingTop.current = row.offsetTop;
   });
-  // A reply or outcome already on screen when the thread opened is shown at once; later ones are said.
-  const spoken0 = useRef({ reply, outcome: outcome?.line ?? null });
+  // A reply, question or outcome already on screen when the thread opened is shown at once; later ones are said.
+  const spoken0 = useRef({ reply, question, waiting: waiting?.sentence ?? null, outcome: outcome?.line ?? null });
   // Rows on screen when the thread opened stay still; rows added after slide up into place.
   const mountedRows = useRef<ReadonlySet<string> | null>(null);
   mountedRows.current ??= new Set([...messages.map(message => message.id), ...(acknowledged ? [acknowledged.id] : [])]);
@@ -630,10 +639,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
     </li>; })}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
-    {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
-      <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
-      {questionActions}
-    </div> : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} />
+    {question ? <AskQuestion question={question} actions={questionActions} reveal={question !== spoken0.current.question} />
+      : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} reveal={waiting.sentence !== spoken0.current.waiting} />
       : nowReply !== null && nowReply !== undefined ? <div data-ask-now-reply="true" data-ask-thread-row="reply" className="grid min-w-0 gap-2 px-1">{nowReply}</div> : null}
     {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
     {workingNow ? <AskWorking line={workingNow.line} action={replyAction ? <>{workingNow.action}{replyAction}</> : workingNow.action} />
