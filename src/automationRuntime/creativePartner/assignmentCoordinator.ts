@@ -301,9 +301,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   /** Where the newest change of look in the draft is, or -1. A later crop or straighten leaves that look, and its strength, in place. */
   const lookStepIndex = (): number => {
     for (let index = steps.length - 1; index >= keptDepth; index--) {
-      if (creativeAssignmentStrengthChangesV1(steps[index]!.before, steps[index]!.reference).length === 0) continue;
-      // A change taken back by name is no look: at a lower strength it would put part of that change back.
-      return namesCreativeAssignmentChangeToUndoV1(steps[index]!.text) ? -1 : index;
+      const step = steps[index]!, moved = creativeAssignmentStrengthChangesV1(step.before, step.reference);
+      if (moved.length === 0) continue;
+      // A change taken back by name is no look: at a lower strength it would put part of that change back. The same
+      // words can ask for an edit ("remove the grain" of a noisy photo), so every value must be back where the draft began.
+      const slot = (change: CreativeAssignmentFieldChangeV1) => JSON.stringify([change.scope, change.kind, change.field]);
+      const left = new Set(creativeAssignmentFieldChangesV1(steps[keptDepth]!.before, step.reference).map(slot));
+      return namesCreativeAssignmentChangeToUndoV1(step.text) && moved.every(change => !left.has(slot(change))) ? -1 : index;
     }
     return -1;
   };

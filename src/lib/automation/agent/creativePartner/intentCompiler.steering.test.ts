@@ -240,4 +240,23 @@ describe('reading words without running them', () => {
     await ask.say('undo that');
     expect(ask.view().strength).not.toBeNull();
   });
+
+  it.each([[[]], [['make it warmer']]])('after %j, "remove the grain" asks for less noise and keeps its strength', async first => {
+    const ask = conversation(TEXTURED);
+    for (const text of first) await ask.say(text);
+    await ask.say('remove the grain');
+    expect(ask.operations().map(operation => operation.kind)).toContain('denoise');
+    expect(ask.view().strength).not.toBeNull();
+  });
+
+  it('leaves a draft usable after a change is taken back by name', async () => {
+    const ask = conversation(TEXTURED);
+    await ask.say('brighten it and lift the shadows');
+    const { keep } = ask.view().actions, { presentation } = ask.view();
+    await ask.say('undo the shadows');
+    expect(ask.view()).toMatchObject({ presentation, actions: { keep } });
+    await ask.say('warmer');
+    expect(ask.view().strength).not.toBeNull();
+    expect(ask.operations().map(operation => operation.kind)).toContain('temperature');
+  });
 });
