@@ -189,9 +189,9 @@ describe('editor removal: the second try shown at Start, through the real contro
         answered += 1;
         if (late === 'fails' && answered > 1) throw new Error('The engine did not answer.');
         const charged = late === 'overage' ? 390_000 : 40_000;
-        return { ledgerState: 'ready', unconfirmed: [], assignment: answered === 1 ? null : { assignmentId: assignmentId!, allowanceMicros: 2_000_000, settledMicros: charged,
+        return { version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready', unconfirmed: [], assignment: answered === 1 ? null : { assignmentId: assignmentId!, allowanceMicros: 2_000_000, settledMicros: charged,
           heldMicros: 0, unconfirmedMicros: 0, remainingMicros: 2_000_000 - charged, calls: [{ reservationId: 'r1', assignmentId: assignmentId!, taskId: 'task-1',
-            status: 'settled', reservedMicros: REGIONAL_1K_RESERVATION_MICROS, chargedMicros: charged, costStatus: 'actual', heldAt: 1 }] } } as Awaited<ReturnType<NonNullable<GeneralImageWorkerPort['spendLedger']>>>;
+            status: 'settled', reservedMicros: REGIONAL_1K_RESERVATION_MICROS, chargedMicros: charged, costStatus: 'actual', heldAt: 1 }] } };
       });
       const { seen, calls } = await turn(screenControllerPaidOptions(), 'refused', 2_000_000, ledger);
       expect(seen.second, late).toBe(late === 'within' ? 'sent' : 'refused-or-failed');
