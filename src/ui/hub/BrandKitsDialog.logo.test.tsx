@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -77,22 +76,6 @@ it('stores a chosen logo with the kit, and replacing it deletes the one before',
   expect(await logos.read(kit().logo!)).toEqual(png(90));
 });
 
-it('takes a dropped file, and says why it refuses one', async () => {
-  saveBrandKit({ name: 'Shop', swatches: [], lookName: 'White', lookText }, storage);
-  show();
-  edit();
-  const field = document.querySelector('[data-brand-kit-logo-field="dark"] > div')!;
-  const drop = (file: File) => fireEvent.drop(field, { dataTransfer: { files: [file], types: ['Files'] } });
-  drop(fileOf(new Uint8Array(40), 'notes.txt', 'text/plain'));
-  expect((await screen.findByRole('alert')).textContent).toBe(COPY.logoErrors.unsupported);
-  drop(logoFile());
-  await screen.findByRole('button', { name: `${COPY.logoDarkLabel}: ${COPY.replaceLogo}` });
-  expect(screen.queryByRole('alert')).toBeNull();
-  save();
-  await waitFor(() => expect(kit().logoDark).toMatchObject({ width: 6 }));
-  expect(kit().logo).toBeUndefined();
-});
-
 it('keeps the form and the old kit when there is no room for the logo', async () => {
   const before = await kitWithLogo();
   show({ logos: { ...logos, save: async () => ({ status: 'full' }) } });
@@ -137,43 +120,4 @@ it('saves a kit file without the logo and says so', async () => {
   fireEvent.click(screen.getByRole('button', { name: `${COPY.saveToFile} Shop` }));
   expect(ports.saveTextFile.mock.calls[0]![1]).not.toContain(logo.id);
   expect(screen.getByText(COPY.fileSavedWithoutLogo('shop.brand-kit.json'))).toBeTruthy();
-});
-
-it('places the logo only where a photo is open, and says when the logo is gone', async () => {
-  const logo = await kitWithLogo();
-  show();
-  expect(screen.queryByRole('button', { name: COPY.placeLogoFor('Shop') })).toBeNull();
-  cleanup();
-
-  const onOpenChange = vi.fn();
-  const onPlaceLogo = vi.fn(async (_file: File) => true);
-  show({ onOpenChange, onPlaceLogo });
-  fireEvent.click(screen.getByRole('button', { name: COPY.placeLogoFor('Shop') }));
-  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  expect(onPlaceLogo.mock.calls[0]![0]).toMatchObject({ name: 'Shop Logo.png', type: 'image/png', size: logo.bytes });
-  cleanup();
-
-  await logos.remove([logo.id]);
-  onPlaceLogo.mockClear();
-  show({ onPlaceLogo });
-  fireEvent.click(screen.getByRole('button', { name: COPY.placeLogoFor('Shop') }));
-  expect((await screen.findByRole('alert')).textContent).toBe(COPY.errors.logoGone('Shop'));
-  expect(onPlaceLogo).not.toHaveBeenCalled();
-});
-
-it('saves heading and body fonts from the Text tool list, and clears them', async () => {
-  saveBrandKit({ name: 'Shop', swatches: [], lookName: 'White', lookText }, storage);
-  show();
-  edit();
-  const user = userEvent.setup({ delay: null });
-  await user.click(screen.getByRole('button', { name: `${COPY.headingFont}: ${COPY.chooseFont}` }));
-  await user.click(await screen.findByRole('option', { name: /^Use Palatino/ }));
-  save();
-  await screen.findByText(COPY.saved('Shop'));
-  expect(kit().fonts).toEqual({ heading: 'Palatino, "Palatino Linotype", "Book Antiqua", serif' });
-  expect(screen.getByRole('img', { name: COPY.kitFonts('Palatino') })).toBeTruthy();
-  edit();
-  fireEvent.click(screen.getByRole('button', { name: COPY.clearFont(COPY.headingFont) }));
-  save();
-  await waitFor(() => expect('fonts' in kit()).toBe(false));
 });

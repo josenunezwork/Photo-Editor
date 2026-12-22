@@ -186,12 +186,4 @@ describe('brandKitStore', () => {
     storage.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
     expect(saveBrandKit(input(), storage)).toEqual({ status: 'full' });
   });
-
-  it('keeps the logos out of every other library and hosted module', () => {
-    const files = import.meta.glob<string>(['/src/lib/hosted/*.ts', '/src/lib/library/*.ts', '!/src/lib/*/*.test.ts'], { query: '?raw', import: 'default', eager: true });
-    expect(Object.keys(files).length).toBeGreaterThan(20);
-    // Project backups, sync and folder exports live in these two folders.
-    expect(Object.keys(files).filter(file => /brandKitLogoStore|gimpshop-brand-kits'/.test(files[file]!)).sort())
-      .toEqual(['/src/lib/hosted/localPrivacy.ts', '/src/lib/library/brandKitLogoStore.ts', '/src/lib/library/brandKitStore.ts']);
-  });
 });

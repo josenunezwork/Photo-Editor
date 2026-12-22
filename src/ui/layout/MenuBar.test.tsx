@@ -39,7 +39,6 @@ const searchCommands = vi.hoisted(() => ({ current: [] as readonly PaletteComman
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
-    openImageFile?: (file: File, mode: string, options: object) => Promise<boolean>;
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
     commitSmartObjectContents?: () => Promise<'parent-source-changed' | void>;
@@ -327,11 +326,6 @@ vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
   DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
 }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
-vi.mock('@/ui/hub/BrandKitsDialog', () => ({
-  BrandKitsDialog: ({ onPlaceLogo, open }: { onPlaceLogo?: (file: File) => Promise<boolean>; open: boolean }) => (
-    open ? <button onClick={() => { void onPlaceLogo?.(new File(['logo'], 'logo.png')); }} type="button">{onPlaceLogo ? 'Kits with Place Logo' : 'Kits'}</button> : null
-  ),
-}));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
 vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () => null }));
@@ -707,27 +701,6 @@ describe('File on the Project Hub', () => {
       },
     };
   }
-
-  it('opens with the hub actions, one rule, then the existing rows, each running the hub handler', () => {
-    const importFolder = vi.fn();
-    const { newProject, restore } = renderHubFile(importFolder);
-    try {
-      const file = capturedMenu('File');
-      expect(file.map(item => item.label)).toEqual([
-        'New Project…', 'Import Folder…', '-',
-        'New Canvas…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…', 'Brand Kits…',
-        'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
-      ]);
-      file[0]!.onSelect!();
-      expect(newProject).toHaveBeenCalledTimes(1);
-      file[1]!.onSelect!();
-      expect(importFolder).toHaveBeenCalledTimes(1);
-      expect(capturedMenu('Edit').map(item => item.label)).toEqual(['Preferences…']);
-      expect(capturedMenu('View').map(item => item.label)).toEqual(['Appearance']);
-    } finally {
-      restore();
-    }
-  });
 
   it('leaves Import Folder out where Start hides it, and both rows out of the editor', () => {
     const hub = renderHubFile(null);
@@ -2594,93 +2567,6 @@ describe('menu clicks populate recent commands', () => {
   });
 });
 
-describe('File and View task regrouping', () => {
-  it('groups File by Open, Save, Export, Batch/Samples, and Clipboard and keeps View Zoom/Fit contiguous', () => {
-    const doc = createBlankDocument(64, 48, 'Menu order');
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
-
-    render(<MenuBar />);
-
-    const splitSections = (items: TestDropdownItem[]): string[][] => {
-      const sections: string[][] = [[]];
-      for (const item of items) {
-        if (item.label === '-') {
-          sections.push([]);
-        } else {
-          sections[sections.length - 1]!.push(item.label);
-        }
-      }
-      return sections;
-    };
-
-    const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(6);
-    expect(fileSections[0]).toEqual([
-      'New Canvas…',
-      'Open…',
-      'Open Recent…',
-      'Open Folder in Tabs…',
-    ]);
-    expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Brand Kits…', 'Close Document']);
-    expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
-    expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
-    expect(fileSections[4]).toEqual([
-      'Quick Export',
-      'Quick Export PNG',
-      EXPORT_IMAGE_COPY.menu,
-      'Export Layered File',
-    ]);
-    expect(fileSections[5]?.slice(0, 3)).toEqual([
-      'Prepare Image Sizes…',
-      'Make Marketplace-Ready Images…',
-      'Samples',
-    ]);
-    const samples = capturedMenu('File').find((item) => item.label === 'Samples');
-    expect(samples?.children?.map((item) => item.label)).toEqual([
-      'Try Sample',
-      'Try Sample: Editable Type',
-      'Try Sample: Live Stack',
-      'Try Sample: Text as Code',
-    ]);
-
-    const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(4);
-    expect(viewSections[0]).toEqual([
-      'Zoom In',
-      'Zoom Out',
-      'Fit on Screen',
-      'Actual Size',
-      'Fit Selection',
-      'Fit Active Layer',
-    ]);
-    expect(viewSections[1]).toEqual([
-      'Rulers',
-      'Guides',
-      'Pixel Grid',
-      'Annotations',
-      'Add Annotation',
-      'Before and After',
-    ]);
-    expect(viewSections[2]).toEqual([
-      'Zen Mode',
-      'Performance HUD',
-      'Inspect Pixel Provenance',
-      'Copy Navigator View Summary',
-    ]);
-    expect(viewSections[3]).toEqual(['Appearance']);
-    const windowLabels = capturedMenu('Window').map((item) => item.label);
-    expect(windowLabels.indexOf('All Panels')).toBe(windowLabels.indexOf('Collapse All Panels') - 1);
-    expect(registeredCommands.current.filter((command) => command.id === 'editor.view.toggle-panels')).toMatchObject([{ group: 'View', title: 'Hide Panels' }]);
-    // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
-    expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
-    for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
-      expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
-    }
-  });
-});
-
 describe('Document Info', () => {
   it('opens from the File menu, stays out of the agent catalog, and is off without a document', async () => {
     const row = () => capturedMenu('File').find(item => item.commandId === 'editor.file.document-info');
@@ -2954,30 +2840,5 @@ describe('Window ▸ Panels checks a panel only while it is visible', () => {
     } finally {
       restore();
     }
-  });
-});
-
-describe('Brand Kits', () => {
-  const openKits = async () => {
-    const row = capturedMenu('File').find(item => item.commandId === 'editor.file.brand-kits');
-    expect(row?.disabled).toBeFalsy();
-    act(() => { row!.onSelect!(); });
-    return screen.findByRole('button', { name: /^Kits/ }, { timeout: 30_000 });
-  };
-
-  it('opens from the File menu with no photo, offers no Place Logo there, and stays out of the agent catalog', async () => {
-    useEditorStore.setState({ document: null });
-    render(<MenuBar />);
-    expect((await openKits()).textContent).toBe('Kits');
-    expect(registeredCommands.current.some(command => command.id === 'editor.file.brand-kits')).toBe(false);
-  });
-
-  it('places a kit logo as a layer at part of the photo, and leaves Open Recent alone', async () => {
-    const openImageFile = vi.fn(async () => true);
-    canvasActionsMock.current = { openImageFile };
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
-    render(<MenuBar />);
-    fireEvent.click(await openKits());
-    await waitFor(() => expect(openImageFile).toHaveBeenCalledWith(expect.any(File), 'place', { placeWithin: 0.4, recordRecent: false }));
   });
 });

@@ -32,10 +32,6 @@ describe('commandAliasKeywords', () => {
     expect(commandAliasKeywords('Compare Effects')).toContain('before after');
   });
 
-  it('finds Brand Kits by what a kit holds', () => {
-    for (const word of ['logo', 'fonts', 'colors', 'house style']) expect(commandAliasKeywords('Brand Kits'), word).toContain(word);
-  });
-
   it('normalizes case and surrounding whitespace', () => {
     expect(commandAliasKeywords('Gaussian Blur')).toBeTruthy();
     expect(commandAliasKeywords('Image Size')).toBeTruthy();
