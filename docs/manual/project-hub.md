@@ -307,7 +307,8 @@ open **Looks…**.
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
 **Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
 (for example *Keep label colors unchanged*), and a white background (*Keep the background white*). **What
-Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
+Ask Does with These** lists the lines it protects as you type. Each kind you have not protected yet has a
+button there that adds its line to **Keep**. Ask refuses a draft it makes on this device
 when it would break a protected line; it shows every other line as a note and does not check it. Looks and
 engine results are not held to these lines.
 
@@ -316,6 +317,8 @@ Instructions**. Text that is too long or looks like a link, a file path or a cre
 the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
 tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
 next edit. Editing instructions does not send a model request or change a photo.
+In a project that has instructions, Ask shows them at the top of the conversation; **Edit** there opens this
+section.
 
 **Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
 
