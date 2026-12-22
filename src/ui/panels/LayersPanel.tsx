@@ -2430,8 +2430,14 @@ export function LayersPanel() {
               />
             </div>
           ) : (
-            <LayerBlendModeControl document={document} activeLayer={activeLayer}
-              selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+            // The note sits beside the menu it explains; pinned to the strip's corner it covered the opacity value.
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <LayerBlendModeControl document={document} activeLayer={activeLayer}
+                  selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+              </div>
+              <LayerBlendModeExplanation layer={activeLayer} />
+            </div>
           )}
           {/* Own row without headerActions: explicit row keeps DOM (focus) order while Find and More share row one. */}
           <div className={headerActions ? 'contents' : 'col-span-full row-start-2 min-w-0'}>
@@ -2441,7 +2447,6 @@ export function LayersPanel() {
           {headerActions ? null : headerButtons}
         </div>
 
-        <LayerBlendModeExplanation layer={activeLayer} />
         <LayerOpacityRecovery />
       </div>
 

@@ -103,6 +103,15 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
+  it('seats the blend note beside the blend menu, clear of the opacity value and Find', () => {
+    const base = createRasterLayer({ blendMode: 'multiply', height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    renderPanel([base], base.id, [base.id]);
+    const note = screen.getByRole('note');
+    expect(note.className).not.toMatch(/(^|\s)absolute(\s|$)/);
+    expect(note.parentElement!.querySelector('[data-layer-blend-mode-control="true"]')).not.toBeNull();
+    expect(note.parentElement!.querySelector('[data-layer-opacity-control="true"]')).toBeNull();
+  });
+
   it('puts opacity on its own row under the blend and Find row', () => {
     const base = createRasterLayer({ height: 16, id: 'layer-base', name: 'Base', width: 16 });
     renderPanel([base], base.id, [base.id]);
