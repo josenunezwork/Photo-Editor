@@ -65,6 +65,12 @@ const TEMPLATE_SAMPLES: Readonly<Record<string, { readonly delegatesStateLabel?:
     delegatesStateLabel: true,
     sample: () => [historyPanelCopy.historyCurrentStateReadout(DELEGATED_STEP_INDEX, 'Levels')],
   },
+  historyDraftActionMeta: {
+    sample: () => (['undo', 'redo'] as const).flatMap((action) => [true, false].flatMap((open) => {
+      const meta = historyPanelCopy.historyDraftActionMeta(action, { stepLabel: 'Pen anchor', canUndo: open, canRedo: open });
+      return [meta.ariaLabel, meta.label, meta.tooltip];
+    })),
+  },
   historyFilteredTimelineScope: { sample: () => [historyPanelCopy.historyFilteredTimelineScope(1, 5)] },
   historyFooterRedoTitle: { sample: () => [historyPanelCopy.historyFooterRedoTitle(1), historyPanelCopy.historyFooterRedoTitle(2)] },
   historyFooterUndoTitle: { sample: () => [historyPanelCopy.historyFooterUndoTitle(1), historyPanelCopy.historyFooterUndoTitle(2)] },
@@ -103,6 +109,7 @@ const TEMPLATE_SAMPLES: Readonly<Record<string, { readonly delegatesStateLabel?:
       historyPanelCopy.historySnapshotStateChoice(DELEGATED_STEP_INDEX, 'Levels', DELEGATED_STEP_INDEX - 1),
     ],
   },
+  historyStepLimitNote: { sample: () => [historyPanelCopy.historyStepLimitNote(1), historyPanelCopy.historyStepLimitNote(2000)] },
   historyStaleSnapshotNotice: {
     sample: () => [historyPanelCopy.historyStaleSnapshotNotice(1), historyPanelCopy.historyStaleSnapshotNotice(2)],
   },
