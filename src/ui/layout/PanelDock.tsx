@@ -379,7 +379,13 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (viewport && editor) revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
+    if (!viewport || !editor) return;
+    const primary = editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor;
+    // Controls taller than the panel cannot show whole, so the adjustment's name and Back stay above them.
+    const toolbar = viewport.querySelector<HTMLElement>('[data-selected-effect-toolbar]');
+    if (toolbar && primary.getBoundingClientRect().height > viewport.clientHeight) {
+      viewport.scrollTop += toolbar.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    } else revealProPanelDockTarget(viewport, primary, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
