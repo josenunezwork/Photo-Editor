@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -604,6 +604,21 @@ it('keeps the Start create dialog editable after Strict Mode mount replay', asyn
   await userEvent.setup().type(input, 'Campaign');
   expect((input as HTMLInputElement).value).toBe('Campaign');
   expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('opens New Project from the File menu on an empty screen that leads with Import Folder…', async () => {
+  vi.stubGlobal('showDirectoryPicker', vi.fn());
+  try {
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', cullRequest: null, projectAutomationProjectId: null });
+    seed([]);
+    renderSection();
+    expect(document.querySelector('[data-project-create-first], [data-project-create]')).toBeNull();
+    act(() => requestProjectCreation());
+    expect(await screen.findByRole('textbox', { name: PROJECT_CREATE_COPY.name })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('status rollup chips, Needs-you sort and folder-first empty state', () => {

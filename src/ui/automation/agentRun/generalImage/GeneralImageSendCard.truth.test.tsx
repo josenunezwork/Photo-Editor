@@ -76,6 +76,58 @@ it('scrolls a focused What leaves this device row above the sticky Send footer',
   expect(scroller.scrollTop).toBe(28);
 });
 
+it('scrolls the thread, not the panel body, when the card is a turn in it', () => {
+  const { container } = render(<div data-testid="thread" style={{ overflowY: 'auto' }}><div data-general-image-body="true"><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div></div>);
+  const thread = screen.getByTestId('thread');
+  const body = container.querySelector<HTMLElement>('[data-general-image-body]')!;
+  const limit = screen.getByRole('checkbox');
+  vi.spyOn(container.querySelector<HTMLElement>('[data-general-image-send-footer]')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 360, 320, 215));
+  vi.spyOn(thread, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 124, 360, 451));
+  vi.spyOn(limit, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 372, 88, 28));
+  fireEvent.focus(limit);
+  expect(thread.scrollTop).toBe(44);
+  expect(body.scrollTop).toBe(0);
+});
+
+it('keeps keyboard focus on the turn while Send greys its button and takes the card away', () => {
+  const card = (sending: boolean) => <li data-ask-now-turn="engine" tabIndex={-1}><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={sending} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></li>;
+  const view = render(card(false));
+  const turn = screen.getByRole('listitem');
+  const send = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto });
+  send.focus();
+  fireEvent.click(send);
+  view.rerender(card(true));
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: GENERAL_IMAGE_SEND_CARD_COPY.region }));
+  view.rerender(<li data-ask-now-turn="engine" tabIndex={-1} />);
+  expect(document.activeElement).toBe(turn);
+});
+
+it('opens on its first lines, and again when the image service makes it tall, without scrolling a reader back up', () => {
+  const shown: (() => void)[] = [];
+  vi.stubGlobal('IntersectionObserver', class { constructor(report: (entries: { isIntersecting: boolean }[]) => void) { shown.push(() => { report([{ isIntersecting: true }]); }); } observe() { /* fired by hand */ } disconnect() { /* nothing held */ } });
+  try {
+    const card = (worker: ReturnType<typeof readyWorker> | null) => <div data-testid="thread" style={{ overflowY: 'auto' }}><div data-general-image-body="true"><GeneralImageSendCard
+      goal="Remove the corner logo" worker={worker} photoUrl={null} maxModelCostMicros={1_500_000}
+      sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div></div>;
+    const view = render(card(null));
+    const thread = screen.getByTestId('thread');
+    Object.defineProperties(thread, { scrollHeight: { value: 735 }, clientHeight: { value: 451 } });
+    Object.defineProperty(screen.getByRole('region', { name: GENERAL_IMAGE_SEND_CARD_COPY.region }), 'offsetTop', { value: 112 });
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(104);
+    const before = shown.length;
+    thread.scrollTop = 200;
+    view.rerender(card(readyWorker()));
+    expect(shown.length).toBeGreaterThan(before);
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(200);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('discloses whole-photo sharing when unmarked and crop-first sharing with lowered $0.15 hold and $0.50 cap when a regional area is marked', () => {
   const counters = { reached: 0, cropTriggered: 0, wholePhotoTriggered: 0, adversarialRejected: 0 };
   const openAiWorker = {

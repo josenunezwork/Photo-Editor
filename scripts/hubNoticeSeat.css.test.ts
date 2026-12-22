@@ -22,7 +22,7 @@ const EDITOR_SEAT_BODY = `
     align-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: var(--toolbar-w) 0;
+    inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
     max-height: 8rem;
@@ -32,7 +32,7 @@ const EDITOR_SEAT_BODY = `
     position: absolute;
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
-    width: min(40rem, calc(100% - var(--toolbar-w) - 1.5rem));
+    width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
     z-index: 30;
   `;
 

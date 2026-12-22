@@ -85,7 +85,7 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   const { document, photoStatistics } = input;
   if (readSubjectCorrectionV1(words)?.replacement) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
-  if (compound.unboundProtection) return { kind: 'admit-first' };
+  if (compound.unboundProtection || compound.exclusion) return { kind: 'admit-first' };
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
     return { kind: 'admit-first' };
   }

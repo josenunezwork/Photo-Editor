@@ -545,7 +545,7 @@ export function ToolOptionsBar() {
                   value={options.wandThreshold}
                 />
               </div>
-              {group('wand-criterion', <div className="w-[124px]">
+              {group('wand-criterion', <div className="max-w-[124px]">
                 <Select
                   label="Select by"
                   onChange={(value) => updateToolOptions({ wandCriterion: value as SelectCriterion })}
@@ -712,7 +712,7 @@ export function ToolOptionsBar() {
             <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} />
           ) : null}
           {showsPaintBlendMode ? group('paint-blend-mode',
-            <div className="flex w-[124px] items-center gap-2">
+            <div className="flex items-center gap-2">
               <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Mode</span>
               <div className="min-w-0 flex-1">
                 <Select
@@ -730,7 +730,7 @@ export function ToolOptionsBar() {
           ) : null}
           {showsSymmetry ? group('paint-symmetry',
             <div className="flex items-center gap-2">
-              <div className="flex w-[154px] shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Symmetry</span>
                 <div className="min-w-0 flex-1">
                   <Select
@@ -875,7 +875,7 @@ export function ToolOptionsBar() {
             />
           </div>
           <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
-          {group('bucket-criterion', <div className="w-[124px]">
+          {group('bucket-criterion', <div className="max-w-[124px]">
             <Select
               label="Fill by"
               onChange={(value) => updateToolOptions({ bucketCriterion: value as SelectCriterion })}
@@ -913,9 +913,9 @@ export function ToolOptionsBar() {
 
       {activeTool === 'gradient' ? (
         <>
-          <div className="flex w-[172px] items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">Shape</span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <Select
                 label="Gradient shape"
                 onChange={(value) => updateToolOptions({ gradientShape: value as GradientShape })}
@@ -938,7 +938,7 @@ export function ToolOptionsBar() {
                 stops={foregroundColor + ', ' + (options.gradientColorMode === 'fg-transparent' ? foregroundColor + '00' : backgroundColor)}
               />
             )}
-            <div className="w-[200px]">
+            <div className="max-w-[200px]">
               <Select
                 label="Gradient color"
                 onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
@@ -1931,7 +1931,7 @@ function textToolControls({
         </div>,
       )}
       {weights.length > 0 ? group('text-weight',
-        <div className="w-[104px]">
+        <div className="max-w-[104px]">
           <Select
             label="Text weight"
             onChange={(value) => { if (value !== 'mixed') onWeightChange(Number(value)); }}
@@ -2001,7 +2001,7 @@ function textToolControls({
       {group('text-style-preset',
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Style</span>
-          <div className="w-[122px]">
+          <div className="max-w-[122px]">
             <Select
               groups={styleGroups}
               label="Type style preset"
@@ -2089,7 +2089,7 @@ function AspectRatioSelect<T extends CropAspectRatioPreset | 'custom'>({
 }) {
   const pendingCrop = useRef<{ value: T; source: Document | null } | null>(null);
   return (
-    <div className="flex w-[132px] items-center gap-2">
+    <div className="flex items-center gap-2">
       <span className="text-[11px] text-secondary">Ratio</span>
       <div className="min-w-0 flex-1">
         <Select
