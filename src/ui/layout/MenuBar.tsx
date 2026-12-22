@@ -3335,8 +3335,8 @@ export function MenuBar() {
           {
             label: 'Visibility & Locking',
             children: [
-              // Layer visibility is document state: these run through
-              // runDocumentCommand, land on the undo stack, and change what exports.
+              // Layer visibility is document state: these add no History step, but they are
+              // saved, mark the photo unsaved, and change what exports.
               // Inference read the leading Show/Hide as a View-menu camera verb and
               // reported them to agents as 'view' — i.e. as changing nothing.
               {

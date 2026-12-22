@@ -561,7 +561,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     expect(state().history.redoStack).toHaveLength(1);
   });
 
-  it('walks an end-to-end layer lifecycle (add, mask, clip, duplicate, group, lock, hide, ungroup, delete) with full Undo/Redo', () => {
+  it('walks an end-to-end layer lifecycle (add, mask, clip, duplicate, group, lock, ungroup, delete) with full Undo/Redo', () => {
     const bridge = makeBridge();
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 16, height: 12 });
     state().setResourceBridge(bridge);
@@ -596,8 +596,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
     record();
 
     state().setLayerLocked(groupId, true);
-    state().setLayerVisibility(groupId, false);
-    expect(layerById(groupId)).toMatchObject({ locked: true, visible: false });
+    expect(layerById(groupId)).toMatchObject({ locked: true });
     record();
 
     // A locked group refuses Ungroup; unlocking is its own History step.
@@ -615,7 +614,7 @@ describe('layer operations edge cases (empty/one/many, odd names, idempotency, f
 
     // Unwind all the way back to the initial document and replay all the way forward.
     const totalSteps = state().history.undoStack.length;
-    expect(totalSteps).toBe(10);
+    expect(totalSteps).toBe(9);
     for (let step = 0; step < totalSteps; step += 1) {
       state().undo();
     }

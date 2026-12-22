@@ -6461,16 +6461,16 @@ describe('editorStore layer multi-selection', () => {
     );
   });
 
-  it('changes selected visibility in one undoable round trip', () => {
+  it('changes selected visibility together, outside History', () => {
     const { middle, top } = installFlatDocument();
-    const before = useEditorStore.getState().document!;
     const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
 
     useEditorStore.getState().setLayerVisibility(top.id, false);
 
     const after = useEditorStore.getState().document!;
     expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => !layer.visible)).toBe(true);
-    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(beforeSelection);
   });
 
   it('keeps a row-only visibility request single when the row is outside the set', () => {
@@ -6482,7 +6482,7 @@ describe('editorStore layer multi-selection', () => {
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(true);
     expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('retains explicit active-only scope for pinned legacy editor commands', () => {
@@ -6491,7 +6491,6 @@ describe('editorStore layer multi-selection', () => {
     useEditorStore.getState().setLayerVisibility(top.id, false, false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
-    useEditorStore.getState().undo();
 
     useEditorStore.getState().setLayerLocked(top.id, true, false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.locked).toBe(true);

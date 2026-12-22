@@ -27,7 +27,8 @@ function inertBridge(): LayerResourceBridge {
 
 interface Case {
   readonly name: string;
-  readonly label: string | RegExp;
+  /** The step the action adds; showing or hiding a layer adds none. */
+  readonly label: string | RegExp | null;
   readonly prepare?: (layerId: string) => void;
   readonly run: (layerId: string) => void;
 }
@@ -42,7 +43,7 @@ const CASES: readonly Case[] = [
     label: 'Change selection',
     run: () => state().applySelection(createSelectionFromMask(4, 4, new Float32Array(16).fill(1)), 'replace'),
   },
-  { name: 'setLayerVisibility', label: 'Hide layer', run: (id) => state().setLayerVisibility(id, false) },
+  { name: 'setLayerVisibility', label: null, run: (id) => state().setLayerVisibility(id, false) },
   { name: 'setLayerOpacity', label: 'Change layer opacity', run: (id) => state().setLayerOpacity(id, 0.5) },
   { name: 'setLayerBlendMode', label: 'Change blend mode', run: (id) => state().setLayerBlendMode(id, 'multiply') },
   { name: 'addEffectToActiveLayer', label: /^Add /, run: withEffect },
@@ -85,10 +86,11 @@ describe('actions settle a pending stroke before they snapshot the document', ()
 
     expect(flush).toHaveBeenCalledTimes(1);
     const labels = state().history.undoStack.slice(settledBefore).map((command) => command.label);
-    expect(labels).toHaveLength(2);
+    expect(labels).toHaveLength(label === null ? 1 : 2);
     expect(labels[0]).toBe('Rename layer');
-    expect(labels[1]).toMatch(label);
+    if (label !== null) expect(labels[1]).toMatch(label);
     expect(layerNamed(layerId).name).toBe('Stroke');
+    if (label === null) return;
 
     state().undo();
     expect(layerNamed(layerId).name).toBe('Stroke');

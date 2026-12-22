@@ -237,7 +237,7 @@ import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
-import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -3347,7 +3347,7 @@ export function CanvasView() {
         if (!leavingDocument || !documentTabHasUnsavedWork(latest, projects)) return [];
         return [[tab.id, recoveryCheckpointIdsForDeparture(
           tab.id,
-          (captured) => documentMatchesHistoryCheckpoint(leavingDocument, captured),
+          (captured) => recoveryCopyHoldsDocument(leavingDocument, captured),
           state.savedSelections[leavingDocument.id] ?? EMPTY_SAVED_SELECTIONS,
         )]];
       }));

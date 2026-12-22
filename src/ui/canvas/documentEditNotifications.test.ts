@@ -80,6 +80,17 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
   });
 
+  it('still undoes its edit after a layer was hidden, and leaves the layer hidden', () => {
+    const layerId = seed().layers[0].id;
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    useEditorStore.getState().setLayerVisibility(layerId, false);
+    lastAction(notify).run();
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack).toHaveLength(0);
+    expect(document!.layers[0]).toMatchObject({ name: 'Product', visible: false });
+  });
+
   it('does nothing once another edit landed on top', () => {
     seed();
     const notify = vi.fn();

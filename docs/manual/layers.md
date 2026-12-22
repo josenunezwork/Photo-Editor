@@ -68,8 +68,8 @@ rendering; clearing it restores the previous affine transform.
 Each row is a five-cell grid:
 
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
-   Press an eye and drag up or down the column to show or hide every row you pass, in one History
-   step; **Escape** before you let go leaves them as they were.
+   Press an eye and drag up or down the column to show or hide every row you pass; **Escape**
+   before you let go leaves them as they were.
    A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
    whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
    the tooltip names the group that is keeping it off screen.
@@ -867,7 +867,7 @@ existing photographic code; if it cannot load, nothing changes.
   things like "Select an unlocked pixel layer to paint."
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
-  Layers** / **Lock 3 Selected Layers**, and the change is one history step.
+  Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
 - **Color labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
   menu (each with its color, and a ✓ on the current one; with several rows selected the submenu reads
   **Label 3 Selected Layers**). The eight values are
@@ -875,8 +875,10 @@ existing photographic code; if it cannot load, nothing changes.
   every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
   part of the current selection, only that layer is labeled.
 
-Layer visibility is document state, not a view setting: showing or hiding a layer lands on the undo
-stack and changes what exports.
+Showing or hiding a layer or a group adds no History step, whichever way you do it: Undo and Redo leave
+each eye as you set it, and the steps you can redo stay. Click the eye again to put a layer back. It is
+still part of the document: it is saved, marks the photo as changed, and changes what merges and exports.
+Undoing **Revert to Saved** brings the layers back shown or hidden as they were before it.
 
 ## Searching and filtering the stack
 
@@ -1004,9 +1006,9 @@ printed beside them in a small chip.
 
 ## Undo, history, and the provenance inspector
 
-Every layer action described here, except folding a group, is a single, named history command, and Undo/Redo restore the
-document, the active layer, and the layer selection together. Named commands you will see in History
-include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
+Every layer action described here, except folding a group and showing or hiding a layer, is a
+single, named history command, and Undo/Redo restore the document, the active layer, and the layer selection together. Named commands you will see in History
+include *Reorder layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
 *Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
 *Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
 *Delete layer mask*, *Group layer*, and *Ungroup layer*. Layer

@@ -8,17 +8,15 @@ import type { Command, HistoryState } from '@/state/history';
 
 type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle' | 'lock' | 'unlock';
 
-const ROW_ACTION_LABELS: Record<Exclude<LayerRowFocusAction, 'mask-toggle'>, string> = {
-  'visibility-show': 'Show layer',
-  'visibility-hide': 'Hide layer',
-  'visibility-solo': 'Show only this layer',
+const ROW_ACTION_LABELS: Record<'lock' | 'unlock', string> = {
   lock: 'Lock layer',
   unlock: 'Unlock layer',
 };
 
-/** The History label the action will publish; the mask eye names the state it moves to (layerMaskSlice). */
-function rowActionLabel(action: LayerRowFocusAction, document: Document, layerId: string): string {
-  if (action !== 'mask-toggle') return ROW_ACTION_LABELS[action];
+/** The History label the action will publish, or null for an eye, which adds no step. The mask eye names the state it moves to (layerMaskSlice). */
+function rowActionLabel(action: LayerRowFocusAction, document: Document, layerId: string): string | null {
+  if (action === 'lock' || action === 'unlock') return ROW_ACTION_LABELS[action];
+  if (action !== 'mask-toggle') return null;
   return document.layers.find((layer) => layer.id === layerId)?.maskEnabled ? 'Disable layer mask' : 'Enable layer mask';
 }
 
@@ -32,7 +30,7 @@ interface LayerRowSelection {
  * A row action owns focus only through its one native document publication.
  * The first committed layout consumes the claim even before the action returns,
  * so synchronous rendering or retirement cannot leave a focus request to retry.
- * Native publication identity follows commandPublishedForDocument.
+ * Native publication identity follows commandPublishedForDocument, or for an eye an untouched History.
  */
 interface LayerRowActionFocusClaim extends LayerRowSelection {
   readonly button: HTMLButtonElement;
@@ -48,10 +46,10 @@ interface LayerRowActionFocusClaim extends LayerRowSelection {
   readonly displayedLayerIds: readonly string[];
   readonly history: HistoryState;
   readonly action: LayerRowFocusAction;
-  readonly label: string;
+  readonly label: string | null;
   phase: 'executing' | 'armed';
   postDocument: Document | null;
-  command: Command | null;
+  publication: Command | HistoryState | null;
 }
 
 function selectionMatches(claim: LayerRowSelection, state: LayerRowSelection): boolean {
@@ -107,11 +105,13 @@ function captureRowActionFocus(
     filterKey, displayedLayerIds, history: state.history, action,
     label: rowActionLabel(action, document, layerId), activeLayerId: state.activeLayerId,
     selectedLayerIds: state.selectedLayerIds, activeEditTarget: state.activeEditTarget,
-    phase: 'executing', postDocument: null, command: null,
+    phase: 'executing', postDocument: null, publication: null,
   };
 }
 
-function newRowActionCommand(claim: LayerRowActionFocusClaim, history: HistoryState): Command | null {
+/** What proves the action's one publication: its new command, or for an eye the same History it started from. */
+function rowActionPublication(claim: LayerRowActionFocusClaim, history: HistoryState): Command | HistoryState | null {
+  if (claim.label === null) return history === claim.history ? history : null;
   const command = commandPublishedForDocument(claim.postDocument);
   if (!command || command.label !== claim.label
     || history.undoStack[history.undoStack.length - 1] !== command) return null;
@@ -126,17 +126,23 @@ function newRowActionCommand(claim: LayerRowActionFocusClaim, history: HistorySt
   return publications === 1 ? command : null;
 }
 
+/** One publication after the claim's document. An eye keeps Redo, so it skips the revisions those steps already hold. */
+function isNextRevision(claim: LayerRowActionFocusClaim, document: Document): boolean {
+  return claim.label === null ? document.revision > claim.document.revision : document.revision === claim.document.revision + 1;
+}
+
 function armRowActionFocus(claim: LayerRowActionFocusClaim): boolean {
   const state = useEditorStore.getState();
   const postDocument = claim.postDocument;
   if (!postDocument || state.document !== postDocument
-    || postDocument.id !== claim.document.id || postDocument.revision !== claim.document.revision + 1
+    || postDocument.id !== claim.document.id
+    || !isNextRevision(claim, postDocument)
     || postDocument.selection !== claim.document.selection
     || state.documentReplacementEpoch !== claim.documentReplacementEpoch
     || !selectionMatches(claim, state)) return false;
-  const command = newRowActionCommand(claim, state.history);
-  if (!command) return false;
-  claim.command = command;
+  const publication = rowActionPublication(claim, state.history);
+  if (!publication) return false;
+  claim.publication = publication;
   claim.phase = 'armed';
   return true;
 }
@@ -156,7 +162,7 @@ function focusAfterRowAction(
     || state.documentReplacementEpoch !== claim.documentReplacementEpoch
     || !selectionMatches(claim, state) || filterKey !== claim.filterKey
     || claim.panel.dataset.layerFilterKey !== claim.filterKey
-    || newRowActionCommand(claim, state.history) !== claim.command
+    || rowActionPublication(claim, state.history) !== claim.publication
     || claim.button.isConnected || claim.row.isConnected || displayedLayerIds.includes(claim.layerId)
     || panelRef.current !== claim.panel || filtersRef.current !== claim.filters
     || domDocument !== globalThis.document || claim.button.ownerDocument !== domDocument
@@ -239,13 +245,13 @@ export function useLayerRowActionFocus(
       }
       if (claim.phase === 'armed') {
         if (state.document !== claim.postDocument
-          || newRowActionCommand(claim, state.history) !== claim.command) retire();
+          || rowActionPublication(claim, state.history) !== claim.publication) retire();
         return;
       }
       if (state.document === claim.document && claim.postDocument === null) return;
       if (state.document === claim.postDocument && claim.postDocument !== null) return;
       if (claim.postDocument !== null || !state.document
-        || state.document.id !== claim.document.id || state.document.revision !== claim.document.revision + 1
+        || state.document.id !== claim.document.id || !isNextRevision(claim, state.document)
         || state.document.selection !== claim.document.selection) {
         retire();
         return;
