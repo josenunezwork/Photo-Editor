@@ -561,6 +561,11 @@ check it. Choices remain selected even when nothing matches. **Clear Filters** a
 also clear these criteria while keeping sort order. Filters preserve the complete selected set,
 including hidden members; **Recover Sources** still reviews the whole project.
 
+**Export Photos.** Under **Photos to include**, one line says what the export is before it starts: how many
+photos go out, how many are left out, and why (*"38 photos · 4 left out: still need you"*). **Show** lists
+their names. After an earlier export, **Changed or new since last export** is one of the choices. The
+finished export's receipt repeats what was left out.
+
 **Batch actions.** While a filter is narrowing the grid, a bar appears showing *"N
 documents shown"* plus two actions:
 

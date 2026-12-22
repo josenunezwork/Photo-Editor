@@ -65,7 +65,8 @@ export const CATALOGUE_BAND_COPY = {
   /** Beside the changed-since-export line: narrows the project grid to those photos, or returns to all photos. */
   showChanged: 'Show Changed',
   showAll: 'Show All',
-  upToDate: 'Every photo is in the last export',
+  /** Not "every photo": rejects and photos still waiting for the person were never in it. */
+  upToDate: 'No changes since',
   /** The same words Review's own button uses, so one action has one name. */
   keepAllReady: (count: number) => `Keep ${count}`,
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */

@@ -50,6 +50,13 @@ it('shows a compact successful export notice with the per-photo receipt behind o
   expect(screen.getByText('“Photo 0”')).toBeTruthy();
 });
 
+it('repeats on the receipt what the export left out', () => {
+  const leftOut = '4 left out: still need you';
+  render(<ProjectDocumentSelectionResults {...props} result={{ ...result,
+    operation: { kind: 'export', scope: COPY.photoScopes['edited-kept'], leftOut } }} />);
+  expect(screen.getByText(`${COPY.photoScopeCount(COPY.photoScopes['edited-kept'], 3)} · ${leftOut}`)).toBeTruthy();
+});
+
 it('promotes Export Selected onto the selection bar and groups secondary actions into a Radix dropdown menu', async () => {
   const user = userEvent.setup();
   const onExport = vi.fn();

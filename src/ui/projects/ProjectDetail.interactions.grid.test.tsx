@@ -910,7 +910,7 @@ it('opens the unified export dialog from Export Photos and Export Shown with pro
   expect(shownButton.className).toContain('min-h-7');
   expect(shownButton.className).not.toContain('min-h-8');
   await user.click(shownButton);
-  const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
+  const shownDialog = await screen.findByRole('dialog', { name: 'Export Photos' });
   expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
 });
 
