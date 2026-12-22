@@ -237,6 +237,8 @@ export interface GeneralImageSendCardReference {
 
 export interface GeneralImageSendCardProps {
   readonly goal: string;
+  /** Ask opened this card by itself after answering that it cannot do the request on this device: the card says why. */
+  readonly deviceCannot?: boolean;
   /** The paired engine, or null while it is being checked. */
   readonly worker: GeneralImageWorkerStatus | null;
   /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
@@ -298,7 +300,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -589,6 +591,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       const overlap = event.target.getBoundingClientRect().bottom + 4 - visibleBottom;
       if (overlap > 0) scrollport.scrollTop += overlap;
     }}>
+      {deviceCannot ? <p data-general-image-send-device-cannot="true" className="py-2 text-[11px] leading-4 text-secondary">{COPY.deviceCannot}</p> : null}
       <div className="flex min-w-0 items-center gap-2.5 py-3">
         <div
           data-general-image-send-photo-container="true"

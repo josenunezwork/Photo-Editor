@@ -1,11 +1,16 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { PROMPT_OBJECT_MODEL, preprocessForPromptObject, type PromptObjectModelFile } from '@/lib/segmentation/promptObjectModel';
 import { PROMPT_ZOOM_SOURCE_EDGE, zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomSourceFrame, zoomSourceUpgrade, type PromptZoomDecode, type PromptZoomWindow } from '@/lib/segmentation/sam2ZoomSelection';
+import {
+  REFINE_SAME_OBJECT, REFINE_TILE_AGREES, bestCandidateFor, deepestPoint, keepMarkJoined, maskBounds, mergeRefineTiles, pasteRefinePlane, refineBand, refineCropRect, refineTiles, resizeBinaryMask, snapMaskEdge,
+  type RefineRect, type RefineTileAnswer,
+} from '@/lib/segmentation/sam2EdgeRefine';
+import { fillSmallHoles, removeSmallIslands } from '@/lib/segmentation/sam2MaskSelection';
 import { loadWasmOnce } from './createLiteRtWorker';
 import { browserUrl } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath';
-import type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
+import type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptPoint, PromptRefinedMask, PromptUnavailableReason } from './promptSegmentationProtocol';
 
 // The promptable object selector behind Ask's Point and Brush marks (SAM 2.1 Hiera-Tiny on LiteRT WebGPU). Runs in
 // its own worker. Nothing here runs at import: the download starts only from a prepare/encode call that says the
@@ -202,7 +207,7 @@ export class PromptSegmentationRuntime {
   private broken: PromptUnavailableReason | null = null;
   private disposed = false;
   /** Counters for tests and receipts. */
-  readonly stats = { zoomSourceBuilds: 0, compiles: 0, encodes: 0, zoomEncodes: 0, sourceUpgrades: 0, decodes: 0, idleReleases: 0 };
+  readonly stats = { zoomSourceBuilds: 0, compiles: 0, encodes: 0, zoomEncodes: 0, refineEncodes: 0, sourceUpgrades: 0, decodes: 0, idleReleases: 0 };
 
   constructor(private readonly options: PromptSegmentationRuntimeOptions = {}) {}
 
@@ -364,6 +369,37 @@ export class PromptSegmentationRuntime {
     resident.zooms.clear();
   }
 
+  /** One decoder run of a sparse prompt on an embedding: three logit planes and their predicted IoUs. */
+  private async runDecoder(state: Compiled, embedding: Embedding, sparse: Float32Array, signal?: AbortSignal): Promise<{ logits: Float32Array; iou: Float32Array }> {
+    signal?.throwIfAborted();
+    const t = PROMPT_OBJECT_MODEL.tensors;
+    const sparseTensor = new state.module.Tensor(sparse, [...t.sparsePrompt]);
+    let outs: Tensor[] = [];
+    try {
+      const inputs = state.decoder.getInputDetails().map(details => {
+        const key = shapeKey(details.shape);
+        const tensor = key === shapeKey(t.sparsePrompt) ? sparseTensor : embedding.byShape.get(key);
+        if (!tensor) throw new PromptSegmentationUnavailableError('invalid-output', `The object selector decoder wants an unknown input ${key}.`);
+        return tensor;
+      });
+      outs = await state.decoder.run(inputs);
+      this.stats.decodes++;
+      let logits: Float32Array | null = null, iou: Float32Array | null = null;
+      for (const out of outs) {
+        const values = await out.data();
+        if (!(values instanceof Float32Array)) continue;
+        if (values.length === PROMPT_OBJECT_MODEL.candidates * PROMPT_OBJECT_MODEL.maskSize ** 2) logits = new Float32Array(values);
+        else if (values.length === PROMPT_OBJECT_MODEL.candidates) iou = new Float32Array(values);
+      }
+      // A GPU that cannot hold the model answers with garbage rather than an error; NaN is the cheap tell.
+      if (!logits || !iou || !allFinite(iou) || !allFinite(logits)) {
+        this.broken = 'invalid-output';
+        throw new PromptSegmentationUnavailableError('invalid-output');
+      }
+      return { logits, iou };
+    } finally { outs.forEach(out => out.delete()); sparseTensor.delete(); }
+  }
+
   /**
    * One merged mask for `points` on the resident photo; `not-encoded` when `sampleKey` is not resident. `readSource`
    * (optional) reads the photo above the encoded size for zoom windows; see {@link upgradeSource}.
@@ -376,37 +412,9 @@ export class PromptSegmentationRuntime {
       if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
       const state = await this.ready(signal);
       const prompts = mode === 'click' ? points.slice(0, 1) : this.math.strokePoints(points, output.width, output.height);
-      const t = PROMPT_OBJECT_MODEL.tensors;
       const decodes: { point: PromptPoint; points: readonly PromptPoint[]; logits: Float32Array; iou: Float32Array }[] = [];
       const started = this.now();
-      const decodeOnce = async (embedding: Embedding, sparse: Float32Array) => {
-        signal?.throwIfAborted();
-        const sparseTensor = new state.module.Tensor(sparse, [...t.sparsePrompt]);
-        let outs: Tensor[] = [];
-        try {
-          const inputs = state.decoder.getInputDetails().map(details => {
-            const key = shapeKey(details.shape);
-            const tensor = key === shapeKey(t.sparsePrompt) ? sparseTensor : embedding.byShape.get(key);
-            if (!tensor) throw new PromptSegmentationUnavailableError('invalid-output', `The object selector decoder wants an unknown input ${key}.`);
-            return tensor;
-          });
-          outs = await state.decoder.run(inputs);
-          this.stats.decodes++;
-          let logits: Float32Array | null = null, iou: Float32Array | null = null;
-          for (const out of outs) {
-            const values = await out.data();
-            if (!(values instanceof Float32Array)) continue;
-            if (values.length === PROMPT_OBJECT_MODEL.candidates * PROMPT_OBJECT_MODEL.maskSize ** 2) logits = new Float32Array(values);
-            else if (values.length === PROMPT_OBJECT_MODEL.candidates) iou = new Float32Array(values);
-          }
-          // A GPU that cannot hold the model answers with garbage rather than an error; NaN is the cheap tell.
-          if (!logits || !iou || !allFinite(iou) || !allFinite(logits)) {
-            this.broken = 'invalid-output';
-            throw new PromptSegmentationUnavailableError('invalid-output');
-          }
-          return { logits, iou };
-        } finally { outs.forEach(out => out.delete()); sparseTensor.delete(); }
-      };
+      const decodeOnce = (embedding: Embedding, sparse: Float32Array) => this.runDecoder(state, embedding, sparse, signal);
       const run = async (point: PromptPoint, promptPoints: readonly PromptPoint[]) => {
         signal?.throwIfAborted();
         const sparse = this.math.sparsePrompt(state.constants, promptPoints, output.width, output.height);
@@ -445,9 +453,76 @@ export class PromptSegmentationRuntime {
         }
       }
       if (zooms.length) alpha = this.math.resolveZoom?.(mode, decodes, zooms, output.width, output.height) ?? alpha;
+      let nudged = 0;
+      if (!alpha && mode === 'click' && this.math.clickNudges && this.math.resolveNudges) {
+        // The click may sit on an object's very edge, where every mask stops just short of it (sam2ClickNudge.ts).
+        const near: { point: PromptPoint; logits: Float32Array; iou: Float32Array }[] = [];
+        for (const point of this.math.clickNudges(prompts[0]!, output.width, output.height)) {
+          near.push({ point, ...await decodeOnce(resident, this.math.sparsePrompt(state.constants, [point], output.width, output.height)) });
+        }
+        nudged = near.length;
+        alpha = this.math.resolveNudges(prompts[0]!, near, output.width, output.height);
+      }
       signal?.throwIfAborted();
       if (!alpha) throw new PromptSegmentationUnavailableError('no-object');
-      return { width: output.width, height: output.height, alpha, decodes: decodes.length + zooms.length, decodeMs: this.now() - started };
+      return { width: output.width, height: output.height, alpha, decodes: decodes.length + zooms.length + nudged, decodeMs: this.now() - started };
+    });
+  }
+
+  /**
+   * The outline of `mask` (a mark already found on the resident photo) read again up close: one crop around it, then
+   * tiles along its edge, then a settling on the photo's own edge (sam2EdgeRefine.ts). Takes about a second, so it
+   * runs after the mark is on the photo; an abort stops it at the next tile, and the next click waits no longer.
+   */
+  refine(sampleKey: string, mask: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }, points: readonly PromptPoint[], signal?: AbortSignal, readSource?: PromptSourceReader): Promise<PromptRefinedMask> {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      if (!(mask.width >= 1 && mask.height >= 1) || mask.alpha.length !== mask.width * mask.height) throw new PromptSegmentationUnavailableError('failed', 'The mark to refine has no size.');
+      const resident = this.resident;
+      if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      const state = await this.ready(signal);
+      const started = this.now();
+      if (readSource && !resident.sourceAsked) await this.upgradeSource(resident, readSource, signal);
+      const source = this.zoomSource(resident);
+      if (!source) throw new PromptSegmentationUnavailableError('not-encoded');
+      const { width, height } = source;
+      const first = resizeBinaryMask(mask.alpha, mask.width, mask.height, width, height);
+      const bounds = maskBounds(first, width, height);
+      if (!bounds) throw new PromptSegmentationUnavailableError('no-object');
+      const read = async (rect: RefineRect, prompts: readonly PromptPoint[], against: Uint8Array) => {
+        signal?.throwIfAborted();
+        const embedding = await this.embed(state, preprocessForPromptObject(zoomCropFrame(source, rect), rect.width, rect.height));
+        this.stats.refineEncodes++;
+        try {
+          let best = null as { plane: Float32Array; iou: number } | null;
+          for (const point of prompts) {
+            const sparse = this.math.sparsePrompt(state.constants, [{ x: point.x - rect.x, y: point.y - rect.y }], rect.width, rect.height);
+            const answer = bestCandidateFor((await this.runDecoder(state, embedding, sparse, signal)).logits, against, width, rect);
+            if (!best || answer.iou > best.iou) best = answer;
+          }
+          return best;
+        } finally { embedding.outputs.forEach(output => output.delete()); }
+      };
+      const crop = refineCropRect(bounds, width, height);
+      const deepest = deepestPoint(first, width, crop);
+      const marked = points.slice(0, 1).map(p => ({ x: (p.x * width) / mask.width, y: (p.y * height) / mask.height }))
+        .filter(p => p.x >= crop.x && p.y >= crop.y && p.x < crop.x + crop.width && p.y < crop.y + crop.height);
+      const whole = await read(crop, deepest ? [...marked, deepest.point] : marked, first);
+      const shape = whole && whole.iou >= REFINE_SAME_OBJECT ? pasteRefinePlane(whole.plane, crop, width, height) : first;
+      const tiles = refineTiles(shape, width, height);
+      const answers: RefineTileAnswer[] = [];
+      for (const tile of tiles) {
+        const answer = await read(tile.rect, [tile.point], shape);
+        if (answer && answer.iou >= REFINE_TILE_AGREES) answers.push({ rect: tile.rect, plane: answer.plane });
+      }
+      const band = refineBand(Math.max(bounds.width, bounds.height));
+      const merged = mergeRefineTiles(shape, width, height, answers, band);
+      keepMarkJoined(merged, first, width, height, band);
+      fillSmallHoles(merged, width, height);
+      removeSmallIslands(merged, width, height);
+      signal?.throwIfAborted();
+      const alpha = snapMaskEdge(merged, source.rgba, width, height);
+      return { width, height, alpha, tiles: tiles.length, accepted: answers.length, refineMs: this.now() - started };
     });
   }
 

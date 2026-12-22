@@ -26,6 +26,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, rebindAskMarkedAreaAfterUndo, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { askAreaRefinementRunning, settleAskAreaRefinement } from '@/ui/automation/agentRun/creative/partner/area/askAreaMarkRefinement';
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -62,6 +63,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { proposeStraighten } from '@/tools/autoStraighten';
+import { proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -856,6 +858,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (signal.aborted) return refused('cancelled');
       const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
       const baseGraph = exclusion?.baseline ?? keptGraph()?.draft.graph ?? null;
+      // The mark's outline may still be settling (askAreaMarkRefinement.ts). The request binds to one exact mask below.
+      if (request.attempt.origin === 'local' && askAreaRefinementRunning()) {
+        await settleAskAreaRefinement(signal);
+        if (signal.aborted) return refused('cancelled');
+        if (!native || !environmentCurrent()) return refused('stale-source');
+      }
       const liveDoc = bound?.document ?? read()?.document ?? null;
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);
@@ -1557,10 +1565,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const live = read();
           if (live) {
             try {
-              live.renderer.invalidate();
-              const tiltSample = live.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(live.document), 384);
-              ports.markDirty();
-              const proposal = proposeStraighten(tiltSample);
+              const proposal = proposeStraightenForDocument(creativePartnerDocumentWithoutSelectionV1(live.document), shown => {
+                live.renderer.invalidate();
+                const tiltSample = live.renderer.captureCompositeSample(shown, 384);
+                ports.markDirty();
+                return proposeStraighten(tiltSample);
+              });
               straightenProposal = proposal
                 ? { confident: true, angleMillidegrees: Math.round(((proposal.angle * 180_000) / Math.PI) / 250) * 250 }
                 : { confident: false };

@@ -18,7 +18,7 @@ import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { projectMethodImportBusy } from '@/ui/projects/projectMethodsRequest';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { projectMethodRowsFromItems, projectMethodRunSubmission } from './projectMethodFlow';
-import { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+import { readSavedProjectMethods, savedLookDeleted, type SavedProjectMethod } from './projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 type Submit = AutomationJobCoordinatorContextValue['submitProjectMethod'];
@@ -128,6 +128,7 @@ async function runLook(project: LibraryProject, request: ProjectLookRequests['ru
     if (!current || current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);
     if (current.deletedAt !== undefined) throw new Error(PROJECT_MANAGEMENT_COPY.projectDeleted);
     requireRunnableProject(current);
+    if (await savedLookDeleted(project.id, entry.version.methodId)) throw new Error(COPY.retryUnavailable);
     const receipt = await submit(submission);
     if (receipt.status === 'conflict') throw new Error(PROJECT_MANAGEMENT_COPY.lookStartConflict);
     return { projectId: project.id, methodId: entry.version.methodId, version: entry.version.version,
