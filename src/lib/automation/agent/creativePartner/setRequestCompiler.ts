@@ -3,6 +3,7 @@ import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundCo
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { interpretCreativeAssignmentLocallyV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
+import { plainSetWords } from './setPlainWords';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
@@ -312,8 +313,9 @@ function localCompilerServesWords(words: string): boolean {
     historyEpoch: 0,
     resourceGeneration: 1,
     rendererGeneration: 1,
+    // No named frame has this shape: a square probe read "crop to square" as already done, and sent it to the engine.
     width: 1500,
-    height: 1500,
+    height: 1130,
     sourceDigest: digest,
     sourceDigestAlgorithm: 'sha256-native-source-v1' as const,
     sourceTier: 'S0' as const,
@@ -358,9 +360,22 @@ function localCompilerServesWords(words: string): boolean {
 
 /**
  * Parses a whole-set request into a structured set-draft intent, or returns `null` when the
- * wording addresses only the currently open single photo.
+ * wording addresses only the currently open single photo. Words that would leave work for the image engine are read
+ * once more in plain set words (`plainSetWords`), which count only where this device then serves all of them.
  */
 export function readAskSetRequest(
+  rawText: string,
+  options: ReadAskSetRequestOptions = {},
+): AskSetCompiledIntent | null {
+  const compiled = compileAskSetRequest(rawText, options);
+  if (!compiled?.engineStepWords) return compiled;
+  const plain = plainSetWords(stripConversationalEdgesV1(repairAskSpellingV1(rawText).text));
+  const again = plain ? compileAskSetRequest(plain.words, options) : null;
+  if (!plain || !again || again.engineStepWords !== null) return compiled;
+  return Object.freeze({ ...again, originalText: compiled.originalText, scope: plain.selection ? 'selection' as const : compiled.scope });
+}
+
+function compileAskSetRequest(
   rawText: string,
   options: ReadAskSetRequestOptions = {},
 ): AskSetCompiledIntent | null {
@@ -426,7 +441,8 @@ export function readAskSetRequest(
   const subjectFilter = detectSubjectFilter(repaired);
   const mentionsConsistent = /\b(?:consistent|uniform)\b/iu.test(repaired);
 
-  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):\s*(.+)$/iu.exec(setWords);
+  // A ratio's colon ("make all of these 16:9") heads no list.
+  const header = /^(?:(?:do|apply) (?:this|it) (?:to|on|for) |for )?([^:]+):(?!\d)\s*(.+)$/iu.exec(setWords);
   let working = header && hasExplicitSetTarget(header[1]!) && !/\b(?:consistent|uniform)\b/iu.test(header[1]!)
     ? header[2]! : setWords;
   // A consistency header describes the clauses that follow, rather than an engine task.
@@ -546,7 +562,8 @@ export function readAskSetRequest(
     summaryBits.push(referenceLook.extraWords ? `matched ${referenceLook.extraWords}` : 'matched to reference');
   }
   if (directAdjustmentWords) {
-    summaryBits.push(directAdjustmentWords.replace(/^make it\s+/iu, ''));
+    // The drafts' title drops the stand-in "it": "crop it square" reads "Crop square".
+    summaryBits.push(directAdjustmentWords.replace(/^make it\s+/iu, '').replace(/\s+it\b/giu, ''));
   }
   if (engineStepWords && summaryBits.length === 0) {
     summaryBits.push(engineStepWords);
