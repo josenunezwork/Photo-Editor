@@ -153,7 +153,7 @@ export function AskOpenPhotoTarget({ onOpenPhoto, onCreateDocument, onTrySample,
 
   return (
     <div data-ask-photo-target="true" data-drop-ready={ready ? 'true' : undefined}
-      className={`grid justify-items-center gap-2 rounded border border-dashed px-3 py-4 text-center ${ready ? 'border-ask' : 'border-control'}`}
+      className={`mt-3 grid justify-items-center gap-2 rounded border border-dashed px-3 py-4 text-center ${ready ? 'border-ask' : 'border-control'}`}
       style={{
         backgroundColor: ready ? 'color-mix(in srgb, var(--ask) 8%, transparent)' : 'transparent',
         transition: reduced ? undefined : `border-color ${MO.swap}ms ${EASE_OUT}, background-color ${MO.swap}ms ${EASE_OUT}`,
