@@ -461,6 +461,11 @@ export const LAYER_PROGRAM_DECLINED_LIMITS = /*#__PURE__*/ Object.freeze({ maxEn
 /** One asked part the plan leaves out: `say` names the part as a verb phrase, `reason` says why. */
 export type LayerProgramDeclinedPart = Readonly<{ say: string; reason: string; kind: LayerProgramDeclinedKind }>;
 
+export const LAYER_PROGRAM_COVERAGE_LIMITS = /*#__PURE__*/ Object.freeze({ maxEntries: 16, maxChars: 240 });
+
+/** One part of the request in the person's own words, and what answers it: an intent id, `declined-N` (1-based) or `keep`. */
+export type LayerProgramCoverageEntry = Readonly<{ quote: string; by: string }>;
+
 export type GeneralImageLayerProgramPlanReply = Readonly<{
   kind: 'layer-program-plan';
   intent: readonly LayerIntent[];
@@ -471,6 +476,8 @@ export type GeneralImageLayerProgramPlanReply = Readonly<{
   summary: string;
   /** Present only when the planner declined at least one asked part; absent keeps the reply identical to a plan without it. */
   declined?: readonly LayerProgramDeclinedPart[];
+  /** The planner's account of the whole request; absent from planners and saved replies that predate it (goalCoverage.ts). */
+  coverage?: readonly LayerProgramCoverageEntry[];
 }>;
 
 export type GeneralImageLayerProgramRepairReply = Readonly<{
@@ -591,6 +598,19 @@ function parseDeclinedParts(value: unknown): readonly LayerProgramDeclinedPart[]
   return Object.freeze(rows.map(row => {
     const entry = row as Record<string, unknown>;
     return Object.freeze({ say: entry.say as string, reason: entry.reason as string, kind: entry.kind as LayerProgramDeclinedKind });
+  }));
+}
+
+/**
+ * Reads a plan's optional `coverage` list. It is bookkeeping about the plan, never a reason to refuse one: a malformed list
+ * reads as absent and a malformed or overlong entry is dropped, so its words come up as not addressed.
+ */
+function parseCoverage(value: unknown): readonly LayerProgramCoverageEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const { maxEntries, maxChars } = LAYER_PROGRAM_COVERAGE_LIMITS;
+  return Object.freeze(value.slice(0, maxEntries).flatMap((row: unknown) => {
+    const entry = readExactDataRecord(row, { required: ['quote', 'by'] });
+    return entry && nonEmptyText(entry.quote, maxChars) && safeId(entry.by) ? [Object.freeze({ quote: entry.quote, by: entry.by })] : [];
   }));
 }
 
@@ -2001,7 +2021,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       return 'decisions invalid';
     }
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined', 'coverage'] });
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       const declinedErr = describeDeclinedRejection(v.declined);
@@ -2040,10 +2060,11 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined', 'coverage'] });
       if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
       const declined = parseDeclinedParts(v.declined);
       if (declined === null) return null;
+      const coverage = parseCoverage(v.coverage);
       const intent = parseLayerIntents(v.intent);
       const queries = parseNamedPartQueries(v.queries);
       const rawPre = readDenseDataArray(v.pre, LIMIT.maxPreLayers);
@@ -2062,6 +2083,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         post: Object.freeze(post as Layer[]),
         summary: v.summary,
         ...(declined ? { declined } : {}),
+        ...(coverage ? { coverage } : {}),
       });
     }
     case 'layer-program-repair': {
@@ -3618,6 +3640,18 @@ const DECLINED_SCHEMA = Object.freeze({
   },
 });
 
+/** Optional on a plan: which intent, declined entry or `keep` answers each part of the request, quoted word for word. */
+const COVERAGE_SCHEMA = Object.freeze({
+  type: 'array',
+  maxItems: LAYER_PROGRAM_COVERAGE_LIMITS.maxEntries,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['quote', 'by'],
+    properties: { quote: { type: 'string', minLength: 1, maxLength: LAYER_PROGRAM_COVERAGE_LIMITS.maxChars }, by: { type: 'string' } },
+  },
+});
+
 const QUESTION_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -3705,6 +3739,7 @@ export function generalImageLayerProgramSchema(
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
           summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
           declined: DECLINED_SCHEMA,
+          coverage: COVERAGE_SCHEMA,
         },
       });
     }
