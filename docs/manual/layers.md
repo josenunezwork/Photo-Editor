@@ -958,7 +958,7 @@ The **Specialist Tools ▸ Handoff** submenu also copies the active layer's geom
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then the submenus **Clipping**, **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
 **Handoff**, **Groups**, **Labels**, and **Masks**.
