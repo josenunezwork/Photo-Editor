@@ -1,5 +1,6 @@
 import { ENERGY_DRAINED, ENERGY_REST, energyView, type EnergyTints, type EnergyView } from '@/ui/primitives/energy';
-import { energyOutline, energySampleBase64Rgba, energyTints } from '@/ui/primitives/energyTints';
+import { energyTints } from '@/ui/primitives/energyTints';
+import { energyOutline, energySampleBase64Rgba } from '@/ui/automation/agentRun/creative/partner/askEnergyPixels';
 import type { GeneralImagePhotoWorkStep } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 
 /**

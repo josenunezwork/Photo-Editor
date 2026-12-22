@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askSparkPath } from './askSpark';
 import { energyView } from './energy';
 import { MOTION_MS } from './motion';
-import { ENERGY_LEAVE_MS, EnergyEdge, playEnergyDrain, useEnergyLive } from './energyEdge';
+import { playEnergyDrain } from '@/ui/automation/agentRun/creative/partner/askEnergyEffects';
+import { ENERGY_LEAVE_MS, EnergyEdge, useEnergyLive } from './energyEdge';
 import { EnergyMark } from './energyMark';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); vi.useRealTimers(); });

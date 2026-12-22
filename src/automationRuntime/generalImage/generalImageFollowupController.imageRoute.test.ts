@@ -5,7 +5,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { classifyGeneralImageFollowupFailure, createGeneralImageFollowupController, generalImageFollowups, refusedFollowupRegionalRepair } from './generalImageFollowupController';
 import type { GeneralImageTaskController, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { requestsRemovalRepair } from './generalImageProgramTask';
+import { requestsRemovalRepair } from './generalImageProgramDrafts';
 import * as flowModule from './layerProgramFlow';
 
 const gemini = { provider: 'gemini', model: 'gemini-image', executionRevision: 'gemini-image-jpeg-full-frame-auto-v4', maxCostMicrosPerCall: 1_500_000 };

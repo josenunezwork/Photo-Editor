@@ -3,7 +3,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
 import { takeEngineLinkArrival } from './engineOffer';
-import { hubEnginePhoto } from '@/lib/shell/askEngineEntry';
 
 /** Navigation only. Opening Ask captures no photo and submits no request. */
 export function openAskEntry(available: boolean): boolean {
@@ -62,14 +61,3 @@ export function registerHubAskPhotoOpener(projectId: string, opener: HubAskPhoto
   hubPhotoOpeners.set(projectId, opener);
   return () => { if (hubPhotoOpeners.get(projectId) === opener) hubPhotoOpeners.delete(projectId); };
 }
-
-/**
- * Whether the page would take an engine request but cannot tell which one photo it is for, so the caller can ask with a
- * control instead of ending on a message. A live run and a photo that is gone keep their own messages.
- */
-export function hubAskEnginePhotoUnchosen(projectId: string): boolean {
-  if (!hubPhotoOpeners.has(projectId) || useAgentWorkspaceStore.getState().liveRunGuard) return false;
-  const { photos, gone, refId } = hubEnginePhoto(projectId);
-  return photos.length > 1 && !gone && refId === undefined;
-}
-

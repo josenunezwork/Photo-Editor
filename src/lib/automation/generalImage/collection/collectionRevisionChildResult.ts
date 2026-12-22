@@ -1,6 +1,6 @@
 /** Exact ready child results are read from stored rows; written receipts require fresh file verification. */
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import { collectionForgetKey, IMAGE_COLLECTION_ERASE_ID } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionResultIdentity, parseGeneralImageCollectionResultIdentity,

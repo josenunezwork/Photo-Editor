@@ -5,11 +5,10 @@ import {
   ENERGY_MIN_CONTRAST,
   energyContrast,
   energyLuminance,
-  energyOutline,
   energySample,
-  energySampleBase64Rgba,
   energyTints,
 } from './energyTints';
+import { energyOutline, energySampleBase64Rgba } from '@/ui/automation/agentRun/creative/partner/askEnergyPixels';
 import { energyArc, energyEdgeStyle } from './energyEdge';
 
 const fill = (count: number, rgba: readonly [number, number, number, number]) => Uint8Array.from({ length: count * 4 }, (_, i) => rgba[i % 4]!);

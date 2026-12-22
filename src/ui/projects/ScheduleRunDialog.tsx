@@ -18,6 +18,7 @@ import {
 } from '@/lib/automation/project/schedule/runSchedule';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -106,11 +107,10 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
   const wasOn = await tick() === 'on';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
     import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
     import('@/lib/library/projectPhotoPrepStore'),
-    import('@/lib/platform/fsAccess'),
   ]);
   const project = currentProject(entry.projectId);
   const saved = await readSavedProjectMethods(entry.projectId);

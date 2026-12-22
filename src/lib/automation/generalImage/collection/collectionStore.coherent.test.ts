@@ -1,8 +1,9 @@
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { isRecord } from '@/lib/guards';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
+import { readProjectIncarnationV1, runImageMethodTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';

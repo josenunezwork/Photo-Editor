@@ -19,6 +19,9 @@ import {
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
+  IMAGE_ENGINE_COLLECTION_SOURCE_PATHS,
+  IMAGE_ENGINE_CORE_SOURCE_PATHS,
+  IMAGE_ENGINE_PROGRAM_SOURCE_PATHS,
   EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
   DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS,
   AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS,
@@ -475,7 +478,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['agent-run', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
     ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
-    ['agent-run', 'src/ui/projects/projectMethodFixRecords.ts'],
+    ['agent-leaf', 'src/ui/projects/projectMethodFixRecords.ts'],
     ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
     ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],
     ['library-version-review', 'src/ui/primitives/compareSplitControls.tsx'],
@@ -489,6 +492,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Ahead of every `agent-run` pin: the first match wins, and the folder prefixes below would take these back.
   ...AGENT_LEAF_SOURCE_PATHS.map((path) => ({ chunk: 'agent-leaf' as const, match: 'exact' as const, path })),
   { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
+  // Small leaves that Project Methods, recorded runs and the image engine read. In `agent-run` each one put all of Ask
+  // (about 470 kB) in the static closure of code that never opens Ask.
+  ...([
+    'src/lib/automation/generalImage/glassContentsIntent.ts',
+    'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-leaf', match: 'exact', path })),
+  { chunk: 'agent-image-kernels', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
+  { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewedAreasCopy.ts' },
   ...AGENT_PROJECT_CONTRACT_SOURCE_PATHS.map((path) => ({ chunk: 'agent-project' as const, match: 'exact' as const, path })),
   // The provider request and its transports sit with the provider stage that calls them; in `agent-run` they closed an
   // import cycle. The Node transports exist only in the agentic artifact.
@@ -1298,7 +1312,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ] as const).map((path): ManualChunkSourcePin => ({
     // Their own chunk, not project-method-contracts: the image task statically loads contracts, so in there they
     // sat inside the Jobs dialog's first-use closure although only the method run and the hub read them.
-    chunk: 'project-method-batch', match: 'exact', modes: ['standalone', 'hosted'], path,
+    chunk: 'project-method-batch', match: 'exact', path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
@@ -1372,6 +1386,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/ProjectEngineStatusLazy.tsx' },
   // The look model question inside the look dialog, its review and a set's saved look, all in this chunk; unpinned it was
   // install-precached though nothing precached reaches it.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelNeedLine.tsx' },
@@ -1979,20 +1994,22 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
     'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
     // The set review's Escape reads whether a layer is open before any image task exists; on the generalImage/ prefix it
     // put the image task in the set chunk's static closure.
     'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     // The task entry's "Undone." line (agent-run) offers Keep Again through it; on the generalImage/ prefix it closed
     // agent-run -> agent-image-task -> agent-run, and Ask could not load in the agentic build.
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
-    'src/lib/automation/generalImage/glassContentsIntent.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
+  ...IMAGE_ENGINE_CORE_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-core', match: 'exact', path })),
+  ...IMAGE_ENGINE_PROGRAM_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-program', match: 'exact', path })),
+  ...IMAGE_ENGINE_COLLECTION_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-collection', match: 'exact', path })),
+  { chunk: 'agent-image-collection', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/collection/' },
+  { chunk: 'agent-image-collection', match: 'exact', path: 'src/lib/library/imageCollectionAccess.ts' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // Only the image task's result over the photo draws through it; unpinned it is an install-precached chunk of its own.
   { chunk: 'agent-image-task', match: 'exact', path: 'src/engine/gl/screenPresent.ts' },
@@ -2060,8 +2077,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ] as const).map((path): ManualChunkSourcePin => ({
     chunk: 'project-method-capability', match: 'exact', path,
   })),
-  // The agentic image engine reads this grammar with its other protocols. In the local builds,
-  // keep it independent of Ask's pixel code and the method executor.
+  // The method grammar, independent of Ask's pixel code, the image task and the method executor.
   ...([
     'src/lib/automation/generalImage/compositionProtocol.ts',
     'src/lib/automation/generalImage/methodProtocol.ts',
@@ -2077,12 +2093,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts',
     'src/lib/automation/generalImage/collection/collectionRepairTypes.ts',
   ] as const).map((path): ManualChunkSourcePin => ({
-    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+    chunk: 'project-method-contracts', match: 'exact', path,
   })),
   // The request/reply protocol the method contracts above parse with, and every module it reads at
   // load. Left on the generalImage/ prefix they join agent-image-task, and the contracts chunk (read
   // statically by Project Methods) would pull the whole image task into the Project Methods closure.
   ...([
+    'src/lib/automation/generalImage/capabilityAuthoringProtocol.ts',
+    'src/lib/automation/generalImage/methodAuthoringProtocol.ts',
+    'src/lib/automation/generalImage/roleProgram.ts',
     'src/lib/automation/generalImage/approvedReferences.ts',
     'src/lib/automation/generalImage/backgroundReviewMeasurements.ts',
     'src/lib/automation/generalImage/blendSpec.ts',
@@ -2162,14 +2181,18 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/workingInputProtocol.ts',
     'src/lib/automation/generalImage/workingInputTypes.ts',
   ] as const).map((path): ManualChunkSourcePin => ({
-    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+    chunk: 'project-method-contracts', match: 'exact', path,
   })),
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodOutputs.ts' },
   // The local method runner summarises a set with these two pure modules; on the generalImage/ prefix
   // they would tie project-method (and Project Methods) statically to agent-image-task.
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/catalogueSetSummary.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodEscalation.ts' },
-  { chunk: 'agent-image-task', match: 'prefix', path: 'src/lib/automation/generalImage/' },
+  { chunk: 'agent-image-collection', match: 'prefix', path: 'src/lib/automation/generalImage/collection/' },
+  { chunk: 'agent-image-program', match: 'prefix', path: 'src/lib/automation/generalImage/sources/' },
+  { chunk: 'agent-image-core', match: 'prefix', path: 'src/lib/automation/generalImage/' },
+  { chunk: 'agent-image-collection', match: 'prefix', path: 'src/automationRuntime/generalImage/generalImageCollection' },
+  { chunk: 'agent-image-collection', match: 'prefix', path: 'src/automationRuntime/generalImage/generalImageFinite' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/automationRuntime/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/canvas/agent/generalImage/' },
   { chunk: 'canvas-extension', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts' },

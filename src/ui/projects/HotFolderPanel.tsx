@@ -21,6 +21,7 @@ import {
 } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { countText } from '@/lib/shell/copyFormat';
@@ -177,11 +178,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       // In Recently deleted nothing starts, whoever asks. `not-turned-on`, never `failed`: the photos wait as they are.
       const watching = () => folderWatching() && !projectDeleted(projectId);
       if (!watching()) return 'not-turned-on';
-      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
         import('@/lib/library/projectPhotoPrepStore'),
-        import('@/lib/platform/fsAccess'),
       ]);
       const project = currentProject(projectId);
       const saved = await readSavedProjectMethods(projectId);

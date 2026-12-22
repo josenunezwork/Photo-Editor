@@ -15,7 +15,7 @@ import {
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
-import { requestsRemovalRepair } from './generalImageProgramTask';
+import { requestsRemovalRepair } from './generalImageProgramDrafts';
 
 /** Closed cause of the latest failed follow-up pass (host state only, never model text). */
 export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker

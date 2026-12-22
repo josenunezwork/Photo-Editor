@@ -27,6 +27,16 @@ export function hubEnginePhoto(projectId: string) {
 }
 
 /**
+ * Whether the page would take an engine request but cannot tell which one photo it is for, so the caller can ask with a
+ * control instead of ending on a message. A live run and a photo that is gone keep their own messages.
+ */
+export function hubAskEnginePhotoUnchosen(projectId: string): boolean {
+  if (!hubPhotoOpeners.has(projectId) || useAgentWorkspaceStore.getState().liveRunGuard) return false;
+  const { photos, gone, refId } = hubEnginePhoto(projectId);
+  return photos.length > 1 && !gone && refId === undefined;
+}
+
+/**
  * An engine request the person sent by a click in Ask beside a project page. The engine sends the photo open in the
  * editor, and beside the page none is open (or another one is, behind the page), so its review there could only
  * dead-end or send the wrong photo. Instead the one photo Ask sits on opens in the editor as a double-click would, Ask

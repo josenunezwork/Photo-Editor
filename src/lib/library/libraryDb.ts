@@ -26,7 +26,7 @@ import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedImageQuota';
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
-import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
+import { collectionRows, collectionStores } from './imageCollectionTransactions';
 import { publishLibraryChangeOnCommit } from './libraryNotifications';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
@@ -934,16 +934,8 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
   });
 }
 
-/** Collection access uses the versioned Library opener; compatibility reads never restore grants. */
-export async function runImageCollectionTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => T): Promise<T> {
-  requireIdb('access image collections');
-  const { runCollectionTransaction } = await import('./imageCollectionTransactions');
-  return runCollectionTransaction(libraryDb, projectId, projectIncarnationKey(projectId), isStoredLibraryProject, mode, work);
-}
-export async function readImageCollectionCompatibility(projectId: string): Promise<Readonly<{ headers: readonly unknown[]; items: readonly unknown[] }>> {
-  requireIdb('read image collection history');
-  return (await import('./imageCollectionTransactions')).readCollectionCompatibility(libraryDb, projectId);
-}
+/** What `imageCollectionAccess.ts` needs of this database; set code only. Kept there so an install does not carry it. */
+export const imageCollectionLibrary = { db: libraryDb, incarnationKey: (id: string) => projectIncarnationKey(id), isProject: isStoredLibraryProject, requireIdb };
 
 /** Primary keys remain the ownership authority even if a secondary index is corrupt. */
 export function creativeCompanionProjectIdV1(key: IDBValidKey): string | null {
