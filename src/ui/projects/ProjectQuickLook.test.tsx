@@ -81,6 +81,20 @@ describe('ProjectQuickLook before and after', () => {
     vi.unstubAllGlobals();
   });
 
+  it('opens Photo Info over the photo with I, which then owns the keys', async () => {
+    const { onNavigate, onClose } = open(photo('a'));
+    press('i');
+    await waitFor(() => expect(document.querySelector('[data-info-sheet]')).not.toBeNull());
+    press('ArrowRight');
+    press(' ');
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    press('i');
+    await waitFor(() => expect(document.querySelector('[data-info-sheet]')).toBeNull());
+    press('ArrowRight');
+    expect(onNavigate).toHaveBeenCalledWith('ArrowRight');
+  });
+
   it('preserves the current preview for photos without earlier versions, and only offers comparison with an earlier source', async () => {
     const view = open(photo('plain'));
     expect(screen.queryByRole('button', { name: COPY.quickLookBefore })).toBeNull();

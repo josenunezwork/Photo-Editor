@@ -34,6 +34,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'Arrow keys' },
   { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Close Quick Look', shortcut: 'Space / Esc' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];
