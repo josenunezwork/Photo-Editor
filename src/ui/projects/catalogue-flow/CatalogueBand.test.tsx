@@ -264,6 +264,8 @@ describe('CatalogueBand: batch track', () => {
   it('reads the count the words already carry', () => {
     expect(catalogueBatchFromModel(catalogueStage(importing(3, 14)))).toEqual({ done: 3, total: 14 });
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: live }))).toEqual({ done: 3, total: 11 });
+    // The words group the thousands; the track still draws the whole count.
+    expect(catalogueBatchFromModel(catalogueStage(importing(1200, 12_000)))).toEqual({ done: 1200, total: 12_000 });
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: ready }))).toBeNull();
   });
 
