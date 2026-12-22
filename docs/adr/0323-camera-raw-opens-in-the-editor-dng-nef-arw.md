@@ -1,4 +1,4 @@
-# ADR draft: camera RAW opens in the editor (DNG, NEF, ARW)
+# ADR 0323 — camera RAW opens in the editor (DNG, NEF, ARW)
 
 Status: draft (lane camera-raw, 2026-12-22). Decided by the lane under the task's delegation. Amends ADR 0262 (the
 in-repo RAW decoder) and ADR 0011 (its `raw-wasm/` root and its reviewed-codec rule).

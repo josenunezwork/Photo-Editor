@@ -319,7 +319,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 100 * KB,
   },
   {
-    // Camera RAW (docs/adr/draft-camera-raw.md): native/raw-wasm, this repo's DNG reader and develop step plus
+    // Camera RAW (docs/adr/0323-camera-raw-opens-in-the-editor-dng-nef-arw.md): native/raw-wasm, this repo's DNG reader and develop step plus
     // rawloader 0.37.2 (LGPL-2.1, see its NOTICE), built from source here. 1,044,947 B raw / ~275 kB gzip, in heic-lazy/,
     // fetched when the first RAW opens and never before (`online-once` in offline-plan.ts).
     feature: 'raw-decode',

@@ -329,3 +329,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0320 | [Draft ADR: sharpening previews are drawn at the photo's size](0320-draft-adr-sharpening-previews-are-drawn-at-the-photo-s-size.md) |
 | 0321 | [Content-Aware Fill runs its long loops natively and searches thin selections sparsely](0321-content-aware-fill-runs-its-long-loops-natively-and-searches.md) |
 | 0322 | [Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost](0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md) |
+| 0323 | [camera RAW opens in the editor (DNG, NEF, ARW)](0323-camera-raw-opens-in-the-editor-dng-nef-arw.md) |
