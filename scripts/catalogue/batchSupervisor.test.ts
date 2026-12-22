@@ -34,6 +34,39 @@ it('kills a hung image worker, quarantines a crash, and starts another worker fo
   }
 }, 35_000);
 
+it('takes EPERM from killing a worker that has just exited as gone, not as a failed photo', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-worker-kill-'));
+  // Answers, then drops its channel and stays alive, so the next photo has to kill it first.
+  await writeFile(join(root, 'worker.mjs'), `
+    process.on('message', ({ work }) => {
+      if (work === 'first') setInterval(() => {}, 1000);
+      process.send({ result: { photo: work, pid: process.pid } }, () => { if (work === 'first') process.disconnect(); });
+    });
+    process.on('disconnect', () => { setTimeout(() => process.exit(0), 20_000); });
+  `);
+  const worker = new PersistentPhotoWorker<string, { photo: string; pid: number }>('test-photo', 30_000, join(root, 'worker.mjs'));
+  const kill = process.kill.bind(process);
+  let answered = 0;
+  const spy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    kill(pid, signal);
+    if (pid < 0) { answered++; throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }); }
+    return true;
+  });
+  try {
+    const first = await worker.request('first');
+    const { child } = worker as unknown as { child: { connected: boolean } | undefined };
+    await vi.waitFor(() => expect(child?.connected ?? false).toBe(false), { timeout: 10_000 });
+    await expect(worker.request('after')).resolves.toMatchObject({ photo: 'after' });
+    expect(answered).toBeGreaterThan(0);
+    expect(() => kill(first.pid, 0)).toThrow(/ESRCH/u);
+  } finally {
+    spy.mockRestore();
+    await worker.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it('keeps concurrent work bounded and retains input order after a photo failure', async () => {
   let inFlight = 0, maxInFlight = 0;
   const results = await superviseBatch([0, 1, 2, 3], 2, async value => {
