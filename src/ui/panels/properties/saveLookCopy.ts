@@ -47,5 +47,5 @@ export function lookAppliedText(label: string, count: number): string {
 }
 export function lookUndoLabel(label: string): string { return `Apply “${label}”`; }
 export function deleteLookText(label: string | undefined): string {
-  return label ? `Delete “${label}”?` : 'Delete this preset?';
+  return label ? `Delete “${label}”? Photos you used it on stay as they are.` : 'Delete this preset?';
 }

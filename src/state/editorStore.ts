@@ -28,7 +28,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -1050,6 +1050,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
   applyAutoColor: () => void;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -138,5 +138,67 @@ describe('Looks grid', () => {
     expect(requests.filter(request => request.kind === 'show')).toEqual([]);
     fireEvent.click(star);
     expect(document.querySelector('[data-look-group="favorites"]')).toBeNull();
+  });
+});
+
+describe('Saved looks', () => {
+  const save = (id: string, label: string) =>
+    act(() => { useEditorStore.getState().saveLookPreset({ id, label, nodes: [{ type: 'vibrance', params: { vibrance: 0.2 } }] }); });
+  const labels = () => useEditorStore.getState().customPresets.map(preset => preset.label);
+  const choose = async (label: string, item: string) => {
+    fireEvent.keyDown(screen.getByRole('button', { name: `More for “${label}”` }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  };
+
+  it('renames in place: Enter saves and returns to the look, Esc keeps the old name', async () => {
+    renderPanel();
+    save('mine', 'Warm');
+    await choose('Warm', 'Rename…');
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: 'New name for “Warm”' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: 'Vivid' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    // A built-in look already has this name.
+    expect(labels()).toEqual(['Vivid 2']);
+    expect(document.activeElement).toBe(look('mine'));
+    expect(requests.filter(request => request.kind === 'show')).toEqual([]);
+
+    await choose('Vivid 2', 'Rename…');
+    const again = await screen.findByRole('textbox', { name: 'New name for “Vivid 2”' });
+    fireEvent.change(again, { target: { value: 'Other' } });
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(labels()).toEqual(['Vivid 2']);
+    expect(document.activeElement).toBe(look('mine'));
+  });
+
+  it('duplicates with the name open, and says why a refused rename kept the old one', async () => {
+    renderPanel();
+    save('mine', 'Warm');
+    await choose('Warm', 'Duplicate');
+    const field = await screen.findByRole('textbox', { name: 'New name for “Warm Copy”' });
+    expect(labels()).toEqual(['Warm', 'Warm Copy']);
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    fireEvent.change(field, { target: { value: 'Cool' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toContain('The name was not changed.');
+    expect(labels()).toEqual(['Warm', 'Warm Copy']);
+    write.mockRestore();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(labels()).toEqual(['Warm', 'Cool']);
+  });
+
+  it('asks before deleting, says why a refused delete stayed, and lands on search after', async () => {
+    renderPanel();
+    save('mine', 'Warm');
+    await choose('Warm', 'Delete…');
+    const confirm = await screen.findByRole('button', { name: 'Delete Effect Preset' });
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    fireEvent.click(confirm);
+    expect((await screen.findByRole('alert')).textContent).toContain('The browser would not save it.');
+    expect(labels()).toEqual(['Warm']);
+    write.mockRestore();
+    fireEvent.click(confirm);
+    await waitFor(() => { expect(labels()).toEqual([]); });
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search look presets' })); });
   });
 });

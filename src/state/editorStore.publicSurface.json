@@ -190,6 +190,7 @@
   "releaseDocumentIsolation",
   "releaseDocumentTransition",
   "rememberRecentFile",
+  "renameCustomPreset",
   "renamePinnedColorSampler",
   "renameSavedSelection",
   "reorderEffect",

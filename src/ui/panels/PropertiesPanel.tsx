@@ -178,7 +178,9 @@ import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { LookStrengthRow } from './properties/LookStrengthRow';
 import { LOOK_CELL_BUTTON_CLASS, LookCell, LookFavoriteButton } from './properties/LookCell';
-import { LOOK_GROUP_LABEL } from './properties/lookListCopy';
+import { LookMoreMenu, type LookMenuAction } from './properties/LookMoreMenu';
+import { LookRenameField } from './properties/LookRenameField';
+import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './properties/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
@@ -189,12 +191,13 @@ import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMe
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { LayerStyleParamName, LayerStyleSliderControl } from './properties/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
-import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel } from './properties/saveLookCopy';
+import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './properties/saveLookCopy';
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
 import { SelectedEffectStateControls } from './properties/SelectedEffectStateControls';
@@ -399,6 +402,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const applyPresetDefinition = useEditorStore((state) => state.applyPresetDefinition);
   const customPresets = useEditorStore((state) => state.customPresets);
+  const saveLookPreset = useEditorStore((state) => state.saveLookPreset);
+  const renameCustomPreset = useEditorStore((state) => state.renameCustomPreset);
   const deleteCustomPreset = useEditorStore((state) => state.deleteCustomPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const addLutEffect = useEditorStore((state) => state.addLutEffect);
@@ -484,6 +489,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const opSearchInputRef = useRef<HTMLInputElement | null>(null);
   const lookPresetSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [renamingLookId, setRenamingLookId] = useState<string | null>(null);
   const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
   const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
   const visibleOpCount = countOps(filteredCategories);
@@ -944,9 +950,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const confirmDeletePreset = () => {
     if (deletePresetId) {
       const result = deleteCustomPreset(deletePresetId);
-      if (result.code !== 'deleted') throw new Error(
+      if (result.code !== 'deleted') throw new ConfirmDialogRefusal(
         (result.code === 'refused' ? SAVE_LOOK_COPY.deleteRefused : SAVE_LOOK_COPY.deleteUncertain) + ' ' + LOOK_WRITE_REASON_COPY[result.reason],
       );
+      if (presetPendingDelete) setLookPresetAnnouncement(lookDeletedText(presetPendingDelete.label));
+      setFavoriteLook(deletePresetId, false);
     }
   };
   const layerKindLabel = layerTypeLabel(activeLayer);
@@ -1057,12 +1065,49 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest' });
   };
-  const toggleFavoriteLook = (preset: OpPreset) => {
-    lookFocusRequestRef.current = { presetId: preset.id, part: 'favorite' };
+  const toggleFavoriteLook = (preset: OpPreset, part: 'look' | 'favorite') => {
+    lookFocusRequestRef.current = { presetId: preset.id, part };
     setRovingLookId(preset.id);
     setFavoriteLook(preset.id, !favoriteLooks.has(preset.id));
   };
+  const renameLook = (preset: OpPreset, label: string, refocus: boolean): string | null => {
+    const result = renameCustomPreset(preset.id, label);
+    if (result.code !== 'renamed') return LOOK_LIST_COPY.renameFailed + ' ' + LOOK_WRITE_REASON_COPY[result.reason];
+    if (refocus) lookFocusRequestRef.current = { presetId: preset.id, part: 'look' };
+    setRenamingLookId(null);
+    setLookPresetAnnouncement(lookRenamedText(result.label));
+    return null;
+  };
+  const duplicateLook = (preset: OpPreset) => {
+    const result = saveLookPreset({ id: createId('preset'), label: lookCopyName(preset.label), nodes: preset.nodes });
+    if (result.code !== 'stored') {
+      actions?.showToast(LOOK_LIST_COPY.duplicateFailed + ' ' + LOOK_WRITE_REASON_COPY[result.reason], 'error');
+      return;
+    }
+    // A copy exists to become something else, so its name opens at once. A search could hide it.
+    setLookPresetSearch('');
+    setRenamingLookId(result.preset.id);
+    setLookPresetAnnouncement(savedLookText(result.preset.label));
+  };
+  const runLookMenuAction = (preset: OpPreset, action: LookMenuAction) => {
+    setRovingLookId(preset.id);
+    stopLookPresetPreview();
+    if (action === 'favorite') toggleFavoriteLook(preset, 'look');
+    else if (action === 'rename') setRenamingLookId(preset.id);
+    else if (action === 'duplicate') duplicateLook(preset);
+    else setDeletePresetId(preset.id);
+  };
   const renderLookCell = (preset: OpPreset) => {
+    if (preset.id === renamingLookId) {
+      return <LookRenameField key={preset.id} label={preset.label}
+        onCancel={() => {
+          lookFocusRequestRef.current = { presetId: preset.id, part: 'look' };
+          setRenamingLookId(null);
+        }}
+        onCommit={(label, refocus) => renameLook(preset, label, refocus)} />;
+    }
+    const saved = customPresets.includes(preset);
+    const favorite = favoriteLooks.has(preset.id);
     const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
     const disabled = !canAddToLayer || validOpPresetNodeCount(preset) === 0;
     const previewing = previewingLookPresetId === preset.id;
@@ -1087,20 +1132,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         >
           {preset.label}
         </LookPresetButton>
-        <LookFavoriteButton favorite={favoriteLooks.has(preset.id)} label={preset.label}
-          onToggle={() => toggleFavoriteLook(preset)} tabbable={tabbable} />
-        {customPresets.includes(preset) ? (
-          <Tooltip content={'Delete ' + preset.label} side="bottom">
-            <button
-              aria-label={'Delete ' + preset.label}
-              className="focus-ring grid h-full w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:text-danger"
-              onClick={() => setDeletePresetId(preset.id)}
-              type="button"
-            >
-              <X aria-hidden="true" className="h-3 w-3" />
-            </button>
-          </Tooltip>
-        ) : null}
+        {saved ? (
+          <LookMoreMenu favorite={favorite} label={preset.label} onAction={(action) => runLookMenuAction(preset, action)} tabbable={tabbable} />
+        ) : (
+          <LookFavoriteButton favorite={favorite} label={preset.label} onToggle={() => toggleFavoriteLook(preset, 'favorite')} tabbable={tabbable} />
+        )}
       </LookCell>
     );
   };
@@ -1759,6 +1795,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           }
         }}
         open={deletePresetId !== null}
+        returnFocusFallback={() => lookPresetSearchInputRef.current}
         title={SAVE_LOOK_COPY.deleteTitle}
       />
     </div>
