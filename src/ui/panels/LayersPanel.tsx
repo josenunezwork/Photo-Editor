@@ -2388,7 +2388,10 @@ export function LayersPanel() {
         return;
       }
       activateLayerForAction(layer.id);
-      if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
+      const maskView = useMaskViewStore.getState();
+      if (event.altKey && document) maskView.toggle(document.id, layer.id, 'alone');
+      // Strokes now go to this mask, so another layer's mask must not stay on the canvas.
+      else if (maskView.layerId !== layer.id) maskView.clear();
       setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     },
     onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id)),

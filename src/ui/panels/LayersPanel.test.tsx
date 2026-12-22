@@ -1127,6 +1127,23 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
   });
 
+  it('leaves another layer’s mask view when painting moves to this mask, and keeps this mask’s own view', () => {
+    const { base, hero } = installStandardDocument();
+    const documentId = useEditorStore.getState().document!.id;
+    renderPanel();
+    const maskButton = within(row('Hero Glow')).getByRole('button', { name: /^Select layer mask for Hero Glow\./ });
+    try {
+      act(() => useMaskViewStore.getState().toggle(documentId, base.id, 'alone'));
+      fireEvent.click(maskButton);
+      expect(useMaskViewStore.getState().mode).toBeNull();
+      act(() => useMaskViewStore.getState().toggle(documentId, hero.id, 'overlay'));
+      fireEvent.click(maskButton);
+      expect(useMaskViewStore.getState()).toMatchObject({ layerId: hero.id, mode: 'overlay' });
+    } finally {
+      act(() => useMaskViewStore.getState().clear());
+    }
+  });
+
   it('Cmd/Ctrl+Click on an inactive mask thumbnail loads that mask without switching layers and reports empty/unavailable outcomes', async () => {
     const { base, hero } = installStandardDocument();
     const originalSelectMask = useEditorStore.getState().selectFromActiveLayerMask;
