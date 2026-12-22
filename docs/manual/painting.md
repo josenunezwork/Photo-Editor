@@ -231,9 +231,10 @@ one History step — **Brush stroke** or **Pencil stroke**.
   **Edge comes from the tip** pill.
 - **Opacity** — the ceiling applied once to the whole finished stroke. Tooltip: *Caps how opaque each stroke can get.*
 - **Flow** — how quickly coverage builds while you drag. Tooltip: *How quickly the stroke builds up as you
-  drag.* Within a single stroke, coverage rises toward the Flow value and
-  stops there, so painting back and forth over the same spot in one drag levels off rather than
-  darkening without limit. Releasing and painting again starts a new stroke, which can build further.
+  drag.* One dab lays down the Flow value, a single pass a little more, and going back and forth
+  over the same spot without lifting keeps building toward Opacity, never past it. At the default 35%,
+  one pass reaches about 41%, three about 56% and ten about 84%. At 100% the first pass is
+  already full.
 - **Spacing** — distance between dabs, as a percentage of brush size. Tooltip: *Gap between dabs, as a
   share of brush size; higher leaves a dotted line.* Low values give a continuous
   line; high values give a dotted trail.

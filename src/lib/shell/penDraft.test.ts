@@ -158,10 +158,15 @@ describe('pen close target in screen pixels (hx-vectoredit)', () => {
     expect(penDraftCanClose(three.slice(0, 1), { x: 0, y: 0 }, 1)).toBe(false);
   });
 
-  it('reports that a two-anchor closed draft cannot show its fill', () => {
-    const two = penDraftToVectorPath(three.slice(0, 2), true);
-    const tri = penDraftToVectorPath(three, true);
-    expect(two && penPathFillShows(two)).toBe(false);
-    expect(tri && penPathFillShows(tri)).toBe(true);
+  it('shows a fill on any path with an inside, open or closed, and never on a straight line', () => {
+    const fillShows = (anchors: Parameters<typeof penDraftToVectorPath>[0], closed: boolean) => {
+      const path = penDraftToVectorPath(anchors, closed);
+      return path && penPathFillShows(path);
+    };
+    expect(fillShows(three.slice(0, 2), true)).toBe(false);
+    expect(fillShows([{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 10 }], false)).toBe(false);
+    expect(fillShows(three, true)).toBe(true);
+    expect(fillShows(three, false)).toBe(true);
+    expect(fillShows([{ x: 0, y: 0, hOut: { x: 5, y: 20 } }, { x: 10, y: 0 }], false)).toBe(true);
   });
 });

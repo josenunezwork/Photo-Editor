@@ -538,10 +538,11 @@ Keys while a path is in progress:
 The tool hint reads: *Click for corner anchors, drag for curves; Enter commits, Backspace undoes one,
 Esc cancels.*
 
-Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
-on a closed path, so if the committed path would paint nothing the stroke is turned on
-(width at least 1) instead. A path needs at least two anchors to commit, and closing requires
-three.
+Fill and stroke work exactly as for the Shape tool. An open path is filled up to a straight line
+between its two ends. If the path would paint nothing, the stroke is turned on (width at least 1)
+instead: that happens for a straight line drawn with only **Fill** on, which a message explains, and
+when neither is on, where Tool Options already shows **Stroke** pressed. A path needs at least two
+anchors to commit, and closing requires three.
 
 A commit adds one History step, **Add path layer**, and the toast `Path layer added`.
 Switching tools or documents abandons an unfinished path rather than leaving stale anchors

@@ -311,6 +311,14 @@ export function pathEnclosesArea(path: VectorPath, maxError = DEFAULT_FLATTEN_MA
   return false;
 }
 
+/**
+ * Whether a nonzero fill paints anything. Canvas closes an open subpath with a straight line
+ * before filling it, so unlike `pathEnclosesArea` an open curve counts here.
+ */
+export function pathFillPaints(path: VectorPath): boolean {
+  return flattenVectorPath(path).some((subpath) => subpath.points.length >= 3 && subpathHasExtent(subpath.points));
+}
+
 /** One emitted ramp entry: `#rrggbb` plus its own 0..1 alpha. */
 export interface VectorGradientRampStop {
   offset: number;
