@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0c4130ae448249a62a082f0c1b1ede22c2afef44",
-  "editorRevision": "0c4130ae448249a62a082f0c1b1ede22c2afef44",
+  "qualifiedBase": "c3c7cd13114616f1e878efdd9a6d1e6779398e62",
+  "editorRevision": "c3c7cd13114616f1e878efdd9a6d1e6779398e62",
   "files": [
     {
       "path": "index.html",
@@ -3066,8 +3066,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "6eab24da6b7d28b9a361d583b108c1be17594d78884ff0a2bffe41776a066013",
-      "bytes": 358214
+      "sha256": "bf51d3e5fefe5c337c50dabed6967306b3df4823e9d2549a63da0698305adf23",
+      "bytes": 358407
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -8951,8 +8951,8 @@
     },
     {
       "path": "src/lib/effect/effectComparison.ts",
-      "sha256": "6cc7457f8679ad022c39e028dc2de646b0537653f867294427fb150cd9ceef6e",
-      "bytes": 19034
+      "sha256": "f0649a7e225e8369b859aabbcfbc04f0d94089b97f04c1cd02d48ea35f8fe06c",
+      "bytes": 19226
     },
     {
       "path": "src/lib/effect/effectDraftCopy.ts",
@@ -11311,8 +11311,8 @@
     },
     {
       "path": "src/lib/shell/brushCursor.ts",
-      "sha256": "1fef6e3520e515e49598bd2a046f9a1d6bd2a9826e71460ac8d94c7a66e9698f",
-      "bytes": 2655
+      "sha256": "169924f67a16b88517c389671b6eacb772d1795479f9ff4d13663894f48dd2d3",
+      "bytes": 3425
     },
     {
       "path": "src/lib/shell/brushTipLibrary.ts",
@@ -11383,6 +11383,11 @@
       "path": "src/lib/shell/cullKeys.ts",
       "sha256": "92186258f336bef1813c9ec511442070840c7d1b7f4dc870cb2a0bcc2a223891",
       "bytes": 8329
+    },
+    {
+      "path": "src/lib/shell/devicePixelRatioWatch.ts",
+      "sha256": "6bd29bccbf47aec1b857dbdc52214a70f6f2bd7d9527b1f840c1ebe873d833a2",
+      "bytes": 1225
     },
     {
       "path": "src/lib/shell/dialogMeta.ts",
@@ -12181,8 +12186,8 @@
     },
     {
       "path": "src/state/slices/viewportSlice.ts",
-      "sha256": "fb6fba9b55a832c7ce83a73dd8dedfce29319f2292a30198206e61fcd5cd16cc",
-      "bytes": 13305
+      "sha256": "79587c16983f9fd1d6bf691e1b369fa7da176bdabc9d3474e1fe3de8f2bf8a4b",
+      "bytes": 14205
     },
     {
       "path": "src/state/slices/workspaceSlice.ts",
@@ -15411,8 +15416,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "70d16951e37515ad8137884047988bcdd1a64520ffc1b831e910c75558941276",
-      "bytes": 623905
+      "sha256": "05df3e6d3a3452f88677208f1a44daecc4f2031f5914d2d2262fcb4b399f8a46",
+      "bytes": 625393
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -16351,8 +16356,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/brushRing.ts",
-      "sha256": "f0239aa9265da437202c693423d7c40e9d29c46a22d8cd20c14b0f09b4f7477c",
-      "bytes": 4036
+      "sha256": "1238f803d1ccbc3db3409fceca3e8b0dc2df4a884209ebc4b42a5bd7d9aa42e0",
+      "bytes": 4531
     },
     {
       "path": "src/ui/canvas/overlay/canvasCornerSeats.ts",
@@ -16451,8 +16456,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "e4d3ad40923e046f1b8d5bae3f40c4be47ef9e96d343624ec8af08bed6dd13b6",
-      "bytes": 19884
+      "sha256": "4494b0651202b6c739168aa30a1d895848b017929790ce54bd5c98dafebc9ece",
+      "bytes": 20451
     },
     {
       "path": "src/ui/canvas/overlay/pixelGridPainter.ts",
