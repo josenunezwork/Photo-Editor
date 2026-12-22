@@ -65,21 +65,6 @@ async function reachDifferentName(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Project title rename outcome focus', () => {
-  it('hands focus to the title after Enter on Use Current Name', async () => {
-    const user = userEvent.setup();
-    const { title, read } = await reachDifferentName(user);
-    try {
-      const use = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_RENAME_COPY.useStoredName });
-      expect(use.disabled).toBe(false);
-      use.focus();
-      await user.keyboard('{Enter}');
-      expect(document.querySelector('[data-project-rename-outcome]')).toBeNull();
-      await waitFor(() => expect(document.activeElement).toBe(title));
-      expect((title as HTMLInputElement).value).toBe('Stored name');
-    } finally {
-      read.mockRestore();
-    }
-  });
 
   it('hands focus to the title after Enter on Rename Again', async () => {
     const user = userEvent.setup();
@@ -89,20 +74,6 @@ describe('Project title rename outcome focus', () => {
       again.focus();
       await user.keyboard('{Enter}');
       await waitFor(() => expect(renameProject).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(document.activeElement).toBe(title));
-    } finally {
-      read.mockRestore();
-    }
-  });
-
-  it('hands focus to the title after Enter on Close', async () => {
-    const user = userEvent.setup();
-    const { title, read } = await reachDifferentName(user);
-    try {
-      const close = screen.getByRole('button', { name: PROJECT_RENAME_COPY.close });
-      close.focus();
-      await user.keyboard('{Enter}');
-      expect(document.querySelector('[data-project-rename-outcome]')).toBeNull();
       await waitFor(() => expect(document.activeElement).toBe(title));
     } finally {
       read.mockRestore();

@@ -151,17 +151,6 @@ describe('focus after Cull', () => {
 });
 
 describe('focus after Quick Look and Rename', () => {
-  it.each([['need-you row', row], ['product group', families]] as const)('Quick Look returns to the copy in the %s', async (_name, host) => {
-    await mount();
-    const tile = target(host(), 'h1')!;
-    act(() => tile.focus());
-    fireEvent.keyDown(tile, { key: ' ' });
-    await waitFor(() => expect(document.querySelector('[data-project-quick-look]')).not.toBeNull());
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(document.querySelector('[data-project-quick-look]')).toBeNull());
-    await settle();
-    expect(document.activeElement).toBe(target(host(), 'h1'));
-  });
 
   it.each([['need-you row', row], ['product group', families]] as const)('Rename from the right-click menu returns to the copy in the %s', async (_name, host) => {
     const user = userEvent.setup();

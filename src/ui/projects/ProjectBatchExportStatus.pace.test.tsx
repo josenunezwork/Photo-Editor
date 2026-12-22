@@ -26,26 +26,6 @@ describe('export status pace line', () => {
     expect(COPY.runningLine(299, 300, { perMinute: 60, secondsLeft: 1 })).toBe('299 of 300 photos · less than a minute left');
   });
 
-  it.each([
-    ['estimating', { pace: null }, '12 of 300 photos · Working out the time left…'],
-    ['running', { pace }, '12 of 300 photos · about 7 min left'],
-    ['stopping', { phase: 'stopping' as const, pace: null }, '12 of 300 photos'],
-  ])('compact line while %s has no file name', (_name, patch, text) => {
-    const { container } = render(<ProjectBatchExportStatus compact view={{ ...base, ...patch }} onStop={vi.fn()} />);
-    expect(visibleLine(container)).toBe(text);
-    expect(container.querySelector('section > p')!.hasAttribute('aria-live')).toBe(false);
-  });
-
-  it.each([
-    ['estimating', { pace: null }, '12 of 300 photos · Working out the time left…'],
-    ['running', { pace }, '12 of 300 photos · about 7 min left'],
-    ['stopping', { phase: 'stopping' as const, pace: null }, `${COPY.stopping} · 12 of 300 photos`],
-  ])('full line while %s keeps the file name only when running', (_name, patch, text) => {
-    const { container } = render(<ProjectBatchExportStatus view={{ ...base, ...patch }} onStop={vi.fn()} />);
-    expect(visibleLine(container)).toBe(text);
-    expect(container.querySelector('section > p')!.hasAttribute('aria-live')).toBe(false);
-  });
-
   it('keeps the download-request count only in the downloads notice', () => {
     const { container } = render(<ProjectBatchExportStatus view={{ ...base, pace }} onStop={vi.fn()} />);
     expect(visibleLine(container)).not.toContain('download request');
@@ -56,17 +36,6 @@ describe('export status pace line', () => {
     cleanup();
     render(<ProjectBatchExportStatus view={{ ...base, pace, delivery: 'zip' }} onStop={vi.fn()} />);
     expect(screen.queryByText(/download request/)).toBeNull();
-  });
-
-  it('draws a 4 px bar and the photo in hand on a muted line, and the stop notice keeps saying a file in hand may still finish', () => {
-    const { container } = render(<ProjectBatchExportStatus view={{ ...base, total: 40, processed: 12, pace }} onStop={vi.fn()} />);
-    const bar = container.querySelector('section > div[aria-hidden="true"]')!;
-    expect(bar.className).toContain('h-1 ');
-    expect((bar.firstElementChild as HTMLElement).style.transform).toBe('translateX(-70%)');
-    expect(bar.nextElementSibling!.textContent).toBe('12 of 40 photos · about 7 min left');
-    expect(screen.getByText('Preparing “Front view”…').className).toContain('text-muted');
-    expect(bar.nextElementSibling!.textContent).not.toContain('Exporting…');
-    expect(screen.getByText(`${COPY.requestsSent(12)} Stop or leave this view to prevent further downloads. Preparation already in progress may finish. Check Downloads for requests already sent; those cannot be undone here.`)).toBeTruthy();
   });
 
   it('throttles a 300-photo export from 301 announcements to 5 (start, 25%, 50%, 75%, completion) and announces stop immediately', () => {

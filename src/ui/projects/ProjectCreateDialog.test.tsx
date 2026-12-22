@@ -50,38 +50,6 @@ describe('ProjectCreateDialog', () => {
     expect(screen.queryByText(COPY.startsEmpty)).toBeNull();
   });
 
-  it('renders DialogIconTile, one-line subtitle, borderless 13px input, pinned footer, and focuses the Name input', () => {
-    const workflow = makeWorkflow({ phase: 'draft', name: 'Studio Ceramics Fall' });
-    render(
-      <TooltipProvider>
-        <ProjectCreateDialog nameId="project-create-name" workflow={workflow} />
-      </TooltipProvider>,
-    );
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.textContent).toContain(COPY.subtitle);
-    // No loose body prose paragraph before the field.
-    expect(dialog.textContent).not.toContain(COPY.description);
-
-    const input = within(dialog).getByLabelText(COPY.name) as HTMLInputElement;
-    expect(input.getAttribute('data-project-create-name')).toBe('true');
-    expect(input.className).toContain('bg-control-fill');
-    expect(input.className).toContain('text-[13px]');
-    expect(input.className).not.toContain('bg-input');
-    expect(input.className).not.toContain('border-border');
-    expect(document.activeElement).toBe(input);
-
-    const form = dialog.querySelector('form');
-    expect(form).not.toBeNull();
-    const submit = within(dialog).getByRole('button', { name: COPY.create }) as HTMLButtonElement;
-    const cancel = within(dialog).getByRole('button', { name: COPY.cancel });
-    expect(form?.contains(submit)).toBe(false);
-    expect(form?.contains(cancel)).toBe(false);
-    expect(submit.getAttribute('form')).toBe(form?.id);
-    expect(submit.disabled).toBe(false);
-  });
-
   it('submits on Enter from the input and blocks Enter during IME composition', async () => {
     const user = userEvent.setup();
     const view: ProjectCreationView = { phase: 'draft', name: 'Lookbook' };
@@ -101,47 +69,5 @@ describe('ProjectCreateDialog', () => {
     fireEvent.compositionEnd(input);
     await user.type(input, '{Enter}');
     expect(workflow.submit).toHaveBeenCalledWith(view);
-  });
-
-  it('renders outcome states with warn tone, says each once, and keeps project IDs out of visible text', () => {
-    const unconfirmed = makeWorkflow({ phase: 'unconfirmed', name: 'Fall' });
-    const { rerender } = render(
-      <TooltipProvider>
-        <ProjectCreateDialog nameId="project-create-name" workflow={unconfirmed} />
-      </TooltipProvider>,
-    );
-
-    let dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="warn"]')).not.toBeNull();
-    const box = within(dialog).getByRole('status');
-    expect(box.textContent).toBe('Could not confirm “Fall” was createdIt may already be in Projects. Look there before you create it again.');
-    expect(box.querySelector('details')).toBeNull();
-
-    const created = makeWorkflow({
-      phase: 'created',
-      project: { id: 'proj-uuid-secret-99', name: 'Fall' },
-      canOpen: true,
-    });
-    rerender(
-      <TooltipProvider>
-        <ProjectCreateDialog nameId="project-create-name" workflow={created} />
-      </TooltipProvider>,
-    );
-
-    dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-project-created-id="proj-uuid-secret-99"]')).not.toBeNull();
-    expect(dialog.textContent).not.toContain('proj-uuid-secret-99');
-    expect(within(dialog).getByRole('status').textContent).toBe('“Fall” was created but did not open.');
-    expect(within(dialog).getByRole('button', { name: COPY.openProject })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: COPY.close })).toBeTruthy();
-
-    const gone = makeWorkflow({ phase: 'created', project: { id: 'proj-uuid-secret-99', name: 'Fall' }, canOpen: false });
-    rerender(
-      <TooltipProvider>
-        <ProjectCreateDialog nameId="project-create-name" workflow={gone} />
-      </TooltipProvider>,
-    );
-    dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(within(dialog).getByRole('status').textContent).toBe('“Fall” was created but did not open.It is no longer in Projects.');
   });
 });

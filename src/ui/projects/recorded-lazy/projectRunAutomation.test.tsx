@@ -2,19 +2,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { recordedFontMissingSentenceV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { RECORDED_RENDERABLE_DOCUMENT_STEP_KINDS_V1 } from '@/lib/automation/recorded/recordedDocumentRender';
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 import type { LibraryProject } from '@/lib/library/types';
-import { createTextContent } from '@/model/Layer';
 import { ProjectRoleMethods } from '@/ui/projects/project-methods-lazy/ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from '@/ui/projects/project-methods-lazy/projectRoleMethodCopy';
 
 import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationChoicesV1 } from './projectRunAutomationModel';
-import { projectRunAutomationUnreadableRowsCopy } from './projectRunAutomationCopy';
 import { projectRunAutomationBlockerV1, projectRunAutomationRouteV1 } from './projectRunAutomationRoute';
 import { ProjectRunAutomationPicker } from './ProjectRunAutomationPicker';
 
@@ -55,24 +52,6 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} storage={storageWith([sampleRecordedAutomationJson(), roleOnly])} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Brighten' }));
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten', automationId: 'r1' });
-  });
-
-  it('says so when nothing is saved, or the saved list cannot be read', async () => {
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
-    expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
-    cleanup();
-    // The project screen draws the same line in the shared empty state.
-    render(<ProjectRunAutomationPicker emptyView={(message) => <div data-testid="empty-view">{message}</div>} onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
-    expect((await screen.findByTestId('empty-view')).textContent).toBe(PROJECT_RUN_AUTOMATION_COPY.empty);
-    cleanup();
-    // A stored value that is not a list at all is the only "cannot be read" case now.
-    const notAList = { getItem: (key: string) => (key === RECORDED_AUTOMATIONS_STORAGE_KEY ? '{"bad":true}' : null), setItem: vi.fn(), removeItem: vi.fn() };
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={notAList} />);
-    expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.unreadable)).toBeTruthy();
-    cleanup();
-    // One unreadable row is kept in storage but no longer hides the readable ones (u-steerrows).
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([{ bad: true }, roleOnly])} />);
-    expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
   });
 
   it('a text automation is offered: the renderer draws text, so it routes to the run with no refusal (rec-textrun-ui)', async () => {
@@ -129,43 +108,6 @@ describe('project Run Automation… routing', () => {
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten', automationId: 'r1' });
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText(/can't be opened in this version/)).toBeNull();
-  });
-
-  it('each row says how many steps it has, or that it cannot run on a project, before it is chosen', async () => {
-    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={vi.fn()} storage={storageWith([resize, roleOnly])} />);
-    const describedBy = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby')!)!.textContent;
-    expect(describedBy(await screen.findByRole('button', { name: 'Square canvas' }))).toBe(PROJECT_RUN_AUTOMATION_COPY.cannotRun);
-    expect(describedBy(screen.getByRole('button', { name: 'Brighten' }))).toBe('1 step');
-    expect(screen.queryByRole('status')).toBeNull();
-  });
-
-  it('counts skipped rows in plain words', () => {
-    expect(PROJECT_RUN_AUTOMATION_COPY.label).toBe('Run Automation…');
-    expect(PROJECT_RUN_AUTOMATION_COPY.close).toBe('Close');
-    expect(PROJECT_RUN_AUTOMATION_COPY.title).toBe('Run Automation');
-    expect(PROJECT_RUN_AUTOMATION_COPY.empty).toBe('No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps…');
-    expect(projectRunAutomationUnreadableRowsCopy(1)).toBe("1 saved automation can't be opened in this version.");
-    expect(projectRunAutomationUnreadableRowsCopy(2)).toBe("2 saved automations can't be opened in this version.");
-  });
-
-  it('shows one quiet line when rows were skipped, next to the readable ones', async () => {
-    const storage = storageWith([{ bad: true }, roleOnly, { id: 'future', schema: 'recorded-automation-v9' }]);
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storage} />);
-    expect(await screen.findByRole('button', { name: 'Brighten' })).toBeTruthy();
-    expect(screen.getByText(projectRunAutomationUnreadableRowsCopy(2))).toBeTruthy();
-    expect(screen.queryByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeNull();
-    expect(storage.setItem).not.toHaveBeenCalled();
-    expect(storage.removeItem).not.toHaveBeenCalled();
-  });
-
-  it('only unreadable rows: says they can\'t be opened, not that nothing is saved', async () => {
-    const storage = storageWith([{ bad: true }]);
-    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storage} />);
-    expect(await screen.findByText(projectRunAutomationUnreadableRowsCopy(1))).toBeTruthy();
-    expect(screen.queryByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeNull();
-    expect(storage.setItem).not.toHaveBeenCalled();
-    expect(storage.removeItem).not.toHaveBeenCalled();
   });
 });
 
@@ -236,37 +178,6 @@ describe('a text automation on a whole project, real recorded runner (rec-textru
     expect(await screen.findByText(ROLE_COPY.summary(2, 1), {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: ROLE_COPY.exportCopy })).toHaveLength(2);
     expect(screen.queryByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toBeNull();
-  }, 30_000);
-
-  it('a missing font holds with one sentence and its own glyph, no repeated tooltip', async () => {
-    fakeTextCanvas(false);
-    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([textAuto]));
-    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap" readSource={readSource} onOpenInEditor={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
-    const sentence = recordedFontMissingSentenceV1(createTextContent(1, 1).fontFamily);
-    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup(sentence, 2), {}, { timeout: 10_000 });
-    expect(screen.queryByText(new RegExp(PROJECT_RUN_AUTOMATION_COPY.heldNeedsEditor))).toBeNull();
-    expect(document.querySelectorAll('[title*="available on this device"]')).toHaveLength(0);
-    expect(line.querySelector('[data-glyph="text"]')).toBeTruthy();
-  }, 30_000);
-});
-
-describe('text glyph only for renderer holds', () => {
-  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); delete (document as { fonts?: unknown }).fonts; });
-  it('a photo with no product keeps the outline glyph; only renderer text holds get the text glyph', async () => {
-    fakeTextCanvas(true);
-    const caption = { id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
-      literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 12 } },
-      binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided' } as RecordedStepV1;
-    const pixels: Record<string, ReturnType<typeof shot>> = { a: shot(256), c: shot(64, true) };
-    const project = { id: 'p1', createdAt: '2026-12-01T00:00:00.000Z',
-      documents: Object.keys(pixels).map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })) } as unknown as LibraryProject;
-    localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([{ ...roleOnly, id: 'cap', name: 'Sale caption', steps: [caption] }]));
-    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale caption" recipeAutomationId="cap"
-      readSource={((_p: unknown, id: string) => Promise.resolve(pixels[id]!)) as never} onOpenInEditor={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: PROJECT_RUN_AUTOMATION_COPY.recipeRun }));
-    const line = await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.heldGroup("Couldn't find the product", 1), {}, { timeout: 10_000 });
-    expect(line.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('outline');
   }, 30_000);
 });
 

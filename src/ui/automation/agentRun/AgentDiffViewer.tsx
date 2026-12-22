@@ -71,8 +71,7 @@ const WIPE_KEY_STEP_SHIFT = 10;
 
 /**
  * Below this container width the two-up grid stacks (see `.cq-grid-pair` in
- * `src/index.css` — keep the two numbers identical; the sync is pinned by
- * `containerQueryLayout.test.ts`). This component lives in the resizable
+ * `src/index.css` — keep the two numbers identical). This component lives in the resizable
  * Agent Run column (380–640px), where viewport breakpoints are always true,
  * so the branch is on the width the evidence actually has. The initial mode
  * stays "side-by-side" at every width: the e2e comparator contract pins the

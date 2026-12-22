@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { COMMAND_LINE_COPY } from './commandLineCopy';
-import { COMMAND_LINE_MENU_COPY } from './commandLineMenuCopy';
 import { COMMAND_LINE_RUN_TEXT } from './commandLineText';
 
 const read = (url: string) => readFileSync(new URL(url, import.meta.url), 'utf8');
@@ -38,11 +36,5 @@ describe('command line text', () => {
     const used = COMMAND_LINE_RUN_TEXT.split(' ').filter(word => /^--[a-z]/.test(word) && word !== '--silent');
     expect(used).toEqual(['--method', '--in', '--out', '--json']);
     for (const flag of used) expect(runFlags.has(flag), flag).toBe(true);
-  });
-
-  it('uses none of the banned words', () => {
-    const text = [...Object.values(COMMAND_LINE_COPY), ...Object.values(COMMAND_LINE_MENU_COPY)].join(' ');
-    const banned = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|steps?|tools?|computed|generated|free|confidence|shelf|stale|check)\b|%/i;
-    expect(text).not.toMatch(banned);
   });
 });

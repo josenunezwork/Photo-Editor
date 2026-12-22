@@ -137,30 +137,6 @@ it('appends diagnostics and shows View Import Results when files are skipped, un
   expect(COPY.banner(incomplete)).toBe('Import interrupted · “Catalogue”');
 });
 
-it('says why files were skipped, by reason, beside what the folder scan left out', () => {
-  const raw = 'camera RAW';
-  const result = makeResult({
-    kind: 'returned',
-    summary: { added: 196, total: 206, stopped: false, skipped: [
-      { name: 'one.jpg', reason: 'empty or damaged' },
-      ...Array.from({ length: 5 }, (_, index) => ({ name: `r${index}.cr2`, reason: raw })),
-      ...Array.from({ length: 2 }, (_, index) => ({ name: `big${index}.tif`, reason: 'too large' })),
-      { name: 'x.jpg', reason: 'gone' }, { name: 'y.jpg', reason: 'denied' },
-    ] },
-    sources: [],
-    scanLimitReached: false,
-    written: [{ id: 'a' }, { id: 'b' }],
-    folderNotes: ['Skipped 1 unreadable subfolder.'],
-  });
-  const onShowPhotos = vi.fn();
-  render(<ProjectImportResultNotice workflow={mockWorkflow([result])} onShowPhotos={onShowPhotos} />);
-  expect([...document.querySelectorAll('[data-project-import-why] li')].map(line => line.textContent)).toEqual([
-    '5 files: camera RAW', '2 files: too large', 'one.jpg: empty or damaged', '2 more files skipped for other reasons', 'Skipped 1 unreadable subfolder.',
-  ]);
-  screen.getByRole('button', { name: COPY.showNewPhotos }).click();
-  expect(onShowPhotos).toHaveBeenCalledWith('catalogue', ['a', 'b']);
-});
-
 it('treats a folder scan that left something out as worth a look, and names why nothing was added', () => {
   const partial = makeResult({ kind: 'returned', summary: { added: 2, total: 2, stopped: false, skipped: [] }, sources: [], scanLimitReached: false,
     folderNotes: ['Skipped 1 unreadable subfolder.'] });

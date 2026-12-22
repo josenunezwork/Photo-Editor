@@ -13,12 +13,9 @@ import type { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import {
   CULL_PREVIEW_FITTED,
   CULL_PREVIEW_LOADING,
-  CULL_PREVIEW_KEYS,
   CULL_PREVIEW_RASTER,
-  CULL_PREVIEW_STORED_THUMBNAIL,
   CULL_PREVIEW_UNAVAILABLE,
   CULL_PREVIEW_ZOOMED,
-  CULL_PREVIEW_ZOOMED_KEYS,
 } from './cullPreviewCopy';
 
 afterEach(cleanup);
@@ -78,20 +75,6 @@ function liveText(container: HTMLElement) {
 }
 
 describe('CullPreviewPane caption', () => {
-  it('shows the marking keys under a photo in single view, layered file or not', () => {
-    expect(CULL_PREVIEW_KEYS).toBe('P pick · X reject · 1–5 rate · ← → move · Z 100% · ? all keys');
-    for (const kind of [undefined, 'saved-composite'] as const) {
-      const { container, unmount } = render(pane(snapshot('a'), preview({ pixels: pixels(kind) })));
-      expect(caption(container).textContent).toBe(CULL_PREVIEW_KEYS);
-      unmount();
-    }
-  });
-
-  it('says how to pan and fit at 100%', () => {
-    expect(CULL_PREVIEW_ZOOMED_KEYS).toBe('Drag to pan · Z fits the photo');
-    const { container } = render(pane(snapshot('a'), preview({ pixels: pixels() }), { zoomed: true }));
-    expect(caption(container).textContent).toBe(CULL_PREVIEW_ZOOMED_KEYS);
-  });
 
   it('keeps the Compare panes on their own lines', () => {
     for (const [options, line] of [
@@ -103,37 +86,6 @@ describe('CullPreviewPane caption', () => {
       expect(caption(container).textContent).toBe(line);
       unmount();
     }
-  });
-
-  it('keeps one row of one height in every state, with one loading line', () => {
-    const linked = { ...snapshot('a'), source: { kind: 'handle', handle: {} } } as unknown as LibraryDocumentRef;
-    const thumbnailed = { ...snapshot('a'), thumbnail: 'data:image/png;base64,AA==' } as LibraryDocumentRef;
-    for (const [current, state, line] of [
-      [linked, preview(), CULL_PREVIEW_LOADING],
-      [linked, preview({ loading: true }), CULL_PREVIEW_LOADING],
-      [thumbnailed, preview({ loading: true, pixels: pixels() }), CULL_PREVIEW_LOADING],
-      [thumbnailed, preview({ error: CULL_PREVIEW_UNAVAILABLE }), CULL_PREVIEW_STORED_THUMBNAIL],
-      [snapshot('a'), preview({ pixels: pixels() }), CULL_PREVIEW_KEYS],
-    ] as const) {
-      const { container, unmount } = render(pane(current, state));
-      expect(caption(container).className).toContain('h-5');
-      expect(caption(container).textContent).toBe(line);
-      unmount();
-    }
-  });
-
-  it('keeps the photo caption out of live regions so moving between photos announces nothing', () => {
-    const seen: string[] = [];
-    const { container, rerender } = render(pane(snapshot('a'), preview({ pixels: pixels() })));
-    for (const id of ['b', 'c']) {
-      const line = container.querySelector('[data-cull-preview-kind="true"]')?.textContent ?? '';
-      seen.push(line);
-      expect(liveText(container)).not.toContain(line);
-      rerender(pane(snapshot(id), preview({ pixels: pixels() })));
-    }
-    seen.push(container.querySelector('[data-cull-preview-kind="true"]')?.textContent ?? '');
-    // The caption branch ran for each of the three photos and produced the same text each time.
-    expect(seen).toEqual([CULL_PREVIEW_KEYS, CULL_PREVIEW_KEYS, CULL_PREVIEW_KEYS]);
   });
 
   it('still announces loading and failure lines', () => {

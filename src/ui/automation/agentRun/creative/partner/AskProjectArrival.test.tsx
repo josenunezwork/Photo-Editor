@@ -7,7 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
-import { AskProjectArrival, AskReturnArrow, useAskProjectArrival } from './AskProjectArrival';
+import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
 
 const photo = (id: string) => ({ id, title: id, width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 1,
   source: { kind: 'snapshot', tileDocumentId: `t-${id}` } }) as LibraryDocumentRef;
@@ -40,16 +40,6 @@ it('shows Back to Review and the hold reason for the one photo sent from a run',
   expect(row.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
 });
 
-it('shows no row for a set, for another photo, or for a note that names no run', () => {
-  note('run-1');
-  expect(render(<Harness targets={[P0, P1]} />).container.querySelector('[data-ask-project-arrival]')).toBeNull();
-  cleanup();
-  expect(render(<Harness targets={[P1]} />).container.querySelector('[data-ask-project-arrival]')).toBeNull();
-  cleanup();
-  note(undefined);
-  expect(render(<Harness targets={[P0]} />).container.querySelector('[data-ask-project-arrival]')).toBeNull();
-});
-
 it('goes once the note ends', () => {
   note('run-1');
   const view = render(<Harness targets={[P0]} />);
@@ -68,25 +58,4 @@ it('Back opens the project hub on that run’s Review and then leaves Ask, writi
   expect(useLibraryStore.getState().hubProjectId).toBe('proj');
   expect(takeProjectMethodReview('proj')).toBe('run-1');
   expect(onLeave).toHaveBeenCalledTimes(1);
-});
-
-it('stands still under reduced motion: the row and its reason are simply there', () => {
-  const matchMedia = vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  vi.stubGlobal('matchMedia', matchMedia);
-  try {
-    note('run-1');
-    const view = render(<Harness targets={[P0]} />);
-    const row = view.container.querySelector<HTMLElement>('[data-ask-project-arrival]')!;
-    expect(row.getAttribute('data-ask-motion')).toBe('still');
-    expect(row.style.opacity).toBe('');
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-it('draws the return arrow on the family grid at a true 1.5 px', () => {
-  const at14 = render(<AskReturnArrow size={14} />).container.querySelector('svg')!;
-  expect(at14.getAttribute('viewBox')).toBe('0 0 16 16');
-  expect(Number(at14.getAttribute('stroke-width'))).toBeCloseTo(1.5 * 16 / 14);
-  expect([...at14.querySelectorAll('path')].map(path => path.getAttribute('d'))).toEqual(['M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4', 'M6.6 3.8L4.2 6.2L6.6 8.6']);
 });

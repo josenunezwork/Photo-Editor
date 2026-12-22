@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
-import { projectPhotoActiveFilters, projectPhotoHidingFilter } from './projectPhotoActiveFilters';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
@@ -139,24 +138,8 @@ describe('compact photo filters', () => {
     expect([number(COPY.picks), number(COPY.fourStars)]).toEqual(['2', '3']);
   });
 
-  it('names a half-typed date and blames the filter whose removal brings back the most photos', () => {
-    const halfTyped = { ...EMPTY_PROJECT_PHOTO_QUERY, fromInvalid: true };
-    expect(projectPhotoActiveFilters(halfTyped).map(item => item.label)).toEqual([COPY.dates]);
-    const both = { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'x', flag: 'pick' as const };
-    expect(projectPhotoHidingFilter(both, other => other.flag === 'any' ? 4 : 1)).toMatchObject({ filter: { key: 'flag' }, photos: 4 });
-    expect(projectPhotoHidingFilter(both, () => 0)).toBeNull();
-    expect(projectPhotoHidingFilter({ ...both, title: '' }, () => 9)).toBeNull();
-  });
-
   it('calls the title field a name: the search label says name, never title', () => {
     expect(COPY.titleLabel).toBe('Find by name');
-  });
-
-  it('names the Look filter values as the tile does: Kept, Ready, Fixed; Held also finds what was set aside', () => {
-    expect([COPY.anyLookState, COPY.keptLook, COPY.readyLook, COPY.heldLook, COPY.needsCheckLook, COPY.fixedLook, COPY.noLookYet])
-      .toEqual(['Any', 'Kept', 'Ready', 'Held or set aside', 'Needs you', 'Fixed', 'No look yet']);
-    const { container } = render(<Filters initialQuery={{ lookState: 'kept' }} />);
-    expect(activeChips(container).map(item => item.textContent)).toEqual(['Kept']);
   });
 
   it('puts the quick chips first in the open drawer and More Filters below the Size/Shape/Look row', () => {

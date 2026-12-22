@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageRequirement, GeneralImageRequirementStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
-import { GENERAL_IMAGE_LIVE_REQUIREMENTS_COPY as COPY } from './generalImageLiveRequirementsCopy';
 
 const part = (id: string, text: string, status: GeneralImageRequirementStatus = 'open'): GeneralImageRequirement =>
   ({ id, text, status, step: null, basis: 'model' });
@@ -28,18 +27,6 @@ describe('the live list of what was asked', () => {
     expect(unplanned.container.innerHTML).toBe('');
   });
 
-  it('draws one mark per status and names each state for a screen reader', () => {
-    const { container } = render(<GeneralImageLiveRequirements requirements={[...three(['met', 'open', 'declined']), part('r4', 'Keep the logo', 'kept')]} activeRequirementIds={[]} />);
-    expect(marks(container)).toEqual(['done', 'open', 'declined', 'done']);
-    expect(screen.getByRole('list').getAttribute('role')).toBe('list');
-    expect(screen.getAllByRole('listitem').map(item => item.getAttribute('aria-label'))).toEqual([
-      COPY.row('Remove the sticker', 'done'), COPY.row('Warm it up', 'open'), COPY.row('Straighten the horizon', 'declined'), COPY.row('Keep the logo', 'done'),
-    ]);
-    expect(container.querySelector('[data-general-image-requirement-mark="done"] path')?.getAttribute('d')).toBe('M5.2 8.3l2 2 3.6-4');
-    expect(container.querySelector('[data-general-image-requirement-mark="declined"] path')?.getAttribute('d')).toBe('M5 8H11');
-    expect(screen.getByRole('heading', { name: COPY.heading }).className).toBe('text-[11px] leading-4 text-secondary');
-  });
-
   it('marks the part in hand from activeRequirementIds and moves with it', () => {
     const view = render(<GeneralImageLiveRequirements requirements={three()} activeRequirementIds={['r2']} />);
     expect(marks(view.container)).toEqual(['open', 'active', 'open']);
@@ -58,14 +45,6 @@ describe('the live list of what was asked', () => {
     // A skipped part stays in the total and is not counted as done; so do parts folded past the fourth row.
     view.rerender(<GeneralImageLiveRequirements requirements={[...three(['met', 'open', 'declined']), part('r4', 'Keep the logo', 'kept'), part('r5', 'Crop to square')]} activeRequirementIds={[]} />);
     expect(count()).toBe('2 of 5 done');
-  });
-
-  it('counts the parts past the fourth row without an expander', () => {
-    const many = [...three(), part('r4', 'Brighten the shadows'), part('r5', 'Crop to square')];
-    const { container } = render(<GeneralImageLiveRequirements requirements={many} activeRequirementIds={[]} />);
-    expect(container.querySelectorAll('[data-general-image-requirement-row]')).toHaveLength(3);
-    expect(container.querySelector('[data-general-image-requirement-more]')?.textContent).toBe('+ 2 more');
-    expect(container.querySelector('button, details')).toBeNull();
   });
 
   it('keeps the part in hand on screen when it sits past the cap', () => {

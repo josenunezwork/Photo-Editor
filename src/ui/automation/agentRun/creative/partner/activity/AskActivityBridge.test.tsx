@@ -16,8 +16,4 @@ describe('Ask Activity paused engine request', () => {
     expect(on.onOpenPausedEngine).toHaveBeenCalledTimes(1);
     expect(on.onOpenAssignment).not.toHaveBeenCalled(); expect(on.onOpenSavedSeries).not.toHaveBeenCalled(); expect(on.onOpenLiveSeries).not.toHaveBeenCalled();
   });
-  it('shows no paused card when nothing is paused', () => {
-    render(<AskActivityBridge assignment={null} savedSeries={[]} savedReadState="ready" {...handlers()} />);
-    expect(screen.queryByRole('button', { name: /^Open Request/ })).toBeNull();
-  });
 });

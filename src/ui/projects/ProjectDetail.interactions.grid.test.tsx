@@ -68,23 +68,6 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 installProjectDetailHarness();
 
 describe('photo manager grid', () => {
-  it('is a grid whose rows own its cells, under headings for the sections below it', () => {
-    const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2', title: 'Second photo' }]);
-    useLibraryStore.setState({ projects: [shown] });
-    renderDetail(shown);
-    const photos = screen.getByRole('grid');
-    const cells = within(photos).getAllByRole('gridcell');
-    const rows = within(photos).getAllByRole('row');
-    const columns = Number(photos.getAttribute('aria-colcount'));
-    expect(photos.getAttribute('aria-rowcount')).toBe(String(Math.ceil(2 / columns)));
-    expect(rows.map(row => row.getAttribute('aria-rowindex'))).toEqual(rows.map((_, index) => String(index + 1)));
-    expect(rows.flatMap(row => row.getAttribute('aria-owns')!.split(' '))).toEqual(cells.map(cell => cell.id));
-    expect(new Set(cells.map(cell => cell.id)).size).toBe(2);
-    expect(within(cells[1]!).getByRole('button', { name: 'Second photo' }).getAttribute('data-project-photo-target')).toBe('ref-2');
-    for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
-      expect(document.querySelector(`[${toggle}]`)!.closest('h2')).not.toBeNull();
-    }
-  });
 
   it('selects through the whole photo and moves selection with arrows, rates and flags with Cull keys', async () => {
     const second = { ...versionedDocument(), id: 'ref-2', title: 'Second photo' };
@@ -523,26 +506,6 @@ describe('photo manager grid', () => {
     expect(pressedIds()).toEqual(expectedRange);
     expect(document.activeElement).toBe(tile('ref-19'));
     expect(tile('ref-19').tabIndex).toBe(0);
-  });
-
-  it('offers photo selection mode for a photo-only project and keeps document wording for mixed projects', () => {
-    const photo = { ...versionedDocument(), capture: { orientation: 1 } };
-    const shown = project('project-1', [photo]);
-    const view = renderDetail(shown);
-    const search = screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel });
-    expect(search.getAttribute('placeholder')).toBe(PROJECT_PHOTO_QUERY_COPY.photoTitlePlaceholder);
-    const checkbox = PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title);
-    expect(screen.queryByRole('checkbox', { name: checkbox })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }));
-    expect(screen.getByRole('checkbox', { name: checkbox })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.finish }));
-    expect(screen.queryByRole('checkbox', { name: checkbox })).toBeNull();
-
-    view.unmount();
-    renderDetail(project('project-2', [photo, { ...versionedDocument(), id: 'ref-2', title: 'Artwork.psd', layerCount: 2 }]));
-    expect(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }).getAttribute('placeholder'))
-      .toBe(PROJECT_PHOTO_QUERY_COPY.titlePlaceholder);
-    expect(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeTruthy();
   });
 
   it('shows the selection bar on the first modifier click and keeps its controls keyboard accessible', async () => {

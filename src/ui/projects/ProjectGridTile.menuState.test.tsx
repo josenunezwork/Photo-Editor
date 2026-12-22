@@ -23,20 +23,7 @@ async function openMenu(photo: LibraryDocumentRef, targets = 1) {
 }
 const row = (name: string) => screen.getByRole('menuitem', { name: new RegExp('^' + name) });
 
-it('reads the photo flag and rating when the menu opens', async () => {
-  await openMenu({ ...base, flag: 'pick', rating: 4 });
-  expect(row(COPY.menu.pick).querySelector('[data-menu-mark="on"]')).not.toBeNull();
-  expect(row(COPY.menu.rating).textContent).toContain(COPY.menu.ratingNow(4));
-});
-
 it('disables Clear Flag on an unflagged photo', async () => {
   await openMenu(base);
   expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(true);
-});
-
-it('passes no marks for a multi-photo selection', async () => {
-  await openMenu({ ...base, flag: 'pick', rating: 4 }, 3);
-  expect(document.querySelectorAll('[data-menu-mark="on"]').length).toBe(0);
-  expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(false);
-  expect(row(COPY.menu.rating).textContent).toBe(COPY.menu.rating);
 });

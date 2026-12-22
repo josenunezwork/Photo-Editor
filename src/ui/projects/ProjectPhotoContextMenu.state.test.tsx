@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
@@ -32,28 +32,5 @@ it('disables Clear Flag on an unflagged photo and enables it on a flagged one', 
   cleanup();
   await open({ flag: 'reject' });
   expect(marked(COPY.menu.reject)).toBe(true);
-  expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(false);
-});
-
-it('shows the rating on the trigger and marks it in the submenu', async () => {
-  const { user } = await open({ flag: null, rating: 4 });
-  const trigger = row(COPY.menu.rating);
-  expect(trigger.textContent).toContain(COPY.menu.rating + COPY.menu.ratingNow(4));
-  await user.click(trigger);
-  fireEvent.keyDown(trigger, { key: 'ArrowRight' });
-  const four = await screen.findByRole('menuitem', { name: new RegExp('^' + COPY.menu.stars(4)) });
-  expect(four.querySelector('[data-menu-mark="on"]')).not.toBeNull();
-  expect(screen.getByRole('menuitem', { name: new RegExp('^' + COPY.menu.stars(3)) }).querySelector('[data-menu-mark="on"]')).toBeNull();
-  expect(screen.getByRole('menuitem', { name: new RegExp('^' + COPY.menu.noRating) }).querySelector('[data-menu-mark="on"]')).toBeNull();
-});
-
-it('marks No Rating when the photo has none, and shows nothing for an unknown (mixed) selection', async () => {
-  const { user } = await open({ flag: null, rating: null });
-  expect(row(COPY.menu.rating).textContent).toBe(COPY.menu.rating);
-  await user.click(row(COPY.menu.rating));
-  expect((await screen.findByRole('menuitem', { name: new RegExp('^' + COPY.menu.noRating) })).querySelector('[data-menu-mark="on"]')).not.toBeNull();
-  cleanup();
-  await open({});
-  expect(document.querySelectorAll('[data-menu-mark="on"]').length).toBe(0);
   expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(false);
 });

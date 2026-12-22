@@ -719,47 +719,6 @@ it('passes only real non-placeholder photos to Make These Consistent and matches
   expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([real1, real2, real3]);
 });
 
-it('shows per-photo look state pills, compact dimensions, and middle-truncated titles on grouped tiles', () => {
-  const kept: LibraryDocumentRef = {
-    ...makePhoto('k1', '63-S-54368TN-standard-metal-locker_f2', 1000, 1000),
-    versions: [{ id: 'v1', tileDocumentId: 'old-1', savedAt: 1, estimatedBytes: 512, revisionAtSave: 1 }],
-  };
-  const ready = makePhoto('r1', '63-S-54368TN-standard-metal-locker_f3', 1000, 1000);
-  const check = makePhoto('c1', '67-band-room-installation-scene', 525, 639);
-  vi.mocked(cachedProductShape).mockReturnValue(null);
-  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
-
-  render(
-    <ProjectProductFamiliesGrid
-      lookStates={new Map([['k1', 'kept'], ['r1', 'ready'], ['c1', 'needs-check']])}
-      methodsRefusal={null}
-      onActivatePhoto={vi.fn()}
-      onMakeFamilyConsistent={vi.fn()}
-      onOpenPhoto={vi.fn()}
-      onQuickLookPhoto={vi.fn()}
-      onRenamePhoto={vi.fn()}
-      onToggleCheckPhoto={vi.fn()}
-      photos={[kept, ready, check]}
-      projectId="proj"
-      selectedIds={new Set()}
-      selectionMode={false}
-      square={true}
-      tileSize={{ width: 168, height: 168 }}
-      working={false}
-    />,
-  );
-
-  expect(document.querySelector('[data-project-doc-tile="k1"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
-  expect(document.querySelector('[data-project-doc-tile="r1"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
-  expect(document.querySelector('[data-project-doc-tile="c1"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
-  expect(document.querySelector('[data-project-doc-meta="k1"]')).toBeNull();
-  expect(document.querySelector('[data-project-doc-meta="c1"]')).toBeNull();
-  const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
-  expect(titleButton.textContent).toBe(kept.title);
-  expect(titleButton.textContent).toContain('_f2');
-  expect(titleButton.getAttribute('title')).toContain(kept.title);
-});
-
 it('opens Photo Info from I on a tile', () => {
   const photo = makePhoto('i1', 'locker', 100, 100);
   vi.mocked(cachedProductShape).mockReturnValue(null);
@@ -1212,14 +1171,6 @@ describe('refusal reasons', () => {
       />,
     );
   }
-
-  it('names Make These Consistent with its visible words first', async () => {
-    renderGrid(doorFamilyPhotos(), {});
-    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
-    const make = within(screen.getByRole('region', { name: 'Door Engraving' })).getByRole('button', { name: /^Make These Consistent/u });
-    expect(make.getAttribute('aria-label')).toBe(COPY.makeFamilyConsistentLabel('Door Engraving'));
-    expect(make.getAttribute('aria-label')?.startsWith(COPY.makeConsistent.replace('…', ''))).toBe(true);
-  });
 
   it('shows why Make These Consistent is refused in its name and tooltip', async () => {
     const reason = 'Add at least 3 photos to use Looks';

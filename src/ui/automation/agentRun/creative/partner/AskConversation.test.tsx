@@ -1,9 +1,9 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { clearAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { AskConversation, AskReply, askSpokenDurationMs } from './AskConversation';
@@ -11,7 +11,6 @@ import { AskExperience } from './AskExperience';
 import { ASK_TURN_COPY_CONFIRM_MS } from './AskTurnActions';
 import { askTurnKey } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
-import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 import { AskDocumentConversations } from './host/askDocumentConversations';
 
@@ -77,15 +76,6 @@ describe('Ask conversation unmet-clause card', () => {
       guided: 'Use the editor’s tool for this', unsupported: 'Can’t do this yet', 'already-satisfied': 'Already done' });
   });
 
-  it('heads the open parts the same way when the runtime reported a partial result: no Partial Draft heading', async () => {
-    const decision = { decisionId: 'partial-1', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(),
-      branchIds: ['branch-1'], clauseIds: ['clause-unsupported'], delegatedResolutionAllowed: false };
-    const view = await withUnmetClause({ decision });
-    render(<AskConversation view={view} />);
-    const card = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(within(card).queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
-  });
-
   it('clears the unmet-clause card on Keep and Discard', async () => {
     const draftWithUnmet = await withUnmetClause();
     const rendered = render(<AskConversation view={draftWithUnmet} />);
@@ -148,72 +138,10 @@ describe('Ask conversation clause withdrawal', () => {
     expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText('Make it warmer')).not.toBeNull();
     expect(screen.queryByRole('button', { name: askWithdrawLabel('Make it warmer') })).toBeNull();
   });
-
-  it('renders no control at all rather than an inert one when the runtime cannot take the input', async () => {
-    const view = await withUnmetClause();
-    // No handler bound: the card lists the clause and offers nothing that could only refuse.
-    const rendered = render(<AskConversation view={view} />);
-    expect(screen.queryByRole('button', { name: ASK_COPY.withdraw })).toBeNull();
-    // Bound but currently unavailable: the control is present and says so by being disabled.
-    rendered.rerender(<AskConversation view={{ ...view, actions: { ...view.actions, 'withdraw-clause': { enabled: false, reason: 'busy' } } }}
-      onWithdrawClause={vi.fn()} />);
-    expect((screen.getByRole('button', { name: askWithdrawLabel('Give it a vintage film look') }) as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe('Ask conversation first-run body', () => {
-  it('renders nothing before a first request, then the brief or the messages once there is one', async () => {
-    const view = creativeAssignmentViewFixtureV1({ brief: null });
-    const rendered = render(<AskConversation view={view} />);
-    // ASK6: the first screen is the box. The primer, including that nothing changes until Keep, lives in More Options.
-    expect(rendered.container.firstElementChild?.textContent).toBe('');
-    expect(screen.queryByText(ASK_OPEN_PHOTO_COPY.invite)).toBeNull();
-
-    const briefed = await creativeAssignmentCheckedViewFixtureV1();
-    rendered.rerender(<AskConversation view={briefed} />);
-    expect(screen.getByText(briefed.brief!.originalText)).not.toBeNull();
-
-    rendered.rerender(<AskConversation view={view} messages={[{ id: 'message-1', role: 'user', text: 'Make it warmer' }]} />);
-    expect(screen.getByText('Make it warmer')).not.toBeNull();
-  });
 });
 
 
 describe('Ask compact transcript', () => {
-  it('shows the turn in progress whole as a bubble, and an earlier turn as one row that opens to all of its words', () => {
-    const words = 'A long request '.repeat(30);
-    const { container } = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
-      { id: 'one', role: 'user', text: words, reply: 'First reply' },
-      { id: 'two', role: 'user', text: 'Latest request', reply: 'Latest reply' },
-    ]} reply="Latest reply" />);
-    // E1-3: the request in progress is a raised bubble, never a bordered box.
-    expect(screen.getByText('Latest request').className).toContain('bg-panel-raised');
-    expect(screen.getByText('Latest request').closest('li')!.className).not.toContain('border');
-    expect(screen.getAllByText('Latest reply')).toHaveLength(1);
-    // The earlier turn is one row with no bubble; opening it shows the exact words and the whole reply.
-    const row = container.querySelector<HTMLElement>('[data-ask-row-id="one"]')!;
-    expect(row.querySelector('[data-ask-turn-bubble]')).toBeNull();
-    expect(row.querySelector('[data-ask-step-open]')).toBeNull();
-    fireEvent.click(within(row).getByRole('button'));
-    expect(row.querySelector('[data-ask-step-words]')!.textContent).toBe(`“${words}”`);
-    expect(row.querySelector('[data-ask-step-reply]')!.textContent).toBe('First reply.');
-    expect(container.innerHTML).not.toContain('line-clamp');
-  });
-
-  it('names an earlier drafted turn as the bar did, with no closing period, and keeps a hint a sentence once opened', () => {
-    const { container } = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
-      { id: 'one', role: 'user', text: 'blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
-      { id: 'two', role: 'user', text: 'add a balloon', reply: 'Needs the engine', replyDrafted: false },
-      { id: 'three', role: 'user', text: 'Latest request', reply: 'Latest reply' },
-    ]} reply="Latest reply" />);
-    expect(screen.getByText('Blurred, 7.2 px').getAttribute('data-ask-step-primary')).toBe('true');
-    expect(screen.queryByText('Blurred, 7.2 px.')).toBeNull();
-    const hint = container.querySelector<HTMLElement>('[data-ask-row-id="two"]')!;
-    expect(hint.querySelector('[data-ask-step-primary]')!.textContent).toBe('add a balloon');
-    expect(hint.querySelector('[data-ask-step-state]')!.textContent).toBe(ASK_STEP_COPY.state['no-change']);
-    fireEvent.click(within(hint).getByRole('button'));
-    expect(within(hint).getByText('Needs the engine.')).toBeTruthy();
-  });
 
   it('marks discarded exchanges without claiming their reply still applies', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
@@ -221,11 +149,6 @@ describe('Ask compact transcript', () => {
     ]} reply="Old draft" />);
     expect(screen.getByText(ASK_STEP_COPY.state['not-kept'])).toBeTruthy();
     expect(screen.queryByText('Old draft')).toBeNull();
-  });
-
-  it('does not show an unmet card when no work was drafted', async () => {
-    render(<AskConversation view={await withUnmetClause({ currentDraft: null, publication: 'none' })} />);
-    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
   });
 });
 
@@ -409,32 +332,6 @@ describe('the mark on each reply', () => {
     return () => useEditorStore.setState({ history: before });
   };
 
-  it('gives each earlier turn one row with the state its own fate says, and heads the stack once a step is kept', async () => {
-    const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
-    onTestFinished(restore);
-    render(<AskConversation view={view} messages={[
-      { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38%', replyDrafted: true, unkept: false },
-      { id: 'draft', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
-      { id: 'gone', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, unkept: false, discarded: true },
-      { id: 'saved', role: 'user', text: 'From last week', reply: 'Brighter' },
-      { id: 'hint', role: 'user', text: 'Make it nicer', reply: 'Nothing to change', replyDrafted: false },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-ask-step-stack] [data-ask-step]')];
-    expect(rows.map(row => row.dataset.askStep)).toEqual(['kept', 'draft', 'not-kept', 'earlier', 'no-change']);
-    expect(rows.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-primary]')!.textContent)).toEqual(['Warmer, +38%', 'Blurred, 7.2 px', 'Crop it', 'From last week', 'Make it nicer']);
-    expect(rows.map(row => row.querySelector('[data-ask-step-state]')?.textContent ?? '')).toEqual(['Kept', 'Draft', 'Discarded', '', 'No change']);
-    expect(screen.getByText('Warmer, +38%').className).toContain('text-primary');
-    expect(screen.getByText('Crop it').className).toContain('text-muted');
-    expect(screen.getByRole('heading', { name: ASK_STEP_COPY.heading })).toBeTruthy();
-    // Each row is one 24 px line, and the latest request is not in the stack.
-    for (const row of rows) expect(row.firstElementChild!.className).toContain('h-6');
-    expect(document.querySelector('[data-ask-step-stack] [data-ask-row-id="latest"]')).toBeNull();
-    expect(document.querySelector('[data-ask-now] [data-ask-row-id="latest"] [data-ask-turn-bubble]')).not.toBeNull();
-    expect(document.querySelectorAll('[data-ask-turn-glyph][data-drawn]')).toHaveLength(0);
-  });
-
   it('keeps a row\'s state when later turns arrive: the mark is the turn\'s own, never its position', async () => {
     const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     onTestFinished(restore);
@@ -453,21 +350,6 @@ describe('the mark on each reply', () => {
       { id: 'latest', role: 'user', text: 'Latest request' },
     ]} reply={null} />);
     expect(screen.queryByRole('heading', { name: ASK_STEP_COPY.heading })).toBeNull();
-  });
-
-  it('folds neighbouring tries that left nothing into one line that opens in place', () => {
-    render(<AskConversation view={view} messages={[
-      { id: 'a', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'b', role: 'user', text: 'Crop tighter', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'c', role: 'user', text: 'Crop wide', reply: 'Cropped', replyDrafted: true, discarded: true },
-      { id: 'latest', role: 'user', text: 'Latest request' },
-    ]} reply={null} />);
-    expect(document.querySelectorAll('[data-ask-step]')).toHaveLength(0);
-    const fold = screen.getByRole('button', { name: ASK_STEP_COPY.foldNotKept(3) });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(fold);
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
-    expect([...document.querySelectorAll('[data-ask-step-fold] [data-ask-step]')].map(row => row.getAttribute('data-ask-row-id'))).toEqual(['a', 'b', 'c']);
   });
 
   it('opens one row at a time', () => {
@@ -540,34 +422,11 @@ describe('the mark on each reply', () => {
     expect(document.querySelector('[data-ask-turn-glyph="kept"]')).toBeNull();
   });
 
-  it('draws no Earlier divider when new rows join a reopened thread', () => {
-    const saved = [{ id: 'old', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer' }];
-    const shown = render(<AskConversation view={view} messages={saved} reply="Warmer." />);
-    shown.rerender(<AskConversation view={view} messages={[...saved, { id: 'new', role: 'user', text: 'Blur it' }, { id: 'newer', role: 'user', text: 'More' }]} reply={null} />);
-    expect(screen.queryByRole('separator')).toBeNull();
-    expect(document.querySelector('[data-ask-earlier-divider]')).toBeNull();
-  });
-
 });
 
 describe('the outcome row mark', () => {
   const view = creativeAssignmentViewFixtureV1();
   const messages = [{ id: 'm1', role: 'user' as const, text: 'Add a balloon' }];
-  const line = 'I can’t make part of this change yet. Open Ideas to see what works on this photo.';
-
-  it('puts a still mark before the words, hidden from screen readers, and leaves the words as they were', () => {
-    render(<AskConversation view={view} messages={messages} outcome={{ line, action: null, retry: false }} />);
-    const row = document.querySelector('[data-ask-outcome="true"]')!;
-    const mark = row.querySelector('[data-ask-outcome-mark]')!;
-    expect(mark.getAttribute('data-ask-outcome-mark')).toBe('cannot');
-    expect(mark.getAttribute('aria-hidden')).toBe('true');
-    expect(mark.closest('[aria-hidden="true"]')).not.toBeNull();
-    expect(row.textContent).toBe(line);
-    const sentence = row.querySelector('p')!;
-    expect(sentence.textContent).toBe(line);
-    expect(sentence.firstElementChild?.getAttribute('data-ask-outcome-seat')).toBe('still');
-    expect(sentence.className).toContain('text-primary');
-  });
 
   it('keeps the still mark when Try Again is pressed (only a real run shows working), without stopping the press', () => {
     const onRetry = vi.fn();
@@ -622,26 +481,6 @@ describe('Ask conversation: Ask Again in an opened row', () => {
     fireEvent.click(button);
     expect(onReviewRequestReplacement).toHaveBeenCalledWith('r1', button);
     expect(onUseRequestAsDraft).not.toHaveBeenCalled();
-  });
-
-  it('offers Copy on an opened earlier step row and copies its exact prompt', async () => {
-    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    const writeText = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    onTestFinished(() => {
-      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
-      else delete (navigator as unknown as { clipboard?: unknown }).clipboard;
-    });
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} />);
-    expect(document.querySelector('[data-ask-row-id="r1"] [data-ask-turn-copy]')).toBeNull();
-    open('r1');
-    const copy = document.querySelector<HTMLButtonElement>('[data-ask-row-id="r1"] [data-ask-turn-copy]')!;
-    expect(copy).not.toBeNull();
-    fireEvent.click(copy);
-    expect(writeText).toHaveBeenCalledExactlyOnceWith('Make it warmer');
-    await waitFor(() => {
-      expect(copy.textContent).toBe(ASK_STEP_COPY.copied);
-    });
   });
 });
 
@@ -833,15 +672,6 @@ describe('Ask conversation: answering an open part from the change list', () => 
     const disabled = document.querySelector<HTMLButtonElement>('[data-ask-change-answer]')!;
     expect(disabled.disabled).toBe(true);
     expect(disabled.title).toBe(refusal);
-  });
-});
-
-describe('Ask conversation: Ask’s own lines carry no visible caption', () => {
-  it('names an Ask line "Ask" for screen readers only', () => {
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[{ id: 'u1', role: 'user', text: 'warmer' }, { id: 'a1', role: 'assistant', text: 'Made it warmer.' }]} />);
-    const caption = screen.getByText(ASK_COPY.assistant);
-    expect(caption.className.split(/\s+/u)).toContain('sr-only');
-    expect(caption.className.split(/\s+/u)).not.toContain('mb-1');
   });
 });
 

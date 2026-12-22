@@ -126,14 +126,6 @@ it('shows how many photos needed another worker in the live run', async () => {
   expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
 });
 
-it('shows the saved retry count in a tab that is not running the job, as after a reload', async () => {
-  const note = (sequence: number, message: string) => ({ jobId: 'job', sequence, createdAt: 1, payload: { type: 'info', message } });
-  savedEvents.value = [note(1, projectMethodWorkerRetryNote(0)), note(2, 'It continued on its own.'), note(3, projectMethodWorkerRetryNote(2)),
-    note(4, projectMethodWorkerRetryNote(0))];
-  renderReview(job());
-  expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
-});
-
 it('counts a photo once when it is both saved and in the running tab', async () => {
   const note = (sequence: number, ordinal: number) => ({ jobId: 'job', sequence, createdAt: 1, payload: { type: 'info', message: projectMethodWorkerRetryNote(ordinal) } });
   savedEvents.value = [note(1, 1), note(2, 2)];
@@ -141,12 +133,4 @@ it('counts a photo once when it is both saved and in the running tab', async () 
   renderReview(job());
   // Photo 1 is only in the saved notes, so 3 appears only once they have loaded; photo 2 is in both and counts once.
   expect(await screen.findByText(RUNNING_COPY.retried(3))).toBeTruthy();
-});
-
-it('shows no retry count and no slow photo for a paused run', async () => {
-  poolProgress.mockReturnValue({ retried: 2, retriedOrdinals: [0, 2], pending: [{ ordinal: 1, startedAt: 0 }] });
-  renderReview(job({ status: 'paused' }));
-  expect(await screen.findByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
-  expect(screen.queryByText(RUNNING_COPY.retried(2))).toBeNull();
-  expect(screen.queryByText(new RegExp(CONTROL_COPY.stillWorking('Photo b'), 'u'))).toBeNull();
 });

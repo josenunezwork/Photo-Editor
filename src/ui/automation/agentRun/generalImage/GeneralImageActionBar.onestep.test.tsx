@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageRequirement, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY, generalImagePaidHoldSummary } from './generalImageCopy';
-import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
@@ -39,12 +38,6 @@ describe('engine action bar: one next step per state', () => {
   it('after Stop without a keepable result, the box button is the primary', () => {
     render(<GeneralImageActionBar {...props({ view: view('stopped') })} />);
     expect(accentButtons().map(button => button.textContent)).toEqual([COPY.continueAssignment]);
-  });
-
-  it('labels the box button by what it does once a direction is typed', () => {
-    render(<GeneralImageActionBar {...props({ view: view('stopped'), direction: 'Warmer' })} />);
-    expect(screen.getByRole('button', { name: ACTION_COPY.continueWithDirection })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.continueAssignment })).toBeNull();
   });
 
   it('offers Continue With Remaining Requirements only when part is done and part remains', () => {

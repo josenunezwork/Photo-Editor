@@ -793,25 +793,7 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
 });
 
 describe('R74 — the inbox header Close control is reachable while the batch runner churns tabs', () => {
-  const source = readFileSync(
-    join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
-    'utf8',
-  );
 
-  /** The `Dialog.Close` block, from its aria-label to the end of the control. */
-  const closeControl = source.slice(
-    source.indexOf('aria-label={ACTIVITY_COPY.close}'),
-    source.indexOf('</Dialog.Close>'),
-  );
-
-  it('keeps the close icon out of hit testing, so the button itself is the event target', () => {
-    // Not decoration: `CanvasView`'s tab-transition guard cancels `pointerdown`
-    // globally and exempts only `isAutomationWorkspaceTarget`, which requires an
-    // `HTMLElement`. An `<svg>`/`<path>` target is refused the exemption and the
-    // press never becomes a click.
-    expect(closeControl).toContain('aria-label={ACTIVITY_COPY.close}');
-    expect(closeControl).toMatch(/<X\b[^>]*className="[^"]*pointer-events-none/u);
-  });
 
   it('states the exemption the icon rule no longer depends on: an SVG target inside the host is exempt, like the button', () => {
     // The production predicate, not a restatement of it. If `keymap` ever

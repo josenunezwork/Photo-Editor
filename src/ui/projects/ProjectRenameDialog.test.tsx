@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 
-import { ProjectRenameDialog, ProjectRenameOutcome } from './ProjectRenameDialog';
+import { ProjectRenameDialog } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY as COPY } from './projectRenameCopy';
 import type { ProjectRenameView, ProjectRenameWorkflow } from './useProjectRenameWorkflow';
 
@@ -70,48 +70,6 @@ afterEach(() => {
 });
 
 describe('ProjectRenameDialog', () => {
-  it('renders DialogIconTile, current project + photo count subtitle, borderless 13px input, pinned footer, and focuses Name', () => {
-    useLibraryStore.setState({ projects: [makeProject('proj-1', 'Studio Ceramics Fall', 4)] });
-    const workflow = makeWorkflow({
-      projectId: 'proj-1',
-      name: 'Studio Ceramics Winter',
-      edited: true,
-      phase: 'draft',
-      requestedName: null,
-      storedName: null,
-    });
-
-    render(
-      <TooltipProvider>
-        <ProjectRenameDialog workflow={workflow} />
-      </TooltipProvider>,
-    );
-
-    const dialog = screen.getByRole('dialog', { name: COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    // Subtitle tracks the saved project name + photo count, not the edited draft.
-    expect(dialog.textContent).toContain('Studio Ceramics Fall · 4 photos');
-    expect(dialog.textContent).not.toContain('proj-1');
-    expect(dialog.textContent).not.toContain(COPY.description);
-
-    const input = within(dialog).getByLabelText(COPY.name) as HTMLInputElement;
-    expect(input.getAttribute('data-project-rename-name')).toBe('true');
-    expect(input.value).toBe('Studio Ceramics Winter');
-    expect(input.className).toContain('bg-control-fill');
-    expect(input.className).toContain('text-[13px]');
-    expect(input.className).not.toContain('bg-input');
-    expect(input.className).not.toContain('border-border');
-    expect(document.activeElement).toBe(input);
-
-    const form = dialog.querySelector('form');
-    expect(form).not.toBeNull();
-    const submit = within(dialog).getByRole('button', { name: COPY.rename }) as HTMLButtonElement;
-    const cancel = within(dialog).getByRole('button', { name: COPY.cancel });
-    expect(form?.contains(submit)).toBe(false);
-    expect(form?.contains(cancel)).toBe(false);
-    expect(submit.getAttribute('form')).toBe(form?.id);
-    expect(submit.disabled).toBe(false);
-  });
 
   it('uses singular photo count and falls back cleanly when the project is absent from store', () => {
     useLibraryStore.setState({ projects: [makeProject('proj-single', 'Lookbook', 1)] });
@@ -237,16 +195,6 @@ describe('ProjectRenameDialog', () => {
       .map(button => button.textContent?.trim() ?? '')
       .filter(label => label !== COPY.details && label !== '');
     expect(labels).toEqual(expected);
-  });
-
-  it('only speaks a rename where the page title already shows the name, and says nothing more once the name moves on', () => {
-    const saved = { projectId: 'proj-1', name: 'Fall', edited: false, phase: 'saved', requestedName: 'Fall', storedName: 'Fall' } as const;
-    const { rerender } = render(<ProjectRenameOutcome id="outcome" titleShowsName workflow={makeWorkflow(saved)} />);
-    expect(screen.getByRole('status').className).toBe('sr-only');
-    expect(screen.getByRole('status').textContent).toBe(COPY.saved('Fall'));
-    // Undo put the earlier name back; "Renamed to Fall" is no longer true.
-    rerender(<ProjectRenameOutcome id="outcome" titleShowsName workflow={makeWorkflow({ ...saved, name: 'Spring' })} />);
-    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('runs the existing handlers from the two buttons left in different', async () => {

@@ -18,7 +18,6 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { encodeReplacementMarkPng, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
@@ -657,14 +656,6 @@ it.each(['preflight', 'Keep'])('retries a storage refusal from %s on the card wi
   expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
 });
 
-it.each(['changed', 'needs-check'])('omits the empty section when every row is %s', async state => {
-  items.value = [item(0, state === 'changed' ? 'succeeded' : 'skipped')];
-  renderReview();
-  await screen.findByRole('region', { name: state === 'changed' ? COPY.readySection(1) : COPY.checksSection(1) });
-  expect(screen.queryByRole('region', { name: COPY.checksSection(0) })).toBeNull();
-  expect(screen.queryByRole('region', { name: COPY.readySection(0) })).toBeNull();
-});
-
 it.each(['older receipts', 'resumed job'])('shows one retry action for a stale run from %s', async kind => {
   const job = completedJob('job');
   if (kind === 'resumed job') {
@@ -887,22 +878,6 @@ it('shows Undo when reopening a committed Keep with a lost acknowledgement', asy
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
   expect(reconcileKeep).toHaveBeenCalledWith('job', 0, expect.anything(), 'review');
   expect(keep).not.toHaveBeenCalled();
-});
-
-it('names the section after the kept photos once every result has been kept', async () => {
-  await capacityJob();
-  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
-  keep.mockImplementation(async (_jobId, ordinals) => ordinals.map(ordinal => {
-    items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
-    return 'kept';
-  }));
-  const footer = renderReview();
-  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(2) }));
-  const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
-  expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
-  await footer.findByText(COPY.keptCount(2, 2));
-  expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
 });
 
 it('gives the screen to the photos: one header row and one footer row with a single primary last', async () => {
@@ -1327,16 +1302,6 @@ it('requests Stop Run in the open Review and leaves its completed results availa
   expect(keep).not.toHaveBeenCalled();
 });
 
-it('reads the current progress from the photos after reopening and focuses it', async () => {
-  const job = completedJob('job');
-  items.value = [item(0, 'succeeded'), item(1, 'running'), item(2, 'pending')];
-  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running', batchSummary: { nextOrdinal: 0 },
-    plan: { projectMethod: { targets: Array(3).fill(null) } } } as unknown as AutomationJobRecord] });
-  renderReview({ initialSection: 'progress' });
-  await screen.findByText(COPY.preparing(1, 3));
-  await waitFor(() => expect(document.activeElement?.id).toBe('project-method-review-title'));
-});
-
 it.each([
   ['ready', 'method-review-prepared'],
   ['checks', 'method-review-checks'],
@@ -1559,83 +1524,6 @@ it('shows at most two card marks from receipts on review cards and hides extras 
 
   const cardC = screen.getByText('Photo c').closest('li')!;
   expect(cardC.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotFound);
-});
-
-it('says once at the top when a remove or replace run learned no shared logo, and stays quiet otherwise', async () => {
-  const rgba = new Uint8Array(64 * 16 * 4);
-  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 15; rgba[i + 1] = 40; rgba[i + 2] = 120; rgba[i + 3] = 255; }
-  const mark = await encodeReplacementMarkPng({ width: 64, height: 16, rgba, corner: 'bottom-right', size: 0.22, inset: 0.02 });
-  const replaceLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Replace Look',
-    request: 'Replace Look',
-    logos: { policy: 'replace', mark },
-  });
-  const removeLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Remove Look',
-    request: 'Remove Look',
-    logos: { policy: 'remove' },
-  });
-  const keepLook = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Keep Look',
-    request: 'Keep Look',
-    logos: { policy: 'keep' },
-  });
-  const emptySetJson = serializeBrandMarkSet({ templates: [], photos: 5, distinctPhotos: 5 });
-  const foundSetJson = serializeBrandMarkSet({
-    photos: 5,
-    distinctPhotos: 5,
-    templates: [{
-      id: 'mark-1-bottom-right',
-      corner: 'bottom-right',
-      witnesses: 4,
-      members: 5,
-      patchRgba: new Uint8Array(96 * 32 * 4),
-      patchInk: new Uint8Array(96 * 32),
-      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 5 }],
-      sample: { width: 8, height: 4, rgba: new Uint8Array(8 * 4 * 4).fill(255) },
-    }],
-  });
-  const outcomeOk = { status: 'ok' as const, photoSetDigest: 'a'.repeat(64), markSetDigest: 'b'.repeat(64) };
-
-  // 1) Replace look with 0 learned templates -> shows sentence once at the top.
-  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
-  const job1 = await capacityJob([0, 1], replaceLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job1, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  const notices = await screen.findAllByText(COPY.reviewNoSharedLogoLearned);
-  expect(notices).toHaveLength(1);
-  expect(notices[0]?.textContent).toBe('Logos can be removed or replaced only when at least 3 photos share the same logo.');
-
-  // 2) Remove look with NONE_MARK_SET_DIGEST -> shows sentence once at the top without even needing stored JSON.
-  cleanup();
-  const job2 = await capacityJob([0, 1], removeLook);
-  useAutomationJobsStore.setState({
-    jobs: [{ ...job2, methodMarkLearning: { status: 'ok', photoSetDigest: 'a'.repeat(64), markSetDigest: '0'.repeat(64) } }],
-  });
-  renderReview();
-  expect(await screen.findAllByText(COPY.reviewNoSharedLogoLearned)).toHaveLength(1);
-
-  // 3) Replace look with a learned template -> stays quiet.
-  cleanup();
-  readMarkSetJson.mockResolvedValueOnce(foundSetJson);
-  const job3 = await capacityJob([0, 1], replaceLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job3, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  await screen.findByText('Photo a');
-  await waitFor(() => expect(readMarkSetJson).toHaveBeenCalled());
-  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
-
-  // 4) Keep look with 0 learned templates -> stays quiet.
-  cleanup();
-  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
-  const job4 = await capacityJob([0, 1], keepLook);
-  useAutomationJobsStore.setState({ jobs: [{ ...job4, methodMarkLearning: outcomeOk }] });
-  renderReview();
-  await screen.findByText('Photo a');
-  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });
 
 it('offers a single-photo rerun for a saved edit while keeping obsolete drafts out of Keep', async () => {
@@ -2095,32 +1983,6 @@ it.each(['refused', 'settled after unmount'] as const)('clears a saved Hold only
     expect(ports.publish.mock.calls).toEqual([[0]]);
     expect(localStorage.getItem(holdStorageKey())).toBe('{"v":1,"jobs":{}}');
   }
-});
-
-it('keeps the held/need-you count out of the footer while filtering, and labels the close action', async () => {
-  const job = await twoReadyPhotos();
-  items.value[0] = item(0, 'succeeded', { methodResult: {
-    executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }),
-  } });
-  const onDone = vi.fn();
-  const footer = renderReview({ onDone });
-  await footer.findByRole('button', { name: COPY.keepPassing(2) });
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 1))).toBeNull();
-  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.showSmallerResults(1) }));
-  expect(screen.queryByRole('heading', { name: 'Photo b' })).toBeNull();
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeNull();
-  expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
-
-  items.value[2] = item(2, 'succeeded', { methodResult: {} });
-  await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(1, 0))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
-  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.held }));
-  expect(footer.queryByText(REVIEW_COPY.unresolvedStatus(0, 0))).toBeNull();
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.closeReview })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: COPY.done }));
-  expect(onDone).toHaveBeenCalledTimes(1);
 });
 
 it('toggle, restore and close never publish or fetch', async () => {

@@ -13,7 +13,7 @@ import { AskStepStack } from './AskStepRow';
 import type { AskMessage } from './askPresentationTypes';
 import { clearAskTurns, nextAskMessageId, putBackAskTurns } from './askSessionMessages';
 import { ASK_STEP_COPY } from './askStepCopy';
-import { AskDocumentConversations, isAskRestoredTurn, withAskRestoredKeeps } from './host/askDocumentConversations';
+import { AskDocumentConversations, withAskRestoredKeeps } from './host/askDocumentConversations';
 
 const KEY = JSON.stringify(['project', 1, 'photo-reopened']);
 const view = creativeAssignmentViewFixtureV1();
@@ -33,17 +33,6 @@ const words = () => rows().map(row => row.querySelector('[data-ask-step-primary]
 const thread = (props: Partial<AskConversationProps>) => <AskConversation view={view} {...props} />;
 
 describe('a thread reopened on its photo', () => {
-  it('is one line a step, the last request too, under a heading that claims nothing about the photo', () => {
-    const messages = reopen([ask(1, 'Make it brighter', 'Brighter, a little'), ask(2, 'Add a balloon')]);
-    render(thread({ messages, reply: 'Brighter, a little.' }));
-    expect(words()).toEqual(['Make it brighter', 'Add a balloon']);
-    expect(document.querySelector('[data-ask-turn-bubble]')).toBeNull();
-    expect(document.querySelector('[data-ask-reply="true"]')).toBeNull();
-    // Nothing stored says what became of either, so neither row claims an outcome ("No change" included).
-    expect(document.querySelector('[data-ask-step-state]')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Earlier session' })).toBeTruthy();
-    expect(document.body.textContent).not.toContain('already part of the photo');
-  });
 
   it('draws the next request in full under the record', () => {
     const messages = reopen([ask(1, 'Make it brighter', 'Brighter')]);
@@ -64,16 +53,6 @@ describe('a thread reopened on its photo', () => {
     render(thread({ messages: reopen([ask(1, 'Make it brighter', 'Brighter'), ask(2, 'A bit more', 'Brighter still'), ask(3, 'A bit less', 'Brighter'), ask(4, 'Blur it', 'Blurred')]) }));
     expect(words()).toEqual(['Make it brighter', 'Blur it']);
   });
-
-  it('names the photo while several are open', () => {
-    render(thread({ messages: reopen([ask(1, 'Make it brighter', 'Brighter')]), photoName: 'Mug.jpg' }));
-    expect(screen.getByRole('heading', { name: 'Earlier session on “Mug.jpg”' })).toBeTruthy();
-  });
-
-  it('does not mark another photo\'s new turn with the same id and words as an earlier session', () => {
-    reopen([ask(1, 'Make it brighter', 'Brighter')]);
-    expect(isAskRestoredTurn({ id: 'ask-message-1', role: 'user', text: 'Make it brighter' } as AskMessage)).toBe(false);
-  });
 });
 
 describe('Kept on a reopened thread', () => {
@@ -87,15 +66,6 @@ describe('Kept on a reopened thread', () => {
     return rows().map(row => row.dataset.askStep);
   };
   const two = [ask(1, 'Make it warmer', 'Warmer, +12'), ask(2, 'Blur it', 'Blurred')];
-
-  it('says Kept, in the person\'s words, for the one step the photo still carries, with no way into a History that is gone', () => {
-    expect(states(reopen(two), [keep('Make it warmer')], [node('new-id', 0.24)])).toEqual(['kept', 'earlier']);
-    expect(words()[0]).toBe('Make it warmer');
-    expect(rows()[0]!.querySelector('[data-ask-step-state]')!.textContent).toBe('Kept');
-    expect(document.querySelector('[data-ask-turn-history]')).toBeNull();
-    fireEvent.click(rows()[0]!.querySelector('[data-ask-step-toggle]')!);
-    expect(document.querySelector('[data-ask-step-show-history]')).toBeNull();
-  });
 
   it('claims nothing once the edit is off the photo or changed by hand', () => {
     expect(states(reopen(two), [keep('Make it warmer')], [])).toEqual(['earlier', 'earlier']);

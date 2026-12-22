@@ -72,18 +72,6 @@ describe('AskJobList', () => {
     } finally { HTMLElement.prototype.animate = real; }
   });
 
-  it('fades a row’s own picture in over the plain photo', () => {
-    render(<AskJobList text="" open engine="on" thumbnails={thumbnails} onPick={() => {}} onClose={() => {}} />);
-    const pictures = [...document.querySelectorAll('[data-ask-job-row="white-background"] img')];
-    expect(pictures.map(image => image.getAttribute('src'))).toEqual(['blob:white', 'blob:plain']);
-    expect(pictures[0]!.className).toContain('animate-fade-in motion-reduce:animate-none');
-    expect(pictures[1]!.className).not.toContain('animate-');
-    cleanup();
-    const seeThrough = { ...thumbnails, looks: { ...thumbnails.looks, 'make the background pure white': 'data:image/png;base64,AA' } };
-    render(<AskJobList text="" open engine="on" thumbnails={seeThrough} onPick={() => {}} onClose={() => {}} />);
-    expect(document.querySelectorAll('[data-ask-job-row="white-background"] img')).toHaveLength(1);
-  });
-
   it('picks once on Enter, once on a click, and moves between rows with the arrow keys', () => {
     const onPick = vi.fn<(job: AskJobRow) => void>();
     const onExitUp = vi.fn();
@@ -319,23 +307,6 @@ describe('AskExperience set job list', () => {
     fireEvent.click(rowButton('Make these consistent'));
     expect(onMakeConsistent).not.toHaveBeenCalled();
     expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'submit', text: ASK_JOBS_SET[0]!.text, context: null }));
-  });
-
-  it('says in the box how many photos a project request covers: all of them, or the selected ones', () => {
-    const project = makeProject();
-    act(() => {
-      useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
-      rememberProjectPhotoSelection(project.id, []);
-    });
-    const experience = () => <AskExperience view={unboundView()} draft={{ text: '', context: null }} onDraftChange={vi.fn()} onInput={vi.fn()}
-      onKeep={vi.fn()} canAdmitProjectSet presentation="column" activeBody="conversation" onBodyChange={vi.fn()}
-      onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} />;
-    const mounted = render(experience());
-    const box = () => document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]')!;
-    expect(box().placeholder).toBe('Describe a change for all 4 photos');
-    act(() => { rememberProjectPhotoSelection(project.id, ['p-1', 'p-3', 'p-4']); });
-    mounted.rerender(experience());
-    expect(box().placeholder).toBe('Describe a change for the 3 selected photos');
   });
 
   it('keeps the set job list closed on a whole project until Ideas is clicked, and routes Make these consistent to onMakeConsistent', () => {

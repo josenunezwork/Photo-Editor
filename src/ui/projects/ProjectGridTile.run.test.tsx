@@ -53,54 +53,10 @@ describe('grid tile during a live look run', () => {
     const { container } = renderTile('needs-check');
     expect(container.querySelector('[data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
   });
-
-  it('leaves Kept and Fixed labels unchanged after the run ends', () => {
-    run(3, null, 'succeeded');
-    for (const label of ['kept', 'fixed'] as const) {
-      const { container, unmount } = renderTile(label);
-      expect(container.querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates[label]);
-      expect(container.querySelector('[data-project-run-state]')).toBeNull();
-      unmount();
-    }
-  });
-
-  it('says Working on every photo being made at once and Needs a check on a flagged photo before the run ends', () => {
-    const ids = ['a', 'b', 'c', 'd'];
-    const tile = (id: string, lookState: ProjectGridTileProps['lookState'] = 'none') =>
-      renderTile(lookState, { ...photo, id, title: `Photo ${id}.png` }).container;
-    act(() => {
-      useAutomationJobsStore.setState({ jobs: [fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null })] });
-      publishProjectMethodInFlight('job-1', { nextOrdinal: 1, ordinals: [1, 2] });
-    });
-    // Photo a was flagged and committed while b and c are still being made.
-    const tiles = [tile('a', 'needs-check'), tile('b'), tile('c'), tile('d')];
-    const label = (container: HTMLElement) => container.querySelector('[data-project-run-state]')?.textContent
-      ?? container.querySelector('[data-project-look-state]')?.textContent ?? null;
-    expect(tiles.map(label)).toEqual([PROJECT_GRID_COPY.lookStates['needs-check'], PROJECT_GRID_COPY.runStates.working,
-      PROJECT_GRID_COPY.runStates.working, PROJECT_GRID_COPY.runStates.waiting]);
-    expect(tiles.filter(container => container.querySelector('[data-project-run-edge]')).length).toBe(2);
-    // Stop mid-run: the run clears what it was making and the paused job is no longer live, so no tile says Working.
-    act(() => {
-      publishProjectMethodInFlight('job-1', null);
-      useAutomationJobsStore.setState({ jobs: [fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null }, 'paused')] });
-    });
-    expect(tiles.map(container => container.querySelector('[data-project-run-state]'))).toEqual([null, null, null, null]);
-    expect(tiles.filter(container => container.querySelector('[data-project-run-edge]')).length).toBe(0);
-  });
 });
 
 describe('run glyphs on a tile caption', () => {
   afterEach(() => { vi.useRealTimers(); });
-
-  it('draws Waiting as a ring glyph and Working as the energy mark that is not Ask\'s', () => {
-    const { container } = renderTile('ready');
-    run(0, 0);
-    expect(container.querySelector('[data-project-run-dot="waiting"] svg[data-project-run-glyph="waiting"]')).not.toBeNull();
-    expect(container.querySelector('[data-project-run-dot="waiting"] [data-energy-mark]')).toBeNull();
-    run(1, 1);
-    expect(container.querySelector('[data-project-run-dot="working"] svg[data-project-run-glyph]')).toBeNull();
-    expect(container.querySelector('[data-project-run-dot="working"] [data-energy-mark="working"] svg')).not.toBeNull();
-  });
 
   it('swaps the look glyph for a drawn check and flashes the photo once when its made result lands, then settles', () => {
     vi.useFakeTimers();

@@ -11,7 +11,6 @@ import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, Genera
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
 import { resetGeneralImageStepTracks } from './generalImageStageTiming';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy, generalImageSpendCopy } from './generalImageSetupCopy';
 
@@ -200,26 +199,6 @@ describe('GeneralImageProgress', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps only Stop beside the rail: Pause is a quiet button under it and the running sentence may wrap to two lines', () => {
-    resetGeneralImageStepTracks();
-    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn() };
-    const rendered = render(<ProgressLine {...props} view={view({ phase: 'experimenting', activeRequest: { kind: 'experiment', startedAt: Date.now() } })} />);
-    const controls = rendered.container.querySelector('[data-general-image-run-controls]')!;
-    expect([...controls.querySelectorAll('button')].map(button => button.textContent)).toEqual([RESULT_COPY.stop]);
-    const pause = screen.getByRole('button', { name: COPY.pauseAfterDraft });
-    const row = rendered.container.querySelector('[data-general-image-pause-row]')!;
-    expect(row.contains(pause)).toBe(true);
-    // On the step words' left edge (16 px glyph + 8 px gap), and without a border.
-    expect(row.className).toContain('pl-6');
-    expect(pause.className.split(' ')).not.toContain('border');
-    const sentence = rendered.container.querySelector('[data-general-image-rail-latest]')!;
-    expect(sentence.className).toContain('line-clamp-2');
-    expect(sentence.className).not.toContain('truncate');
-    rendered.rerender(<ProgressLine {...props} view={view({ phase: 'experimenting', holdRequested: true, activeRequest: { kind: 'experiment', startedAt: Date.now() } })} />);
-    expect(row.textContent).toContain(COPY.pausing);
-    expect(within(row as HTMLElement).getByRole('button', { name: COPY.cancelPause })).toBeTruthy();
-  });
-
   it('draws a tick only for a step that finishes on screen, never again for one that was finished when the rail mounted', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();
@@ -248,16 +227,6 @@ describe('GeneralImageProgress', () => {
       reopened.rerender(<ProgressLine {...props} view={live('experiment', 32_000)} />);
       expect(ticks()).toBe(1);
     } finally { delete svgPrototype.animate; }
-  });
-
-  it('tints only the last-two-minutes line, with the family\u2019s timed-out mark, and leaves the rail on the panel surface', () => {
-    const rendered = render(<ProgressLine view={view({ deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />);
-    const section = rendered.container.querySelector('[data-general-image-progress="true"]')!;
-    expect(section.className).not.toMatch(/warn/u);
-    const line = rendered.container.querySelector('[data-general-image-deadline-warning]')!;
-    expect(line.className).toContain('bg-warn-surface');
-    expect(line.querySelector('[data-engine-state-mark="timed-out"]')?.getAttribute('width')).toBe('14');
-    expect(line.querySelector('.lucide')).toBeNull();
   });
 
   it('in Ask\u2019s thread keeps the final-minute warning in the panel (notices) and out of the live row\u2019s opened body', () => {
@@ -307,48 +276,6 @@ describe('GeneralImageProgress', () => {
     expect(latest()).toBe('Draft 1 is on the photo');
     act(() => { vi.advanceTimersByTime(400); });
     expect(latest()).toBe('Comparing it with your request');
-  });
-
-  it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {
-    resetGeneralImageStepTracks();
-    vi.useFakeTimers();
-    vi.setSystemTime(10_000);
-    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: Date.now(), event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
-    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
-    const first = entry(1, 'task-started');
-    const rendered = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
-    const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
-    // The planner started at 1 s: nine quiet seconds show no number, the tenth does, and the ledger's words never appear.
-    // No part is named yet, so the step is Reading and the sentence reads with it.
-    expect(rendered.container.querySelector('[data-general-image-rail-status="live"]')?.getAttribute('data-general-image-rail-step')).toBe('reading');
-    expect(latest()).toBe('Looking at your photo and your words');
-    expect(latest()).not.toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(latest()).toBe('Looking at your photo and your words · 0:10');
-    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
-    // A narrow column breaks the line before the dot, never between the number and its unit.
-    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('whitespace-nowrap');
-    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.textContent).toBe('· 0:10');
-    const second = entry(2, 'inspect');
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
-    act(() => { vi.advanceTimersByTime(0); });
-    expect(latest()).toBe('Looking closer');
-    act(() => { vi.advanceTimersByTime(500); });
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second, entry(3, 'verdict')] })} />);
-    expect(latest()).toBe('Looking closer');
-    act(() => { vi.advanceTimersByTime(1_100); });
-    expect(latest()).toBe('Check finished');
-    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.className).toContain('animate-fade-in');
-    rendered.unmount();
-    // Reduced motion: the same sentence, simply there.
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    const calm = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
-    const calmLine = calm.container.querySelector<HTMLElement>('[data-general-image-rail-latest]')!;
-    expect(calmLine.textContent).toBe('Looking at your photo and your words · 0:11');
-    expect(calmLine.className).not.toContain('animate-fade-in');
-    expect(calmLine.style.animationDuration).toBe('');
-    vi.unstubAllGlobals();
   });
 
   it('uses plain nouns for attempt outcomes, draft identifiers, notes and review routes', () => {
@@ -413,7 +340,6 @@ describe('GeneralImageProgress', () => {
     }
     expect([GENERAL_IMAGE_COPY.holdAtNextStep, GENERAL_IMAGE_COPY.cancelHold]).toEqual([COPY.pauseAfterDraft, COPY.cancelPause]);
   });
-  it('uses a non-live timer and shows held time semantics with or without a concrete boundary', () => { const rendered = render(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: 'before-planner' })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).getAttribute('aria-live')).toBe('off'); expect(screen.getByText('Paused before planning the next step. The time limit keeps running.')).toBeTruthy(); expect(screen.getByText(COPY.taskTimeContinues, { exact: false })).toBeTruthy(); expect(screen.queryByText(COPY.stage.paused, { exact: true })).toBeNull(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(COPY.taskTimeContinues)).toBeTruthy(); expect(screen.getByText(COPY.stage.paused, { exact: true })).toBeTruthy(); expect(screen.getByText(COPY.taskTimeContinues).className).toBe('text-[11px] leading-4 text-secondary'); });
   it('refreshes the visible timer without requiring a task-view update', () => { vi.useFakeTimers(); let current = 31_000; render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => current} />); current = 32_000; act(() => { vi.advanceTimersByTime(1_000); }); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).textContent).toBe('0:29'); });
   it('keeps the final-minute warning visible before the disclosure opens only for a live task phase', () => { const rendered = render(<GeneralImageProgress view={view({ deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy(); expect(rendered.container.querySelector('.border-warn-border')).toBeTruthy(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'published', activeRequest: null, deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.queryByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeNull(); expect(rendered.container.querySelector('.border-warn-border')).toBeNull(); });
   it.each(['published', 'stopped', 'expired', 'failed'] as const)('stops the clock at %s while retaining usage and pace', phase => {

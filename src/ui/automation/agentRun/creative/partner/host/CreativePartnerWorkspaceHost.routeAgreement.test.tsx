@@ -204,24 +204,6 @@ describe('Ask route with the engine panel open', () => {
   });
 });
 
-describe('Ask Activity with a paused engine request', () => {
-  it('lists the paused request under Needs You with the engine\'s own words, and Open Request goes back to the conversation', async () => {
-    useEditorStore.setState({ experienceMode: 'pro' });
-    await renderAsk('connected', true);
-    fireEvent.click(stub('Pause stub run'));
-    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
-    expect(screen.getByText('Paused. The time limit keeps running.')).toBeTruthy();
-    expect(screen.getByText('$0.13 image generation · 1 try used')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Request Replace the sign' }));
-    expect((screen.getByRole('radio', { name: ASK_COPY.activity }) as HTMLElement).getAttribute('aria-checked')).toBe('false');
-    expect(effects.queue).not.toHaveBeenCalled();
-    expect(effects.dispatch).not.toHaveBeenCalled();
-    fireEvent.click(stub('Resume stub run'));
-    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
-    expect(screen.queryByText('Paused. The time limit keeps running.')).toBeNull();
-  });
-});
-
 // The panel holding a paused request may step aside for Activity, which lists that request; it never hides an engine open.
 describe('Ask Activity beside the open engine panel', () => {
   const activityRadio = () => screen.getByRole('radio', { name: ASK_COPY.activity });

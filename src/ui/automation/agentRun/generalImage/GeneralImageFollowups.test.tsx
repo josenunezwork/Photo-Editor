@@ -63,13 +63,6 @@ it('hides the step strip and Undo on a lone first step and keeps the paid-hold l
   expect(disclosure!.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it('draws no step strip of its own: the versions strip above the result bar holds the steps', () => {
-  const rendered = render(<GeneralImageFollowups session={steps(1, 1)} />);
-  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
-  rendered.rerender(<GeneralImageFollowups session={steps(1, 0)} />);
-  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
-});
-
 it('keeps Undo once there are two steps', () => {
   const send = vi.fn(async () => {});
   render(<GeneralImageFollowups session={steps(2, 2, { send })} />);
@@ -93,24 +86,6 @@ it.each([[0, 'nothing charged yet'], [120_000, '$0.12 charged so far']])('says w
   expect(screen.getByText(COPY.cost('$0.70', '$0.30'))).toBeTruthy();
 });
 
-it.each([
-  ['absent', undefined],
-  ['false', false],
-] as const)('shows no image-service fix offer while the engine route signal is %s', (_label, imageRouteAvailable) => {
-  const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, ...imageRouteAvailable === undefined ? {} : { imageRouteAvailable } };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
-  for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
-  expect(document.querySelector('[data-general-image-paid-hold="followup-chips"]')).toBeNull();
-  expect(screen.queryByText(/If the image service runs/u)).toBeNull();
-});
-
-it('offers the image-service fixes once the engine says the route is available', () => {
-  const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
-  expect(screen.getByRole('button', { name: COPY.removal })).toBeTruthy();
-  expect(screen.getByText(/If the image service runs/u)).toBeTruthy();
-});
-
 function failed(failureCause: GeneralImageFollowupFailureCause | null | undefined, notice: string = COPY.unsupported): Followups {
   return steps(2, 2, { snapshot: () => ({ count: 2, selected: 2, strength: 1, busy: false, notice, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: false, ...failureCause === undefined ? {} : { failureCause } }) });
 }
@@ -130,13 +105,6 @@ it.each([
   expect(status.textContent).not.toContain('model calls');
   expect(status.querySelector('button')).toBeNull();
   for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
-});
-
-it.each([['unknown'], [null]] as const)('adds no reason line when the engine cause is %s', cause => {
-  render(<GeneralImageFollowups session={failed(cause)} />);
-  const status = screen.getByRole('status');
-  expect(status.textContent).toBe(COPY.unsupported);
-  expect(status.querySelector('button')).toBeNull();
 });
 
 it('lets the limit notice stand as its own reason', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, within } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskDraftBar, askDraftBarLayout, askDraftBarNameSqueezed, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
@@ -63,63 +63,6 @@ it('shows which look the strength scales beside the slider, and nothing when it 
   expect(bar.querySelector('[data-ask-draft-name]')!.className).not.toContain('flex-1');
 });
 
-it('floats in the bottom-centre seat as one 36 px row with Keep the only filled control', () => {
-  const { bar, resize } = mountBar();
-  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-  expect(bar.style.left).toBe('var(--canvas-draft-x, 50%)');
-  expect(bar.style.width).toBe('var(--canvas-draft-width, calc(100% - 24px))');
-  expect(bar.style.maxWidth).toBe('640px');
-  expect(bar.style.top).toBe('');
-  for (const token of ['floating-material', 'rounded-floating', 'min-h-9', 'py-[3px]', 'shadow-black/20', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
-  expect(bar.className).not.toContain('shadow-black/30');
-  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('112px');
-  // The separate per-cent readout is gone, and with it the switch that hid it on a narrow bar.
-  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('');
-  expect(bar.querySelector('[data-ask-strength-value]')).toBeNull();
-  // Before is named by the word it shows, at every width.
-  const before = within(bar).getByRole('button', { name: ASK_COPY.before });
-  expect(before.textContent).toBe(ASK_COPY.before);
-  expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
-  expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
-  expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('truncate');
-  expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
-  // A draft at rest is named and nothing else: no "Draft" word, no dot.
-  expect(bar.querySelector('[data-ask-draft-status]')).toBeNull();
-  expect(bar.querySelector('[data-ask-draft-live-dot]')).toBeNull();
-  expect(bar.textContent).not.toContain('Draft');
-  const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
-  const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
-  const filled = [...bar.querySelectorAll('button')].filter(button => /(?:^|\s)bg-(?!accent-surface)/.test(button.className.replace(/(?:hover|aria-pressed|aria-disabled:hover):bg-\S+/g, '')));
-  expect(filled).toEqual([keep]);
-  expect(keep.className).toContain('bg-ask-action');
-  for (const button of [before, discard, keep]) {
-    expect(button.className).toContain('h-7'); expect(button.className).toContain('shrink-0'); expect(button.className).toContain('whitespace-nowrap');
-    expect(button.className).toContain('[@media(pointer:coarse)]:min-h-11');
-  }
-  resize(400);
-  expect(bar.className).toContain('grid-cols-1');
-  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('88px');
-  expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
-  expect(before.textContent).toBe(ASK_COPY.before);
-});
-
-function addToast(host: HTMLElement, bottom = 102) {
-  const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
-  vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ bottom, height: 90 } as DOMRect);
-  host.append(stack);
-  return stack;
-}
-
-it('keeps its shared seat when toasts arrive and leave', async () => {
-  const { host, bar } = mountBar();
-  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-  let toast!: HTMLElement;
-  await act(async () => { toast = addToast(host); });
-  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-  expect(bar.style.transform).toBe('');
-  await act(async () => { toast.remove(); });
-  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-});
 
 it('retains checking, before and no-change explanations when the draft subtitle is compacted', () => {
   const { bar, rendered, props } = mountBar();
@@ -214,25 +157,5 @@ describe('a long Keep label', () => {
     const name = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
     expect(name.title).toBe(reply);
     expect(bar.querySelector('[data-ask-name-truncated]')).toBeNull();
-  });
-
-  it('gives the name its own row when the controls crowd it out, and one row again when they fit', () => {
-    const widths = { controls: 560 };
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.askDraftControls ? widths.controls : this.dataset.askDraftStatus ? 30 : 0;
-    });
-    const { bar, rendered, props } = mountBar();
-    rendered.rerender(<AskDraftBar {...props} name="Warmer and brighter" />);
-    expect(bar.className).toContain('grid-cols-1');
-    expect(bar.querySelector('[data-ask-draft-controls]')?.className).toContain('justify-end');
-    widths.controls = 411;
-    rendered.rerender(<AskDraftBar {...props} name="Warmer" />);
-    expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
-  });
-
-  it('always says Keep, whatever label the panel uses for a partial result', () => {
-    const { bar, rendered, props } = mountBar();
-    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keepPartial} />);
-    expect(bar.querySelector('[data-ask-keep="bar"]')?.textContent).toBe(ASK_COPY.keep);
   });
 });

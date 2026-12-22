@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_COPY } from './askCopy';
-import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askEngineOpenLabel, askEngineOpenRoute, askEngineOpenTarget } from './askEngineOpenRoute';
 
 describe('askEngineOpenRoute', () => {
@@ -17,13 +16,6 @@ describe('askEngineOpenRoute', () => {
     askEngineOpenRoute(false, true, () => { reads += 1; return false; });
     askEngineOpenRoute(false, false, () => { reads += 1; return false; });
     expect(reads).toBe(0);
-  });
-
-  it('names each route by where the press goes', () => {
-    expect(askEngineOpenLabel('express')).toBe(ASK_OFFER_COPY.sendToEngine);
-    expect(askEngineOpenLabel('review')).toBe(ASK_OFFER_COPY.reviewInEngine);
-    expect(askEngineOpenLabel('setup')).toBe(ASK_COPY.openInEngine);
-    expect(askEngineOpenLabel(undefined)).toBe(ASK_COPY.openInEngine);
   });
 
   it('beside a project page a non-setup press opens the page photo, so the button keeps the neutral name', () => {

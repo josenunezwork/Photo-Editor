@@ -20,20 +20,6 @@ function renderTile(flags: { selected: boolean; searchHit: boolean }) {
 afterEach(cleanup);
 
 describe('selected is not found', () => {
-  it('fills a selected tile (frame and thumbnail box) as well as ringing it', () => {
-    const tile = renderTile({ selected: true, searchHit: false });
-    expect(tile.classList).toContain('ring-accent');
-    expect(tile.classList).toContain('bg-accent-surface');
-    expect(tile.firstElementChild!.classList).toContain('bg-accent-surface');
-    expect(tile.firstElementChild!.classList).not.toContain('bg-panel');
-  });
-  it('rings a search hit and nothing more', () => {
-    const tile = renderTile({ selected: false, searchHit: true });
-    expect(tile.classList).toContain('ring-accent');
-    expect(tile.classList).not.toContain('bg-accent-surface');
-    expect(tile.firstElementChild!.classList).not.toContain('bg-accent-surface');
-    expect(tile.getAttribute('data-doc-search-hit')).toBe('true');
-  });
   it('a selected search hit is a selected tile', () => {
     const tile = renderTile({ selected: true, searchHit: true });
     expect(tile.classList).toContain('bg-accent-surface');

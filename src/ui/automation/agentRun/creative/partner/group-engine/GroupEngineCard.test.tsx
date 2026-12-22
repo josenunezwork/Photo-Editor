@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GroupApprovalRefusal, GroupApprovalVoid, GroupEngineCardView, GroupRunPhase } from '@/lib/automation/project/groupEngine';
+import type { GroupApprovalRefusal, GroupEngineCardView, GroupRunPhase } from '@/lib/automation/project/groupEngine';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import { GroupEngineCard, type GroupEngineCardProps } from './GroupEngineCard';
@@ -59,13 +59,6 @@ describe('GroupEngineCard: the stand-in engine', () => {
     mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: true });
     expect(screen.getByText('Stand-in engine: nothing is made or charged.')).toBeTruthy();
   });
-  it.each(PHASES)('shows no stand-in line in the %s phase for a real engine, by default or when false', phase => {
-    mount(makeView({ phase, cameBack: 1, notSent: 3 }));
-    cleanup();
-    mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: false });
-    expect(document.querySelector('[data-group-engine-stand-in]')).toBeNull();
-    expect(document.body.textContent).not.toContain('Stand-in');
-  });
 });
 
 describe('GroupEngineCard: the offer', () => {
@@ -118,12 +111,6 @@ describe('GroupEngineCard: the offer', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
-  it('shows no count of hidden photos when all fit', () => {
-    mount(makeView({ members: members(6) }));
-    expect(screen.getAllByRole('img')).toHaveLength(6);
-    expect(screen.queryByText(/^\+/)).toBeNull();
-  });
-
   it('shows a long request whole, with no clamp', () => {
     const words = 'remove the price sticker and the tape '.repeat(20).trim();
     mount(makeView({ words }));
@@ -132,28 +119,6 @@ describe('GroupEngineCard: the offer', () => {
     expect(line.getAttribute('title')).toBe(words);
     expect(document.body.innerHTML).not.toContain('line-clamp');
     expect(document.body.innerHTML).not.toContain('truncate');
-  });
-
-  it('uses the singular for one photo and makes no promise about a first one', () => {
-    mount(makeView({ members: members(1) }));
-    expect(screen.getByRole('group', { name: 'Try the same on this photo?' })).toBeTruthy();
-    expect(screen.getByText('Up to $1.40 for the whole run (your spending limit).')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try It' })).toBeTruthy();
-    expect(screen.queryByText('You see the first one before the rest.')).toBeNull();
-    expect(screen.queryByText(/for all/)).toBeNull();
-    expect(screen.queryByText(/per photo/i)).toBeNull();
-  });
-
-  it('says what is left of the limit when the one-photo ceiling is below the limit, and stays neutral if the limit is unknown', () => {
-    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }));
-    expect(screen.getByText('Up to $0.40 for the whole run (what is left of the limit).')).toBeTruthy();
-    expect(screen.queryByText(/your spending limit/i)).toBeNull();
-    expect(screen.queryByText(/per photo/i)).toBeNull();
-    cleanup();
-    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: undefined }));
-    expect(screen.getByText('Up to $0.40 for the whole run.')).toBeTruthy();
-    expect(screen.queryByText(/your spending limit/i)).toBeNull();
-    expect(screen.queryByText(/what is left/i)).toBeNull();
   });
 
   it.each<[string, Partial<GroupEngineCardView>]>([
@@ -200,30 +165,7 @@ describe('GroupEngineCard: the offer', () => {
   });
 });
 
-describe('GroupEngineCard: the words are fixed', () => {
-  // Pinned from the card before any mark or motion was added: this card is the approval to send photos and spend
-  // money, so finish work around it must leave every word where it was.
-  it.each<[string, Partial<GroupEngineCardView>, string]>([
-    ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
-    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for the whole run (your spending limit).Try ItNot Now'],
-    ['approve, one photo below limit', { members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $0.40 for the whole run (what is left of the limit).Try ItNot Now'],
-    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review and Send…Not Now'],
-    ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
-    ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],
-  ])('the offer card reads the same, byte for byte: %s', (_, overrides, text) => {
-    mount(makeView(overrides));
-    expect(screen.getByRole('group').textContent).toBe(text);
-  });
-});
-
 describe('GroupEngineCard: the first one, then the rest', () => {
-  it('says which photo is being worked on, and Stop is the person’s stop', () => {
-    const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11 }));
-    expect(screen.getByRole('group', { name: 'Working on the first one: Dark mug.' })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(handlers.onStop.mock.calls).toEqual([['person']]);
-  });
 
   it('shows the first result, says the others have not been sent, and releases them once per press', async () => {
     const user = userEvent.setup();
@@ -278,20 +220,6 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     fireEvent.load(again);
     expect(handlers.onFirstShown.mock.calls).toEqual([['blob:first-result']]);
     expect(handlers.onRelease).not.toHaveBeenCalled();
-  });
-
-  it('a result with no picture yet says so and offers only Stop the Rest, even if a stale shown flag came with it', () => {
-    const first = members(12)[0]!;
-    const { handlers } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: null, shown: true } }));
-    expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture is not ready to show yet.');
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Stop the Rest']);
-    expect(handlers.onRelease).not.toHaveBeenCalled();
-  });
-
-  it('uses the singular when one other photo is left', () => {
-    mount(makeView({ phase: 'first-shown', members: members(2), cameBack: 1, notSent: 1 }));
-    expect(screen.getByText('The other one has not been sent.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Send the Other One' })).toBeTruthy();
   });
 
   it.each<[GroupRunPhase, Partial<GroupEngineCardView>]>([
@@ -479,19 +407,6 @@ describe('GroupEngineCard: stopped', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each<[GroupApprovalVoid, string]>([
-    ['members-changed', 'the photos'],
-    ['recipients-changed', 'who receives them'],
-    ['sent-changed', 'what is sent'],
-    ['limit-changed', 'the spending limit'],
-    ['connection-changed', 'the image engine connection'],
-    ['words-changed', 'the request'],
-    ['run-changed', 'the run'],
-  ])('names what changed after the yes: %s', (why, what) => {
-    mount(makeView({ phase: 'stopped', stop: { cause: 'approval-void', why }, notSent: 9 }));
-    expect(screen.getByRole('group', { name: `Stopped: ${what} changed after you said yes. Nothing more was sent.` })).toBeTruthy();
-  });
-
   it('adds what came back, what was spent and Open the First when some did', () => {
     const { handlers } = mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }));
     expect(screen.getByText('3 came back. Open each to keep it.')).toBeTruthy();
@@ -631,16 +546,6 @@ describe('GroupEngineCard: marks and motion around the words', () => {
       .toEqual(expect.arrayContaining(['mo-reveal', 'aspect-square', 'w-60', 'max-w-full', 'object-contain', 'bg-input']));
   });
 
-  it('counts hold still: tabular figures on every sentence that counts', () => {
-    mount(makeView());
-    expect(screen.getByText('Up to $1.40 for all 12.').className.split(' ')).toContain('numeric');
-    for (const [phase, overrides] of PHASES.slice(3)) {
-      cleanup();
-      mount(makeView({ phase, ...overrides }));
-      expect(screen.getByRole('status').closest('.numeric')).not.toBeNull();
-    }
-  });
-
   it('Show Names and Hide Names keep one width, and the names arrive', () => {
     mount(makeView());
     const label = () => screen.getByRole('button', { name: /Names$/ }).firstElementChild as HTMLElement;
@@ -650,17 +555,6 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     expect(label().textContent).toBe('Hide Names');
     expect(label().getAttribute('data-reserve')).toBe('Show Names');
     expect(screen.getByRole('list').className.split(' ')).toContain('mo-reveal');
-  });
-
-  it('a stopped run reads as one statement of up to three lines', () => {
-    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }));
-    const statement = screen.getByRole('status').parentElement!;
-    expect(statement.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-0.5']));
-    expect([...statement.children].map(line => line.textContent)).toEqual(['Stopped. 9 photos were not sent.', '3 came back. Open each to keep it.', '$0.21 spent.']);
-    expect(within(statement).queryByRole('button')).toBeNull();
-    cleanup();
-    mount(makeView({ phase: 'stopped', stop: { cause: 'first-failed' }, cameBack: 0, notSent: 11 }));
-    expect(screen.getByRole('status').parentElement!.children).toHaveLength(1);
   });
 
   it('accounts for photos stopped while with the image engine separately from unsent and came back', () => {

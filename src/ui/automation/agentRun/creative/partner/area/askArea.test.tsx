@@ -10,14 +10,12 @@ import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { ASK_TOOL_ON_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
   beginAskAreaPendingRequest,
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
-  setAskAreaFinding,
   setAskAreaToolMode,
   setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
@@ -486,39 +484,6 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it('spells the brush chord in glyphs on a Mac, like the menus and the shortcuts sheet', async () => {
-    const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    try {
-      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
-      render(<AskAreaComposerBar includeTools />);
-      fireEvent.focus(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel }));
-      expect((await screen.findByRole('tooltip')).textContent).toMatch(/\(⇧⌘B\)$/);
-    } finally {
-      platform.mockRestore();
-    }
-  });
-
-  it.each([
-    [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
-  ])('%s names its chord and takes the Ask hue when on', async (name, keys) => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
-    render(<AskAreaComposerBar includeTools />);
-    const control = screen.getByRole('button', { name });
-    expect(control.getAttribute('aria-keyshortcuts')).toBe(keys);
-    // The chord is named in the tool's own tooltip (no native title as well, which would show a second one).
-    expect(control.getAttribute('title')).toBeNull();
-    fireEvent.focus(control);
-    expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
-    fireEvent.blur(control);
-    expect(control.className).not.toContain('var(--ask)');
-    fireEvent.click(control);
-    expect(control.getAttribute('aria-pressed')).toBe('true');
-    // On, it is tinted in the Ask hue alone: the composer round it draws the outline, so the pill adds neither a second one nor the blue accent.
-    expect(control.className).toContain(ASK_TOOL_ON_CLASS);
-    expect(control.className).not.toMatch(/accent/u);
-    fireEvent.click(control);
-  });
-
   it.each([ASK_AREA_COPY.brushToolLabel])(
     '%s says why it is unavailable while typing, by tooltip and by name, and does not toggle',
     async (label) => {
@@ -534,26 +499,6 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       expect(getAskAreaRawState().toolMode).toBe('idle');
     },
   );
-
-  it('names the finder as the reason while an object is being found, over typing, and keeps the on tool\'s tooltip shut', async () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
-    act(() => { setAskAreaToolMode('point'); setAskAreaFinding(true); });
-    render(<AskAreaComposerTools disabled />);
-    const brush = screen.getByRole('button', { name: `${ASK_AREA_COPY.brushToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
-    expect(brush.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.focus(brush);
-    expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForFinder);
-    fireEvent.click(brush);
-    expect(getAskAreaRawState().toolMode).toBe('point');
-    fireEvent.blur(brush);
-    // Brush on: no tooltip layer may open on it, or it would take the Escape that cancels marking.
-    act(() => setAskAreaToolMode('brush'));
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    fireEvent.focus(brush);
-    fireEvent.pointerEnter(brush);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  });
 
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;

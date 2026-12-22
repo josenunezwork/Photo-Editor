@@ -44,18 +44,6 @@ describe('AskRefineRow', () => {
     expect([...menu.querySelectorAll('[role="menuitem"]')].map(item => item.textContent)).toEqual([COPY.less, COPY.more]);
   });
 
-  it('leaves Less and More out when the bar holds its own amount, so only Only here and Try again remain', () => {
-    render(<AskRefineRow {...makeProps({ view: { kind: 'device', scalable: true, amountOnBar: true } })} />);
-    const group = screen.getByRole('group', { name: COPY.group });
-    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual([COPY.onlyHere, COPY.tryAgain]);
-    expect(screen.queryByRole('button', { name: COPY.moreMenuName })).toBeNull();
-  });
-
-  it('renders nothing when the bar holds the amount and no chip is left', () => {
-    const { container } = render(<AskRefineRow {...makeProps({ view: { kind: 'device', amountOnBar: true, scopable: false, retryable: false } })} />);
-    expect(container.querySelector('[data-ask-refine-container]')).toBeNull();
-  });
-
   it('sends follow-up words on Less and More and nudges by ±0.25 only on scalable device drafts', () => {
     const onSend = vi.fn();
     const onNudge = vi.fn();

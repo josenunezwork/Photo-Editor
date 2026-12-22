@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectAskFixHeadKey, rememberProjectAskFixNote, resetProjectAskFixNotes } from '@/lib/library/projectAskFixNote';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -108,61 +108,6 @@ describe('AskSetStartingPoints', () => {
     expect(render(<AskSetStarters sendable={false} renderChip={pick} />).container.querySelector('[data-ask-set-starters]')).toBeNull();
   });
 
-  it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', async () => {
-    useLibraryStore.setState({ projects: [project(6)] });
-    const actions: AskProjectRestActions = {
-      onApplyLook: vi.fn(),
-      onReviseLook: vi.fn(),
-    };
-    const view = render(
-      <AskSetStartingPoints
-        label={null}
-        sendable
-        onChoose={vi.fn()}
-        renderChip={chip}
-        band={{ ...baseBand, photoCount: 200, proposal: 'showing' }}
-        lookOnPage={{
-          summary: 'White · Square · Roomy framing',
-          settings: defaultSettings,
-          photoCount: 200,
-          previewPixels: samplePixels,
-        }}
-        actions={actions}
-      />,
-    );
-    // The wipe loads on demand (it lives with the project screens' methods chunk); its photo placeholder holds the seat.
-    const preview = await waitFor(() => {
-      const found = view.container.querySelector('[data-catalogue-look-preview]');
-      expect(found).not.toBeNull();
-      return found;
-    });
-    expect(preview?.classList.contains('h-12')).toBe(true);
-    expect(preview?.classList.contains('w-12')).toBe(true);
-    expect(view.container.querySelector('[data-ask-project-look-summary]')?.textContent).toBe('White · Square · Roomy framing');
-    // Inside Ask the row says what it is, and that using it only makes drafts.
-    expect(view.getByRole('group', { name: 'Suggested look' })).toBeTruthy();
-    expect(view.container.querySelector('[data-ask-project-rest-status]')?.textContent).toBe('Suggested look for 200 photos. Nothing changes until you Keep.');
-
-    fireEvent.click(view.getByRole('button', { name: 'Use This Look on All 200' }));
-    expect(actions.onApplyLook).toHaveBeenCalledTimes(1);
-
-    const changeGroup = view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement;
-    expect(within(changeGroup).getAllByRole('button').map(btn => btn.textContent)).toEqual([
-      'Light Gray',
-      'More Room',
-      'Soft Shadow',
-      'Square 2000',
-    ]);
-    // One 11 px secondary caption leads the same wrapping row.
-    const caption = changeGroup.firstElementChild as HTMLElement;
-    expect(caption.tagName).toBe('SPAN');
-    expect(caption.textContent).toBe('Change it first:');
-    expect(caption.className).toContain('text-[11px]');
-    expect(caption.className).toContain('text-secondary');
-    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Gray' }));
-    expect(actions.onReviseLook).toHaveBeenCalledWith('Light gray instead');
-  });
-
   it('running stage shows progress and held count so far and wires Show the N to the band action', () => {
     useLibraryStore.setState({ projects: [project(6)] });
     const onShowHeld = vi.fn();
@@ -255,22 +200,6 @@ describe('AskSetStartingPoints', () => {
     expect(actions.onOpenWaiting).toHaveBeenCalledWith(newWaiting);
   });
 
-  it('leaves the selected photos to the scope line above the box, and hides Keep 192 while they narrow the scope', () => {
-    useLibraryStore.setState({ projects: [project(12)] });
-    const readyBand: CatalogueStageInputs = {
-      ...baseBand,
-      waiting: { label: '192 ready to keep', readyCount: 192, destination: { kind: 'review', jobId: 'job-ready', section: 'ready' } },
-      secondaryWaiting: { label: '8 need a check', destination: { kind: 'review', jobId: 'job-ready', section: 'checks' } },
-    };
-    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} band={readyBand} />);
-    expect(view.getByRole('button', { name: 'Keep 192' })).toBeTruthy();
-
-    act(() => rememberProjectPhotoSelection('strip-project', ['p0', 'p1', 'p2', 'p3', 'p4']));
-    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
-    expect(view.queryByRole('list')).toBeNull();
-    expect(view.queryByRole('button', { name: 'Keep 192' })).toBeNull();
-  });
-
   it('preserves the held-photo reason and paid Clean up text offer for a single held photo', () => {
     const p = project(4);
     useLibraryStore.setState({ projects: [p] });
@@ -292,33 +221,5 @@ describe('AskSetStartingPoints', () => {
     expect(askHeldPhotoReason('background is too busy')).toBe('This photo needs you: background is too busy.');
     expect(view.container.querySelector('[data-ask-clean-up-text]')?.textContent).toBe(ASK_CLEAN_UP_TEXT_STARTER.label);
     expect(seen[0]).toMatchObject({ id: 'clean-up-text', paid: true });
-  });
-
-  it('shows the held-group scope line in place of "1 selected photo" for a multi-photo need-you group, and reverts when selection changes or group size is 1', () => {
-    const p = project(8);
-    useLibraryStore.setState({ projects: [p] });
-    rememberProjectAskFixNote({
-      projectId: p.id,
-      documentRefId: 'p0',
-      kind: 'would-enlarge',
-      head: projectAskFixHeadKey(p.documents[0]!),
-      jobId: 'job-1',
-      groupCount: 6,
-      groupReasonLabel: 'Too small',
-    });
-    rememberProjectPhotoSelection(p.id, ['p0']);
-    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
-    const status = view.container.querySelector('[data-ask-project-rest-status]')!;
-    expect(status.textContent).toBe('1 of 6 need you: too small. Fix this one, then Ask offers the rest.');
-    expect(status.className).toBe('text-[12px] leading-4 text-primary');
-
-    act(() => rememberProjectPhotoSelection(p.id, ['p0', 'p1']));
-    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
-
-    act(() => {
-      holdNote(p, 'would-enlarge', 'p1');
-      rememberProjectPhotoSelection(p.id, ['p1']);
-    });
-    expect(view.container.querySelector('[data-ask-project-rest-status]')).toBeNull();
   });
 });

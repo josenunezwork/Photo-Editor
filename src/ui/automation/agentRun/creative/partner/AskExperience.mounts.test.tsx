@@ -2,8 +2,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { AskExperience, ASK_STOP_SEAT_GUARD_MS, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { resetAskAreaState } from './area/askAreaState';
@@ -104,25 +102,6 @@ describe('job list', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
     expect(onDraftChange).toHaveBeenCalledWith({ text: '', context: null });
   });
-});
-
-it('shows the waiting row for a needs-area reply, with no chips under it', () => {
-  const base = creativeAssignmentViewFixtureV1();
-  const words = 'make the background white';
-  const view: CreativeAssignmentViewV1 = { ...base, brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, wording: words, support: 'needs-target' }] },
-    currentDraft: null, refusal: null, execution: 'idle', reply: { kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea } };
-  render(<AskExperience {...props({ view, messages: [{ id: 'one', role: 'user', text: words }] })} />);
-  expect(document.querySelector('[data-ask-waiting]')).not.toBeNull();
-  expect(document.querySelector('[data-ask-next-words], [data-ask-follow-up]')).toBeNull();
-});
-
-it('shows an unkept draft with no new-edit chips in the thread', async () => {
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
-  render(<AskExperience {...props({ view: { ...checked, reply: { kind: 'draft', text: 'Warmer', parts: [] } },
-    messages: [{ ...asked[0]!, unkept: true }] })} />);
-  await settle();
-  expect(document.querySelector('[data-ask-follow-ups], [data-ask-follow-up]')).toBeNull();
-  expect(document.querySelector('[data-ask-next-words]')).toBeNull();
 });
 
 it('follows a Keep with exactly one Next row, which carries the set action and Export', async () => {

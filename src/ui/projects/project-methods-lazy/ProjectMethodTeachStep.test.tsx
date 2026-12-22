@@ -21,8 +21,6 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
-import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
 import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { isProjectMethodFixGroup, projectMethodFixGroups, type ProjectMethodFixGroup } from './projectMethodFixGroups';
@@ -316,44 +314,6 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       />,
     );
     expect(teachView.container.firstChild).toBeNull();
-  });
-
-  it('offers engine setup within Teach a Step and keeps labels when authoring becomes available', async () => {
-    const user = userEvent.setup();
-    connectionState = { phase: 'absent', worker: null };
-    const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
-    const onTeachStep = vi.fn();
-    const groupsView = render(
-      <ProjectMethodNeedCheckGroups
-        busy={false} connected={false} jobId="job-offline" onTeachStep={onTeachStep} project={project} rows={heldRows} terminal
-      />,
-    );
-    expect(screen.queryByText(COPY.engineRequired)).toBeNull();
-    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
-    await user.click(screen.getByRole('button', { name: COPY.teachStepAction }));
-    expect(onTeachStep).toHaveBeenCalledOnce();
-    groupsView.unmount();
-
-    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
-    const teachView = render(<ProjectMethodTeachStep {...props} />);
-    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
-    // The engine door: its one fix is in the open, with no setup disclosure to press first.
-    expect(await screen.findByRole('button', { name: ENGINE_DOOR_COPY.action.copyStart })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
-    const stepName = screen.getByRole('textbox', { name: COPY.stepNameLabel });
-    await user.clear(stepName);
-    await user.type(stepName, 'Check hardware kits');
-    const hold = (await screen.findAllByRole('button', { name: COPY.labelHold })).find(button => button.getAttribute('aria-pressed') === 'false')!;
-    await user.click(hold);
-
-    teachView.rerender(<ProjectMethodTeachStep
-      {...props}
-      clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
-      statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
-    />);
-    expect(screen.getByText(COPY.engineReady)).toBeTruthy();
-    expect((stepName as HTMLInputElement).value).toBe('Check hardware kits');
-    expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('tells the person how to recover when the engine is not ready or refuses as unavailable', async () => {

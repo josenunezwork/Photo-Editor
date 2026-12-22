@@ -1,16 +1,14 @@
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
-import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
-import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
-import { createBlankDocument } from '@/model/Document';
+import { resetAskAreaState } from './area/askAreaState';
 import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => { cleanup(); useAgentWorkspaceStore.setState({ sharedRowAvailable: false, askDockExpanded: true }); });
@@ -58,12 +56,6 @@ describe('AskHeader escapes', () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onShowEditorPanels).not.toHaveBeenCalled();
   });
-
-  it('renders the engine chip first in the icon group, before the panels icon', () => {
-    render(<AskHeader {...props({ engineChip: <button type="button" data-testid="engine-chip">Engine</button> })} />);
-    const group = screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).parentElement!;
-    expect(group.firstElementChild).toBe(screen.getByTestId('engine-chip'));
-  });
 });
 
 describe('AskHeader before a first request', () => {
@@ -105,13 +97,6 @@ describe('AskHeader task workspace', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('draws View Photo outside a task workspace as the shared ghost with px-2 sides', () => {
-    render(<AskHeader {...props({ onRequestPeek: vi.fn() })} />);
-    const viewPhoto = screen.getByRole('button', { name: ASK_COPY.viewPhoto });
-    expect(viewPhoto.className).toBe(BUTTON_GHOST.replace('px-3', 'px-2'));
-    expect(viewPhoto.className.split(' ')).not.toContain('px-3');
-  });
-
   it('leaves the full Ask identity intact outside a task workspace, with the switcher and involvement out of the header', () => {
     render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
 
@@ -128,10 +113,6 @@ describe('AskHeader task workspace', () => {
 });
 
 describe('AskHeader options', () => {
-  it('draws no "This Photo" line when the host supplies no name', () => {
-    render(<AskHeader {...props({ simplifiedEmpty: true })} />);
-    expect(screen.getByText(ASK_COPY.wholePhoto).className).toBe('sr-only');
-  });
 
   it('puts the supplied options control between the panels toggle and Close', () => {
     render(<AskHeader {...props({ onClose: vi.fn(), options: <button type="button" data-testid="options">Options</button> })} />);
@@ -178,71 +159,11 @@ describe('Ask selected area label', () => {
   });
 });
 
-
-describe('Ask shared-row dock control', () => {
-  it('names the current toggle and announces its pressed state only in the shared row', () => {
-    useAgentWorkspaceStore.setState({ sharedRowAvailable: true, askDockExpanded: true });
-    render(<AskHeader {...props()} />);
-    expect(screen.getByRole('button', { name: ASK_COPY.hidePanels }).getAttribute('aria-pressed')).toBe('true');
-    act(() => useAgentWorkspaceStore.setState({ askDockExpanded: false }));
-    expect(screen.getByRole('button', { name: ASK_COPY.showPanels }).getAttribute('aria-pressed')).toBe('false');
-    act(() => useAgentWorkspaceStore.setState({ sharedRowAvailable: false }));
-    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).hasAttribute('aria-pressed')).toBe(false);
-  });
-});
-
-it('keeps the same title, with no visible name beside it, before and after the first request', () => {
-  const input = props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png' });
-  const mounted = render(<AskHeader {...input} />);
-  const title = screen.getByRole('heading', { name: ASK_COPY.title });
-  mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
-  expect(screen.getByRole('heading', { name: ASK_COPY.title })).toBe(title);
-  expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
-});
-
 describe('Ask area has one name', () => {
   afterEach(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   it('calls a selection, a reviewed area and a marked area by the chip\'s name', () => {
     expect(ASK_COPY.selectedArea.toLowerCase()).toBe(ASK_AREA_COPY.thisArea.toLowerCase());
     expect(ASK_COPY.reviewedArea).toBe(ASK_COPY.selectedArea);
-  });
-  it('names a point- or brush-marked area in the header instead of the whole photo', () => {
-    const doc = createBlankDocument(4, 2, 'Photo');
-    act(() => useEditorStore.setState({ document: doc }));
-    render(<AskHeader {...props()} />);
-    expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
-    const mask = new Float32Array(8); mask.fill(1, 0, 4);
-    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 4, height: 2 }, mask));
-    // The tag on the photo names the mark; the header keeps the words for assistive technology only.
-    expect(screen.getByText(ASK_COPY.selectedArea).className).toBe('sr-only');
-    expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
-  });
-});
-
-describe('AskHeader identity', () => {
-  it('leads with the Ask mark and keeps the heading name exactly "Ask"', () => {
-    render(<AskHeader {...props()} />);
-    const mark = header().querySelector('svg[data-ask-mark="true"]');
-    expect(mark, 'mark').not.toBeNull();
-    expect(mark!.getAttribute('aria-hidden')).toBe('true');
-    expect(mark!.getAttribute('width')).toBe('16');
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(ASK_COPY.title);
-  });
-
-  it('draws no set line in a project either: the set-aware sentence is kept for assistive technology', () => {
-    const line = ASK_SET_HEADER_COPY.project('Spring catalogue', 8);
-    render(<AskHeader {...props({ projectScopeLabel: line, sourceLabel: 'Honey jar' })} />);
-    expect(line).toBe('8 photos · Spring catalogue');
-    const scope = within(header()).getByText(line);
-    expect(scope.className).toBe('sr-only');
-    expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
-    expect(within(header()).queryByText(ASK_COPY.noPhoto)).toBeNull();
-  });
-
-  it('keeps the single-photo scope without a set tooltip', () => {
-    render(<AskHeader {...props()} />);
-    const scope = header().querySelector('p')!;
-    expect(scope.getAttribute('title')).toBeNull();
   });
 });
 

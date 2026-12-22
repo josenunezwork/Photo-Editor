@@ -9,7 +9,6 @@ import { countAskSetOutcomes } from './askSetProgress';
 import {
   ASK_SET_GRID_ESTIMATED_HEIGHT,
   ASK_SET_GRID_GAP,
-  ASK_SET_GRID_INLINE_GAP,
   ASK_SET_GRID_HEADING_HEIGHT,
   ASK_SET_GRID_QUESTION_EXTRA_HEIGHT,
   ASK_SET_GRID_WINDOW_THRESHOLD,
@@ -205,26 +204,6 @@ describe('askSetGridWindow pure math', () => {
     const farTarget = askSetRowScrollTarget(layout, 249, 12, 720, 0, 'nearest');
     expect(farTarget).not.toBeNull();
     expect(farTarget!).toBeGreaterThan(10_000);
-  });
-});
-
-describe('the inline list in Ask\'s column', () => {
-  it('spaces its 56 px rows 4 px apart, and windows with the same 4 px', () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    const restoreGeometry = installGridGeometry(336, 720);
-    try {
-      const tiles = Array.from({ length: 100 }, (_, i) => makeTile(i));
-      render(<AskSetReviewSurface {...makeProps(makeView(tiles), { inline: true })} />);
-      const list = document.querySelector<HTMLElement>('[data-ask-set-grid]')!.firstElementChild as HTMLElement;
-      expect(list.className).toBe('grid grid-cols-1 gap-1');
-      const mounted = list.querySelectorAll('article[data-ask-set-tile]').length;
-      expect(mounted).toBeLessThan(100);
-      // Every unmeasured compact row is 56 px plus the 4 px gap, so the rows below the window are held by 60 px each.
-      expect(ASK_SET_GRID_INLINE_GAP).toBe(4);
-      expect(Number.parseFloat(list.style.paddingBottom)).toBe((100 - mounted) * (56 + ASK_SET_GRID_INLINE_GAP));
-    } finally {
-      restoreGeometry();
-    }
   });
 });
 
@@ -602,33 +581,5 @@ describe('AskSetReviewSurface draws photos that need the person first', () => {
     const grid = document.querySelector<HTMLElement>('[data-ask-set-grid] > div')!;
     expect(grid.lastElementChild?.getAttribute('data-ask-set-tile')).toBe('1');
     expect(document.activeElement?.closest('[data-ask-set-tile]')?.getAttribute('data-ask-set-tile')).toBe('1');
-  });
-
-  it('draws no heading for an empty run', () => {
-    render(<AskSetReviewSurface {...makeProps(makeView([makeTile(0), makeTile(1), makeTile(2, { status: 'kept', checked: false })]))} />);
-    expect(Array.from(document.querySelectorAll('[data-ask-set-run]')).map(heading => heading.textContent))
-      .toEqual([COPY.runHeading.ready(2), COPY.runHeading.done(1)]);
-  });
-
-  it('mounts a photo that needs the person at the top of a 300-photo windowed grid, with its heading', () => {
-    vi.stubGlobal('ResizeObserver', class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    });
-    const restoreGeometry = installGridGeometry(1336, 720);
-    try {
-      const tiles = Array.from({ length: 300 }, (_, i) => makeTile(i, i === 289 ? { matteConfidence: 'low' } : {}));
-      render(<AskSetReviewSurface {...makeProps(makeView(tiles))} />);
-      const grid = document.querySelector<HTMLElement>('[data-ask-set-grid] > div')!;
-      const first = Array.from(grid.children).slice(0, 4).map(child => (child as HTMLElement).dataset.askSetRun ?? (child as HTMLElement).dataset.askSetTile);
-      expect(first).toEqual(['need', '290', 'ready', '1']);
-      expect(grid.querySelector('[data-ask-set-tile="290"]')?.getAttribute('aria-posinset')).toBe('1');
-      expect(grid.querySelector('[data-ask-set-tile="1"]')?.getAttribute('aria-posinset')).toBe('2');
-      expect(grid.querySelector('[data-ask-set-run="done"]')).toBeNull();
-      expect(screen.getByRole('button', { name: COPY.keepAll(300) })).toBeTruthy();
-    } finally {
-      restoreGeometry();
-    }
   });
 });

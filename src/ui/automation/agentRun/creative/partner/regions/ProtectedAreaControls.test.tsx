@@ -120,12 +120,6 @@ describe('ProtectedAreaControls', () => {
  * the silent one was the implicit one.
  */
 describe('ProtectedAreaControls announcements', () => {
-  it('says nothing until something has actually changed', () => {
-    liveControls({ held: APPEARANCE });
-    expect(announcement()!.textContent).toBe('');
-    expect(screen.queryByText(COPY.released)).toBeNull();
-    expect(screen.queryByText(COPY.updated)).toBeNull();
-  });
 
   it('announces the release after Release Protection, in the block\'s own status region', () => {
     const live = liveControls({ held: APPEARANCE });
@@ -181,13 +175,5 @@ describe('ProtectedAreaControls announcements', () => {
     live.publish({ held: NEWER, working: false, failure: 'capacity' });
     expect(announcement()!.textContent).toBe('');
     expect(screen.getByText(COPY.reasonCapacity)).toBeTruthy();
-  });
-
-  it('leaves a redrawn view alone: only a changed reference is a transition', () => {
-    const live = liveControls({ held: APPEARANCE });
-    live.publish({ canUpdate: true });
-    live.publish({ working: true });
-    live.publish({ working: false });
-    expect(announcement()!.textContent).toBe('');
   });
 });

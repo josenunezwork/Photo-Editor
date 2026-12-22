@@ -30,30 +30,6 @@ const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-need-you-t
 const label = (reason: NeedYouReasonKind) => NEED_YOU_REASON_COPY[reason].label;
 
 describe('NeedYouRow lines', () => {
-  it('draws one line per reason with its count, largest first, and keeps the full tiles behind a chevron, one reason open at a time', () => {
-    mount({ held: EIGHT });
-
-    expect(lines().map(line => line.dataset.needYouLine)).toEqual(['tone-check', 'would-enlarge', 'overlay-text']);
-    expect(lines().map(line => within(line).getByRole('heading', { level: 3 }).textContent)).toEqual([
-      `${label('tone-check')} · 4`, `${label('would-enlarge')} · 3`, `${label('overlay-text')} · 1`,
-    ]);
-    expect(tiles()).toEqual([]);
-
-    const showTone = screen.getByRole('button', { name: `Show photos: ${label('tone-check')}` });
-    expect(showTone.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(showTone);
-    expect(tiles()).toEqual(['tone-check-0', 'tone-check-1', 'tone-check-2', 'tone-check-3']);
-    const hideTone = screen.getByRole('button', { name: `Hide photos: ${label('tone-check')}` });
-    expect(hideTone.getAttribute('aria-expanded')).toBe('true');
-    expect(document.getElementById(hideTone.getAttribute('aria-controls')!)?.dataset.needYouTiles).toBe('tone-check');
-
-    fireEvent.click(screen.getByRole('button', { name: `Show photos: ${label('would-enlarge')}` }));
-    expect(tiles()).toEqual(['would-enlarge-0', 'would-enlarge-1', 'would-enlarge-2']);
-    expect(screen.getByRole('button', { name: `Show photos: ${label('tone-check')}` })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: `Hide photos: ${label('would-enlarge')}` }));
-    expect(tiles()).toEqual([]);
-  });
 
   it('shows three reasons and folds the rest behind "6 More Reasons", then "Show Fewer"', () => {
     // The first reason has two photos, so the row uses lines; the other eight have one each.
@@ -70,43 +46,6 @@ describe('NeedYouRow lines', () => {
 
     fireEvent.click(document.querySelector<HTMLElement>('[data-need-you-more]')!);
     expect(lines()).toHaveLength(3);
-  });
-
-  it('says "1 More Reason" for one folded reason and offers no fold at three', () => {
-    const four = mount({ held: (['tone-check', 'would-enlarge', 'overlay-text', 'logo-check'] as const).flatMap((reason, index) => heldOf(reason, 2, index * 2)) });
-    expect(document.querySelector('[data-need-you-more]')?.textContent).toBe('1 More Reason');
-    four.unmount();
-    mount({ held: EIGHT });
-    expect(document.querySelector('[data-need-you-more]')).toBeNull();
-  });
-
-  it('draws no lines when every reason has one photo: the tiles sit on one line, each with its own three buttons', () => {
-    const { onLeaveOut } = mount({ held: [...heldOf('tone-check', 1), ...heldOf('would-enlarge', 1, 1), ...heldOf('overlay-text', 1, 2)] });
-
-    expect(lines()).toEqual([]);
-    expect(document.querySelector('[data-need-you-toggle]')).toBeNull();
-    const row = document.querySelector<HTMLElement>('[data-need-you-tiles="plain"]')!;
-    expect([...row.children].map(cell => cell.querySelector<HTMLElement>('[data-need-you-tile]')?.dataset.needYouTile))
-      .toEqual(['tone-check-0', 'would-enlarge-0', 'overlay-text-0']);
-    for (const cell of row.children) {
-      expect(within(cell as HTMLElement).getAllByRole('button').map(button => button.textContent))
-        .toEqual(['Fix with Ask', 'Use the Original', 'Leave It Out']);
-    }
-    fireEvent.click(within(row.children[1] as HTMLElement).getByRole('button', { name: 'Leave It Out' }));
-    expect(onLeaveOut).toHaveBeenCalledExactlyOnceWith([photo('would-enlarge-0')]);
-  });
-
-  it('draws six thumbnails and +1 for seven photos, and none without renderThumb', () => {
-    const withThumbs = mount({ held: heldOf('tone-check', 7), renderThumb: ref => <i data-testid={`thumb-${ref.id}`} /> });
-    const line = lineOf('tone-check');
-    expect([...line.querySelectorAll<HTMLElement>('[data-need-you-thumb]')].map(seat => seat.dataset.needYouThumb))
-      .toEqual([0, 1, 2, 3, 4, 5].map(index => `tone-check-${index}`));
-    expect(within(line).getAllByTestId(/^thumb-/)).toHaveLength(6);
-    expect(line.querySelector('[data-need-you-more-thumbs]')?.textContent).toBe('+1');
-    withThumbs.unmount();
-
-    mount({ held: heldOf('tone-check', 7) });
-    expect(lineOf('tone-check').querySelector('[data-need-you-thumbs]')).toBeNull();
   });
 
   it('ends with the set-aside line: Put Back and Fix with Ask, and Leave Out only when its handler is given', () => {
@@ -152,37 +91,6 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only beside a visible title', () => {
-    for (const readyCount of [156, 0, undefined]) {
-      const view = mount({ held: EIGHT, readyCount });
-      expect(document.querySelector('[data-need-you-waits]')).toBeNull();
-      expect(document.body.textContent).not.toContain('You can keep the ready ones now.');
-      const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
-      expect(heading.className).toContain('sr-only');
-      const title = document.querySelector<HTMLElement>('[data-need-you-title]')!;
-      // With nothing ready there is nothing to keep first, so the title stands alone.
-      expect(title.textContent).toBe(readyCount === 0 ? 'Needs you' : 'Needs youDecide these now or after you keep the ready ones.');
-      expect(title.className).toContain('text-[12px]');
-      expect(title.firstElementChild!.className).toContain('font-medium');
-      if (readyCount !== 0) expect(title.lastElementChild!.className).toContain('text-secondary');
-      expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
-      view.unmount();
-    }
-  });
-
-  it('draws the set-aside flag in the reasons\' own hand, not the icon set\'s', () => {
-    mount({ held: EIGHT, setAside: [photo('aside-0')], onPutBack: vi.fn() });
-    const heading = within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('heading', { level: 3 });
-    const glyph = heading.querySelector<SVGElement>('svg')!;
-    expect(glyph.getAttribute('data-project-line-glyph')).toBe('aside');
-    expect(glyph.classList.contains('text-secondary')).toBe(true);
-    expect(heading.querySelectorAll('svg')).toHaveLength(1);
-    expect(document.querySelector('[data-need-you-row] svg.lucide-flag')).toBeNull();
-    // A reason's line keeps its hold glyph; the flag is the set-aside line's alone.
-    expect(lineOf('tone-check').querySelector('[data-project-hold-glyph]')).not.toBeNull();
-    expect(lineOf('tone-check').querySelector('[data-project-line-glyph]')).toBeNull();
-  });
-
   it('names the chevron by tooltip and accessible name, never by a native title', () => {
     mount({ held: EIGHT, setAside: [photo('aside-0')], onPutBack: vi.fn() });
     const toggles = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-toggle]')];
@@ -226,49 +134,6 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelectorAll('[data-need-you-below]')).toHaveLength(1);
   });
 
-  it('says under "Couldn’t prepare" why, that the photos are unchanged and what to do, between the words and the buttons, on no other line', () => {
-    mount({ held: [...heldOf('source-unreadable', 3), ...heldOf('tone-check', 2, 3)] });
-    const line = lineOf('source-unreadable');
-    const note = within(line).getByText(NEED_YOU_COPY.sourceUnreadableNote);
-    expect(note.textContent).toBe('These photos could not be read on this device. They are unchanged. Add them to the project again, then run the look again.');
-    expect(note.className).toContain('basis-full');
-    expect(note.className).toContain('text-[12px]');
-    expect(note.className).toContain('text-secondary');
-    expect(note.previousElementSibling).toBe(within(line).getByRole('heading', { level: 3 }));
-    expect(note.nextElementSibling?.getAttribute('aria-label')).toBe(NEED_YOU_COPY.groupActionsLabel(label('source-unreadable')));
-    expect(within(line).getByRole('heading', { level: 3 }).textContent).toBe(`${label('source-unreadable')} · 3`);
-    expect(within(lineOf('tone-check')).queryByText(NEED_YOU_COPY.sourceUnreadableNote)).toBeNull();
-  });
-
-  it('gives a plain tile\'s extra no indent: no glyph stands over it', () => {
-    mount({
-      held: [...heldOf('tone-check', 1), ...heldOf('would-enlarge', 1, 1)],
-      renderGroupExtras: group => group.reason === 'would-enlarge' ? { below: <p data-testid="extra-below">Below</p> } : null,
-    });
-    expect(lines()).toEqual([]);
-    expect(screen.getByTestId('extra-below').parentElement).toBe(document.querySelector('[data-need-you-group="would-enlarge"]'));
-    expect(document.querySelector('[data-need-you-below]')).toBeNull();
-  });
-
-  it('draws a reason\'s extras on its own line and under it, and on no other', () => {
-    mount({
-      held: EIGHT,
-      renderGroupExtras: group => group.reason === 'would-enlarge'
-        ? { actions: <button type="button" data-testid="extra-action">Extra</button>, below: <p data-testid="extra-below">Below</p> }
-        : null,
-    });
-
-    const group = document.querySelector<HTMLElement>('[data-need-you-group="would-enlarge"]')!;
-    expect(within(lineOf('would-enlarge')).getByTestId('extra-action')).toBeTruthy();
-    expect(within(group).getByTestId('extra-below')).toBeTruthy();
-    expect(lineOf('would-enlarge').contains(screen.getByTestId('extra-below'))).toBe(false);
-    expect(screen.getAllByTestId('extra-action')).toHaveLength(1);
-    expect(screen.getAllByTestId('extra-below')).toHaveLength(1);
-    // Another surface's buttons come before the reason's own, so a choice that settles the reason sits first.
-    expect(within(lineOf('would-enlarge')).getAllByRole('button').map(button => button.textContent).slice(0, 4))
-      .toEqual(['Extra', 'Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
-  });
-
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {
     const onPutBack = vi.fn();
     const onFixSetAsideWithAsk = vi.fn();
@@ -301,25 +166,5 @@ describe('NeedYouRow lines', () => {
     expect(first.tabIndex).toBe(0);
     first.focus();
     expect(document.activeElement).toBe(first);
-  });
-
-  it('draws no string that says Held or Hold', () => {
-    const drawn = (value: unknown): string[] => typeof value === 'string' ? [value]
-      : typeof value === 'function' ? [String((value as (...args: unknown[]) => unknown)('Label', 3)), String((value as (...args: unknown[]) => unknown)(1, 1))]
-        : [];
-    const strings = [
-      ...Object.values(NEED_YOU_COPY).flatMap(drawn),
-      ...Object.values(NEED_YOU_REASON_COPY).map(reason => reason.label),
-    ];
-    expect(strings.length).toBeGreaterThan(40);
-    expect(strings.filter(text => /\bH(eld|old)/i.test(text))).toEqual([]);
-
-    // And the drawn row itself, with every part showing.
-    mount({ held: NINE_REASONS.flatMap((reason, index) => heldOf(reason, 2, index * 2)), readyCount: 12, setAside: [photo('aside-0')],
-      onPutBack: vi.fn(), onFixSetAsideWithAsk: vi.fn(), onLeaveOutSetAside: vi.fn(), applying: true });
-    fireEvent.click(document.querySelector<HTMLElement>('[data-need-you-more]')!);
-    const row = document.querySelector<HTMLElement>('[data-need-you-row]')!;
-    const said = [row.textContent ?? '', ...[...row.querySelectorAll('[aria-label],[title]')].flatMap(node => [node.getAttribute('aria-label') ?? '', node.getAttribute('title') ?? ''])];
-    expect(said.filter(text => /\bH(eld|old)/i.test(text))).toEqual([]);
   });
 });

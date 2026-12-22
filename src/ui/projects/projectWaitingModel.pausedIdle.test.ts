@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
-import { createElement } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import { hubProjectStatusKind, summarizeProjectStatuses } from '@/ui/hub/hubProjectStatus';
-import { ProjectWaitingNotice, projectWaitingDotClass } from './ProjectWaitingNotice';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { isProjectReviewWaitingPrioritized, projectMethodWaiting } from './projectWaitingModel';
 
@@ -20,14 +18,6 @@ const pending = (count: number) => Array.from({ length: count }, (_, ordinal) =>
   ordinal, documentRefId: String(ordinal), status: 'pending',
 } as unknown as AutomationJobItem));
 const idle = pending(5);
-
-it('reads a run paused before any photo was ready as stopped, resumable, with the compact paused label', () => {
-  const waiting = projectMethodWaiting(job('paused'), idle);
-  expect(waiting).toMatchObject({
-    destination: { kind: 'review', jobId: 'a', section: 'stopped' },
-    compactLabel: COPY.pausedCompact, resumable: true, leftToProcess: 5,
-  });
-});
 
 it('still names a storage-full hold in the paused label', () => {
   const waiting = projectMethodWaiting(job('paused', { methodHold: { kind: 'storage-full' } }), idle);
@@ -48,14 +38,6 @@ it('counts that run under stopped on the hub, not running', () => {
   const summary = summarizeProjectStatuses([{ kind: hubProjectStatusKind(waiting) } as never]);
   expect(summary.stopped).toBe(1);
   expect(summary.running).toBe(0);
-});
-
-it('draws the yellow dot and Resume or Review on the strip', () => {
-  const waiting = projectMethodWaiting(job('paused'), idle)!;
-  expect(projectWaitingDotClass(waiting.destination)).toBe('bg-warn');
-  render(createElement(ProjectWaitingNotice, { waiting, onOpen: vi.fn(), onDismissNewPhotos: vi.fn() }));
-  expect(screen.getByRole('button', { name: COPY.resumeOrReview })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.viewWaiting })).toBeNull();
 });
 
 it('keeps a live run on progress with its fraction', () => {

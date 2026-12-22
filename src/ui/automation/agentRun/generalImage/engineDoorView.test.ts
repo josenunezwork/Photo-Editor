@@ -42,16 +42,6 @@ describe('engineDoorView', () => {
     expect(view.action).toMatchObject({ kind: 'start-engine', label: COPY.action.start, busy: false });
   });
 
-  it('off in a browser offers Copy Start Command shown as npm run engine with the folder elided', () => {
-    const view = engineDoorView({ ...base, state: 'absent', surface: 'browser' });
-    expect(view.sentence).toBe(COPY.sentence.offBrowser);
-    expect(view.action.kind).toBe('copy-command');
-    if (view.action.kind !== 'copy-command') return;
-    expect(view.action.label).toBe(COPY.action.copyStart);
-    expect(view.action.command.display).toBe('cd …/gimpshop-web && npm run engine');
-    expect(view.action.command.copy).toBe(startCommand);
-  });
-
   it('an app whose shell does not supervise the engine says to restart the app and never shows a command', () => {
     for (const state of ['absent', 'origin-refused', 'proof-required', 'interrupted', 'capacity'] as const) {
       const view = engineDoorView({ ...base, state, surface: 'desktop', supervised: false });

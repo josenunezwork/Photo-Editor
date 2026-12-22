@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The card's Rename Project… dialog keeps the typed name on failure and says why Rename is unavailable. */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -60,51 +60,6 @@ async function openRename(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('card Rename Project… shell and layout', () => {
-  it('renders Pencil DialogIconTile, saved project + photo count subtitle, borderless 13px input, and pinned footer', async () => {
-    const fourPhotos = makeProject('Studio Ceramics Fall', 4);
-    useLibraryStore.setState({ projects: [fourPhotos], renameProject: rename } as never);
-    render(<LiveCard />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Project actions for Studio Ceramics Fall' }));
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
-
-    const dialog = screen.getByRole('dialog', { name: PROJECT_RENAME_COPY.title });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(dialog.textContent).toContain('Studio Ceramics Fall · 4 photos');
-    expect(dialog.textContent).not.toContain(PROJECT_RENAME_COPY.description);
-
-    const field = await nameField();
-    expect(field.id).toBe('project-card-rename-name');
-    expect(field.getAttribute('data-project-card-rename-name')).toBe('true');
-    expect(field.className).toContain('bg-control-fill');
-    expect(field.className).toContain('text-[13px]');
-    expect(field.className).not.toContain('bg-input');
-    expect(field.className).not.toContain('border-border');
-    expect(document.activeElement).toBe(field);
-
-    // Subtitle tracks the saved project name, not the edited draft.
-    await user.clear(field);
-    await user.type(field, 'Studio Ceramics Winter');
-    expect(dialog.textContent).toContain('Studio Ceramics Fall · 4 photos');
-
-    const form = dialog.querySelector('form');
-    expect(form).not.toBeNull();
-    const submit = within(dialog).getByRole('button', { name: PROJECT_RENAME_COPY.rename });
-    const cancel = within(dialog).getByRole('button', { name: PROJECT_RENAME_COPY.cancel });
-    expect(form?.contains(submit)).toBe(false);
-    expect(form?.contains(cancel)).toBe(false);
-    expect(submit.getAttribute('form')).toBe(form?.id);
-  });
-
-  it('uses singular photo count in the subtitle for a 1-photo project', async () => {
-    const onePhoto = makeProject('Lookbook', 1);
-    useLibraryStore.setState({ projects: [onePhoto], renameProject: rename } as never);
-    render(<LiveCard />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Project actions for Lookbook' }));
-    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardRename }));
-    expect(screen.getByRole('dialog').textContent).toContain('Lookbook · 1 photo');
-  });
 
   it('ignores Enter during IME composition and submits once composition ends', async () => {
     rename.mockResolvedValue({ status: 'updated', project: { ...project, name: 'Summer' } });

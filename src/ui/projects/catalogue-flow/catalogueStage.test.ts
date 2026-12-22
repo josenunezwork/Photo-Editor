@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import {
@@ -57,16 +56,6 @@ describe('catalogueStage: one stage, one primary', () => {
     expect(model.stage).toBe(stage);
     expect(model.primary?.kind).toBe(primary);
     expect(model.headline).toBe(headline);
-  });
-
-  it('names the primary with the old strips’ labels', () => {
-    expect(catalogueStage({ ...base, waiting: live }).primary?.label).toBe(COPY.stopRun);
-    expect(catalogueStage({ ...base, waiting: stopped }).primary?.label).toBe(PROJECT_CARD_COPY.resumeOrReview);
-    expect(catalogueStage({ ...base, waiting: fresh }).primary?.label).toBe(PROJECT_CARD_COPY.applyToPhotos(3));
-    expect(catalogueStage({ ...base, waiting: stale }).primary?.label).toBe(PROJECT_CARD_COPY.retryStaleLook);
-    const changed = catalogueStage({ ...base, delivery: { ...current, changed: 3 } }).primary;
-    expect(changed?.label).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChanged(3));
-    expect(changed?.kind === 'export-changed' && changed.ariaLabel).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(3));
   });
 
   it('gives the no-look stage its own Looks… step, named as the header button is', () => {

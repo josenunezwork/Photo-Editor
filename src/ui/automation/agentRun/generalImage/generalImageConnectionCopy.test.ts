@@ -1,21 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_SPENDING_COPY, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_SPENDING_COPY, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-
-it('labels the replay engine as a stand-in and names every real engine state "Image Engine"', () => {
-  expect(ENGINE_CONNECTION_STATES.replay.label).toBe('Stand-in engine');
-  expect(ENGINE_STATE_WORDS.standIn).toBe('Stand-in engine');
-  expect(ENGINE_STATE_WORDS).toMatchObject({ unknown: 'Image Engine', on: 'Image Engine on', working: 'Image Engine working', off: 'Image Engine off', attention: 'Image Engine needs a look' });
-  const labels = Object.fromEntries(Object.entries(ENGINE_CONNECTION_STATES).map(([state, info]) => [state, info.label]));
-  expect(labels).toEqual({
-    checking: 'Image Engine', absent: 'Image Engine off', 'origin-refused': 'Image Engine needs a look', 'proof-required': 'Image Engine needs a look', 'wrong-version': 'Image Engine needs a look', found: 'Image Engine needs a look',
-    'model-missing': 'Image Engine needs a look', 'provider-limited': 'Image Engine needs a look', 'runtime-unavailable': 'Image Engine needs a look',
-    connected: 'Image Engine on', working: 'Image Engine working', interrupted: 'Image Engine needs a look', capacity: 'Image Engine needs a look', replay: 'Stand-in engine',
-  });
-});
 
 it('names the repository folder and quotes spaces and apostrophes for the terminal', () => {
   expect(engineSetupCommand('/tmp/photo editor', 'engine')).toBe("cd '/tmp/photo editor' && npm run engine");

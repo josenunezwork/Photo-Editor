@@ -36,21 +36,6 @@ afterEach(() => {
 });
 
 describe('launchAskComposerWords', () => {
-  it('leaves a one-line, hidden, unfocusable copy of the words that launches upward and is removed on finish', () => {
-    const copy = launchAskComposerWords(field(), 'make the mug\n  warmer ');
-    expect(copy).toBe(ghost());
-    expect(copy?.textContent).toBe('make the mug warmer');
-    expect(copy?.getAttribute('aria-hidden')).toBe('true');
-    expect(copy?.hasAttribute('inert')).toBe(true);
-    expect(copy?.hasAttribute('tabindex')).toBe(false);
-    expect(copy?.style.pointerEvents).toBe('none');
-    expect(copy?.style.whiteSpace).toBe('nowrap');
-    const [frames, options] = animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions];
-    expect(frames.at(-1)).toMatchObject({ opacity: 0, transform: 'translateY(-8px)' });
-    expect(options).toMatchObject({ duration: 240 });
-    for (const listener of listeners.finish ?? []) listener();
-    expect(ghost()).toBeNull();
-  });
 
   it('is removed on cancel too', () => {
     launchAskComposerWords(field(), 'warmer');

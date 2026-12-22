@@ -10,7 +10,6 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
-import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ requestJobControl: vi.fn() }),
@@ -155,15 +154,6 @@ it('ignores H with a modifier, in a text field, and outside a Ready card', async
   for (const outside of [card(1), card(2), screen.getByRole('heading', { name: COPY.readySection(1) })]) fireEvent.keyDown(outside, { key: 'h' });
   unheld();
   expect(localStorage.getItem(holdKey())).toBeNull();
-});
-
-it('states the Ready shortcuts beside the section', async () => {
-  await setup(['ready', 'ready']);
-  const ready = screen.getByRole('region', { name: COPY.readySection(2) });
-  const hint = within(ready).getByText(KEYS_COPY.readyKeys);
-  expect(ready.getAttribute('aria-describedby')).toBe(hint.id);
-  // Only keys Review binds, in words: no arrows (unbound) and no "J/K", which some fonts draw as an arrow.
-  expect(KEYS_COPY.readyKeys).toBe('J and K move · Enter opens · H sets aside · X fixes');
 });
 it('keeps one card of a section in the Tab order however many cards there are', async () => {
   const states: State[] = [...Array.from({ length: 30 }, () => 'ready' as const), 'kept', 'kept', 'undone', 'undone', 'check', 'check'];

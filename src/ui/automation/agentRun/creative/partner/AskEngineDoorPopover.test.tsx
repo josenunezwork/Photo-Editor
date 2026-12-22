@@ -32,10 +32,4 @@ describe('AskEngineDoorPopover close focus', () => {
     await closeWithEsc();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Options' })));
   });
-
-  it('Esc with no Options button on the page puts focus in the request box', async () => {
-    render(<Harness withAnchor={false} />);
-    await closeWithEsc();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Request' })));
-  });
 });

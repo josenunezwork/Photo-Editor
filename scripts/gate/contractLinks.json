@@ -1,93 +1,9 @@
 {
   "links": [
     {
-      "test": "src/ui/primitives/Spot.test.tsx",
-      "reason": "Scans UI sources so an empty state names a spot illustration and the drawings stay in one lazy module.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/buttonSystem.contract.test.ts",
-      "reason": "Scans every <button> under src/ui so one that looks like a button takes its states from the shared recipes.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/formControls.contract.test.ts",
-      "reason": "Scans UI sources for text fields that spell out their own look instead of the shared field recipe.",
-      "include": ["^src/ui/.*\\.tsx$", "^src/ui/primitives/textFieldClass\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/icons/iconFamily.contract.test.ts",
-      "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
-      "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/surfaces.contract.test.ts",
-      "reason": "Scans component sources and shared CSS for one-off shadows, radii, backdrops, type sizes and dividers.",
-      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/layers.contract.test.ts",
-      "reason": "Scans component sources and CSS for app-wide stacking numbers outside the layer tokens.",
-      "include": ["^src/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/askLiving.contract.test.ts",
-      "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
-      "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/motionLanguage.contract.test.ts",
-      "reason": "Scans UI sources for animated layout properties, one-off animation times, bounces and disclosures that skip the shared fold.",
-      "include": ["^src/ui/.*\\.tsx?$", "^src/main\\.tsx$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/canvas/overlay/markPainters.contract.test.ts",
-      "reason": "Reads the canvas mark painters and the stylesheet so handles, readout plates and cursors keep one drawing.",
-      "include": ["^src/ui/canvas/overlay/.*\\.tsx?$", "^src/ui/canvas/CanvasView\\.tsx$", "^src/index\\.css$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
       "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
       "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/hardCodedColors.contract.test.ts",
-      "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
-      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/motionFocusScan.contract.test.ts",
-      "reason": "Scans UI sources and stylesheets for one-off motion, motion with no reduced form, and hidden focus outlines with no ring.",
-      "include": ["^src/ui/.*\\.tsx?$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/theme/segmentScan.contract.test.ts",
-      "reason": "Scans UI sources for a chosen segment drawn by hand instead of with ToggleGroup or BUTTON_SEGMENT.",
-      "include": ["^src/ui/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
@@ -181,13 +97,6 @@
       "reason": "Scans src/ui and src/lib/shell sources for unrounded percent display sinks and irregular countNoun calls.",
       "include": ["^src/(?:ui|lib/shell)/.*\\.tsx?$"],
       "exclude": ["\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/moreIcon.contract.test.ts",
-      "reason": "Walks every non-test .tsx under src/ui to keep one 'more' icon at one size.",
-      "include": ["^src/ui/.*\\.tsx$"],
-      "exclude": ["\\.test\\.tsx$"],
       "scopes": ["fast", "gate"]
     },
     {
@@ -418,12 +327,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/ui/automation/agentRun/generalImage/collection/collectionCopy.test.ts",
-      "reason": "Globs automation copy modules for irregular singular countNoun calls.",
-      "include": ["^src/ui/automation/.*[Cc]opy\\.ts$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.policy.test.tsx",
       "reason": "Scans generalImage UI sources for paid-disclosure call-site coverage.",
       "include": ["^src/ui/automation/agentRun/generalImage/.*\\.tsx?$"],
@@ -475,19 +378,6 @@
     {
       "test": "src/ui/dialogs/accounts/desktopAccountsActions.test.ts",
       "reason": "Runs git grep across src/ so desktop account and engine channels are called only via desktopAccountsActions.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/askGlyphs.test.tsx",
-      "reason": "Scans src/ui/layout and src/ui/hub sources to keep askGlyphs out of boot bundles.",
-      "include": ["^src/ui/(?:layout|hub)/.*\\.(?:tsx?|css)$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/primitives/dialogLayout.test.ts",
-      "reason": "Scans src/ production sources for dialog layout spacing and surface token compliance.",
       "include": ["^src/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]

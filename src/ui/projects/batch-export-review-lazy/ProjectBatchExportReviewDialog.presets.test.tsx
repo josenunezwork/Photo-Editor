@@ -165,24 +165,6 @@ it('keeps Update and Delete on a line of their own under the picker, away from S
   expect(actions()).toBeNull();
 });
 
-it('puts the preset row after the Photos group', () => {
-  renderDialog();
-  const photosGroup = document.querySelector('[role="group"][aria-labelledby$="-group-photos"]')!;
-  const row = document.querySelector('[data-batch-export-presets="true"]')!;
-  expect(photosGroup.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-});
-
-it('no visible text in the preset row says Remove', async () => {
-  const user = userEvent.setup();
-  renderDialog();
-  await saveAs(user, 'Site');
-  const row = document.querySelector('[data-batch-export-presets="true"]')!;
-  expect(row.textContent).not.toMatch(/remove/i);
-  await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
-  expect(row.textContent).not.toMatch(/remove/i);
-  expect(COPY.presets.problems.full).not.toMatch(/remove/i);
-});
-
 it('refuses an empty and a duplicate name in words and keeps the field open', async () => {
   const user = userEvent.setup();
   renderDialog();

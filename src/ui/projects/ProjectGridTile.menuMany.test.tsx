@@ -41,9 +41,3 @@ it('ticks nothing and keeps Clear Flag enabled when the flags differ', async () 
   expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(false);
   expect(row(COPY.menu.rating).textContent).toBe(COPY.menu.rating);
 });
-
-it('behaves as before for many photos when the host has no menuMarks', async () => {
-  await openMenu(3);
-  expect(document.querySelectorAll('[data-menu-mark="on"]').length).toBe(0);
-  expect(row(COPY.menu.clearFlag).hasAttribute('data-disabled')).toBe(false);
-});

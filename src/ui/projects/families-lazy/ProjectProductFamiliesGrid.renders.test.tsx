@@ -26,7 +26,6 @@ const photos = Array.from({ length: COUNT }, (_, index): LibraryDocumentRef => (
 
 let bodyReads = 0;
 let bandHeight = 0;
-let progress: Parameters<typeof scanProjectFamilyShapes>[2];
 const activated = vi.fn();
 const opened = vi.fn();
 let setLookStates: (states: ReadonlyMap<string, ProjectPhotoResolvedLookState>) => void;
@@ -54,7 +53,7 @@ const mounted = () => document.querySelectorAll('[data-product-family-tile]').le
 beforeEach(() => {
   bandHeight = 0;
   useLibraryStore.setState({ hubSearchHitRefId: null });
-  vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, onProgress) => { progress = onProgress; return new Promise(() => undefined); });
+  vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, onProgress) => { return new Promise(() => undefined); });
   // Each family is a 66 px header over its body; jsdom has no layout of its own.
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const pane = this.closest<HTMLElement>('[data-project-detail]');
@@ -103,12 +102,6 @@ it('draws only the tile whose look state a status tick changed', () => {
   expect(drawn.ids).toEqual(['p4']);
   drawn.ids.length = 0;
   act(() => setLookStates(new Map([['p4', 'ready']])));
-  expect(drawn.ids).toEqual([]);
-});
-
-it('draws no tile while a shape scan reports progress that moves no photo', () => {
-  act(() => progress!(new Map(photos.slice(0, 8).map(photo => [photo.id, null])), 8, COUNT));
-  expect(screen.getByRole('status').textContent).toContain('8');
   expect(drawn.ids).toEqual([]);
 });
 

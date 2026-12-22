@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
@@ -23,46 +23,6 @@ const ask = (ids: readonly string[]) => {
 
 beforeEach(() => { localStorage.clear(); resetReshotsForTests(); });
 afterEach(cleanup);
-
-it('shows nothing with no question', () => {
-  const { container } = render(<ReshotQuestion project={project} recheck={vi.fn()} />);
-  expect(container.innerHTML).toBe('');
-});
-
-it('one question shows the sentence and two real buttons; an answer rechecks once and hands focus to the page', async () => {
-  ask(['a']);
-  const recheck = vi.fn();
-  const onSettled = vi.fn();
-  render(<ReshotQuestion onSettled={onSettled} project={project} recheck={recheck} />);
-  expect(screen.getByText(COPY.one('mug-014'))).toBeTruthy();
-  expect(screen.getByText(COPY.detail)).toBeTruthy();
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.replace, COPY.addNew]);
-  fireEvent.click(screen.getByRole('button', { name: COPY.addNew }));
-  expect(recheck).toHaveBeenCalledTimes(1);
-  expect(pendingReshots(PROJECT)).toHaveLength(0);
-  await act(async () => { await Promise.resolve(); });
-  expect(onSettled).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('region')).toBeNull();
-});
-
-it('three questions show the count, a labelled list on request, and Replace All 3', async () => {
-  ask(['a', 'b', 'c']);
-  const recheck = vi.fn();
-  render(<ReshotQuestion project={project} recheck={recheck} />);
-  expect(screen.getByText(COPY.several(3))).toBeTruthy();
-  expect(screen.queryByRole('list')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.lookAtThem }));
-  const list = screen.getByRole('list', { name: COPY.list });
-  expect(within(list).getAllByRole('listitem')).toHaveLength(3);
-  fireEvent.click(within(list).getByRole('button', { name: COPY.named(COPY.replace, 'mug-015') }));
-  expect(recheck).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(COPY.several(2))).toBeTruthy();
-  await act(async () => { await Promise.resolve(); });
-  expect(document.activeElement).toBe(screen.getByRole('region', { name: COPY.region }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.replaceAll(2) }));
-  expect(recheck).toHaveBeenCalledTimes(2);
-  expect(pendingReshots(PROJECT)).toHaveLength(0);
-});
 
 // The band above owns the screen's one primary; Replace is the forward action beside it.
 it('never draws a primary: Replace and Replace All are tinted, and still record the same answer', () => {

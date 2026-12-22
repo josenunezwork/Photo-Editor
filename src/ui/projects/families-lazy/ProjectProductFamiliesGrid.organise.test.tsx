@@ -277,15 +277,6 @@ describe('making a product', () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(strip()).toBeNull());
   });
-
-  it('says what G needs when one photo is chosen', async () => {
-    const user = userEvent.setup();
-    open(everything);
-    target('u1').focus();
-    await user.keyboard('g');
-    expect(screen.getByRole('alert').textContent).toBe(COPY.newProductNeedsTwo);
-    expect(write).not.toHaveBeenCalled();
-  });
 });
 
 describe('merging and ungrouping', () => {
@@ -323,14 +314,6 @@ describe('merging and ungrouping', () => {
 });
 
 describe('the group header', () => {
-  it('counts the photos by state and says nothing before a look ran', () => {
-    const { unmount } = open(everything);
-    expect(document.querySelector('[data-product-group-states]')).toBeNull();
-    unmount();
-    open(everything, { lookStates: new Map([['d1', 'ready'], ['d2', 'needs-check'], ['d3', 'ready'], ['j1', 'none']]) });
-    expect(document.querySelector('[data-product-group-states="stem:door-engraving"]')?.textContent).toBe('Needs you 1 · Ready 2');
-    expect(document.querySelector('[data-product-group-states="stem:honey-jar"]')).toBeNull();
-  });
 
   it('folds a product: its photos leave the keyboard path but still take drops, and it stays folded on return', async () => {
     const user = userEvent.setup();

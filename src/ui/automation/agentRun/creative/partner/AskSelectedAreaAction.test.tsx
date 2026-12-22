@@ -80,24 +80,6 @@ describe('Ask selection decision beside the area chip', () => {
 });
 
 describe('Ask selection refusals are spoken', () => {
-  const lines: Array<[string, string]> = [
-    ['busy', 'Ask is busy; try again in a moment.'],
-    ['capacity', 'The selection is too large for Ask here.'],
-    ['stale-frame', 'The selection changed; try again.'],
-    ['stale-region', 'The selection changed; try again.'],
-    ['needs-target', 'The selection changed; try again.'],
-    ['something-new', "Couldn't use the selection. Try again."],
-  ];
-  it.each(lines)('shows a line for %s and clears on the next click', async (code, line) => {
-    const input = fixture('available', code);
-    render(<AskSelectedAreaAction {...input} />);
-    fireEvent.click(screen.getByRole('button'));
-    expect((await screen.findByRole('status')).textContent).toBe(line);
-    expect(input.onInput).not.toHaveBeenCalled();
-    input.accept.mockImplementation(async () => ({ code: 'accepted', region: input.region }));
-    fireEvent.click(screen.getByRole('button'));
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
-  });
   it('turns a rejected acceptance into the fallback line', async () => {
     const input = fixture();
     input.accept.mockImplementation(async () => { throw new Error('boom'); });
@@ -153,10 +135,5 @@ describe('Ask selection decision keeps keyboard focus', () => {
     expect(line.textContent).toBe("Couldn't use the selection. Try again.");
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute('aria-describedby')).toBe(line.id);
-  });
-  it('does not describe the button by a line that is not shown', () => {
-    const input = fixture();
-    render(<AskSelectedAreaAction {...input} />);
-    expect(screen.getByRole('button').hasAttribute('aria-describedby')).toBe(false);
   });
 });

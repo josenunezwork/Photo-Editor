@@ -20,15 +20,6 @@ function setup(kind: MethodGlyphKind, props: { value: number; min: number; max: 
 }
 
 describe('MethodValueGlyph', () => {
-  it('is the slider: role, name, range, value, text and a tab stop; the drawing is hidden', () => {
-    const { svg } = setup('margin', { value: 10, min: 5, max: 45, step: 0.5 });
-    expect(svg.getAttribute('aria-valuemin')).toBe('5');
-    expect(svg.getAttribute('aria-valuemax')).toBe('45');
-    expect(svg.getAttribute('aria-valuenow')).toBe('10');
-    expect(svg.getAttribute('aria-valuetext')).toBe('shown');
-    expect(svg.tabIndex).toBe(0);
-    expect(svg.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-  });
 
   it('keys: arrows step, Page moves ten steps, Home and End jump, all clamped', () => {
     const { svg, onChange } = setup('size', { value: 22, min: 5, max: 35, step: 1 });

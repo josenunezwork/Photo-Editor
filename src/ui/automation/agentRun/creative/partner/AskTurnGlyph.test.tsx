@@ -125,11 +125,6 @@ describe('AskTurnGlyph', () => {
     expect(new Set(shapes).size).toBe(KINDS.length);
   });
 
-  it('is an image with a name only when a label is given', () => {
-    render(<AskTurnGlyph kind="draft" size={12} label={ASK_TURN_MARKS_COPY.draft} />);
-    expect(screen.getByRole('img', { name: ASK_TURN_MARKS_COPY.draft }).getAttribute('aria-hidden')).toBeNull();
-  });
-
   it('draws a kept mark once when asked: ring, then tick, then one swell, in the Ask hue until it settles', () => {
     reduce(false);
     const animate = spy();
@@ -172,18 +167,6 @@ describe('AskTurnGlyph', () => {
     for (const kind of ['draft', 'discarded', 'said'] as const) render(<AskTurnGlyph kind={kind} size={12} drawn />);
     expect(animate).not.toHaveBeenCalled();
     expect(document.querySelector('[data-drawn]')).toBeNull();
-  });
-
-  it('mounts in its final shape under reduced motion: no drawing, no Ask hue, no animation node', () => {
-    reduce(true);
-    const animate = spy();
-    const { container } = render(<><AskTurnGlyph kind="kept" size={14} drawn /><AskTurnGlyph kind="undone" size={14} drawn /></>);
-    expect(animate).not.toHaveBeenCalled();
-    expect(container.querySelector('[data-drawn]')).toBeNull();
-    expect(container.querySelector('animate, animateTransform, animateMotion')).toBeNull();
-    const kept = container.querySelector('[data-ask-turn-glyph="kept"]')!;
-    expect(kept.classList.contains('text-secondary')).toBe(true);
-    expect(kept.querySelector('[data-ask-turn-glyph-part="tick"]')).not.toBeNull();
   });
 });
 

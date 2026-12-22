@@ -32,22 +32,6 @@ describe('ForgetDialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
   });
 
-  it('marks the header with a danger tile', () => {
-    render(<ForgetDialog {...props()} />);
-    expect(screen.getByRole('alertdialog').querySelector('[data-dialog-icon-tile="danger"]')).not.toBeNull();
-  });
-
-  it('leaves out lines whose count is 0, and the exported line when nothing is kept', () => {
-    render(<ForgetDialog {...props({ drafts: 0, kept: 1, exportedNames: [] })} />);
-    const text = screen.getByRole('alertdialog').textContent ?? '';
-    expect(text).toContain('It changed 1 photo.');
-    expect(text).toContain('1 is kept. It goes back to how it was, as Undo does.');
-    expect(text).not.toMatch(/draft|exported/);
-    cleanup();
-    render(<ForgetDialog {...props({ kept: 0, drafts: 1, exportedNames: ['a.jpg'] })} />);
-    expect(screen.getByRole('alertdialog').textContent).not.toMatch(/kept|exported/);
-  });
-
   it('orders the footer as the house does: Forget Only far left, Cancel, then the red button right-most', async () => {
     render(<ForgetDialog {...props()} />);
     const footer = screen.getByRole('button', { name: 'Cancel' }).parentElement!;

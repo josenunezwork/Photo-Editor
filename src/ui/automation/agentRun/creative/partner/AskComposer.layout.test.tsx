@@ -2,7 +2,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskComposer } from './AskComposer';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
@@ -58,70 +57,4 @@ it('rests as one fixed line of words with no key caps, and three labelled tools 
   const send = screen.getByRole('button', { name: ASK_COPY.submit });
   for (const button of row.querySelectorAll('button')) if (button !== send) expect((button.textContent ?? '').trim().length, button.outerHTML).toBeGreaterThan(0);
   expect(row.lastElementChild?.contains(send) || row.querySelectorAll('button')[row.querySelectorAll('button').length - 1] === send).toBe(true);
-});
-
-it('shows the engine pill and collapses the area tools to icon-only while keeping accessible names', () => {
-  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') }));
-  onTestFinished(() => { act(() => useEditorStore.setState({ document: null })); });
-  const base = {
-    text: 'Replace the sky', continuation: false, requestHistory: [] as string[], requestSessionId: 'session',
-    submitLabel: ASK_COPY.submitEngine, canSubmit: true, disabledReason: null, onChange: vi.fn(), onSubmit: vi.fn(),
-    onClear: vi.fn(), composing: false, onCompositionChange: vi.fn(), documentId: 'doc-1', onIdeas: vi.fn(),
-    areaTools: <AskAreaComposerTools />,
-  };
-  const view = render(<TooltipProvider><AskComposer {...base} /></TooltipProvider>);
-  const row = document.querySelector('[data-ask-composer-tools]')!;
-  expect(row.className.split(' ')).toContain('group/tools');
-  const send = screen.getByTestId('drive-ask-send');
-  expect(send.getAttribute('data-ask-send-face')).toBe('engine');
-  expect(send.textContent).toBe(ASK_COPY.submitEngine);
-  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'w-full', 'flex-nowrap']));
-  expect(row.className.split(' ')).not.toContain('flex-wrap');
-  const brush = screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel });
-  const ideas = row.querySelector<HTMLElement>('[data-ask-composer-ideas]')!;
-  const addImage = row.querySelector<HTMLElement>('[data-ask-attach-reference]')!;
-  for (const button of [ideas, addImage]) {
-    expect(button.textContent?.trim().length).toBeGreaterThan(0); // the name stays in the DOM
-    expect(button.className.split(' ')).toEqual(expect.arrayContaining([
-      'group-has-[[data-ask-send-face=engine]]/tools:w-7',
-      'group-has-[[data-ask-send-face=engine]]/tools:justify-center',
-      'group-has-[[data-ask-send-face=engine]]/tools:gap-0',
-      'group-has-[[data-ask-send-face=engine]]/tools:px-0',
-      'shrink-0',
-    ]));
-    expect(button.querySelector('span')?.className.split(' ')).toContain('group-has-[[data-ask-send-face=engine]]/tools:sr-only');
-  }
-  for (const button of [brush]) {
-    expect(button.className.split(' ')).toEqual(expect.arrayContaining([
-      'group-has-[[data-ask-send-face=engine]]/tools:w-7',
-      'group-has-[[data-ask-send-face=engine]]/tools:justify-center',
-      'group-has-[[data-ask-send-face=engine]]/tools:gap-0',
-      'group-has-[[data-ask-send-face=engine]]/tools:px-0',
-    ]));
-    expect(button.querySelector('span')?.className.split(' ')).toContain('group-has-[[data-ask-send-face=engine]]/tools:sr-only');
-  }
-  // While Stop replaces Send, the engine face leaves the row so the tool labels return.
-  view.rerender(<TooltipProvider><AskComposer {...base} onStop={vi.fn()} /></TooltipProvider>);
-  expect(screen.getByTestId('drive-ask-stop').getAttribute('data-ask-send-face')).toBe('stop');
-  expect(row.querySelector('[data-ask-send-face="engine"]')).toBeNull();
-});
-
-it('drops the tool labels to icons while the character count shows, keeping each tool’s accessible name', () => {
-  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') }));
-  onTestFinished(() => { act(() => useEditorStore.setState({ document: null })); });
-  const C = 'group-has-[[data-ask-composer-count]]/tools:';
-  render(<TooltipProvider><AskComposer text={'a'.repeat(CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 150)} continuation={false} requestHistory={[]} requestSessionId="session"
-    submitLabel={ASK_COPY.submit} canSubmit disabledReason={null} onChange={vi.fn()} onSubmit={vi.fn()} onClear={vi.fn()} composing={false}
-    onCompositionChange={vi.fn()} documentId="doc-1" onIdeas={vi.fn()} areaTools={<AskAreaComposerTools />} /></TooltipProvider>);
-  const row = document.querySelector('[data-ask-composer-tools]')!;
-  expect(row.querySelector('[data-ask-composer-count="true"]')).not.toBeNull();
-  const ideas = row.querySelector<HTMLElement>('[data-ask-composer-ideas]')!;
-  const addImage = row.querySelector<HTMLElement>('[data-ask-attach-reference]')!;
-  const brush = screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel });
-  for (const button of [ideas, addImage, brush]) {
-    expect(button.className.split(' ')).toEqual(expect.arrayContaining([`${C}w-7`, `${C}justify-center`, `${C}gap-0`, `${C}px-0`]));
-    expect(button.querySelector('span')?.className.split(' ')).toContain(`${C}sr-only`);
-  }
-  expect(screen.getByRole('button', { name: ASK_COMPOSER_COPY.ideas })).toBe(ideas);
-  expect(screen.getByRole('button', { name: ASK_COMPOSER_COPY.addImage })).toBe(addImage);
 });

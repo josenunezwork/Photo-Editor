@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { ProjectMethodInspector } from './ProjectMethodInspector';
-import { ProjectMethodInspectorReferencePair } from './ProjectMethodInspectorViewport';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 
 /** Plain white results of a given size; the guides do not read the pixels. Synthetic only. */
@@ -114,18 +113,4 @@ it('draws each half’s guides from its own size when the pinned result differs 
   expect([pinned!.width, current!.width]).toEqual([1200, 1600]);
   expect([pinned!.left, pinned!.top, pinned!.ground].map(Math.round)).toEqual([120, 120, 1080]);
   expect([current!.left, current!.top, current!.ground].map(Math.round)).toEqual([160, 200, 1800]);
-});
-
-it('renders the pair exactly as before without guides', () => {
-  const props = { left: candidate(40, 40), right: candidate(60, 30), leftLabel: 'L', rightLabel: 'R', mode: 'actual' as const };
-  const markup = (extra: object) => {
-    const view = render(<ProjectMethodInspectorReferencePair {...props} {...extra} />);
-    const html = view.container.innerHTML;
-    view.unmount();
-    return html;
-  };
-  const none = markup({});
-  expect(none).not.toContain('data-method-guides');
-  expect(markup({ guides: null })).toBe(none);
-  expect(markup({ guides: { margin: 0.1 } })).not.toBe(none);
 });

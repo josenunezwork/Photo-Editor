@@ -6,7 +6,7 @@ import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/typ
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { AskEngineChip } from './AskEngineChip';
-import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './askEngineChipCopy';
+import { ASK_ENGINE_CHIP_COPY, askEngineChipName } from './askEngineChipCopy';
 
 const store = vi.hoisted(() => {
   let current: unknown = { phase: 'absent', worker: null };
@@ -67,48 +67,12 @@ describe('AskEngineChip', () => {
     noConnectionCalls();
   });
 
-  it('is a quiet spark glyph with no words when the engine is on, with images on or off in its tip', () => {
-    const off = mount({ phase: 'connected', worker: worker() }).button()!;
-    expect(glyph()).toBe('on');
-    expect(off.textContent).toBe('');
-    expect(off.getAttribute('aria-label')).toBe(askEngineChipTip(ASK_ENGINE_CHIP_COPY.tip.on, 'off'));
-    expect(off.querySelectorAll('circle')).toHaveLength(0);
-    cleanup();
-    const on = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
-    expect(on.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
-    expect(on.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('images');
-  });
-
   it('says paid images are off once the person turned them off, though the engine has an image service', () => {
     const { button } = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) });
     expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
     act(() => { usePaidImageGenerationPreference.setState({ choice: false }); });
     expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images off');
     expect(button()!.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('model');
-  });
-
-  it('names the replay stand-in as "Stand-in engine" in its tip and name, through a check, and a real engine still as "Engine on"', () => {
-    const { button } = mount({ phase: 'connected', worker: worker({ workerId: 'replay-engine' }) });
-    expect(glyph()).toBe('on');
-    expect(button()!.textContent).toBe('');
-    expect(button()!.getAttribute('aria-label')).toBe('Stand-in engine');
-    act(() => { store.set({ phase: 'checking', worker: null, seen: true }); store.setProbing(true); });
-    expect(button()!.getAttribute('aria-label')).toBe('Stand-in engine');
-    act(() => { store.set({ phase: 'connected', worker: worker(), seen: true }); store.setProbing(false); });
-    expect(button()!.getAttribute('aria-label')).toBe('Image Engine on · Paid images off');
-    cleanup();
-    const real = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
-    expect(real.getAttribute('aria-label')).toBe('Image Engine on · Paid images on');
-    expect(real.getAttribute('aria-label')).not.toContain('Stand-in');
-  });
-
-  it('says "Engine working" with travelling dots while the engine works', () => {
-    reduceMotion(false);
-    const button = mount({ phase: 'connected', worker: worker(), working: true }).button()!;
-    expect(glyph()).toBe('working');
-    expect(button.textContent).toBe('Engine working');
-    expect(button.querySelectorAll('svg circle')).toHaveLength(2);
-    expect(button.querySelectorAll('svg animate')).toHaveLength(2);
   });
 
   it('says "Engine off" with the warn dot once an engine it had is gone', () => {

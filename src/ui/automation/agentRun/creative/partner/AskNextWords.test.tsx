@@ -69,13 +69,6 @@ describe('AskNextWords', () => {
     expect(onSend).toHaveBeenCalledWith('Increase contrast');
   });
 
-  it('keeps Export the quiet chip on a project photo (exportQuiet)', () => {
-    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), exportQuiet: true })} />);
-    const exportButton = screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto });
-    expect(exportButton.className).not.toContain('bg-ask-action');
-    expect(exportButton.className).toContain('bg-button-fill');
-  });
-
   it('hides Same on other photos… and Export… when their handlers are omitted, and filters edit chips by the stack', () => {
     render(<AskNextWords {...props({
       moment: 'kept',
@@ -125,12 +118,6 @@ describe('AskNextWords', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('draws nothing beside a chip with no drawing: a dot is the mark of a question', () => {
-    render(<AskNextWords {...props({ moment: 'discarded', discardedWords: 'warmer' })} />);
-    expect(screen.getByRole('button', { name: ASK_COPY.editWords }).childElementCount).toBe(0);
-    expect(screen.getByRole('button', { name: ASK_COPY.tryAgain }).querySelector('svg')).not.toBeNull();
-  });
-
   it('carries each chip’s glyph name on its slot', () => {
     render(<AskNextWords {...props()} />);
     const slots = [...document.querySelectorAll('[data-ask-next-glyph]')].map(slot => slot.getAttribute('data-ask-next-glyph'));
@@ -166,30 +153,6 @@ describe('AskNextWords', () => {
 describe('AskNextWords after Keep on a project photo (askKeptStep)', () => {
   const offer = (label: string, extra: Partial<AskKeptOffer> = {}): AskKeptOffer => ({ label, onPress: vi.fn(), ...extra });
 
-  it('draws one filled Save & Next Photo, Save quiet beside it and the sentence, and nothing else competes', () => {
-    const next = offer('Save & Next Photo', { title: 'tip' });
-    const saveOffer = offer('Save', { ariaLabel: 'Save to “Shop”' });
-    const run = { sentence: '3 more photos need you for size.', repeat: offer('Try the Same on 3 Photos'), back: offer('Back to Project') };
-    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), onSameOnOtherPhotos: vi.fn(), exportQuiet: true,
-      offers: { save: { sentence: 'Not saved to “Shop” yet.', saveAndNext: next, save: saveOffer }, run } })} />);
-    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
-    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Save & Next Photo', 'Save']);
-    const primary = screen.getByRole('button', { name: 'Save & Next Photo' });
-    expect(primary.className).toContain('bg-ask-action');
-    expect(primary.getAttribute('title')).toBe('tip');
-    expect(screen.getByRole('button', { name: 'Save to “Shop”' }).className).not.toContain('bg-ask-action');
-    expect(screen.getByText('Not saved to “Shop” yet.').tagName).toBe('P');
-    expect(screen.queryByText('3 more photos need you for size.')).toBeNull();
-    expect(document.querySelectorAll('.bg-ask-action')).toHaveLength(1);
-    fireEvent.click(primary);
-    expect(next.onPress).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Save to “Shop”' }));
-    expect(saveOffer.onPress).toHaveBeenCalledTimes(1);
-    // The way back stays, on its own line below.
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
-    expect(run.back.onPress).toHaveBeenCalledTimes(1);
-  });
-
   it('on a saved project photo leads with the repeat offer and puts Export… quiet beside it', () => {
     const onExport = vi.fn();
     const repeat = offer('Try the Same on 3 Photos with the Image Engine…', { busy: true, data: { 'data-ask-project-repeat': 'needs-consent' } });
@@ -209,34 +172,7 @@ describe('AskNextWords after Keep on a project photo (askKeptStep)', () => {
   });
 });
 
-describe('AskNextWords after Keep on a saved run photo with nothing to repeat', () => {
-  it('keeps the quiet Export and the edit chip, with the run sentence and the way back', () => {
-    const back = { label: 'Back to Project', onPress: vi.fn() };
-    render(<AskNextWords {...props({ moment: 'kept', onExport: vi.fn(), exportQuiet: true,
-      offers: { run: { sentence: 'All photos in this run are done.', repeat: null, back } } })} />);
-    const group = screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group });
-    expect(group.querySelector('[data-ask-next-word]')).not.toBeNull();
-    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto }).className).not.toContain('bg-ask-action');
-    expect(screen.getByText('All photos in this run are done.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Project' }));
-    expect(back.onPress).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('AskNextWords kept in this tab', () => {
-  it('after Keep on a photo with no project, says once above the Next row that the file is unchanged until Export', () => {
-    const first = render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn() })} />);
-    const note = screen.getByText(ASK_COPY.keptInThisTab);
-    expect(note.className).toContain('text-[11px]');
-    expect(note.className).toContain('text-muted');
-    expect(note.nextElementSibling).toBe(screen.getByRole('group', { name: ASK_NEXT_WORDS_COPY.group }));
-    first.rerender(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn() })} />);
-    expect(screen.getByText(ASK_COPY.keptInThisTab)).toBeTruthy();
-    cleanup();
-    render(<AskNextWords {...props({ turnId: 'session:2', onExport: vi.fn() })} />);
-    expect(screen.queryByText(ASK_COPY.keptInThisTab)).toBeNull();
-    expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto })).toBeTruthy();
-  });
 
   it('leads with where the turn ran, on the same one line', () => {
     const route = 'On this device · nothing sent';

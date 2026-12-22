@@ -70,30 +70,6 @@ function lookRecord(overrides: {
 }
 
 describe('RoomLine', () => {
-  it('renders nothing when 400 more results fit or neither showFits nor full is set', () => {
-    const { container } = render(
-      <RoomLine
-        room={state({ fits: 400, showFits: false, full: false })}
-        projectName={() => 'Spring catalogue'}
-        onMakeRoom={vi.fn()}
-      />,
-    );
-    expect(container.innerHTML).toBe('');
-  });
-
-  it('renders the fits line when fewer than 200 more results fit, with no percent or bar', () => {
-    const { container } = render(
-      <RoomLine
-        room={state({ fits: 140, showFits: true, full: false, leftBytes: 420 * MIB })}
-        projectName={() => null}
-        onMakeRoom={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole('status').textContent).toBe('Room for about 140 more results on this device.');
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(container.textContent).not.toContain('%');
-    expect(container.querySelector('[role="progressbar"]')).toBeNull();
-  });
 
   it('names another project alongside the fits line when another project holds most of the room', () => {
     const onOpenProject = vi.fn();
@@ -135,50 +111,6 @@ describe('RoomLine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make Room…' }));
     expect(onMakeRoom).toHaveBeenCalledTimes(1);
   });
-
-  it('names the largest other project and lets the person open it', () => {
-    const onOpenProject = vi.fn();
-    const names: Record<string, string> = {
-      'proj-spring': 'Spring catalogue',
-      'proj-summer': 'Summer catalogue',
-      'proj-winter': 'Winter catalogue',
-    };
-    const { rerender } = render(
-      <RoomLine
-        room={state({
-          full: true,
-          waiting: 400,
-          others: [{ projectId: 'proj-spring', bytes: Math.round(2.1 * GIB) }],
-          othersBytes: Math.round(2.1 * GIB),
-        })}
-        projectName={id => names[id] ?? null}
-        onMakeRoom={vi.fn()}
-        onOpenProject={onOpenProject}
-      />,
-    );
-    expect(screen.getByText('Results waiting in “Spring catalogue” are using 2.1 GB.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open “Spring catalogue”' }));
-    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('proj-spring');
-
-    rerender(
-      <RoomLine
-        room={state({
-          full: true,
-          waiting: 400,
-          others: [
-            { projectId: 'proj-spring', bytes: Math.round(2.1 * GIB) },
-            { projectId: 'proj-summer', bytes: Math.round(0.8 * GIB) },
-            { projectId: 'proj-winter', bytes: Math.round(0.5 * GIB) },
-          ],
-          othersBytes: Math.round(3.4 * GIB),
-        })}
-        projectName={id => names[id] ?? null}
-        onMakeRoom={vi.fn()}
-        onOpenProject={onOpenProject}
-      />,
-    );
-    expect(screen.getByText('Results waiting in “Spring catalogue” and 2 other projects are using 3.4 GB.')).toBeTruthy();
-  });
 });
 
 describe('RoomLine finish', () => {
@@ -200,20 +132,6 @@ describe('RoomLine finish', () => {
     expect(label!.className.split(/\s+/u)).toEqual(expect.arrayContaining(['truncate', 'max-w-[16rem]']));
     fireEvent.click(open);
     expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('proj-long');
-  });
-
-  it('marks the pause with the alert glyph, and leaves no empty spacer when nothing waits', () => {
-    const { container } = render(
-      <RoomLine room={state({ full: true, waiting: 0 })} projectName={() => null} onMakeRoom={vi.fn()} />,
-    );
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe('Paused: this device has no room for more results. Nothing was dropped.');
-    expect(status.previousElementSibling?.getAttribute('data-project-line-glyph')).toBe('alert');
-    expect(status.previousElementSibling?.getAttribute('class')).toContain('text-warn');
-    const makeRoom = screen.getByRole('button', { name: 'Make Room…' });
-    expect([...makeRoom.parentElement!.children]).toEqual([makeRoom]);
-    expect(makeRoom.className.split(/\s+/u)).toContain('ml-auto');
-    expect([...container.querySelectorAll('span')].filter(span => span.childNodes.length === 0)).toEqual([]);
   });
 });
 

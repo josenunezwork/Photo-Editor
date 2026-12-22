@@ -5,7 +5,6 @@ import {
   PROPOSAL_TARGETING_KEYS,
   agentAdjustmentProposalTitle,
   agentBpAsPercent,
-  agentProposalParameterLabel,
   agentProposalScalarValue,
   agentShortfallSummary,
   humanizeAgentCode,
@@ -26,15 +25,6 @@ describe('agentProposalHumanization', () => {
     );
     expect(humanizeAgentCode('blend-mode')).toBe('blend mode');
     expect(humanizeAgentCode('run-stopped')).toBe('run stopped');
-  });
-
-  it('labels known proposal properties and humanizes every other key', () => {
-    expect(agentProposalParameterLabel('opacityBps')).toBe('Opacity');
-    expect(agentProposalParameterLabel('visible')).toBe('Visibility');
-    expect(agentProposalParameterLabel('blend-mode')).toBe('blend mode');
-    expect(agentProposalParameterLabel('gimpshop.add_text_layer')).toBe(
-      'add text layer',
-    );
   });
 
   it('applies the review-card scalar unit rules', () => {

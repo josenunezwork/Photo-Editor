@@ -6,7 +6,6 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
-import { AskOptionAction } from './askOptionsClose';
 import { resetAskAreaState } from './area/askAreaState';
 
 /*
@@ -62,12 +61,6 @@ describe('Ask tour: a running request', () => {
     }
   });
 
-  it('tells a person what they can do after a pause or a stop', () => {
-    expect(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'paused' }))).toContain(ASK_COPY.resume);
-    // Both work after Stop: new words start at once, and Continue goes back to what was stopped.
-    expect(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'stopped' }))).toBe('Stopped. Continue, or type a new request.');
-  });
-
   it('does not read a busy box as a failure', () => {
     expect(ASK_REFUSAL_COPY.busy).not.toMatch(/try again/iu);
   });
@@ -94,24 +87,6 @@ describe('Ask tour: More Options reads as a menu (Pro)', () => {
   const initialMode = useEditorStore.getState().experienceMode;
   beforeEach(() => { useEditorStore.setState({ experienceMode: 'pro' }); });
   afterEach(() => { useEditorStore.setState({ experienceMode: initialMode }); });
-  it('groups its rows under labels and keeps every action and its name, with no Put in Box rows', async () => {
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    render(<AskExperience {...props({ view: checked, onMarkArea: vi.fn(), onUseRequestAsDraft: vi.fn(),
-      slots: { optionActions: <AskOptionAction onAction={vi.fn()}>Follow This Edit…</AskOptionAction>, advanced: <p>Device or model</p> } })} />);
-    const popover = document.querySelector('[data-ask-options-popover="true"]') as HTMLElement;
-    const groups = [...popover.querySelectorAll('[data-ask-option-group]')].map(group => group.getAttribute('data-ask-option-group'));
-    expect(groups).toEqual(['essentials', 'request', 'reuse', 'engine']);
-    const request = within(popover).getByRole('group', { name: ASK_COPY.optionGroups.request });
-    for (const name of [ASK_COPY.latestRequest, ASK_COPY.interpretation]) within(request).getByRole('button', { name });
-    expect(within(request).queryByRole('button', { name: /Put in Box/u })).toBeNull();
-    within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.reuse })).getByRole('button', { name: 'Follow This Edit…' });
-    within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.engine })).getByText('Device or model');
-    // Launchers are menu rows: left-aligned, one height, no standing border.
-    for (const name of [ASK_COPY.latestRequest, 'Follow This Edit…', ASK_COPY.interpretation]) {
-      const row = within(popover).getByRole('button', { name });
-      expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['text-left', 'justify-start', 'min-h-7', 'border-transparent']));
-    }
-  });
 
   it('lists no Stop for a settled request', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);

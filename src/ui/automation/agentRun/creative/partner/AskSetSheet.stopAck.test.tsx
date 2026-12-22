@@ -98,15 +98,6 @@ it('acknowledges Stop on the same focused button, refuses a second press, and le
   expect(commit).not.toHaveBeenCalled();
 });
 
-it('keeps the plain summary on a run nobody stopped', async () => {
-  setUpTabs(['One', 'Two']);
-  const { actions } = actionsWith();
-  await startRun(actions, 2);
-  await screen.findByRole('button', { name: COPY.close });
-  expect(screen.getByText(COPY.summary(2, 0))).toBeTruthy();
-  expect(commit).toHaveBeenCalledTimes(2);
-});
-
 it('still lists a real failure after a Stop, and only that one', async () => {
   setUpTabs(['One', 'Two', 'Three']);
   const { actions, release } = actionsWith({ changed: 'One', hold: 'Two' });

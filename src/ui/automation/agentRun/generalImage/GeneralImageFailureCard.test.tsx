@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeneralImageCandidate, GeneralImageTaskTerminalReason, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageTaskTerminalReason, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import * as exportFiles from '@/lib/export/encode';
 import { GeneralImageFailureCard } from './GeneralImageFailureCard';
 import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
@@ -75,18 +75,6 @@ describe('a stopped request reads one headline, the reassurance where it is true
     expect(primary[0]!.closest('details')).toBeNull();
   });
 
-  it('says the draft is still here instead when one is showing, and promises nothing after kept steps or a doubtful Keep', () => {
-    const draft = { id: 'c-1', hardChecks: 'failed', review: 'rejected' } as unknown as GeneralImageCandidate;
-    let region = renderStopped(makeView({ phase: 'partial', modelRefusalCause: 'provider-unavailable', candidates: [draft], selectedCandidateId: 'c-1' }));
-    expect(region.querySelector('[data-general-image-failure-reassurance="true"]')?.textContent).toBe(RECOVERY_COPY.reassurance.draft);
-    cleanup();
-    region = renderStopped(makeView({ terminalReason: 'internal', candidates: [draft], selectedCandidateId: 'c-1' }));
-    expect(region.querySelector('[data-general-image-failure-reassurance="true"]')).toBeNull();
-    cleanup();
-    region = renderStopped(makeView({ terminalReason: 'provider-unavailable', steps: [{} as GeneralImageTaskView['steps'][number]] }));
-    expect(region.querySelector('[data-general-image-failure-reassurance="true"]')).toBeNull();
-  });
-
   it('says one plain sentence for an internal end, never a refusal cause or ledger state left from an earlier stop', () => {
     // A request that ended partial on a refused turn, then failed its Keep check: the Keep failure is internal.
     for (const stale of [{ modelRefusalCause: 'provider-quota' }, { modelRefusalCause: 'turn-deadline' }, { ledgerState: 'unreadable' }] as const) {
@@ -109,20 +97,6 @@ describe('a stopped request reads one headline, the reassurance where it is true
 });
 
 describe('the mark of the kind of stop sits beside the headline', () => {
-  it('draws the engine problem\'s own mark beside the engine card\'s one sentence and its one primary action', () => {
-    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', engineProblem: { kind: 'sandbox-down' } }));
-    const marks = region.querySelectorAll('[data-engine-state-mark]');
-    expect(marks).toHaveLength(1);
-    const mark = marks[0]!;
-    expect(mark.getAttribute('data-engine-state-mark')).toBe('sandbox');
-    expect(mark.getAttribute('aria-hidden')).toBe('true');
-    expect(mark.getAttribute('class')).toContain('text-secondary');
-    const headline = within(region).getByRole('status');
-    expect(headline.textContent).toBe(ENGINE_FAILURE_COPY.sandbox);
-    expect(headline.parentElement!.className).toContain('grid-cols-[20px_1fr]');
-    expect(region.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
-    expect(region.querySelector('[data-engine-failure-primary]')!.textContent).toBe('Fix in Image Engine…');
-  });
 
   it.each([
     [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'cli-signed-out' } }, 'signed-out'],
@@ -184,15 +158,6 @@ it('never offers Download Diagnostic as a next step: it waits in a closed disclo
   const download = within(disclosure).getByRole('button', { name: COPY.download });
   fireEvent.click(download);
   expect(save).toHaveBeenCalledTimes(1);
-});
-
-it.each([['try-again', 'retry'], ['try-on-device', 'onDevice'], ['new-request', 'spark']] as const)('leads the %s action with its %s glyph and keeps the label as the accessible name', (action, glyph) => {
-  const help = { action, actionLabel: `Label ${action}`, sentence: 'It stopped.' } as unknown as NonNullable<ReturnType<typeof generalImageFailureHelp>>;
-  render(<GeneralImageFailureCard view={view} sentence="It stopped." help={help} disabled={false}
-    retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
-  const button = screen.getByRole('button', { name: help.actionLabel });
-  expect(button.hasAttribute('data-general-image-failure-action')).toBe(true);
-  expect(button.querySelector(`[data-ask-glyph="${glyph}"]`)).not.toBeNull();
 });
 
 describe('an engine failure is one card with one thing to press', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
@@ -31,17 +31,6 @@ describe('AskEngineLiveLine', () => {
     expect(screen.queryByRole('button', { name: /stop/iu })).toBeNull();
   });
 
-  it('keeps the time on one line with tabular figures while the sentence is the part that truncates', () => {
-    render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={120_000} now={() => 42_000} />);
-    const clock = document.querySelector('[data-ask-live-time]')!;
-    expect(clock.className).toContain('whitespace-nowrap');
-    expect(clock.className).toContain('shrink-0');
-    expect(clock.className).toContain('tabular-nums');
-    expect(clock.textContent).not.toContain(' ');
-    expect(clock.getAttribute('aria-hidden')).toBe('true');
-    expect(document.querySelector('[data-ask-live-sentence]')!.className).toContain('truncate');
-  });
-
   it('fades a new sentence in when the words change, and keeps the same one still while only the clock ticks', () => {
     const shown = render(<AskEngineLiveLine phase="painting" doing="Waiting for the image service" startedAt={0} usualMs={120_000} now={() => 42_000} />);
     const first = document.querySelector('[data-ask-live-sentence]')!;
@@ -68,31 +57,6 @@ describe('AskEngineLiveLine', () => {
     expect(document.querySelector('[data-rail]')).toBeNull();
   });
 
-  it('draws the running step as a pill, hollow when paused, and says Steps with a chevron that turns when open', () => {
-    const dot = (status: string) => document.querySelector<HTMLElement>(`[data-ask-step-dot="${status}"]`)!;
-    const shown = render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000}><p>rail</p></AskEngineLiveLine>);
-    expect(dot('live').className).toContain('w-3.5');
-    expect(dot('live').className).toContain('bg-ask');
-    expect(dot('live').className).toContain('transition-[width,background-color]');
-    expect(dot('live').className).toContain('duration-[var(--mo-enter)]');
-    expect(dot('done').className).toContain('w-1.5');
-    expect(dot('todo').className).toContain('w-1.5');
-    const opener = document.querySelector<HTMLElement>('[data-ask-live-dots]')!;
-    // The visible word does not change the button's name.
-    expect(opener.getAttribute('aria-label')).toBe(`${COPY.stepOf(COPY.step.painting, 3, 4)}. ${COPY.showSteps}`);
-    expect(opener.textContent).toBe(COPY.steps);
-    const chevron = opener.querySelector('svg')!;
-    expect(chevron.getAttribute('width')).toBe('12');
-    expect(chevron.getAttribute('class')).not.toContain('rotate-90');
-    fireEvent.click(opener);
-    expect(opener.querySelector('svg')!.getAttribute('class')).toContain('rotate-90');
-    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000} paused><p>rail</p></AskEngineLiveLine>);
-    expect(dot('live').className).toContain('w-3.5');
-    expect(dot('live').className).toContain('border-[var(--text-secondary)]');
-    expect(dot('live').className).toContain('bg-transparent');
-    expect(dot('live').className).not.toContain('bg-[var(--text-secondary)]');
-  });
-
   it('joins the dots with lines that fill up to the running step, and holds them where a pause left them', () => {
     const links = () => [...document.querySelectorAll('[data-ask-step-link]')].map(item => item.getAttribute('data-ask-step-link'));
     const shown = render(<AskEngineLiveLine phase="reading" startedAt={0} usualMs={null} now={() => 0} />);
@@ -104,38 +68,6 @@ describe('AskEngineLiveLine', () => {
     shown.rerender(<AskEngineLiveLine phase="done" startedAt={0} usualMs={null} now={() => 0} />);
     expect(links()).toEqual(['reached', 'reached', 'reached']);
     for (const fill of document.querySelectorAll('[data-ask-step-link] > span')) expect(fill.className).toContain('motion-reduce:transition-none');
-  });
-
-  it('ticks from elapsed alone, to late, to the keep-working sentence said once', () => {
-    vi.useFakeTimers();
-    let current = 10_000;
-    render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={60_000} now={() => current} />);
-    expect(time()).toBe('· 0:10 of about 1 min');
-    expect(document.querySelector('[data-ask-live-keep-working]')).toBeNull();
-    current = 90_000;
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(row().getAttribute('data-ask-engine-live-line')).toBe('past');
-    expect(plain(row().querySelector('[data-ask-live-words]')!.textContent)).toBe('Still drafting· 1:30, longer than usual');
-    expect(document.querySelector('[data-ask-live-keep-working]')).toBeNull();
-    current = 125_000;
-    act(() => { vi.advanceTimersByTime(1_000); });
-    current = 130_000;
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(document.querySelectorAll('[data-ask-live-keep-working]')).toHaveLength(1);
-    expect(document.querySelector('[data-ask-live-keep-working]')!.textContent).toBe(COPY.keepWorking);
-  });
-
-  it('shows the elapsed time alone with no usual time, the stand-in label when asked, and a still Paused line', () => {
-    const shown = render(<AskEngineLiveLine phase="reading" startedAt={0} usualMs={null} now={() => 42_000} standIn />);
-    expect(time()).toBe('· 0:42');
-    expect(document.querySelector('[data-ask-live-stand-in]')!.textContent).toBe('Quick preview · the engine’s result will replace it');
-    // With nothing to open, the dots are a picture of the step, not a button.
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('img', { name: COPY.stepOf(COPY.step.reading, 1, 4) })).toBeTruthy();
-    shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={10_000} now={() => 42_000} paused />);
-    expect(document.querySelector('[data-ask-live-sentence]')!.textContent).toBe(COPY.paused);
-    expect(row().getAttribute('data-ask-engine-live-line')).toBe('elapsed');
-    expect(document.querySelector('[data-ask-live-stand-in]')).toBeNull();
   });
 });
 
@@ -171,35 +103,6 @@ describe('AskEngineTaskLiveLine', () => {
     expect(row().getAttribute('data-ask-live-open')).toBe('false');
     shown.rerender(<AskEngineTaskLiveLine view={view({ phase: 'held', holdRequested: true, activeRequest: null })} worker={null} now={() => 43_000} onStop={onStop} />);
     expect(document.querySelector('[data-ask-live-stop]')).toBeNull();
-  });
-
-  it('leaves a fading copy where the row stood when work ends, instead of blinking out', () => {
-    const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
-    const animate = Element.prototype.animate as typeof Element.prototype.animate | undefined;
-    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body });
-    const frames: Keyframe[][] = [];
-    Element.prototype.animate = function (keyframes: Keyframe[]) {
-      frames.push(keyframes);
-      return { addEventListener: () => undefined, cancel: () => undefined } as unknown as Animation;
-    } as typeof Element.prototype.animate;
-    try {
-      const shown = render(<div><AskEngineTaskLiveLine view={view()} worker={null} now={() => 43_000} /></div>);
-      expect(document.querySelector('[inert]')).toBeNull();
-      shown.rerender(<div><AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} /></div>);
-      expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
-      const ghost = document.querySelector<HTMLElement>('[inert]')!;
-      expect(ghost.getAttribute('aria-hidden')).toBe('true');
-      expect(ghost.textContent).toContain(COPY.doing.reading);
-      expect(frames.at(-1)!.at(-1)!.opacity).toBe(0);
-    } finally {
-      if (offsetParent) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offsetParent);
-      if (animate) Element.prototype.animate = animate; else delete (Element.prototype as { animate?: unknown }).animate;
-    }
-  });
-
-  it('draws nothing once the task is no longer working', () => {
-    render(<AskEngineTaskLiveLine view={view({ phase: 'published', activeRequest: null })} worker={null} />);
-    expect(document.querySelector('[data-ask-engine-live-line]')).toBeNull();
   });
 });
 

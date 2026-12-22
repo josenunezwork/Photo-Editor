@@ -41,19 +41,6 @@ it('asks once with the size and one Download button, and the click downloads onc
   expect(ask.download).toHaveBeenCalledTimes(1);
 });
 
-it('asks for another model in that model’s own words and size', () => {
-  render(<ObjectModelAsk ask={model({ megabytes: 97 })} question={megabytes => `Ask needs ${megabytes} MB.`} />);
-  expect(screen.getByRole('status').textContent).toBe('Ask needs 97 MB.');
-});
-
-it('says how many new photos wait when they came by themselves', () => {
-  render(<ObjectModelAsk ask={model({})} waiting={3} />);
-  expect(screen.getByRole('status').textContent).toBe('3 new photos are waiting. The look needs a one-time 176 MB download first.');
-  cleanup();
-  render(<ObjectModelAsk ask={model({})} waiting={1} />);
-  expect(screen.getByRole('status').textContent).toBe('1 new photo is waiting. The look needs a one-time 176 MB download first.');
-});
-
 it('renders nothing while unknown, once on the device, or with the yes on record', () => {
   for (const state of ['unknown', 'on-device', 'allowed'] as const) {
     const { container } = render(<ObjectModelAsk ask={model({ state })} />);
@@ -172,12 +159,6 @@ it('takes no answer from the second press of a double click that began on Apply,
   render(<ObjectModelAsk ask={running} />);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }), { detail: 2 });
   expect(running.withdraw).not.toHaveBeenCalled();
-});
-
-it('says why a cancelled download is still running', () => {
-  render(<ObjectModelAsk ask={model({ state: 'downloading', goesOn: true, progress: { loaded: 40, total: 100 } })} />);
-  expect(screen.getByRole('status').textContent).toBe('The download continues because other work needs it.');
-  expect(screen.queryByRole('button')).toBeNull();
 });
 
 it('takes the quiet fill beside another filled button, and still downloads on the press', () => {

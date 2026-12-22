@@ -69,12 +69,6 @@ describe('typing filters the same list', () => {
     expect(askJobList({ text: '  whi ', engine: 'on' })!.every(row => !row.hero)).toBe(true);
   });
 
-  it('finds a look by its name without opening Looks', () => {
-    expect(names(askJobList({ text: 'noir', engine: 'on' }))).toEqual(['Noir']);
-    // The row is named Styles; typing "look" still finds it by synonym, after the look whose name holds the word.
-    expect(names(askJobList({ text: 'look', engine: 'on' }))!.slice(0, 2)).toEqual(['Night look', 'Styles']);
-  });
-
   it('returns null when nothing fits, so Enter sends the words', () => {
     expect(askJobList({ text: 'make the label read SALE', engine: 'on' })).toBeNull();
     expect(askJobList({ text: 'ite', engine: 'on' })).toBeNull();

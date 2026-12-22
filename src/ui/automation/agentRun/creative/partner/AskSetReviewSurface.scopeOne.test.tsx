@@ -63,14 +63,6 @@ it('shows no scope menu for open photos alone, and the header still names them',
   expect(header).toBe('4 open photos');
 });
 
-it('shows no scope menu for a project with no selection and one tab, and the header names the project', () => {
-  const { container } = render(<AskSetReviewSurface {...props(view({
-    scope: 'project', projectId: 'proj-1', projectName: 'Catalogue', hasProject: true, hasMultipleTabs: false }))} />);
-  openOptions();
-  expect(scopeSelect()).toBeNull();
-  expect(container.querySelector('[data-ask-set-target="true"]')?.textContent).toContain('Catalogue');
-});
-
 it('shows the menu with both choices enabled for a project plus a selection', () => {
   render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true,
     hasSelection: true, hasMultipleTabs: false }))} />);

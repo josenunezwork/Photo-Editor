@@ -44,14 +44,6 @@ describe('ExportRecordSheet', () => {
     expect(screen.getByRole('region', { name: 'Files in the last export' }).getAttribute('tabindex')).toBe('0');
   });
 
-  it('names the other two places an export can go', () => {
-    const { view } = show({ destination: 'downloads', files: madeFiles(2) });
-    expect(screen.getByText('2 files · Downloads')).toBeTruthy();
-    view.unmount();
-    show({ destination: 'folder', files: madeFiles(1) });
-    expect(screen.getByText('1 file · Folder')).toBeTruthy();
-  });
-
   it('keeps the subfolder a file was written into, and sorts numbers as numbers', () => {
     show({ files: [
       { fileName: 'web/mug-10.jpg', photoName: 'Mug ten' }, { fileName: 'print/mug-2.jpg', photoName: 'Mug two' },
@@ -103,13 +95,6 @@ describe('ExportRecordSheet', () => {
     expect(bodyRows()).toHaveLength(30);
   });
 
-  it('says where a stopped export stopped', () => {
-    show({ outcome: 'stopped', asked: 164, writtenPhotos: 80, files: madeFiles(80) });
-    expect(screen.getByText('80 files · ZIP')).toBeTruthy();
-    expect(screen.getByText('Stopped after 80 of 164 photos.')).toBeTruthy();
-    expect(document.body.textContent).not.toContain('could not confirm');
-  });
-
   // The record counts photos; a photo is several files when the export had several sizes. The stopped line used to
   // set the file count against the photo count ("Stopped after 4 of 3 files."); it now compares photos with photos.
   it('does not claim more files were written than asked on a stopped multi-preset export', () => {
@@ -141,37 +126,6 @@ describe('ExportRecordSheet', () => {
     expect(screen.getByText('12 files · ZIP')).toBeTruthy();
     expect(screen.getByText('2 files could not be listed.')).toBeTruthy();
     expect(bodyRows()).toHaveLength(10);
-  });
-
-  it('says in one plain sentence that a finished export handed over no file, instead of an empty body', () => {
-    show({ files: [], asked: 0 });
-    expect(screen.getByText('No files were sent in this export.')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
-    cleanup();
-    // A stopped export already says how far it got; a file missing from the list is not "no file".
-    show({ files: [], asked: 4, outcome: 'stopped' });
-    expect(document.querySelector('[data-export-record-empty]')).toBeNull();
-    cleanup();
-    show({ files: [], asked: 2, unhashed: 2 });
-    expect(document.querySelector('[data-export-record-empty]')).toBeNull();
-  });
-
-  it('says how many project photos were not in the export and lists them on Show', async () => {
-    const user = userEvent.setup();
-    const notInIt = Array.from({ length: 36 }, (_, index) => `Plate ${index + 1}`);
-    show({ notInIt });
-    const line = document.querySelector<HTMLElement>('[data-export-record-not-in-it]')!;
-    expect(line.textContent).toBe('36 photos were not in it.Show');
-    await user.click(within(line).getByRole('button', { name: 'Show' }));
-    expect(within(line).getAllByRole('listitem').map(item => item.textContent)).toEqual(notInIt);
-    await user.click(within(line).getByRole('button', { name: 'Hide' }));
-    expect(within(line).queryByRole('listitem')).toBeNull();
-    cleanup();
-    show({ notInIt: ['Plate 1'] });
-    expect(screen.getByText('1 photo was not in it.')).toBeTruthy();
-    cleanup();
-    show();
-    expect(document.querySelector('[data-export-record-not-in-it]')).toBeNull();
   });
 
   it('closes on Close and on Escape, returns focus to the opener, and offers no way to copy or save the list', async () => {

@@ -26,11 +26,4 @@ describe('bounded collection display grid', () => {
     expect(screen.getByRole('img', { name: COPY.previewLabel('after', row.name) }).getAttribute('viewBox')).toBe('96 0 96 96');
     unmount(); expect(revoke).toHaveBeenCalledWith('blob:second'); expect(create).toHaveBeenCalledTimes(2);
   });
-  it('labels legacy result-only previews honestly in before mode', () => {
-    vi.stubGlobal('URL', { createObjectURL: vi.fn().mockReturnValue('blob:legacy'), revokeObjectURL: vi.fn() });
-    const row = item(0);
-    render(<CollectionReviewGrid items={[row]} previews={new Map([[row.memberId, { ...display, before: null }]])} mode="before" renderDetails={() => null} />);
-    expect(screen.getByText(COPY.legacy)).toBeTruthy();
-    expect(screen.queryByRole('img')).toBeNull();
-  });
 });

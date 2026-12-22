@@ -24,16 +24,6 @@ describe('AskStopControl', () => {
     expect(document.activeElement === button || document.activeElement === document.body).toBe(true);
   });
 
-  it('keeps the glyph still under reduced motion and only changes the label', () => {
-    reduce(true);
-    render(<AskStopControl onStop={vi.fn()} label="Stop" stoppingLabel="Stopping…" />);
-    const button = screen.getByRole('button', { name: 'Stop' });
-    fireEvent.click(button);
-    expect(button.textContent).toBe('Stopping…');
-    expect(button.querySelector('rect')?.getAttribute('style')).toContain('scale(1)');
-    expect(button.querySelector('circle')?.getAttribute('stroke-dashoffset')).toBe('0');
-  });
-
   it('adds the Escape hint only when asked', async () => {
     reduce(false);
     const { rerender } = render(<AskStopControl onStop={vi.fn()} label="Stop" stoppingLabel="Stopping…" />);

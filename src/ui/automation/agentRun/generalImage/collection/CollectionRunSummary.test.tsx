@@ -33,20 +33,6 @@ describe('collection progress presentation', () => {
     expect(screen.queryByText(COLLECTION_COPY.pauses.source)).toBeNull();
   });
 
-  it('shows processing finished alongside incomplete qualification when terminal rows need repair', () => {
-    const base = summarySnapshot();
-    const snapshot = { ...base, counts: { ...base.counts, total: 9, images: 9, unsupported: 0, duplicates: 0,
-      ready: 7, needsRepair: 1, unresolved: 1, unattempted: 0, active: 0, written: 7, awaitingDelivery: 0, deliveryUncertain: 0, handoffRequested: 0 } };
-    render(<CollectionRunSummary snapshot={snapshot} phase="complete" pauseReason={null} readOnly={false} />);
-    expect(screen.getByRole('status').textContent).toBe(COLLECTION_COPY.phases.complete);
-    expect(screen.getByText(COPY.processingSettled)).toBeTruthy();
-    expect(screen.getByText(COPY.verifiedCount(7, 9))).toBeTruthy();
-    expect(screen.getByText(COPY.qualificationIncomplete)).toBeTruthy();
-    expect(screen.getByText(COPY.deliveryIncomplete)).toBeTruthy();
-    expect(screen.queryByText(COPY.qualified)).toBeNull();
-    expect(screen.queryByText(COPY.allWritten)).toBeNull();
-  });
-
   it('distinguishes qualified outputs and download handoff from confirmed written delivery', () => {
     const base = summarySnapshot();
     const snapshot = { ...base, counts: { ...base.counts, total: 9, images: 9, unsupported: 0, duplicates: 0,

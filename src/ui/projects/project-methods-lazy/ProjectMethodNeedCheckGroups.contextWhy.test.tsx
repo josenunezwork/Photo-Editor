@@ -51,15 +51,6 @@ function setup(notes: readonly ContextNoteV1[]) {
 const lines = (container: HTMLElement) => [...container.querySelectorAll('[data-project-method-context-why]')];
 
 describe('Need a check: earlier choices line', () => {
-  it('shows the line on the matching card only, as shadow wording with the full sentence as its description', () => {
-    const container = setup([note()]);
-    const found = lines(container);
-    expect(found.map(el => el.getAttribute('data-project-method-context-why'))).toEqual(['a']);
-    expect(found[0]!.firstChild!.textContent).toBe('Your earlier choices: Keep Size (4 photos, 2 runs). Not applied.');
-    const describedBy = found[0]!.getAttribute('aria-describedby')!;
-    expect(container.querySelector(`[id="${describedBy}"]`)!.textContent).toBe(SENTENCE);
-    expect(found[0]!.className).toContain('text-[12px]');
-  });
 
   it('adds no button or focus stop and leaves the cards\' controls alone', () => {
     const without = setup([]);

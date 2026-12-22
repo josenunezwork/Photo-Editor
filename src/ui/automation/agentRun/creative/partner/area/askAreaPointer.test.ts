@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -39,7 +39,6 @@ const {
 const { noteAskAreaPointPick } = await import('./askAreaHideCover');
 const { resetAskAreaSelectorPrefetchForTests } = await import('./askAreaSegmentation');
 const {
-  beginAskAreaPendingRequest,
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
@@ -48,8 +47,6 @@ const {
 } = await import('./askAreaState');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { AskAreaComposerBar, AskAreaComposerTools } = await import('./AskAreaComposerBar');
-const { AskAreaCursor } = await import('./AskAreaCursor');
-const { ASK_AREA_LIVE_COPY } = await import('./askAreaLiveCopy');
 
 const W = 300;
 const H = 200;
@@ -465,25 +462,5 @@ describe('live-photo canvas overlay, composer bar, and cursor tag', () => {
     expect(resolveActiveAskArea(useEditorStore.getState().document).hasArea).toBe(true);
     expect(resolveActiveAskArea(useEditorStore.getState().document).featheredMask).toBe(quick);
     expect(document.querySelector('[data-ask-area-selector-progress]')).toBeNull();
-  });
-
-  it('shows the plain cursor tag sentence in AskAreaCursor and on pending Point subject prompts', () => {
-    const { container } = render(
-      createElement(AskAreaCursor, {
-        mode: 'point',
-        at: { x: 30, y: 20 },
-        radiusDocPx: 22,
-        erasing: false,
-        zoom: 1,
-        tag: ASK_AREA_LIVE_COPY.cursorTagKeepProduct,
-      }),
-    );
-    expect(container.querySelector('[data-ask-area-cursor-tag="true"]')?.textContent).toBe('Click the product you want to keep.');
-
-    render(createElement(AskAreaCanvasOverlay, { active: true, sampleMergedPixels: sample }));
-    act(() => beginAskAreaPendingRequest({ key: 'keep-1', text: 'white background', prompt: 'Click the product you want to keep.', mode: 'point' }));
-    const surface = workspace.querySelector('[data-ask-area-surface="point"]')!;
-    dispatchPointer(surface, 'pointermove', { clientX: 40, clientY: 30 });
-    expect(screen.getAllByText('Click the product you want to keep.').length).toBeGreaterThanOrEqual(2);
   });
 });

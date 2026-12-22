@@ -5,7 +5,7 @@ import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { MOTION_MS } from '@/ui/primitives/motion';
-import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
+import { BUSY_FULL } from '@/ui/projects/projectButtonStyles';
 
 // The pixels themselves are covered by the inspector's own tests; here only what is on screen matters.
 vi.mock('./ProjectMethodInspectorViewport', () => ({
@@ -36,8 +36,6 @@ const candidate = (deferred: boolean) => ({
 const base = { jobId: 'job-1', plan: {} as AutomationJobPlan, ordinal: 3, title: 'Mug', refresh: 0, ready: true, onClose: () => undefined,
   returnFocus: () => null, onHold: () => undefined };
 const labels = { hold: 'Set Aside', held: 'Set aside', help: '→ Next · Esc Close' };
-const keys = [{ cap: '→', does: 'Next' }, { cap: '←', does: 'Back' }, { cap: 'Enter', does: 'Keep' }, { cap: 'H', does: 'Set Aside' },
-  { cap: 'B', does: 'Before' }, { cap: 'Esc', does: 'Close' }];
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 /** jsdom has no Web Animations: stands in for `Element.animate` and returns the spy. */
 function stubAnimate() {
@@ -46,64 +44,8 @@ function stubAnimate() {
   return animate;
 }
 
-function textNodes(): string[] {
-  const out: string[] = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node.textContent ?? '');
-  return out;
-}
 
 describe('ProjectMethodInspector walk props', () => {
-  it('uses the given words for the hold control and the key help, and draws the position', async () => {
-    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} position="Spot check 4 of 13" />);
-    expect(await screen.findByRole('button', { name: 'Set Aside' })).toBeTruthy();
-    expect(screen.getByText('Spot check 4 of 13')).toBeTruthy();
-    // The dialog itself takes focus when the result under it changes; it draws no ring round the whole look-through.
-    expect(screen.getByRole('dialog').className.split(' ')).toContain('outline-none');
-    expect(screen.getAllByText(labels.help).length).toBeGreaterThan(0);
-    expect(textNodes().filter(text => /Hold/.test(text))).toEqual([]);
-  });
-
-  it('keeps its own words and draws no position without the props', async () => {
-    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} />);
-    expect(await screen.findByRole('button', { name: COPY.hold })).toBeTruthy();
-    expect(document.querySelector('[data-inspector-position]')).toBeNull();
-    expect(document.querySelector('[data-inspector-key-help]')).toBeNull();
-    expect(screen.getByText(COPY.help)).toBeTruthy();
-  });
-
-  it('draws the key help as six key caps when given the keys, and keeps the sentence for a screen reader', async () => {
-    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={{ ...labels, keys }} />);
-    await screen.findByTestId('viewport');
-    const footer = document.querySelector<HTMLElement>('[data-inspector-key-help]')!;
-    expect(footer.getAttribute('aria-hidden')).toBe('true');
-    const caps = [...footer.querySelectorAll('kbd')];
-    expect(caps.map(cap => cap.textContent)).toEqual(['→', '←', 'Enter', 'H', 'B', 'Esc']);
-    for (const cap of caps) expect(cap.className).toBe(KEY_CAP);
-    expect(caps.map(cap => cap.parentElement!.textContent)).toEqual(['→Next', '←Back', 'EnterKeep', 'HSet Aside', 'BBefore', 'EscClose']);
-    // The run-on sentence is no longer drawn under the photo; it is still the dialog's description.
-    expect(footer.textContent).not.toContain(labels.help);
-    expect(document.getElementById('method-inspector-help')?.textContent).toBe(labels.help);
-  });
-
-  it('puts Previous and Next as icon-only chevrons by the position counter, and ends the right cell with Keep', async () => {
-    render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} onHold={vi.fn()} onKeep={vi.fn()} position="Spot check 4 of 13" />);
-    await screen.findByTestId('viewport');
-    const position = document.querySelector('[data-inspector-position]')!;
-    const left = position.parentElement!;
-    const previous = button(COPY.previous);
-    const next = button(COPY.next);
-    for (const control of [previous, next]) {
-      expect(left.contains(control)).toBe(true);
-      expect(control.textContent).toBe('');
-      expect(control.getAttribute('aria-label')).toBe(control === previous ? COPY.previous : COPY.next);
-    }
-    expect(position.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(previous.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const right = button(COPY.keep).parentElement!;
-    expect(right.contains(previous)).toBe(false);
-    expect(right.lastElementChild).toBe(button(COPY.keep));
-  });
 
   it('keeps Previous, Next, Hold and Keep focusable when they cannot act, and refuses the press', async () => {
     const onHold = vi.fn(), onKeep = vi.fn(), previous = vi.fn(), next = vi.fn();

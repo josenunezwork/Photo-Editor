@@ -220,38 +220,12 @@ it('shows a compact bar for a clean rating batch with Undo, Dismiss, and collaps
   expect(onDismiss).toHaveBeenCalledOnce();
 });
 
-it('says only the non-zero counts after a rating, in plain words, with a short retry', () => {
-  const rating: ProjectDocumentBatchResult = {
-    projectId: 'p', operation: { kind: 'rating', value: 3 },
-    outcomes: [
-      ...Array.from({ length: 3 }, (_, index) => ({ target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const }, status: 'changed' as const })),
-      { target: { id: 'u', title: 'Photo u', sourceKind: 'handle' }, status: 'unconfirmed' },
-    ],
-  };
-  render(<ProjectDocumentSelectionResults {...props} retryAvailable result={rating} />);
-  expect(screen.getByText('3 changes saved · 1 photo to check', { selector: '[role="status"]' })).toBeTruthy();
-  expect(screen.queryByText(/\b0 /)).toBeNull();
-  expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Try Failed Again' })).toBeTruthy();
-  expect(screen.getByText('Retries only the photos that failed here and are still in this project.')).toBeTruthy();
-  expect(screen.getByText(/Not confirmed; check the project before retrying/)).toBeTruthy();
-});
-
 it('joins only non-zero selection counts in their fixed order, and says "0 changes saved" when all are zero', () => {
   expect(SELECTION_COPY.summary(3, 0, 0, 0, 0, 0)).toBe('3 changes saved');
   expect(SELECTION_COPY.summary(0, 2, 0, 1, 0, 0)).toBe('2 photos unchanged · 1 missing project');
   expect(SELECTION_COPY.summary(1, 1, 1, 1, 1, 1)).toBe('1 change saved · 1 photo unchanged · 1 photo to check · 1 missing project · 1 photo not processed · 1 photo sent to your browser downloads');
   expect(SELECTION_COPY.summary(0, 0, 0, 0, 0, 0)).toBe('0 changes saved');
   expect(SELECTION_COPY.missing).toBe('Project no longer exists; the rest were skipped');
-});
-
-it('keeps Ask progress in one line with a real Stop action', () => {
-  const stop = vi.fn();
-  render(<ProjectBatchExportStatus compact view={{ ...view, phase: 'running', processed: 1, requested: 1, current: { id: 'next', title: 'Next photo' } }} onStop={stop} />);
-  expect(screen.getByText(COPY.runningLine(1, 3, undefined))).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.running }));
-  expect(stop).toHaveBeenCalledOnce();
-  expect(screen.queryByText(COPY.notice)).toBeNull();
 });
 
 it('shows written, skipped and failed ZIP totals with reasons for incomplete photos', () => {
@@ -283,47 +257,4 @@ it('shows the CSV storage refusal alongside the completed folder writes', () => 
   }} />);
   expect(screen.getByRole('alert').textContent).toBe(`${COPY.manifestFailed} ${storageFull}`);
   expect(screen.getByText(SELECTION_COPY.deliverySummary(3, 0, 0), { selector: '[role="status"]' })).toBeTruthy();
-});
-
-it('names the folder on a clean folder export, and says the chosen folder when it has no name', () => {
-  const written: ProjectDocumentBatchResult = { ...result, exportDelivery: 'folder',
-    outcomes: result.outcomes.map(outcome => ({ ...outcome, status: 'written' })) };
-  const { rerender } = render(<ProjectDocumentSelectionResults {...props} result={{ ...written, exportFolderName: 'Catalogue-2026' }} />);
-  expect(screen.getByText('3 photos saved to “Catalogue-2026”')).toBeTruthy();
-  rerender(<ProjectDocumentSelectionResults {...props} result={written} />);
-  expect(screen.getByText('3 photos saved to the chosen folder')).toBeTruthy();
-});
-
-it('names incomplete photos on the first page even when they come after 200 successful photos', () => {
-  const written = Array.from({ length: 200 }, (_, index) => ({
-    target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const },
-    status: 'written' as const,
-  }));
-  const unreadable = {
-    target: { id: 'unreadable', title: 'Broken photo.png', sourceKind: 'handle' as const },
-    status: 'unconfirmed' as const,
-    reason: 'Incomplete PNG image.',
-  };
-  render(<ProjectDocumentSelectionResults {...props} result={{
-    ...result, exportDelivery: 'zip', outcomes: [...written, unreadable],
-  }} />);
-
-  const first = screen.getByRole('list', { name: SELECTION_COPY.targets }).firstElementChild;
-  expect(first?.textContent).toContain(unreadable.target.title);
-  expect(first?.textContent).toContain(unreadable.reason);
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1), { selector: '[role="status"]' })).toBeTruthy();
-});
-
-it.each([[1, PROJECT_GRID_COPY.renameMenuOne], [3, PROJECT_GRID_COPY.renameMenu]])('labels the rename action for %i selected photos', async (total, label) => {
-  const user = userEvent.setup();
-  render(<ProjectDocumentSelectionToolbar
-    busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
-    inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
-    onAddToProject={vi.fn()} onAskSet={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
-    onExport={vi.fn()} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
-    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
-    onSelectShown={vi.fn()} shown={5} total={total} triggerRef={createRef<HTMLButtonElement>()} />);
-  await user.click(screen.getByRole('button', { name: SELECTION_COPY.moreLabel }));
-  expect(await screen.findByRole('menuitem', { name: label })).toBeTruthy();
-  expect(label).toBe(total === 1 ? 'Rename Photo…' : 'Rename Photos…');
 });

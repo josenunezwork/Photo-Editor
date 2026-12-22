@@ -101,7 +101,7 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 //   5. Draft and Keep           — The draft bar, strength, Keep, Undo, and export of kept work.
 //   6. Replies and Status       — Follow-up chips, the one status sentence, and retries.
 //   7. Keys and Layout          — Discard, Ask keys, and the rendered panel.
-// Search for "── N." to jump. Readers that parse this file as text: askButtonSizes.test.tsx.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Constants and Lazy Parts ──────────────────────────────────────────────────────────────────

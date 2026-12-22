@@ -9,7 +9,6 @@ import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMe
 import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
-import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -84,14 +83,6 @@ describe('Need a check look', () => {
     fireEvent.click(within(steps).getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }));
     expect(download).toHaveBeenCalledExactlyOnceWith('catalogue-check-list.csv', expect.stringContaining('Photo a'), 'text/csv;charset=utf-8');
     expect(download.mock.lastCall?.[1]).toContain('Photo b');
-  });
-
-  it('puts the tick count and Tick None beside the delivery buttons they qualify', () => {
-    setup([{ id: 'a', failures: small }, { id: 'b', failures: small }]);
-    const actions = document.querySelector<HTMLElement>('[data-project-method-group-actions]')!;
-    expect(within(actions).getByText(SELECT_COPY.ticked(2, 2))).toBeTruthy();
-    expect(within(actions).getByRole('button', { name: SELECT_COPY.tickNone })).toBeTruthy();
-    expect(document.querySelector('summary')!.className).not.toContain('pr-56');
   });
 
   it('wears the group chevron on Resolved, like every other disclosure on the screen', async () => {

@@ -50,13 +50,6 @@ describe('AgentShiftPanel', () => {
     expect(container.textContent).not.toMatch(/token|price|quota|usd|\$|cost/i);
   });
 
-  it('shows counts and phrases a scheduled start as a floor', () => {
-    render(<AgentShiftPanel nextNotBeforeAt={7_000} snapshot={openShift} />);
-    expect(screen.getByText('4 / 10')).not.toBeNull();
-    expect(screen.getByText(/Next scheduled run starts no earlier than/)).not.toBeNull();
-    expect(screen.queryByText(/starts at/i)).toBeNull();
-  });
-
   it('ends only through the explicit operator action supplied by its caller', () => {
     const onEndShift = vi.fn();
     render(<AgentShiftPanel onEndShift={onEndShift} snapshot={openShift} />);

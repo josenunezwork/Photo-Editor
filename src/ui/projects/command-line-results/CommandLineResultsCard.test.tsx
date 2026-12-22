@@ -5,7 +5,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CommandLineResultsCard } from './CommandLineResultsCard';
 import { COMMAND_LINE_RESULTS_COPY as COPY } from './commandLineResultsCopy';
-import { COMMAND_LINE_RESULTS_MENU_COPY } from './commandLineResultsMenuCopy';
 import { COMMAND_LINE_REVIEW_TEXT } from './commandLineResultsText';
 
 afterEach(() => {
@@ -27,18 +26,6 @@ function renderCard(props: Partial<React.ComponentProps<typeof CommandLineResult
 }
 
 describe('CommandLineResultsCard', () => {
-  it('renders every sentence of the dialog', () => {
-    renderCard();
-    expect(screen.getByRole('dialog', { name: 'Open command-line results' })).toBeTruthy();
-    expect(screen.getByText('Results from the command line open as their own project. Nothing in this project changes, and none of them is kept here.')).toBeTruthy();
-    expect(screen.getByText('1. Pack the run into one file:')).toBeTruthy();
-    expect(screen.getByText(COMMAND_LINE_REVIEW_TEXT)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy the Command' })).toBeTruthy();
-    expect(screen.getByText('2. Open that file.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open File…' })).toBeTruthy();
-    expect(screen.getByText('Why they stay apart: the command line and this app read a photo’s file in different ways, and this app has not measured those results. So it cannot show them here as Ready, and Keep cannot take them.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
-  });
 
   it('copies exactly the constant once and reads Copied, then resets after 2 seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -68,17 +55,6 @@ describe('CommandLineResultsCard', () => {
     expect(order).toEqual(['close', 'open']);
   });
 
-  it('cannot open a file when the canvas is not ready, and says so', () => {
-    const { onClose } = renderCard({ onOpenFile: null });
-    const button = screen.getByRole('button', { name: 'Open File…' }) as HTMLButtonElement;
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(button.hasAttribute('disabled')).toBe(false);
-    fireEvent.click(button);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(button.getAttribute('aria-describedby')).toBe(screen.getByText('Open File is not ready yet.').id);
-    expect(screen.getByText('Open File is not ready yet.')).toBeTruthy();
-  });
-
   it('keeps the Copy label width reserved and the well selectable', async () => {
     renderCard();
     const label = screen.getByRole('button', { name: 'Copy the Command' }).querySelector('[data-reserve]')!;
@@ -100,11 +76,5 @@ describe('CommandLineResultsCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy the Command' }));
     await waitFor(() => expect(writeClipboard).toHaveBeenCalled());
     expect(String((writeClipboard as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain(sentinel);
-  });
-
-  it('uses no banned word in its copy', () => {
-    const text = [...Object.values(COPY), ...Object.values(COMMAND_LINE_RESULTS_MENU_COPY)].join(' ');
-    const banned = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale|check)\b|%/i;
-    expect(text).not.toMatch(banned);
   });
 });

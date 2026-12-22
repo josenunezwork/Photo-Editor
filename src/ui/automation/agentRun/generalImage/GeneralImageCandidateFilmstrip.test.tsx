@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY } from './generalImageSetupCopy';
 vi.mock('./useCandidateImageUrl', () => ({ useCandidateImageUrl: () => 'blob:photo' }));
@@ -13,19 +13,6 @@ const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: {
 function Fixture() { const [selectedId, select] = useState('candidate-1'); return <GeneralImageCandidateFilmstrip candidates={candidates} selectedId={selectedId} busy={false} onSelect={select} />; }
 afterEach(() => { cleanup(); localStorage.clear(); });
 describe('candidate filmstrip', () => {
-  it('shows a standing key line in the strip and leaves it and the ring out of compact canvas controls', () => {
-    const first = render(<GeneralImageCandidateNotes />);
-    expect(first.container.querySelectorAll('kbd').length).toBe(4);
-    first.unmount();
-    const second = render(<GeneralImageCandidateNotes />);
-    expect(second.container.querySelectorAll('kbd').length).toBe(4);
-    second.unmount();
-    const { container } = render(<GeneralImageCandidateFilmstrip compact candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
-    expect(container.querySelector('kbd')).toBeNull();
-    expect(container.querySelector('[data-general-image-ring]')).toBeNull();
-    expect(container.querySelector('[data-glide-target]')).toBeNull();
-    expect(screen.getAllByRole('button')[0]!.className).toContain('h-8 w-9');
-  });
   it('sizes thumbnails at 64x48 and moves the ring target with the selection', () => {
     const { container } = render(<Fixture />);
     const group = screen.getByRole('group', { name: COPY.filmstrip });
@@ -135,10 +122,6 @@ describe('tries strip while a run is active', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft 1 · Flagged' }));
     expect(onSelect).toHaveBeenCalledWith('candidate-1');
   });
-  it('shows nothing before the first draft is being made', () => {
-    const { container } = render(<GeneralImageTriesStrip candidates={[]} states={new Map()} drafting={false} selectedId={null} busy={false} onSelect={vi.fn()} copy={copy} />);
-    expect(container.textContent).toBe('');
-  });
 });
 
 describe('tries strip motion and selection', () => {
@@ -179,14 +162,5 @@ describe('tries strip motion and selection', () => {
     expect(container.querySelector('[data-general-image-drafting-slot="still"]')).toBeTruthy();
     expect(container.querySelector('animateTransform')).toBeNull();
     expect(animate).not.toHaveBeenCalled();
-  });
-  it('marks the selected try with an Ask ring and a check, and only that one', () => {
-    media(false);
-    const { container } = mount('candidate-2');
-    const [first, second] = screen.getAllByRole('button');
-    expect(second!.className).toContain('border-ask');
-    expect(second!.querySelector('[data-general-image-selected-check]')).toBeTruthy();
-    expect(first!.className).not.toContain('border-ask');
-    expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
   });
 });

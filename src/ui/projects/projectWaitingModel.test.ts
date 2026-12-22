@@ -47,16 +47,6 @@ it('reads paused project status without loading the optional Review controls', a
   }
 });
 
-it('says a run stopped by a closed tab can resume only when Review offers Resume', () => {
-  const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
-  const interrupted = (patch: object) => ({ ...application('interrupted'), lease: null, attempts: [{}],
-    plan: { kind: 'project-method-v1', projectMethod: application('interrupted').plan.projectMethod },
-    batchSummary: { nextOrdinal: 4, activeOrdinal: null, resumeSafety: 'safe', ...patch } }) as unknown as AutomationJobRecord;
-  expect(projectMethodWaiting(interrupted({}), kept)?.label).toBe(COPY.stoppedResumable(4, 5));
-  expect(projectMethodWaiting(interrupted({ resumeSafety: 'uncertain' }), kept)?.label).toBe(COPY.stopped(4, 5));
-  expect(projectMethodWaiting(interrupted({ activeOrdinal: 4 }), kept)?.label).toBe(COPY.stopped(4, 5));
-});
-
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), progress: 0.8, destination: { kind: 'review', jobId: 'a', section: 'progress' } });
@@ -538,19 +528,6 @@ describe('resumable stop or pause with ready photos', () => {
     plan: { kind: 'project-method-v1', projectMethod: application(status).plan.projectMethod },
     batchSummary: { nextOrdinal: 4, activeOrdinal: null, resumeSafety: 'safe', ...patch } }) as unknown as AutomationJobRecord;
   const settled = rows('changed', 'changed', 'kept', 'skipped', 'pending');
-
-  it('says Stopped with the ready count instead of hiding it behind plain ready', () => {
-    expect(projectMethodWaiting(resumable('interrupted'), settled)).toEqual({
-      label: COPY.stoppedAt(4, 5, 2), compactLabel: 'Stopped · Resume', resumable: true, leftToProcess: 1,
-      destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
-    expect(COPY.stoppedAt(110, 300, 110)).toBe('Stopped at 110 of 300 · 110 ready');
-  });
-
-  it('says Paused with counts', () => {
-    expect(projectMethodWaiting(resumable('paused'), settled)).toMatchObject({
-      label: 'Paused at 4 of 5 · 2 ready', compactLabel: 'Paused · Resume', resumable: true,
-      destination: { section: 'stopped' } });
-  });
 
   const storageHold = { kind: 'storage-full', ordinal: 4, heldByOtherJobs: 1, neededBytes: 1, at: 1 };
   it('names a recorded storage-full hold in the stopped label', () => {

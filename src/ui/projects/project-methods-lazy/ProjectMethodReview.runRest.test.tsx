@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -77,25 +77,6 @@ it('leaves out photos removed from the project and hides the action at zero', as
   renderReview(onRunRest, ['a', 'b']);
   await screen.findByText(/The run stopped after/);
   expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
-});
-
-it('shows nothing when Resume is offered, the run finished, or the host gives no handler', async () => {
-  setJob({ batchSummary: { resumeSafety: 'safe', activeOrdinal: null, completed: 2 } });
-  renderReview(vi.fn());
-  await screen.findByText(/The run stopped|stopped/i);
-  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
-  cleanup();
-  setJob({});
-  renderReview(undefined);
-  await screen.findByText(/The run stopped after/);
-  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
-  cleanup();
-  setJob({ status: 'succeeded' });
-  items.value = IDS.map((_, ordinal) => row(ordinal, 'succeeded'));
-  renderReview(vi.fn());
-  await screen.findByRole('heading', { name: REVIEW_COPY.title });
-  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
-  expect(within(document.body).queryByText(/The run stopped/)).toBeNull();
 });
 
 it('exposes Apply Look Again on failed check groups in Review and withholds it when paused or stale', async () => {

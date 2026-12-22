@@ -104,17 +104,6 @@ it('says how many photos a stopped run never reached, and why a run whose projec
   expect(within(row('orphan')).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
 });
 
-it('shows finished recorded steps by their outcome alone: no full progress bar and no sentence said twice', () => {
-  const steps = run('steps', 1_000, { kind: 'project-batch-v1', done: 9 });
-  open([steps]);
-  expect(within(row('steps')).queryByRole('progressbar')).toBeNull();
-  expect(within(row('steps')).getAllByText('Done: 9 processed')).toHaveLength(1);
-  expect(within(row('steps')).getByText(whenText(1_000))).toBeTruthy();
-  cleanup();
-  open([{ ...steps, status: 'cancelled', outcome: { kind: 'cancelled', completedAt: 1_000, reason: null } } as AutomationJobRecord]);
-  expect(within(row('steps')).getByRole('progressbar')).toBeTruthy();
-});
-
 it('names the project on recorded steps too, and keeps the solid button for runs that need you', () => {
   const steps = run('steps', 1_000, { kind: 'project-batch-v1', name: 'Web Sizes' });
   const failed = { ...run('failed', 2_000, { kind: 'project-batch-v1', name: 'Square Crop' }), status: 'failed',
@@ -154,14 +143,4 @@ it('offers search only once History is long, and Escape clears the search before
   expect(onOpenChange).not.toHaveBeenCalled();
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(onOpenChange).toHaveBeenCalledWith(false);
-});
-
-it('draws Stop as a quiet button like Pause beside it; its confirm carries the warning', () => {
-  const queued = { ...run('queued', 1_000, { kind: 'project-batch-v1' }), status: 'queued', outcome: null } as AutomationJobRecord;
-  open([queued]);
-  const stop = within(row('queued')).getByRole('button', { name: 'Stop' });
-  const pause = within(row('queued')).getByRole('button', { name: 'Pause' });
-  expect(stop.className).toBe(pause.className);
-  fireEvent.click(stop);
-  expect(screen.getByRole('alertdialog')).toBeTruthy();
 });

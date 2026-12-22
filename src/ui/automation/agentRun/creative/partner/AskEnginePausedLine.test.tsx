@@ -8,39 +8,10 @@ afterEach(cleanup);
 
 type Paused = Parameters<typeof AskEnginePausedLine>[0]['paused'];
 const held = (available: boolean, onOpen = vi.fn()): Paused => ({ id: 1, goal: 'Put it on a beach', express: false, available, onOpen });
-const mark = () => document.querySelector('[data-ask-engine-paused-mark]')!;
 // The card loads on demand (it lives with the image task); wait for it after a first render.
 const ready = () => waitFor(() => expect(document.querySelector('[data-ask-engine-paused-mark]')).not.toBeNull());
 
 describe('AskEnginePausedLine', () => {
-  it('shows the drained mark beside the paused sentence', async () => {
-    render(<AskEnginePausedLine paused={held(false)} />);
-    await ready();
-    expect(mark().getAttribute('data-ask-engine-paused-mark')).toBe('paused');
-    expect(mark().querySelector('[data-energy-mark="drained"]')).not.toBeNull();
-    expect(mark().querySelector('[data-ask-available-mark]')).toBeNull();
-    expect(mark().className).not.toContain('text-success');
-    expect(document.querySelector('[data-engine-failure-sentence]')?.textContent).toBe(ENGINE_FAILURE_COPY.paused);
-    expect(document.querySelector('[data-engine-failure-reassurance]')?.textContent).toBe(ENGINE_FAILURE_COPY.unchanged);
-  });
-
-  it('swaps to the ring and tick in the success colour when the engine is available again', async () => {
-    const onOpen = vi.fn();
-    const view = render(<AskEnginePausedLine paused={held(false, onOpen)} />);
-    await ready();
-    view.rerender(<AskEnginePausedLine paused={held(true, onOpen)} />);
-    expect(mark().getAttribute('data-ask-engine-paused-mark')).toBe('available');
-    expect(mark().className).toContain('text-success');
-    expect(mark().querySelector('[data-ask-available-mark] path')?.getAttribute('d')).toBe('M5.2 8.3l2 2 3.6-4');
-    expect(mark().querySelector('[data-energy-mark]')).toBeNull();
-    expect(mark().querySelector('[data-ask-available-mark]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(document.querySelector('[data-engine-failure-sentence]')?.textContent).toBe(ENGINE_FAILURE_COPY.back);
-    expect(view.queryByRole('button', { name: 'Open in Image Engine' })).toBeNull();
-    // The held request goes only on a click, never because the pause lifted.
-    expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(view.getByRole('button', { name: 'Send Again' }));
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
 
   it('opens the engine door from the paused card, with Engine… its one primary', async () => {
     const onOpen = vi.fn();

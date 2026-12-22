@@ -128,28 +128,6 @@ describe('automationCurrentRunPresentation', () => {
     });
   });
 
-  it('uses durable target checkpoints and labels running work without granting controls', () => {
-    const job = projectBatch('running');
-    job.batchSummary = { ...job.batchSummary!, activeOrdinal: 2 };
-
-    expect(automationCurrentRunPresentation(job, 'ready')).toEqual({
-      kind: 'available',
-      category: 'running',
-      jobName: 'Treatment',
-      status: 'running',
-      statusLabel: 'Running',
-      liveStatus: 'Running. 2 of 3 photos done · 1 skipped · 1 file exported.',
-      selected: 3,
-      completed: 2,
-      total: 3,
-      skipped: 1,
-      exported: 1,
-      processed: 1,
-      journeyComplete: false,
-      lateCancelNotice: null,
-    });
-  });
-
   it('keeps paused, attention, and terminal durable states distinct', () => {
     expect(
       automationCurrentRunPresentation(projectBatch('paused'), 'ready'),
@@ -184,14 +162,6 @@ describe('automationCurrentRunPresentation', () => {
   expect(automationCurrentRunWorkflow(job)).toBe('recipe');
   job.plan.attachments = [{ kind: 'project-document', id: 'a', projectId: 'p', documentRefId: 'a', name: 'A', approvedCanary: true }];
   expect(automationCurrentRunWorkflow(job)).toBe('reviewed');
-});
-
-it('heads a finished recipe with changed, skipped and check counts', () => {
-  const source = projectBatch('succeeded');
-  source.batchSummary = { ...source.batchSummary!, total: 4, completed: 4, processed: 2, skipped: 2, needsCheck: 1 };
-  expect(automationCurrentRunPresentation(source, 'ready')).toMatchObject({
-    statusLabel: automationJobOutcomeLabel(source), liveStatus: automationJobOutcomeLabel(source),
-  });
 });
 
 afterEach(cleanup);

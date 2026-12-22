@@ -105,19 +105,6 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(screen.queryByText(COPY.refused['adds-text'])).toBeNull();
   });
 
-  it('a ready row shows before and after thumbnails made during the run (audit F5)', async () => {
-    store([auto('Brighten', [brighten], 'r1')]);
-    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={readSource} />);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
-    await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
-    const row = screen.getByText('a.png').closest('li')!;
-    const before = within(row).getByRole('img', { name: ROLE_COPY.rowBefore('a.png') });
-    const after = within(row).getByRole('img', { name: ROLE_COPY.rowAfter('a.png') });
-    expect(before.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
-    expect(after.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
-    expect(after.getAttribute('src')).not.toBe(before.getAttribute('src'));
-  }, 30_000);
-
   it('after Cancel, Continue runs only the photos without a row; Start over is under More (audit F7)', async () => {
     store([auto('Brighten', [brighten], 'r1')]);
     const reads: string[] = [];

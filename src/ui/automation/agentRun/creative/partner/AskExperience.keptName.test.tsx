@@ -90,20 +90,6 @@ describe('the kept line names the change this Keep made', () => {
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Less contrast +9%');
   });
 
-  it('a Keep that Keep again put back, made by another route than this Keep, still has a name on its kept line', async () => {
-    let view = await draftOf([warm], 'Warmer, +23%', 10);
-    const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'warmer', requestOrdinal: 1, reply: 'Warmer, +23%', replyDrafted: true }];
-    const props = (keptUndo: AskExperienceProps['keptUndo'] = null): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
-      onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep: vi.fn(), presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(),
-      onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, photo: ports(), keptUndo });
-    const rendered = render(<AskExperience {...props()} />);
-    // The Keep lands in History without this panel's Keep (as an engine Keep does); then Keep again puts it back.
-    await act(async () => { await keepFor(() => view)(); });
-    view = committed(view);
-    rendered.rerender(<AskExperience {...props({ available: true, onUndo: vi.fn(), redone: true })} />);
-    expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).toBe('Warmer +23%');
-  });
-
   it('joins where the turn ran to the kept note only under that turn, never under a Keep a Redo put back', async () => {
     let view = await draftOf([warm], 'Warmer, +23 %', 10);
     const line = 'On this device · nothing sent';

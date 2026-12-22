@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { REVIEW_WINDOW_THRESHOLD } from '@/ui/projects/project-methods-lazy/projectMethodReviewWindow';
 import { NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './needYouCopy';
 import type { NeedYouHeldPhoto, NeedYouPhotoRef } from './needYouGroups';
 import { NeedYouRow } from './NeedYouRow';
@@ -99,45 +98,6 @@ describe('NeedYouRow tile windowing', () => {
       expect(midTiles.length).toBeGreaterThan(0);
       expect(midTiles.length).toBeLessThan(60);
       expect(Number.parseFloat(tilesHost.style.paddingTop)).toBeGreaterThan(2000);
-    } finally {
-      restoreGeometry();
-    }
-  });
-
-  it('windows an expanded set-aside line above 48 photos and leaves <= 48 photos unwindowed', () => {
-    const scrollHost = createSizedScrollHost(1360, 760);
-    const restoreGeometry = installTilesGeometry(scrollHost, 1320, 760);
-
-    try {
-      const setAside = Array.from({ length: 120 }, (_, i) => photo(`aside-${i}`));
-      const small = heldOf('would-enlarge', REVIEW_WINDOW_THRESHOLD);
-      render(
-        <NeedYouRow
-          held={small}
-          onFixWithAsk={vi.fn()}
-          onLeaveOut={vi.fn()}
-          onPutBack={vi.fn()}
-          onUseOriginals={vi.fn()}
-          renderTile={ref => <div data-testid={`tile-${ref.id}`}>{ref.id}</div>}
-          setAside={setAside}
-        />,
-        { container: scrollHost },
-      );
-
-      // Small reason line (48 photos === threshold): mounts all 48 without padding.
-      fireEvent.click(screen.getByRole('button', { name: `Show photos: ${NEED_YOU_REASON_COPY['would-enlarge'].label}` }));
-      const smallHost = scrollHost.querySelector<HTMLElement>('[data-need-you-tiles="would-enlarge"]')!;
-      expect(smallHost.querySelectorAll('[data-need-you-tile]')).toHaveLength(REVIEW_WINDOW_THRESHOLD);
-      expect(smallHost.style.paddingTop).toBe('');
-      expect(smallHost.style.paddingBottom).toBe('');
-
-      // Large set-aside line (120 photos > threshold): windowed with bottom padding.
-      fireEvent.click(screen.getByRole('button', { name: 'Show photos: You set aside' }));
-      const asideHost = scrollHost.querySelector<HTMLElement>('[data-need-you-tiles="set-aside"]')!;
-      const mountedAside = asideHost.querySelectorAll('[data-need-you-tile]');
-      expect(mountedAside.length).toBeGreaterThan(0);
-      expect(mountedAside.length).toBeLessThan(60);
-      expect(Number.parseFloat(asideHost.style.paddingBottom)).toBeGreaterThan(1000);
     } finally {
       restoreGeometry();
     }

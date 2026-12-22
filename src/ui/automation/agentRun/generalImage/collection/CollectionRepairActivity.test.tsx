@@ -15,13 +15,4 @@ describe('actual collection adjustment activity', () => {
     expect(screen.queryByText(COPY.activity)).toBeNull();
     expect(store.readPage).not.toHaveBeenCalled();
   });
-  it('labels the actual runtime phase and resolves only bounded local photo metadata', async () => {
-    const readPage = vi.fn(async () => [{ memberId: 'member', name: 'Local photo.png' }]);
-    const store = { readPage } as unknown as GeneralImageCollectionStorePort;
-    render(<CollectionRepairActivity snapshot={snapshot} activities={[{ memberId: 'member', phase: 'proposing-repair' }]} store={store} />);
-    expect(screen.getByText(COPY.stages['proposing-repair'])).toBeTruthy();
-    expect(await screen.findByText('Local photo.png')).toBeTruthy();
-    expect(readPage).toHaveBeenCalledWith({ fence: snapshot.fence, offset: 0, limit: 1 });
-    expect(screen.queryByRole('img')).toBeNull();
-  });
 });

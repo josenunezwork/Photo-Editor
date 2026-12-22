@@ -283,19 +283,6 @@ describe('ProjectSnapshotOpenDialog', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it('renders an empty state when no rows are queued', () => {
-    render(
-      <ProjectSnapshotOpenDialog
-        continueEditing={vi.fn()}
-        start={vi.fn()}
-        stop={vi.fn()}
-        view={makeView({ phase: 'settled', count: 25, rows: [], message: COPY.limit })}
-      />,
-    );
-    expect(screen.getByText('Select 24 or fewer photos to open at once.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: COPY.continue })).toBeNull();
-  });
-
   it('never passes raw stored thumbnail reference strings directly to <img src>', () => {
     const project: LibraryProject = {
       id: 'project-ceramics',

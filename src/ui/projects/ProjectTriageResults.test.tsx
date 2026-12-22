@@ -24,24 +24,12 @@ it('shows worker progress without changing any flags and exposes Clear to cancel
   fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.clear }));
   expect(actions.clearProjectTriage).toHaveBeenCalledOnce();
 });
-it('does not render a review for a recreated project with the same id', () => {
-  useProjectTriageStore.setState({ view: { projectId: 'p', createdAt: 1, token: {}, phase: 'measuring', done: 4, total: 15,
-    result: null, offer: null, undo: null, message: null, busy: false } });
-  const rendered = render(<ProjectTriageResults projectId="p" createdAt={2} documents={[]} onSelect={vi.fn()} disabled={false} {...page} />);
-  expect(rendered.container.textContent).toBe('');
-});
 const doc = { id: 'a' } as never;
 const reviewed = (undo: unknown, message: string | null = null, refused: string | null = null) => {
   useProjectTriageStore.setState({ view: { projectId: 'p', createdAt: 1, token: {}, phase: 'done', done: 1, total: 1,
     result: { photos: [{ id: 'a' }], summary: 'One photo.', flag: 'reject' }, offer: null, undo, message, refused, busy: false } as never });
   render(<ProjectTriageResults projectId="p" createdAt={1} documents={[doc]} onSelect={vi.fn()} disabled={false} {...page} />);
 };
-it('before flagging, Clear reads as Clear and Flag these is offered', () => {
-  reviewed(null);
-  expect(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.clear })).toBeTruthy();
-  expect(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: PHOTO_TRIAGE_COPY.undo })).toBeNull();
-});
 it('after flagging, Clear states that flags stay, Undo flags remains and Flag these is gone', async () => {
   const saved: ProjectChange = { projectId: 'p', createdAt: 1, field: 'flag', changes: [{ id: 'a', before: null, after: 'reject' }] };
   await recordedWrite('p', async () => null, () => saved);

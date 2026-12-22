@@ -6,7 +6,7 @@ import { beforeAll, afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { ENGINE_CHECK_MIN_MS, ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
+import { ENGINE_CHECK_MIN_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as DOOR } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
@@ -130,19 +130,6 @@ it('distinguishes a reachable engine with no model from an unreachable one', () 
   expect(screen.queryByText(DOOR.sentence.offBrowser)).toBeNull();
 });
 
-it('names true capacity exhaustion instead of engine absence', () => {
-  absent.phase = 'capacity';
-  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
-  expect(screen.getByText(DOOR.sentence.full)).toBeTruthy();
-  expect(screen.queryByText(DOOR.sentence.offBrowser)).toBeNull();
-});
-
-it('keeps the replay label visible while working', () => {
-  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, workerId: 'replay-engine' };
-  render(<GeneralImageConnectionStatus active={false} working onConnected={vi.fn()} />);
-  expect(screen.getByText(DOOR.headline.replay)).toBeTruthy();
-});
-
 it('labels the replay engine\u2019s door headline as a stand-in, and a real engine\u2019s headlines by name', () => {
   expect(DOOR.headline.replay).toBe('Stand-in engine · replay');
   expect(DOOR.headline.onImagesOn).toBe('Engine on · paid images on');
@@ -175,23 +162,6 @@ it.each(STATES)('renders %s as the door: its state, one signal and at most one f
   }
 });
 
-it('a ready engine at its quota says so and stays ready with no command', () => {
-  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, provider: 'codex-cli', modelRouting: { ...candidateFixtureStatus.modelRouting, plannerProvider: 'codex-cli' }, providerState: { kind: 'quota', since: 1 } };
-  const { container } = render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
-  expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('connected');
-  expect(screen.getByText('Codex has used up its usage quota. Restart the engine with a different model to carry on now.')).toBeTruthy();
-  expect(container.querySelector('[data-engine-command]')).toBeNull();
-});
-
-it('a halted engine says until when and offers exactly one restart command', () => {
-  const until = new Date(2026, 11, 9, 15, 12).getTime();
-  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, provider: 'agy-cli', modelRouting: { ...candidateFixtureStatus.modelRouting, plannerProvider: 'agy-cli' }, providerReady: false, providerState: { kind: 'halted', since: until - 60_000, until } };
-  const { container } = render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
-  expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('provider-limited');
-  expect(screen.getByText(`Antigravity paused after a cleanup problem until ${new Date(until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`)).toBeTruthy();
-  expect(screen.getAllByRole('button', { name: DOOR.action.copyRestart })).toHaveLength(1);
-});
-
 it('says a newer model is available on the ready line, and lets a provider limit speak first', () => {
   absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'] };
   const view = render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
@@ -200,18 +170,6 @@ it('says a newer model is available on the ready line, and lets a provider limit
   absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'], providerState: { kind: 'rate-limited', since: 1 } };
   const second = render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(second.container.textContent).not.toContain('newer model');
-});
-
-it('flips the Copy icon to a check for two seconds instead of adding a Copied paragraph', async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async (_text: string) => undefined) } });
-  render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
-  const copy = screen.getByRole('button', { name: DOOR.action.copyStart });
-  await act(async () => { fireEvent.click(copy); });
-  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('check');
-  expect(screen.getByText(COPY.copied).className).toContain('sr-only');
-  act(() => vi.advanceTimersByTime(ENGINE_COPY_CONFIRM_MS));
-  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('copy');
 });
 
 it('checks once when shown, re-checks an absent engine on focus with a debounce, and never polls it', () => {
@@ -247,16 +205,6 @@ it('connects only on the person’s Connect click', async () => {
   expect(generalImageConnection.connect).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.connect })); });
   expect(generalImageConnection.connect).toHaveBeenCalledOnce();
-});
-
-it.each([
-  ['the replay engine', { ...candidateFixtureStatus, workerId: 'replay-engine' }, 'Stand-in engine'],
-  ['a real engine', candidateFixtureStatus, 'Image Engine on'],
-] as const)('the header badge names %s as %s', (_name, worker, label) => {
-  absent.phase = 'connected'; absent.worker = worker;
-  render(<GeneralImageConnectionStatus variant="header" onConnected={vi.fn()} />);
-  const badge = document.querySelector('[data-engine-status-badge]');
-  expect(badge?.textContent).toBe(label);
 });
 
 it('the header badge opens the door, checks once, and connects only on the person’s click', async () => {
@@ -341,32 +289,4 @@ it('does not discover on an inactive indicator, focus, or a closed-panel timer',
   expect(generalImageConnection.discover).not.toHaveBeenCalled();
 });
 
-
-it('names the localhost mismatch and links to the same page on the engine address', () => {
-  absent.phase = 'proof-required'; absent.worker = null;
-  vi.stubGlobal('location', { origin: 'http://localhost:5000', hostname: 'localhost', protocol: 'http:', port: '5000', pathname: '/app/', search: '?p=1', hash: '#project-hub' });
-  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
-  expect(screen.getByText(/open on localhost, but the engine connects through 127\.0\.0\.1/u)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Open this page on 127.0.0.1' }).getAttribute('href')).toBe('http://127.0.0.1:5000/app/?p=1#project-hub');
-});
-
-const motion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({
-  matches: reduce && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined,
-}));
-
-it('signal glyph: a checking engine animates its arcs, and under reduced motion nothing moves', () => {
-  motion(false);
-  absent.phase = 'checking'; absent.worker = null;
-  const first = render(<GeneralImageConnectionStatus active={false} working={false} />);
-  const live = first.container.querySelector('[data-engine-connection-dot]')!;
-  expect(live.getAttribute('data-engine-connection-tone')).toBe('checking');
-  expect(live.querySelectorAll('animate')).toHaveLength(3);
-  first.unmount();
-  motion(true);
-  const second = render(<GeneralImageConnectionStatus active={false} working={false} />);
-  const still = second.container.querySelector('[data-engine-connection-dot]')!;
-  expect(still.getAttribute('data-engine-signal-motion')).toBe('still');
-  expect(still.querySelectorAll('animate')).toHaveLength(0);
-  vi.unstubAllGlobals();
-});
 

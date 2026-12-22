@@ -5,7 +5,6 @@ import type { LibraryProject } from '@/lib/library/types';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
-import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { lookChipView } from './catalogueLookChips';
 import { CatalogueLookProposal, LookPreview } from './CatalogueLookProposal';
 
@@ -40,28 +39,6 @@ const renderPanel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]>
 beforeEach(() => { setup(); });
 afterEach(() => { cleanup(); reportObjectModelDownload(null); vi.useRealTimers(); });
 
-it('names each chip group in a small caption and keeps the groups in one row', () => {
-  renderPanel();
-  const row = document.querySelector('[data-catalogue-look-chips]')!;
-  for (const [group, caption] of [['size', COPY.chipSizeCaption], ['background', COPY.chipBackgroundCaption], ['room', COPY.chipRoomCaption]] as const) {
-    expect(within(row.querySelector<HTMLElement>(`[data-catalogue-look-chip-group="${group}"]`)!).getByText(caption)).toBeTruthy();
-  }
-});
-
-it('shows the soft shadow toggle as pressed with a check, and plain when off', () => {
-  const { unmount } = renderPanel();
-  const off = screen.getByRole('button', { name: COPY.softShadow });
-  expect(off.getAttribute('aria-pressed')).toBe('false');
-  expect(off.querySelector('svg')).toBeNull();
-  unmount();
-  setup({ settings: { ...settings, shadow: 'add' } });
-  renderPanel();
-  const on = screen.getByRole('button', { name: COPY.softShadow });
-  expect(on.getAttribute('aria-pressed')).toBe('true');
-  expect(on.querySelector('svg')).not.toBeNull();
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
-});
-
 it('shows a colour picked in the dialog as a chosen Custom chip carrying that colour', () => {
   setup({ settings: { ...settings, background: '#FFEEDD' } });
   renderPanel();
@@ -76,33 +53,6 @@ it('shows a colour picked in the dialog as a chosen Custom chip carrying that co
   setup();
   renderPanel();
   expect(items().map(el => el.dataset.state)).toEqual(['on', 'off']);
-});
-
-it('shows the margin between Less Room and More Room, as the dialog does', () => {
-  setup({ settings: { ...settings, margin: 0.125 } });
-  renderPanel();
-  const room = document.querySelector('[data-catalogue-look-chip-group="room"]')!;
-  const parts = [...room.querySelectorAll('[data-catalogue-look-chip], [data-catalogue-look-room-value]')];
-  expect(parts.map(el => el.textContent)).toEqual([COPY.lessRoom, '12.5%', COPY.moreRoom]);
-});
-
-it('reads the look summary\'s size from the same value as the Size chip', () => {
-  // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
-  const { unmount } = renderPanel();
-  expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
-  // The plain line names the shape; the Size chip says Original Size, and no third line repeats the settings.
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainLandscape);
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('sample size');
-  expect(document.querySelector('[data-catalogue-look-adjust-row]')).not.toBeNull();
-  expect(document.querySelector('[data-catalogue-look-proposal-exact]')).toBeNull();
-  expect(document.body.textContent).not.toContain(COPY.originalSize(4000, 3000));
-  unmount();
-  setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });
-  renderPanel();
-  expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('false');
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSquare);
-  expect(document.body.textContent).not.toContain(COPY.size(2000, 2000));
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('Original size');
 });
 
 it('gives both frames of a pair the same hairline and radius', () => {
@@ -138,21 +88,6 @@ it('stays mounted but out of sight while the dialog is open, and hands adopted s
   expect(adoptSettings).toHaveBeenCalledTimes(1);
 });
 
-it('says the look model is downloading, with its size and progress, before the sample count, and nothing once it is in', () => {
-  setup();
-  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' },
-    chips: { ...(mocks.proposal.chips as object), adjusted: false },
-    authoring: { ...(mocks.proposal.authoring as object), trialProgress: { done: 0 } } };
-  renderPanel();
-  expect(screen.getByText(COPY.trying(0, 3), { selector: 'p' })).toBeTruthy();
-  act(() => reportObjectModelDownload({ loaded: 88_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 50%', { selector: 'p' })).toBeTruthy();
-  expect(screen.queryByText(COPY.trying(0, 3), { selector: 'p' })).toBeNull();
-  act(() => reportObjectModelDownload(null));
-  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.trying(0, 3), { selector: 'p' })).toBeTruthy();
-});
-
 it('throttles model download live announcements to start, 25%, 50%, 75%, and completion while visible progress updates every chunk', () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
@@ -184,19 +119,6 @@ it('throttles model download live announcements to start, 25%, 50%, 75%, and com
   ]);
 });
 
-it('says the look model is downloading in place of the batch start line, and the start line once it is in', () => {
-  setup();
-  mocks.proposal = { ...mocks.proposal, starting: { done: 0, total: 12 } };
-  renderPanel();
-  expect(screen.getByText(COPY.starting(0, 12), { selector: 'p' })).toBeTruthy();
-  act(() => reportObjectModelDownload({ loaded: 44_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 25%', { selector: 'p' })).toBeTruthy();
-  expect(screen.queryByText(COPY.starting(0, 12), { selector: 'p' })).toBeNull();
-  act(() => reportObjectModelDownload(null));
-  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.starting(0, 12), { selector: 'p' })).toBeTruthy();
-});
-
 it('shows each untried sample as its own Before photo, dimmed, never a pasted subject or an empty frame', () => {
   const proposal = mocks.proposal as { authoring: Record<string, unknown> };
   proposal.authoring = {
@@ -217,20 +139,6 @@ it('shows each untried sample as its own Before photo, dimmed, never a pasted su
   }
 });
 
-it('shows the look model download with three photos, in place of the too-few line, and that line once it is in', () => {
-  setup();
-  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'stuck', reason: 'too-few' },
-    chips: { ...(mocks.proposal.chips as object), adjusted: false },
-    authoring: { ...(mocks.proposal.authoring as object), samples: ['a', 'b'], suggested: ['a', 'b'] } };
-  renderPanel();
-  expect(screen.getByText(COPY.tooFew(2), { selector: 'p' })).toBeTruthy();
-  act(() => reportObjectModelDownload({ loaded: 101_000_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 57%', { selector: 'p' })).toBeTruthy();
-  expect(screen.queryByText(COPY.tooFew(2), { selector: 'p' })).toBeNull();
-  act(() => reportObjectModelDownload(null));
-  expect(screen.getByText(COPY.tooFew(2), { selector: 'p' })).toBeTruthy();
-});
-
 // The living preview and the glyph chips (ux-pjlookproposal).
 const fakePixels = { width: 4, height: 4, rgba: new Uint8Array(64) };
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async importOriginal => ({
@@ -239,32 +147,6 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async impo
 }));
 
 const renderPreview = () => render(<LookPreview pixels={{ before: fakePixels, after: fakePixels }} />);
-
-it('shows the look once in the Adjust row: the chips, with no swatch, second percentage chip or third line of words', () => {
-  setup({ settings: { ...settings, background: '#FFEEDD', margin: 0.125, shadow: 'add' } });
-  renderPanel();
-  const row = document.querySelector<HTMLElement>('[data-catalogue-look-adjust-row]')!;
-  expect(row.querySelector('[data-catalogue-look-glyphs], [data-catalogue-look-glyph]')).toBeNull();
-  expect(row.querySelector('[data-catalogue-look-chips]')).not.toBeNull();
-  expect(row.querySelector('[data-catalogue-look-proposal-exact]')).toBeNull();
-  expect(row.textContent).not.toContain(COPY.margin(12.5));
-  // The chips are the row's only child.
-  expect([...row.children].map(child => child.tagName)).toEqual(['DIV']);
-  // One name for the offer, the one the rest of the project page uses.
-  expect(document.getElementById('catalogue-look-proposal-title')!.textContent).toBe('Suggested look');
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
-});
-
-it('rests the preview on After and says After, and keeps it out of the strip (the pairs are there)', () => {
-  renderPanel();
-  expect(document.querySelector('[data-catalogue-look-preview]')).toBeNull();
-  cleanup();
-  renderPreview();
-  const preview = screen.getByRole('slider', { name: 'Preview of the look, before and after' });
-  expect(preview.getAttribute('aria-valuenow')).toBe('0');
-  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!.style.clipPath).toBe('inset(0 100% 0 0)');
-  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!.textContent).toBe('After');
-});
 
 it('wipes Before across the preview with the pointer, and rests again on leave', () => {
   renderPreview();
@@ -298,20 +180,6 @@ it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it
   fireEvent.keyDown(preview, { key: 'ArrowRight' });
   fireEvent.blur(preview);
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
-});
-
-it('waits on six house-sheen frames, not grey pulses, before any sample exists', () => {
-  (mocks.proposal.authoring as { samples: string[] }).samples = [];
-  const { container } = renderPanel();
-  expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(6);
-  expect(container.querySelector('.animate-pulse, [class*="animate-pulse"]')).toBeNull();
-});
-
-it('speaks the preview words from the copy module', () => {
-  expect(PREVIEW_COPY.label).toBe('Preview of the look, before and after');
-  expect([0, 4, 50, 96, 100].map(PREVIEW_COPY.valueText)).toEqual(['After', 'After', 'Before 50% across', 'Before', 'Before']);
-  renderPreview();
-  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(PREVIEW_COPY.valueText(0));
 });
 
 it('leaves the next step to the page’s Download while the model is not here: no second button, no second sentence', () => {

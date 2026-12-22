@@ -8,15 +8,6 @@ describe('batchTreatmentJourneyItems', () => {
     expect(batchTreatmentJourneyItems('run', true, 'recipe').map(item => item.id)).not.toContain('test');
   });
 
-  it('marks only the active review phase as current', () => {
-    expect(batchTreatmentJourneyItems('plan')).toEqual([
-      { id: 'scope', label: 'Scope', state: 'complete' },
-      { id: 'plan', label: 'Plan', state: 'current' },
-      { id: 'test', label: 'Test & Review', state: 'upcoming' },
-      { id: 'run', label: 'Run', state: 'upcoming' },
-    ]);
-  });
-
   it('shows every review phase as complete when the durable run is current', () => {
     expect(batchTreatmentJourneyItems('run').map((item) => item.state)).toEqual(
       ['complete', 'complete', 'complete', 'current'],

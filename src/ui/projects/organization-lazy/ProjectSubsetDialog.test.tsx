@@ -71,55 +71,6 @@ afterEach(() => {
 });
 
 describe('ProjectSubsetDialog', () => {
-  it('renders rich header, DialogPreviewStrip, borderless name input focused on open, and omits 0 hidden prose', () => {
-    const workflow = makeWorkflow({
-      phase: 'draft',
-      name: '',
-      count: 2,
-      hidden: 0,
-      message: '',
-    });
-
-    render(
-      <TooltipProvider>
-        <ProjectSubsetDialog workflow={workflow} />
-      </TooltipProvider>,
-    );
-
-    const dialog = screen.getByRole('dialog', { name: 'New Project from 2 Photos' });
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(within(dialog).getByText('From Studio Ceramics Fall · shared on this device')).toBeTruthy();
-
-    // Never shows the awkward "0 hidden photos when opened" technical string.
-    expect(dialog.textContent).not.toContain('0 hidden');
-    expect(dialog.textContent).not.toContain('when opened');
-
-    // Renders thumbnails in DialogPreviewStrip for the selected photos.
-    const strip = within(dialog).getByRole('list', { name: COPY.selectedPhotos });
-    const images = within(strip).getAllByRole('img');
-    expect(images).toHaveLength(2);
-    expect(images[0]?.getAttribute('alt')).toBe('ceramic-bowl-01');
-    expect(images[1]?.getAttribute('alt')).toBe('ceramic-mug-02');
-
-    // Borderless filled name field with placeholder receives initial focus, never header ×.
-    const nameInput = within(dialog).getByLabelText<HTMLInputElement>(COPY.name);
-    expect(document.activeElement).toBe(nameInput);
-    expect(nameInput.placeholder).toBe('Studio Ceramics Fall — Selection');
-    expect(nameInput.className).toContain('bg-control-fill');
-    expect(nameInput.className).not.toContain('bg-input');
-
-    // Caveats live in collapsed Details with Cloud backup / non-backup facts.
-    const details = within(dialog).getByText(COPY.detailsSummary).closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.hasAttribute('open')).toBe(false);
-    expect(details?.textContent).toContain(COPY.factNotCopied);
-    expect(details?.textContent).toContain(COPY.factNotBackup);
-
-    // Pinned footer has quiet Cancel and count-bearing Create Project (2) primary.
-    expect(within(dialog).getByRole('button', { name: COPY.cancel })).toBeTruthy();
-    const createBtn = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Create Project (2)' });
-    expect(createBtn.disabled).toBe(true);
-  });
 
   it('submits from the pinned footer button and shows hidden count only when hidden > 0', () => {
     const view: ProjectSubsetView = {

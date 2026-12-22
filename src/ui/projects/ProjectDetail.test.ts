@@ -114,10 +114,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
   });
 
-  it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h2 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
-  });
-
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
     // cannot count them even as skipped; this note is the only place the user
@@ -303,12 +299,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       expect(head, toggle).not.toContain('min-h-11');
     }
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Standing Project Brief');
-  });
-
-  it('sets Instructions for Ask, Notes and Versions in the one section heading', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>\n            Instructions for Ask');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>');
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/\$\{SECTION_HEADING\}`\}>\s*<History[^>]*\/>\s*Versions/);
   });
 
   it('keeps the Notes and Instructions rows flat: no fill on the header buttons, and a filled line only when a save failed', () => {

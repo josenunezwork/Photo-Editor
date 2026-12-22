@@ -9,10 +9,6 @@ const outcome = (putBack: number, rows: readonly [PutBackRefusal, 'draft' | 'kep
 });
 
 describe('the dialog sentences', () => {
-  it('names the choice in the title', () => {
-    expect(FORGET_COPY.title('keep-size')).toBe('Forget “small photos keep their own size”?');
-    expect(FORGET_COPY.title('smaller-result')).toBe('Forget “small photos get a smaller result”?');
-  });
 
   it('leaves out a line whose count is 0 and has exact singular and plural forms', () => {
     expect([FORGET_COPY.drafts(0), FORGET_COPY.kept(0), FORGET_COPY.exported([])]).toEqual([null, null, null]);

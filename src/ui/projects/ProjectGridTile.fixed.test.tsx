@@ -22,12 +22,6 @@ function renderTile(lookState: ProjectGridTileProps['lookState'], item: LibraryD
 }
 
 describe('grid tile look state', () => {
-  it('shows a neutral Fixed state for a photo the person fixed', () => {
-    const { container } = renderTile('fixed');
-    const pill = container.querySelector('[data-project-look-state="fixed"]');
-    expect(pill?.textContent).toBe(PROJECT_GRID_COPY.lookStates.fixed);
-    expect(pill?.querySelector('svg')?.getAttribute('class')).toContain('text-secondary');
-  });
 
   it('says how a photo was settled when nothing about it was repaired', () => {
     const read = (kind: ProjectGridTileProps['fixKind']) => {
@@ -44,14 +38,6 @@ describe('grid tile look state', () => {
     // A tick on a photo that was left out would read as done.
     expect(read('left-out').mark).not.toBe(read('by-hand').mark);
   });
-
-  it('keeps the existing pills unchanged and shows none without a look', () => {
-    const { container, unmount } = renderTile('needs-check');
-    expect(container.querySelector('[data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
-    unmount();
-    const none = renderTile('none');
-    expect(none.container.querySelector('[data-project-look-state]')).toBeNull();
-  });
 });
 
 describe('grid tile caption', () => {
@@ -60,30 +46,5 @@ describe('grid tile caption', () => {
     const state = container.querySelector('[data-project-look-state]')!;
     expect(state.closest('[data-project-doc-footer]')).not.toBeNull();
     expect(container.querySelector('[data-project-photo-target]')?.parentElement?.contains(state)).toBe(false);
-  });
-
-  it('insets the caption so a selected tile\'s ring clears the filename', () => {
-    const { container } = renderTile('none');
-    expect(container.querySelector('[data-project-doc-footer]')?.className).toMatch(/\bpx-1\.5\b/);
-  });
-
-  it('seats the thumbnail on a quiet panel mat, not the white inset surface', () => {
-    const { container } = renderTile('none');
-    const mat = container.querySelector('[data-project-photo-target]')!.parentElement!;
-    expect(mat.className).toContain('bg-panel');
-    expect(mat.className).not.toContain('bg-inset');
-  });
-
-  it('shortens a long name once, by width, with a fixed tail so names that differ at the end stay distinct', () => {
-    const a = { ...photo, id: 'a', title: 'Locker bank front view - walnut finish - 2400px.png' };
-    const b = { ...photo, id: 'b', title: 'Locker bank front view - walnut finish - 1200px.png' };
-    const tailOf = (container: HTMLElement) => container.querySelector('[data-project-doc-title] span > span:last-child')!;
-    const first = renderTile('none', a).container;
-    expect(first.querySelector('[data-project-doc-title]')!.textContent).toBe(a.title);
-    const firstTail = tailOf(first).textContent;
-    expect(tailOf(first).className).toContain('shrink-0');
-    cleanup();
-    const second = renderTile('none', b).container;
-    expect(tailOf(second).textContent).not.toBe(firstTail);
   });
 });

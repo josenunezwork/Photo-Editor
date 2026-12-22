@@ -21,8 +21,7 @@
  * labelled press must therefore STOP and escalate for an ADR, never weaken
  * this file.
  *
- * The scan is a source-text guard in the house style of
- * `containerQueryLayout.test.ts` and the shipped copy-policy scanners: the
+ * The scan is a source-text guard like the shipped copy-policy scanners: the
  * likeliest place a banned pattern appears in prose is the comment explaining
  * why it is banned, so comment interiors are blanked (structure-preserving)
  * before any assertion runs. Reimplemented locally on purpose — test files

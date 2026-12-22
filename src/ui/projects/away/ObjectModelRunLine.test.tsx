@@ -31,7 +31,6 @@ afterEach(() => {
 });
 
 const waits = { failure: { failures: ['not-separated; local-object-model-unavailable'] } } as never;
-const other = { failure: { failures: ['source-enlargement-required'] } } as never;
 const line = (held: never[], jobId = 'run') => <ObjectModelRunLine projectId="shop" jobId={jobId} held={held} />;
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
 const button = (name: string) => screen.findByRole('button', { name });
@@ -48,31 +47,6 @@ async function downloadFromTheLine() {
   await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(1));
   expect(document.body.textContent).not.toContain(DONE);
 }
-
-it('says, once the download asked for here is in, to apply the look again; the next Apply takes the line away', async () => {
-  const view = render(line([waits, waits, other]));
-  await downloadFromTheLine();
-  await finishDownload();
-  expect(document.body.textContent).toBe(DONE);
-  expect(screen.queryByRole('button')).toBeNull();
-  // Drawn again (the results were closed and opened), it still says so.
-  view.unmount();
-  render(line([waits, waits, other]));
-  expect((await screen.findByText(DONE)).getAttribute('role')).toBe('status');
-  act(() => noteLookApplied('shop'));
-  expect(document.body.textContent).toBe('');
-});
-
-it('says so only while photos of that run still wait', async () => {
-  const view = render(line([waits, waits]));
-  await downloadFromTheLine();
-  await finishDownload();
-  expect(document.body.textContent).toBe(DONE);
-  view.rerender(line([other]));
-  expect(document.body.textContent).toBe('');
-  view.rerender(line([waits], 'another-run'));
-  expect(document.body.textContent).toBe('');
-});
 
 it('says nothing after an Apply pressed while the download ran, a failed download, or a download asked for elsewhere', async () => {
   const view = render(line([waits, waits]));

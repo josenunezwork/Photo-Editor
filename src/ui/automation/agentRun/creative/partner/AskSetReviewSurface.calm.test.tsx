@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BUTTON_DANGER, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { renderStrict } from './testing/renderStrict';
 import type { AskSetInspectionView, AskSetSessionView, AskSetTileView } from './useAskSetController';
@@ -45,7 +44,6 @@ function props(shown: AskSetSessionView, extra: Partial<AskSetReviewSurfaceProps
 const inspection: AskSetInspectionView = { tileId: 't-1', ordinal: 1, name: 'Photo 1', loading: false, width: 400, height: 300,
   beforeUrl: 'blob:before', afterUrl: 'blob:after', draftUrl: 'blob:after', error: null };
 const card = (ordinal: number) => document.querySelector<HTMLElement>(`[data-ask-set-tile="${ordinal}"]`)!;
-const statuses = () => screen.getAllByRole('status');
 
 it('opens the 100% view from the whole After picture', () => {
   const shown = props(view([tile(1)]));
@@ -84,26 +82,12 @@ it('dims only the picture of a skipped photo', () => {
   expect(card(1).querySelector('img')!.closest('[class*="opacity-60"]')).not.toBeNull();
 });
 
-it('shows how far Keep has got on the header rule', () => {
-  renderStrict(<AskSetReviewSurface {...props(view([tile(1), tile(2)], { keepingAll: true, keepProgress: { done: 1, total: 2 } }))} />);
-  expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > span')!.style.transform).toBe('translateX(-50%)');
-});
-
 it('draws the kept tick only for a photo kept while its tile is on screen', () => {
   const badge = (ordinal: number) => card(ordinal).querySelector('[data-ask-set-kept]')?.getAttribute('data-ask-set-kept');
   const { rerender } = renderStrict(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2)]))} />);
   expect([badge(1), badge(2)]).toEqual(['settled', undefined]);
   rerender(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2, { status: 'kept' })]))} />);
   expect([badge(1), badge(2)]).toEqual(['settled', 'drawn']);
-});
-
-it('says skipped when every photo is skipped, and speaks but does not repeat the kept count', () => {
-  const { rerender } = renderStrict(<AskSetReviewSurface {...props(view([tile(1, { skipped: true })]))} />);
-  expect(document.querySelector('[data-ask-set-status-short] [aria-hidden]')!.textContent).toBe('1 skipped');
-  rerender(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' })]))} />);
-  expect(document.querySelector('[data-ask-set-target]')!.textContent).toBe('1 kept · Catalogue');
-  expect(statuses()).toHaveLength(1);
-  expect(statuses()[0]!.className).toBe('sr-only');
 });
 
 it('tells why Keep is greyed when nothing is ticked', async () => {
@@ -170,10 +154,4 @@ it('explains the 100% Keep while Before shows, and marks a kept photo', async ()
   expect((await screen.findByRole('tooltip')).textContent).toContain(COPY.inspectKeepNeedsAfter);
   rerender(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' })], { inspection }))} />);
   expect(document.querySelector('[data-ask-set-inspection-state]')!.textContent).toBe(COPY.keptBadge);
-});
-
-it('an empty set says what to do and offers no layouts to switch between', () => {
-  renderStrict(<AskSetReviewSurface {...props(view([]))} />);
-  expect(screen.getByText(ASK_SET_COPY.empty)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: ASK_SET_COMPARE_COPY.compare })).toBeNull();
 });

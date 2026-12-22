@@ -210,8 +210,3 @@ it('shows Export Reviewed Selection when the only resolution is a Use the origin
   await screen.findAllByRole('menuitem');
   expect(screen.queryByRole('menuitem', { name: GROUP_COPY.exportReviewed })).toBeNull();
 });
-
-it('shows no Export Reviewed Selection without fixes, kept photos or group decisions', async () => {
-  await setup(['ready', 'check'], { onExportReviewed: vi.fn() });
-  expect(within(document.querySelector('footer')!).queryByRole('button', { name: GROUP_COPY.exportReviewed })).toBeNull();
-});

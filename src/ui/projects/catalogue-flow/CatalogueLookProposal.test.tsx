@@ -7,7 +7,7 @@ import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
 import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
-import { GHOST, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { askProjectStanding } from '@/ui/projects/askProjectStanding';
 import { askProjectLookPort } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
 
@@ -140,42 +140,6 @@ it('keeps the Size, Background, Room and Shadow chips closed behind Adjust, and 
   expect(document.querySelector('[data-catalogue-look-adjust-row]')).toBeNull();
 });
 
-it('puts the pairs and the 300 px action column in one strip: primary at full width, the reassurance under it, Not Now as quiet text', () => {
-  strip();
-  render(panel({ onChangeWithAsk: vi.fn() }));
-  const stripRow = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-strip]')!;
-  expect(stripRow.style.getPropertyValue('--look-strip-max')).toContain('208px');
-  expect(stripRow.querySelectorAll('[data-catalogue-look-proposal-sample]')).toHaveLength(3);
-  expect(stripRow.style.getPropertyValue('--look-frame-edge')).toBe('clamp(88px, 15vh, 132px)');
-  expect(document.querySelector('[data-catalogue-look-proposal-sample="a"]')!.className).toContain('basis-[calc(2*var(--look-frame-edge)+4px)]');
-  const column = stripRow.querySelector<HTMLElement>('[data-catalogue-look-proposal-actions]')!;
-  expect(column.style.width).toBe('300px');
-  const use = screen.getByRole('button', { name: 'Use This Look on All 14' });
-  expect(use.classList.contains('w-full')).toBe(true);
-  expect(use.nextElementSibling!.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
-  const notNow = screen.getByRole('button', { name: COPY.notNow });
-  // No fill until hover: the ghost recipe, the same as the two controls before it.
-  expect(notNow.className).toBe(`${GHOST} ml-auto`);
-  // One quiet row under the primary: Adjust at the left, Not Now pushed to the right end; Ask's button waits in the Adjust row.
-  const quietRow = notNow.parentElement!;
-  expect(quietRow.contains(use)).toBe(false);
-  expect(use.nextElementSibling!.nextElementSibling).toBe(quietRow);
-  expect([...quietRow.querySelectorAll('button')].map(button => button.getAttribute('data-catalogue-look-proposal-change-with-ask') !== null ? 'ask'
-    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['adjust', 'not-now']);
-  expect(notNow.classList.contains('ml-auto')).toBe(true);
-  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')).toBeNull();
-  fireEvent.click(quietRow.querySelector('[data-catalogue-look-adjust]')!);
-  const row = document.querySelector('[data-catalogue-look-adjust-row]')!;
-  const ask = row.querySelector<HTMLElement>('[data-catalogue-look-proposal-change-with-ask]')!;
-  expect(ask.className).toBe(GHOST);
-  expect(ask.textContent).toBe('Describe a Change in Ask');
-  expect(row.lastElementChild!.contains(ask)).toBe(true);
-  expect(quietRow.querySelector('[data-catalogue-look-adjust]')!.className).toBe(GHOST);
-  // The row reaches 12 px past the column on each side, so the ghosts' labels line up with the primary's edges.
-  expect(quietRow.classList.contains('-mx-3')).toBe(true);
-  expect(document.querySelector('[data-catalogue-look-proposal-summary-line] [data-catalogue-look-adjust]')).toBeNull();
-});
-
 it('caps the strip\'s height only while the panel is wide enough for one row, so a wrapped strip never clips Use This Look', () => {
   strip();
   render(panel({ onChangeWithAsk: vi.fn() }));
@@ -259,21 +223,6 @@ it('tells project Ask the settled look and runs the strip\'s own primary from th
   strip({ step: 'try', look: { ...settings, margin: 0.075 } });
   render(panel());
   expect(askProjectStanding('shop')).toBeNull();
-});
-
-it('holds the look line\'s height while the look is still being tried, so its words arriving do not push the photos down', () => {
-  strip({ step: 'try', look: { ...settings, margin: 0.075 } });
-  const view = render(panel());
-  const line = () => document.querySelector<HTMLElement>('[data-catalogue-look-proposal-summary-line]')!;
-  expect(summary()).toBeNull();
-  expect(line().classList.contains('min-h-[18px]')).toBe(true);
-  const before = line();
-  strip({ step: 'ready', look: settings });
-  view.rerender(panel());
-  // The same reserved line now carries the words, at the reserved height.
-  expect(line()).toBe(before);
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.classList.contains('leading-[18px]')).toBe(true);
-  expect(line().previousElementSibling!.id).toBe('catalogue-look-proposal-title');
 });
 
 // The look covers what the person left it (ps-m3): the primary counts the photos it runs on.

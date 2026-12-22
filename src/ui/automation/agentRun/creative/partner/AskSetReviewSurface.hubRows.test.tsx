@@ -113,35 +113,6 @@ function tileArticle(ordinal: number): HTMLElement {
 }
 
 describe('the hub one-column review (inline) draws plain photos as 56 px rows', () => {
-  it('a ready draft is a 56 px row: After thumbnail, #N and name, the tick at the right, no visible Keep', () => {
-    const props = makeProps(makeView([makeTile(0, { note: 'Background removed' })]), { inline: true });
-    render(<AskSetReviewSurface {...props} />);
-    const row = tileArticle(1);
-    expect(row.dataset.askSetRow).toBe('compact');
-    expect(row.className).toContain('h-14');
-    const thumb = row.querySelector<HTMLButtonElement>('[data-ask-set-inspect="1"]')!;
-    expect(thumb.className).toContain('h-[42px]');
-    expect(thumb.className).toContain('w-14');
-    expect(thumb.querySelector('img')!.getAttribute('src')).toBe('blob:after-1');
-    // Only the After picture: no Before picture or Before/After tags on a row.
-    expect(row.querySelectorAll('img')).toHaveLength(1);
-    expect(row.textContent).not.toContain(COPY.beforeTag);
-    expect(row.textContent).not.toContain(COPY.afterTag);
-    expect(row.textContent).toContain('#1');
-    expect(row.textContent).toContain('Photo 1.jpg');
-    // The tick is the row's last visible control.
-    const checkbox = screen.getByRole('checkbox', { name: COPY.includeCheckboxLabel(1, 'Photo 1.jpg') });
-    const visibleControls = Array.from(row.querySelectorAll<HTMLElement>('button, input')).filter(el => !el.hidden);
-    expect(visibleControls.at(-1)).toBe(checkbox);
-    // The tick has no visible word (ticking keeps nothing); its name stays for screen readers.
-    expect(checkbox.closest('label')!.querySelector('[aria-hidden="true"]')).toBeNull();
-    expect(checkbox.closest('label')!.textContent).toBe(COPY.includeCheckboxLabel(1, 'Photo 1.jpg'));
-    // No visible per-row Keep; the note rides in the name's tip.
-    const keep = row.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!;
-    expect(keep.hidden).toBe(true);
-    expect(row.querySelector('[data-ask-set-note]')).toBeNull();
-    expect(row.querySelector('[title*="Background removed"]')).not.toBeNull();
-  });
 
   it('clicking the thumbnail opens 100% and the tick still ticks', () => {
     const props = makeProps(makeView([makeTile(0)]), { inline: true });

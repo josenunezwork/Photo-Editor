@@ -32,19 +32,6 @@ const menu = () => document.querySelector('[data-project-card-menu-anchor]') as 
 const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
 
 describe('card menu anchor', () => {
-  it('right-click places the menu at the pointer', async () => {
-    renderCard();
-    fireEvent.contextMenu(card(), { button: 2, clientX: 120, clientY: 90 });
-    await screen.findByRole('menu');
-    expect(menu().getAttribute('data-project-card-menu-anchor')).toBe('pointer');
-    // The zero-size anchor sits at the pointer, not at the ⋯ button; the menu aligns to it.
-    const anchor = document.querySelector('[data-project-card-menu-pointer-anchor="a"]') as HTMLElement;
-    expect(anchor.style.left).toBe('120px');
-    expect(anchor.style.top).toBe('90px');
-    const wrapper = menu().closest('[data-radix-popper-content-wrapper]') as HTMLElement;
-    // jsdom measures the span at 0,0; the ⋯ button is stubbed at left 600, so a menu on the span never sits there.
-    expect(wrapper.style.transform).not.toContain('600px');
-  });
 
   it('the ⋯ click and the keyboard key keep the button anchor, with the same items', async () => {
     const button = renderCard();

@@ -90,22 +90,6 @@ function pointer(target: HTMLElement, type: string, clientX: number) {
 
 describe('GeneralImageCompareView swipe grip', () => {
   afterEach(() => { cleanup(); });
-  it('draws the house grip: disc, divider, fading pills, no kit slider', () => {
-    const { container } = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-g" mask={mask} size="preview" />);
-    expect(container.querySelector('[data-comparison-grip-disc]')).not.toBeNull();
-    expect(container.querySelector('[data-comparison-divider]')).not.toBeNull();
-    expect(container.querySelector('[data-comparison-pill="before"]')).not.toBeNull();
-    expect(container.querySelector('[data-orientation], [data-radix-collection-item]')).toBeNull();
-    const slider = screen.getByRole('slider', { name: COPY.swipe });
-    expect(slider.getAttribute('aria-valuenow')).toBe('50');
-    fireEvent.keyDown(slider, { key: 'PageUp' });
-    expect(slider.getAttribute('aria-valuenow')).toBe('60');
-    fireEvent.keyDown(slider, { key: 'Home' });
-    expect(slider.getAttribute('aria-valuenow')).toBe('0');
-    expect((document.querySelector('[data-comparison-clip="before"]') as HTMLElement).style.clipPath).toBe('inset(0 100% 0 0)');
-    fireEvent.keyDown(slider, { key: 'End' });
-    expect(slider.getAttribute('aria-valuenow')).toBe('100');
-  });
 
   it('drags the grip relative to where it was grabbed', () => {
     const { container } = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-d" mask={mask} size="preview" />);

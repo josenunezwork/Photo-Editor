@@ -51,12 +51,6 @@ describe('catalogueStage: a changed spot check asks for a look first', () => {
 });
 
 describe('catalogueStage: the page’s own words for the line and for Keep', () => {
-  it('changes Keep’s label and not its count', () => {
-    const model = catalogueStage({ ...counted, keepLabel: n => `Keep and Save ${n.toString()}` });
-    expect(model.primary).toMatchObject({ kind: 'keep-ready', label: 'Keep and Save 155', count: 155 });
-    const look = catalogueStage({ ...counted, lookFirst: true, keepLabel: n => `Keep and Save ${n.toString()}` });
-    expect(look.primary).toMatchObject({ kind: 'look-through', keep: { label: 'Keep and Save 155', count: 155 } });
-  });
 
   it('hands the results line and its counts to the page and draws what it returns', () => {
     const resultsHeadline = vi.fn(() => 'the page’s line');

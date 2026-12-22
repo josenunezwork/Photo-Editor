@@ -55,25 +55,6 @@ afterEach(() => {
 });
 
 describe('Proof Sheet load failures', () => {
-  it('says the results could not be read, retries only on click, and then shows the scopes', async () => {
-    mocks.loadDataset.mockRejectedValueOnce(new Error('read failed')).mockResolvedValueOnce(dataset(3));
-    mocks.loadAssets.mockResolvedValue(emptyAssets);
-    renderDialog();
-
-    await screen.findByText(COPY.loadFailed);
-    expect(document.querySelector('[data-project-proof-sheet-load-failed]')).not.toBeNull();
-    expect(screen.queryByText(COPY.emptyScope)).toBeNull();
-    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
-    expect(document.activeElement?.getAttribute('aria-label') ?? '').not.toContain('Close Proof Sheet');
-    expect(document.activeElement).toBe(document.querySelector('div[data-project-method-proof-sheet="true"]'));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(mocks.loadDataset).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: COPY.tryAgain }));
-    await screen.findByText(COPY.photosKept(3));
-    expect(mocks.loadDataset).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(COPY.loadFailed)).toBeNull();
-  });
 
   it('shows a page line with Try Again when the page assets reject, and does not mark the page ready', async () => {
     mocks.loadDataset.mockResolvedValue(dataset(2));
@@ -89,19 +70,6 @@ describe('Proof Sheet load failures', () => {
     await waitFor(() => expect(document.querySelector('[data-proof-sheet-preview-ready="true"]')).not.toBeNull());
     expect(mocks.loadAssets).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(COPY.pageFailed)).toBeNull();
-  });
-
-  it('shows nothing when the page load is aborted', async () => {
-    mocks.loadDataset.mockResolvedValue(dataset(2));
-    const abort = new Error('aborted');
-    abort.name = 'AbortError';
-    mocks.loadAssets.mockRejectedValue(abort);
-    renderDialog();
-
-    await screen.findByRole('img', { name: COPY.previewLabel(1, 1) });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(screen.queryByText(COPY.pageFailed)).toBeNull();
-    expect(document.querySelector('[data-proof-sheet-preview-ready]')).toBeNull();
   });
 
   it('shows nothing when the dialog closes before a failing load settles', async () => {

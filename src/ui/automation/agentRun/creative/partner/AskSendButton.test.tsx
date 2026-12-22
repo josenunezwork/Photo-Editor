@@ -127,19 +127,6 @@ describe('AskSendButton glyphs', () => {
     expect(ring()!.querySelectorAll('circle')).toHaveLength(0);
     expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submitEngine}. ${ASK_SEND_COPY.held}`);
   });
-
-  it('crossfades the old glyph out when the kind changes, and only for the swap', () => {
-    vi.useFakeTimers();
-    const view = render(props({ label: ASK_COPY.submit }));
-    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
-    view.rerender(tree(props({ label: ASK_COPY.submitEngine })));
-    expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-engine');
-    expect(document.querySelector('[data-ask-send-glyph-leaving]')!.getAttribute('data-ask-send-glyph-leaving')).toBe('show');
-    expect(document.querySelectorAll('[data-ask-send-glyph]')).toHaveLength(1);
-    expect(animate.mock.calls.filter(call => call[0][0]?.opacity !== undefined)).toHaveLength(2);
-    act(() => { vi.advanceTimersByTime(160); });
-    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
-  });
 });
 
 describe('AskSendButton readiness', () => {

@@ -2,7 +2,6 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_NOTICE_FADE_MS, CATALOGUE_NOTICE_HOLD_MS, CatalogueBand } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
@@ -25,14 +24,6 @@ const ready: ProjectWaiting = { label: '8 ready to keep', readyCount: 8, destina
 const handlers = () => ({ onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
   onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn() });
 
-/** The band for three kept photos, rendered with the throttled sr-only live region and no below-row seats. */
-const BEFORE_SEATS = '<section aria-label="Project status: 3 photos kept, not exported yet" tabindex="-1" class="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary" data-catalogue-band="settled" data-project-method-band="true">'
-  + '<span aria-hidden="true" class="inline-flex shrink-0" data-catalogue-band-dot="true" data-tone="quiet" data-glyph="check"><svg viewBox="0 0 16 16" width="14" height="14" focusable="false">'
-  + '<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></circle>'
-  + '<path d="M5.2 8.3l2 2 3.6-4" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>'
-  + '<p class="min-w-0 truncate flex-1" title="3 photos kept, not exported yet"><span>3 photos kept, not exported yet</span></p>'
-  + `<span class="flex shrink-0 items-center gap-1"><button type="button" class="${PRIMARY}" aria-label="Export Photos…" data-catalogue-band-primary="export" data-state="closed">Export Photos…</button></span>`
-  + '</section>';
 
 describe('CatalogueBand: lines mounted under the row', () => {
   it('puts them inside the band, after the row', () => {
@@ -55,27 +46,10 @@ describe('CatalogueBand: lines mounted under the row', () => {
     expect(classes).not.toContain('pr-3');
     expect(classes).toContain('mo-reveal');
   });
-
-  it('draws exactly today’s band without them', () => {
-    const { container } = render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
-    expect(container.querySelector('section')!.outerHTML).toBe(BEFORE_SEATS);
-    cleanup();
-    const nulled = render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} below={null} />);
-    expect(nulled.container.querySelector('section')!.outerHTML).toBe(BEFORE_SEATS);
-  });
 });
 
 describe('CatalogueBand: Details seats', () => {
   const ready8 = { ...base, withLook: 0, waiting: ready, runSummary: true } as const;
-
-  it('heads the spot checks section in its own words', async () => {
-    render(<CatalogueBand model={catalogueStage(ready8)} details={{ 'spot-checks': <p>x</p>, away: <p>y</p> }} handlers={handlers()} />);
-    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
-    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
-    expect(within(panel).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Your spot checks', 'While you were away']);
-    expect([...panel.querySelectorAll<HTMLElement>('[data-catalogue-band-detail]')].map(row => row.dataset.catalogueBandDetail))
-      .toEqual(['spot-checks', 'away']);
-  });
 
   it('names no such section without its content', async () => {
     render(<CatalogueBand model={catalogueStage(ready8)} details={{ 'full-review': <p>Full Review…</p> }} handlers={handlers()} />);

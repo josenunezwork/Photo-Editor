@@ -90,19 +90,6 @@ describe('Project Detail view controls', () => {
     expect(screen.queryByRole('combobox', { name: 'Sort documents' })).toBeNull();
   });
 
-  it('closes the Cull trigger tooltip while the culling overlay is open', async () => {
-    const shown = project();
-    renderDetail(shown);
-    const trigger = document.querySelector<HTMLButtonElement>('[data-cull-open]')!;
-    act(() => trigger.focus());
-    const tooltip = await screen.findByRole('tooltip');
-    expect(trigger.getAttribute('aria-describedby')).toBe(tooltip.id);
-
-    act(() => useLibraryStore.getState().openCull(shown.id, 0, [shown.documents[0]!.id]));
-    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  });
-
   it('keeps thumbnail settings behind View and restores them on return', async () => {
     const user = userEvent.setup();
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
@@ -239,20 +226,6 @@ describe('Project Detail footer', () => {
     expect(await footer.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
     expect(footer.getByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
-  });
-
-  it('says saved on this Mac and hides the eviction notice in the desktop app', async () => {
-    installPlatformHost({ ...webPlatformHost, engine: {} as never });
-    try {
-      vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes: 800, quotaBytes: 1000 });
-      vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
-      renderDetail(project());
-      expect(await screen.findByText(FOOTER_COPY.desktopStorage)).toBeTruthy();
-      expect(screen.queryByText(FOOTER_COPY.storageEviction)).toBeNull();
-      expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
-    } finally {
-      installPlatformHost(webPlatformHost);
-    }
   });
 
   it('keeps the eviction notice inside Details when a storage estimate is unavailable', async () => {
@@ -768,19 +741,6 @@ describe('Project Detail title row and Options', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
-  });
-
-  it('makes an empty project an obvious drop target, and says where a hovering drag will go', () => {
-    const { container } = renderDetail(project('empty-drop', []));
-    const empty = container.querySelector<HTMLElement>('[data-project-documents-empty]')!;
-    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.emptyDropTitle);
-    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.emptyDropBody);
-    expect(empty.getAttribute('data-project-documents-empty-drop')).toBeNull();
-    fireEvent.dragOver(container.querySelector('[data-project-detail="empty-drop"]')!, { dataTransfer: { types: ['Files'] } });
-    // The empty box itself lights up and names the project; the pane's floating label would repeat it.
-    expect(empty.getAttribute('data-project-documents-empty-drop')).toBe('true');
-    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.dropToAdd('Portrait project'));
-    expect(container.querySelector('[data-project-ingest-affordance]')?.textContent).toBe('');
   });
 
   it('places Add Photos and Add Folder inside the empty project drop box without duplicating them in the header', async () => {

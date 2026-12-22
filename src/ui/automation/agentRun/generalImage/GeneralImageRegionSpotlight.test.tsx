@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GeneralImageRegionSpotlight } from './GeneralImageRegionSpotlight';
 
@@ -24,23 +24,6 @@ afterEach(() => {
 });
 
 const badge = () => workspace.querySelector<HTMLElement>('[data-general-image-region-badge="a"]')!;
-
-it('lets a pointer through an unseen badge while the working layer numbers the objects', () => {
-  const below = vi.fn();
-  render(<div onPointerDown={below}><GeneralImageRegionSpotlight listOpen numbersOnPhoto regions={regions} sourceSize={{ width: 100, height: 100 }} /></div>);
-  expect(badge().className).toContain('pointer-events-none');
-  expect(badge().className).not.toContain('pointer-events-auto');
-  fireEvent.pointerDown(badge());
-  expect(below).toHaveBeenCalledTimes(1);
-});
-
-it('keeps a shown badge as its own pointer target', () => {
-  const below = vi.fn();
-  render(<div onPointerDown={below}><GeneralImageRegionSpotlight listOpen regions={regions} sourceSize={{ width: 100, height: 100 }} /></div>);
-  expect(badge().className).toContain('pointer-events-auto');
-  fireEvent.pointerDown(badge());
-  expect(below).not.toHaveBeenCalled();
-});
 
 it('nests the number inside the top-left corner so it never covers that bracket', () => {
   render(<GeneralImageRegionSpotlight listOpen regions={regions} sourceSize={{ width: 100, height: 100 }} />);

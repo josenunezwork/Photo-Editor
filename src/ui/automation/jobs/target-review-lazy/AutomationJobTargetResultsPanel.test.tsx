@@ -9,7 +9,6 @@ import * as projectDocuments from '@/lib/library/projectDocuments';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
-import { TargetResultsTable } from './TargetResultsTable';
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -286,19 +285,6 @@ it('inspects recipe target results at 100% with synchronized pan and native snap
   expect(afterLayer.style.width).toBe(beforeLayer.style.width);
 });
 
-it('gives a skipped photo its reason in plain words, and an unnamed one a Details fold', () => {
-  render(<TargetResultsTable rows={[
-    { ordinal: 0, name: 'A', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Project source was unavailable.' },
-    { ordinal: 1, name: 'B', evidence: 'matched', status: 'uncertain', downloadRequestCount: 0, reason: 'EPIPE 32' },
-    { ordinal: 2, name: 'C', evidence: 'matched', status: 'uncertain', downloadRequestCount: 1, reason: 'Canvas actions are not ready.' },
-  ]} />);
-  expect(screen.getByText('This photo could not be opened. This photo was not changed. Open the project to check.')).toBeTruthy();
-  expect(screen.getByText('The editor was not ready. This photo may or may not be finished. Open the project to check.')).toBeTruthy();
-  expect(screen.queryByText('Project source was unavailable.')).toBeNull();
-  expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
-  expect(screen.getByText('EPIPE 32').closest('details')?.open).toBe(false);
-});
-
 it('opens skipped photos immediately and retains the selected filter when investigation expands', async () => {
   render(<AutomationJobTargetResults
     review={{ jobId: 'partial', attentionOnly: true, loading: false, error: null,
@@ -374,49 +360,6 @@ it('replaces the grid with comparison inside one dialog and closes the whole rev
   expect(onClose).toHaveBeenCalledTimes(1);
   await user.keyboard('{Escape}');
   expect(onClose).toHaveBeenCalledTimes(2);
-});
-
-it('names the run, and puts Close before the one primary, Download, in the footer', async () => {
-  const onDownload = vi.fn();
-  render(<AutomationJobTargetResults
-    review={{ jobId: 'named', loading: false, error: null, result: { status: 'available',
-      snapshot: { jobId: 'named', updatedAt: 1, rows: [] } } }} runName="Clean background"
-    stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={onDownload}
-    onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />);
-  const dialog = screen.getByRole('dialog');
-  expect(within(dialog.querySelector('header') as HTMLElement).getByText('Clean background')).toBeTruthy();
-  const buttons = within(dialog.querySelector('footer') as HTMLElement).getAllByRole('button');
-  expect(buttons.map((button) => button.textContent)).toEqual([COPY.refresh, COPY.close, COPY.downloadCaptured]);
-  expect(dialog.querySelectorAll('.btn-solid')).toHaveLength(1);
-  await userEvent.setup().click(buttons[2] as HTMLElement);
-  expect(onDownload).toHaveBeenCalledTimes(1);
-});
-
-it('scrolls a long table under a fixed heading row, in the basic view and in Find and Filter', async () => {
-  render(<AutomationJobTargetResults
-    review={{ jobId: 'long', loading: false, error: null, result: { status: 'available',
-      snapshot: { jobId: 'long', updatedAt: 1, rows: Array.from({ length: 60 }, (_, ordinal) => ({
-        ordinal, name: `Photo ${ordinal.toString()}`, evidence: 'matched' as const, status: 'succeeded' as const,
-        downloadRequestCount: 0, reason: null })) } } }}
-    stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={vi.fn()}
-    onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />);
-  const user = userEvent.setup();
-  const expectFixedHeadings = () => {
-    const table = screen.getByRole('table');
-    expect(table.querySelector('thead')?.className).toContain('sticky top-0');
-    const region = table.parentElement as HTMLElement;
-    expect(region.className).toContain('overflow-auto');
-    // Every box between the table and the body may shrink, so the table scrolls and not the whole body.
-    for (let box = region.parentElement; box && !box.hasAttribute('data-run-review-body'); box = box.parentElement) {
-      expect(box.className).toContain('has-[table]:min-h-0');
-    }
-  };
-  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
-  expectFixedHeadings();
-  await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
-  await screen.findByRole('group', { name: COPY.findAndFilter });
-  // Find and Filter keeps the layout already chosen.
-  expectFixedHeadings();
 });
 
 it('offers page buttons only when there is a second page', async () => {

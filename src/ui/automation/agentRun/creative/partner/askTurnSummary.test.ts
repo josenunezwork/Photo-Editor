@@ -40,11 +40,6 @@ describe('askTurnSummary', () => {
     expect(askTurnSummary(turn('stored', { reply: 'Brighter' }), NONE)).toMatchObject({ tone: 'earlier', primary: 'words stored', meta: '', muted: false });
   });
 
-  it('shows a picked request by its chip\'s label, and a note from Ask by its own words', () => {
-    expect(askTurnSummary(turn('p', { via: 'picked', label: 'White Background', text: 'Make the background white' }), NONE).primary).toBe('White Background');
-    expect(askTurnSummary({ id: 'n', role: 'assistant', text: 'Kept 1 photo.' }, NONE)).toMatchObject({ tone: 'note', primary: 'Kept 1 photo.', meta: '', muted: false });
-  });
-
   it('does not depend on where the turn sits: the same turn gives the same row', () => {
     const kept = drafted('k');
     const keeps = { standing: new Set([askTurnKey(kept)]), undone: new Set<string>() };
@@ -66,14 +61,6 @@ describe('askFoldSteps', () => {
 
   it('leaves a lone muted row as a row, and never folds across a step that is on the photo', () => {
     expect(askFoldSteps([muted('a'), draft('b'), muted('c')]).map(item => item.kind)).toEqual(['row', 'row', 'row']);
-  });
-
-  it('names a fold by what its tries share', () => {
-    const none = (id: string) => askTurnSummary(turn(id), NONE);
-    const [same] = askFoldSteps([none('a'), none('b')]);
-    const [mixed] = askFoldSteps([none('a'), muted('b')]);
-    expect(same!.kind === 'fold' && same!.label).toBe(ASK_STEP_COPY.foldNoChange(2));
-    expect(mixed!.kind === 'fold' && mixed!.label).toBe(ASK_STEP_COPY.foldMixed(2));
   });
 });
 

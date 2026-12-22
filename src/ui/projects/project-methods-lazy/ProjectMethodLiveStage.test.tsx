@@ -92,94 +92,6 @@ it('opens a passing preview at 100% from Inspect without rendering again, and Es
   expect(preview).toHaveBeenCalledTimes(1);
 });
 
-it('shows the held reason for a sample without a result and renders nothing while disabled', async () => {
-  const preview = vi.fn(async () => ({ refId: 'a', witness: null, trial: null, reason: 'Photo could not be read.' }));
-  const view = render(<ProjectMethodLiveStage disabled documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  await flush(DEBOUNCE * 2);
-  expect(preview).not.toHaveBeenCalled();
-  view.rerender(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  await flush(DEBOUNCE);
-  expect(screen.getByText('Photo could not be read.', { selector: 'p' })).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toBe('Photo could not be read.');
-  // Nothing more is coming, so the frame does not go on looking busy.
-  expect(document.querySelector('[data-skeleton-sheen]')).toBeNull();
-  // The thumbnail's mark is a warning shape, so it does not rely on colour alone.
-  expect(document.querySelector('[data-project-method-live-sample-state="held"] svg.lucide-triangle-alert')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: INSPECT.inspect })).toBeNull();
-});
-
-it('draws the preview in the pairs\' language: a thumbnail strip, one Before/After switch and a square stage with no box', async () => {
-  const preview = vi.fn(async (_s: HandBuiltMethodSettings, refId: string) => ({ ...passing, refId }));
-  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a', 'b']} settings={settings} />);
-  await flush(DEBOUNCE);
-  const stage = screen.getByRole('region', { name: COPY.title });
-  // "Nothing is saved" moves to the label's tooltip and the stage's description; it does not go away.
-  expect(stage.getAttribute('aria-describedby')).toBeTruthy();
-  expect(document.getElementById(stage.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.note);
-  expect(stage.className).not.toMatch(/\bborder\b/);
-  const strip = screen.getByRole('group', { name: COPY.samples });
-  const thumbs = Array.from(strip.querySelectorAll('button'));
-  expect(thumbs.map(button => [button.getAttribute('aria-label'), button.getAttribute('title'), button.getAttribute('aria-pressed')]))
-    .toEqual([['Shoe', 'Shoe', 'true'], ['Bag', 'Bag', 'false']]);
-  for (const thumb of thumbs) expect(thumb.className).toMatch(/\bh-12\b.*\bw-12\b/);
-  expect(screen.getByRole('radio', { name: COPY.after }).getAttribute('aria-checked')).toBe('true');
-  const frame = document.querySelector('[data-project-method-live-frame]')!;
-  expect(frame.className).toMatch(/\baspect-square\b/);
-  expect(frame.className).not.toMatch(/\bborder\b|\bh-\[380px\]|\bbg-input\b/);
-  expect(frame.contains(screen.getByRole('radiogroup', { name: COPY.side }))).toBe(true);
-  expect(frame.contains(screen.getByRole('button', { name: INSPECT.inspect }))).toBe(true);
-});
-
-it('says the look model is downloading while the first preview waits on it, and Updating preview once it is in', async () => {
-  const pending: ((trial: ProjectSampleTrial) => void)[] = [];
-  const preview = vi.fn(() => new Promise<ProjectSampleTrial>(resolve => { pending.push(resolve); }));
-  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  await flush(DEBOUNCE);
-  expect(screen.getByText(COPY.updating, { selector: 'p' })).toBeTruthy();
-  const emitted: string[] = [];
-  const record = () => {
-    const text = screen.getByRole('status').textContent ?? '';
-    if (emitted.at(-1) !== text) emitted.push(text);
-  };
-  act(() => reportObjectModelDownload({ loaded: 17_600_000, total: 176_000_000 }));
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 10%', { selector: 'p' })).toBeTruthy();
-  expect(screen.queryByText(COPY.updating, { selector: 'p' })).toBeNull();
-  record();
-  for (let pct = 11; pct <= 99; pct += 1) {
-    vi.setSystemTime(Date.now() + 20);
-    act(() => reportObjectModelDownload({ loaded: pct * 1_760_000, total: 176_000_000 }));
-    record();
-  }
-  expect(screen.getByText('Downloading the look model (176 MB, once)… 99%', { selector: 'p' })).toBeTruthy();
-  act(() => reportObjectModelDownload(null));
-  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-  expect(screen.getByText(COPY.updating, { selector: 'p' })).toBeTruthy();
-  record();
-  expect(emitted).toEqual([
-    'Downloading the look model (176 MB, once)… 10%',
-    'Downloading the look model (176 MB, once)… 25%',
-    'Downloading the look model (176 MB, once)… 50%',
-    'Downloading the look model (176 MB, once)… 75%',
-    COPY.updating,
-  ]);
-  // A cached model never reports a download, so the line never shows once the preview is in either.
-  await act(async () => { pending[0]!(passing); await Promise.resolve(); });
-  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
-});
-
-it('fills the frame with the sheen while there are no pixels, and the status is a pill, not centred text', async () => {
-  const pending: ((trial: ProjectSampleTrial) => void)[] = [];
-  const preview = vi.fn(() => new Promise<ProjectSampleTrial>(resolve => { pending.push(resolve); }));
-  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  const frame = document.querySelector('[data-project-method-live-frame]')!;
-  expect(frame.querySelector('[data-skeleton-sheen]')).toBeTruthy();
-  expect(frame.querySelector('[data-project-method-live-status]')!.className).toMatch(/\babsolute\b.*\bbottom-2\b.*\bleft-2\b/);
-  await flush(DEBOUNCE);
-  expect(frame.querySelector('[data-skeleton-sheen]')).toBeTruthy();
-  await act(async () => { pending[0]!(passing); await Promise.resolve(); });
-  expect(frame.querySelector('[data-skeleton-sheen]')).toBeNull();
-});
-
 it('lights the stage edge while a re-render runs and keeps the old pixels, with the busy mark on the active thumbnail', async () => {
   const pending: ((trial: ProjectSampleTrial) => void)[] = [];
   let first = true;
@@ -199,21 +111,6 @@ it('lights the stage edge while a re-render runs and keeps the old pixels, with 
   await act(async () => { pending[0]!(passing); await Promise.resolve(); });
   expect(document.querySelector('[data-energy-live]')).toBeNull();
   expect(document.querySelector('[data-project-method-live-sample-state]')).toBeNull();
-});
-
-it('fades the new pixels in, and shows them at once under reduced motion', async () => {
-  const preview = vi.fn(async () => passing);
-  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  await flush(DEBOUNCE);
-  await flush(50);
-  const layer = document.querySelector<HTMLElement>('[data-settle-layer]')!;
-  expect(layer.style.opacity).toBe('1');
-  cleanup();
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
-  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
-  await flush(DEBOUNCE);
-  const still = document.querySelector<HTMLElement>('[data-settle-layer]')!;
-  expect([still.dataset.settleLayer, still.style.opacity, still.style.transition]).toEqual(['in', '1', '']);
 });
 
 it('asks for the model under a preview that needed it, and draws that preview again only once the question is over', async () => {

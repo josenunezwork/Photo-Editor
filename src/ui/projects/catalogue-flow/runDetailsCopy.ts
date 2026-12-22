@@ -3,8 +3,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
 
 /**
- * The words of the two Details sections about a run's results. Every sentence here has an entry in
- * `runDetailsCopy.claims.test.ts` naming what backs it; a sentence nothing backs does not belong here.
+ * The words of the two Details sections about a run's results. A sentence nothing in the run
+ * backs does not belong here.
  */
 export const RUN_DETAILS_COPY = {
   /** The headings are the band's own names for the two sections, so a section that fails to load is named the same. */

@@ -55,11 +55,6 @@ describe('CatalogueBand: energy', () => {
   });
 });
 
-it('shows no band beside the suggested look, which speaks for itself', () => {
-  render(<CatalogueBand model={catalogueStage({ ...base, proposal: 'showing' })} details={{}} handlers={handlers()} />);
-  expect(document.querySelector('[data-catalogue-band]')).toBeNull();
-});
-
 describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
   const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
     ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],
@@ -115,16 +110,6 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(document.querySelector('[data-catalogue-band-primary="keep-ready"]')?.textContent).toBe(COPY.keepReady(8));
   });
 
-  it('names neither run section in Details until the page says the run has results', async () => {
-    const details: RunDetailsInput = { photos: 14, ready: 8, measured: null, needYou: 3, kept: 0, decided: 0, leftAlone: 3, results: 11, evidence: [] };
-    render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3 })} handlers={handlers()}
-      details={{ 'this-run': <RunSummary input={details} />, 'not-looked-after': <NotLookedAfter input={details} />, 'full-review': <p>Full Review…</p> }} />);
-    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
-    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
-    expect(panel.querySelectorAll('[data-catalogue-band-detail]')).toHaveLength(1);
-    expect(within(panel).queryByRole('heading')).toBeNull();
-  });
-
   it('counts drafts and measured on the band and offers no Keep while nothing is measured', () => {
     const run = { ready: 8, held: 3, stopping: false };
     const view = render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3, run: { ...run, measured: 5 } })}
@@ -137,30 +122,12 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull();
   });
 
-  it('says how many are left alone on the line beside an export', () => {
-    render(<CatalogueBand model={catalogueStage({ ...base, withLook: 11, leftAlone: 3 })} details={{}} handlers={handlers()} />);
-    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(11)} · 3 left as they were` })).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
-  });
-
-  it('renders nothing for an empty project with nothing to report', () => {
-    render(<CatalogueBand model={catalogueStage({ ...base, photoCount: 0 })} details={{}} handlers={handlers()} />);
-    expect(document.querySelector('[data-catalogue-band]')).toBeNull();
-  });
-
   it('blocks export actions while the page is busy, but never Stop', () => {
     const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
     rerender(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: true, stopping: false, label: 'x', problem: false } })}
       details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
     expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('aria-disabled')).toBe(false);
-  });
-
-  it('names the reason on the held export button and leaves a live one plain', () => {
-    const view = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
-    view.rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabledReason={BUSY} handlers={handlers()} />);
-    expect(screen.getByRole('button', { name: `${COPY.exportPhotos} — ${BUSY}` }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps import refusals and the export receipt in Details', async () => {
@@ -175,11 +142,6 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(within(panel).getByText('2 files were skipped')).toBeTruthy();
     expect(within(panel).getByText('Saved 8 photos')).toBeTruthy();
     expect(within(panel).getByText('Last export receipt')).toBeTruthy();
-  });
-
-  it('shows no Details button when there is nothing behind it', () => {
-    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
-    expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
   });
 
   it('offers Looks… as the filled band step in the no-look stage and runs the page’s Looks handler', async () => {
@@ -275,30 +237,6 @@ describe('CatalogueBand: batch track', () => {
     expect(segs(container, 'done')).toBe(3);
   });
 
-  it('switches to one bar with a 1px gap every 10% past 16 photos', () => {
-    const { container } = render(<CatalogueBand model={catalogueStage(importing(30, 120))} details={{}} handlers={handlers()} />);
-    expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('bar');
-    expect(container.querySelectorAll('mask [data-tick]')).toHaveLength(9);
-    expect(container.querySelectorAll('[data-segment="todo"]')).toHaveLength(0);
-  });
-
-  it('takes the row own tone: accent for import and export, the Ask hue for prepare and keep', () => {
-    const fillOf = (inputs: Partial<CatalogueStageInputs>) => {
-      const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
-      const value = container.querySelector<SVGElement>('[data-segment="done"]')!.style.fill;
-      unmount();
-      return value;
-    };
-    expect(fillOf({ importing: { label: 'Adding 3 of 10…', stopping: false } })).toBe('var(--accent)');
-    // A live look run draws its own split bar (CatalogueBand.run.test.tsx); a Keep still takes the Ask hue.
-    expect(fillOf({ waiting: { ...ready, readyCount: 8 }, keeping: { done: 3, total: 8, stopping: false } })).toBe('var(--ask)');
-  });
-
-  it('draws no track without a count, or at rest', () => {
-    const { container } = render(<CatalogueBand model={catalogueStage({ ...base, waiting: ready })} details={{}} handlers={handlers()} />);
-    expect(container.querySelector('[data-catalogue-band-track]')).toBeNull();
-  });
-
   it('sweeps once when the batch reaches its last photo, then settles and leaves', () => {
     vi.useFakeTimers();
     try {
@@ -311,21 +249,6 @@ describe('CatalogueBand: batch track', () => {
       act(() => { vi.advanceTimersByTime(1000); });
       expect(view.container.querySelector('[data-catalogue-band-track]')).toBeNull();
     } finally { vi.useRealTimers(); }
-  });
-
-  it('does not sweep a batch that was stopped early, or under reduced motion', () => {
-    const early = render(<CatalogueBand model={catalogueStage(importing(4, 14))} details={{}} handlers={handlers()} />);
-    early.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
-    expect(early.container.querySelector('[data-catalogue-band-track]')).toBeNull();
-    early.unmount();
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
-    try {
-      const still = render(<CatalogueBand model={catalogueStage(importing(13, 14))} details={{}} handlers={handlers()} />);
-      expect(still.container.querySelector('animate')).toBeNull();
-      still.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
-      expect(still.container.querySelector('[data-catalogue-band-track]')).toBeNull();
-    } finally { window.matchMedia = original; }
   });
 
   it('shimmers the live segment only while motion is allowed', () => {

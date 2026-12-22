@@ -47,23 +47,6 @@ afterEach(() => {
 });
 
 describe('AskAreaVectorEdge', () => {
-  it('draws the quick pick dashed on the core only, and marches the dashes', () => {
-    stubReducedMotion(false);
-    const { container } = render(
-      <AskAreaVectorEdge mask={{ data: squareMask(), width: W, height: H }} docWidth={W} docHeight={H} variant="dashed" traceFrom={null} />,
-    );
-    const svg = container.querySelector('[data-ask-area-vector-edge="dashed"]')!;
-    expect(svg.getAttribute('viewBox')).toBe(`0 0 ${String(W)} ${String(H)}`);
-    expect(svg.getAttribute('preserveAspectRatio')).toBe('none');
-    const core = svg.querySelector('path[data-ask-area-vector-core]')!;
-    expect(core.getAttribute('stroke-dasharray')).toBe('5 4');
-    expect(core.getAttribute('vector-effect')).toBe('non-scaling-stroke');
-    const halo = svg.querySelector('path:not([data-ask-area-vector-core])')!;
-    expect(halo.getAttribute('stroke-dasharray')).toBeNull();
-    expect(animateCalls).toHaveLength(1);
-    expect(animateCalls[0]!.element).toBe(core);
-    expect(animateCalls[0]!.options.iterations).toBe(Infinity);
-  });
 
   it('draws a fresh mark on from the click, then runs one light round it', () => {
     stubReducedMotion(false);

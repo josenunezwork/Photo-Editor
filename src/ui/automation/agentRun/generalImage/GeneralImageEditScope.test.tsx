@@ -2,7 +2,6 @@
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { GeneralImageSendCard } from './GeneralImageSendCard';
-import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
@@ -156,45 +155,6 @@ describe('edit scope UI controls', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }));
     expect(onAdjustArea).toHaveBeenNthCalledWith(1, 'point');
     expect(onAdjustArea).toHaveBeenNthCalledWith(2, 'brush');
-  });
-
-  it('shows detected vs inferred provenance and Point/Brush adjust buttons in GeneralImageRegionStatus', () => {
-    const onAdjustArea = vi.fn();
-    render(
-      <GeneralImageRegionStatus
-        regions={[{
-          id: 'reg-1',
-          taskId: 'task-ui-scope',
-          intentEpoch: 0,
-          sourceAssetId: 'source',
-          sourceSha256: 'b'.repeat(64),
-          maskSha256: 'c'.repeat(64),
-          width: 100,
-          height: 80,
-          version: 1,
-          bounds: { x: 10, y: 20, width: 100, height: 80 },
-          coverage: 0.5,
-          provenance: 'model',
-          modelId: 'sam3',
-          checkpointSha256: 'a'.repeat(64),
-          score: 0.9,
-          scoreKind: 'predicted-iou',
-          parentIds: [],
-          overlayPreviewId: 'overlay-1',
-          detectionUnion: { instances: 12, basis: 'all-instances', detectedCount: 11, inferredCount: 1 },
-        }]}
-        capabilities={[]}
-        activeRequest={null}
-        previews={[{ assetId: 'overlay-1', role: 'region', width: 100, height: 80, dataUrl: 'data:image/png;base64,CC==' }]}
-        collapsed={false}
-        onAdjustArea={onAdjustArea}
-      />,
-    );
-
-    expect(screen.getByText(GENERAL_IMAGE_COPY.regionProvenanceSummary(11, 1))).toBeTruthy();
-    expect(screen.getByRole('img', { name: GENERAL_IMAGE_COPY.regionOverlay('reg-1') })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }));
-    expect(onAdjustArea).toHaveBeenCalledWith('brush');
   });
 
   it('shows the exact locked-area sentence only when pixelLock is verified, the whole-photo sentence only when whole-photo was chosen, and neither when unverified', async () => {

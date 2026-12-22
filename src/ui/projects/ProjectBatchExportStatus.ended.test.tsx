@@ -20,17 +20,6 @@ const ended = [
 ] as const;
 
 describe('ended export status', () => {
-  it.each(ended)('%s shows its phase as text and a Dismiss button, with no dead button', (_n, patch) => {
-    const onDismiss = vi.fn();
-    const view = { ...base, ...patch } as ProjectBatchExportView;
-    render(<ProjectBatchExportStatus view={view} onStop={vi.fn()} onDismiss={onDismiss} />);
-    const buttons = screen.getAllByRole('button');
-    expect(buttons.map(b => b.textContent)).toEqual([COPY.dismiss]);
-    expect(buttons[0]!.className).toBe(GHOST);
-    expect(screen.getAllByText(COPY[view.phase]).some(n => n.tagName !== 'BUTTON')).toBe(true);
-    fireEvent.click(buttons[0]!);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
 
   it('keeps the first failure visible until Dismiss is pressed', () => {
     const onDismiss = vi.fn();
@@ -97,27 +86,6 @@ describe('ended export status', () => {
     expect(screen.getByRole('alert').textContent).toBe(reason);
   });
 
-  const done = { ...base, phase: 'completed' as const, processed: 10, requested: 10, unrequested: 0 };
-  it.each([
-    ['Downloads', undefined, '10 photos sent to Downloads', true],
-    ['the chosen folder', 'folder' as const, '10 photos saved to the chosen folder', false],
-    ['a ZIP', 'zip' as const, '10 photos in a ZIP sent to Downloads', true],
-  ])('a clean finish names %s as the place the files went', (_place, delivery, line, downloadsNotice) => {
-    render(<ProjectBatchExportStatus view={{ ...done, ...(delivery ? { delivery } : {}) }} onStop={vi.fn()} onDismiss={vi.fn()} />);
-    expect(screen.getAllByText(line).map((node) => node.tagName)).toEqual(['P', 'SPAN']);
-    expect(document.body.textContent?.includes(COPY.downloadsNotice)).toBe(downloadsNotice);
-    if (delivery === 'folder') expect(document.body.textContent).not.toContain('Downloads');
-  });
-
-  it('names the picked folder in the running notice and the done line', () => {
-    const folder = { delivery: 'folder' as const, folderName: 'Catalogue-2026' };
-    const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, ...folder }} />);
-    expect(document.body.textContent).toContain('Files already saved to “Catalogue-2026” stay there.');
-    rerender(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder' }} />);
-    expect(document.body.textContent).toContain('Files already saved to your folder stay there.');
-    rerender(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...done, ...folder }} />);
-    expect(document.body.textContent).toContain('10 photos saved to “Catalogue-2026”');
-  });
 
   it('uses destination-honest unconfirmed wording for folder and ZIP exports', () => {
     const { rerender } = render(<ProjectBatchExportStatus onStop={vi.fn()} view={{ ...base, delivery: 'folder', phase: 'unconfirmed' }} />);

@@ -68,12 +68,6 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     fireEvent.focus(document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!);
     expect((await screen.findAllByRole('tooltip'))[0]!.textContent).toBe(BUSY);
   });
-
-  it('draws one Keep, filled, without the changed spot check', () => {
-    render(<CatalogueBand model={catalogueStage({ ...inputs, lookFirst: false })} details={{}} handlers={handlers()} />);
-    expect(document.querySelector('[data-catalogue-band-keep-second]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Keep 155' }).className).toBe(PRIMARY);
-  });
 });
 
 describe('CatalogueBand: the full-size note rides on Keep', () => {

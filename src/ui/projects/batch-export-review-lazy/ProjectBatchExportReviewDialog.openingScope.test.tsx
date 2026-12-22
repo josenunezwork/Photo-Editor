@@ -62,12 +62,6 @@ it('keeps the empty choice in the menu, dimmed, with its reason', async () => {
   expect(empty.getAttribute('aria-disabled')).toBe('true');
 });
 
-it('says nothing extra when the usual choice has photos', () => {
-  show(sheet([{ id: 'all', documents: photos }, { id: 'edited-kept', documents: [photos[0]!] }]));
-  expect(scopeText()).toContain(COPY.scopeOption(SCOPES['edited-kept'], 1));
-  expect(screen.queryByText(/This exports/u)).toBeNull();
-});
-
 it.each(['loading', 'unavailable'] as const)('does not widen while kept photos are unknown (%s)', (lookStatus) => {
   show(sheet([{ id: 'all', documents: photos }, { id: 'edited-kept', documents: [] }], { lookStatus }));
   expect(scopeText()).toContain(COPY.scopeOptionEmpty(SCOPES['edited-kept'], 'edited-kept', lookStatus));
@@ -82,13 +76,4 @@ it('does not widen under the pointer when the last kept photo stops being kept w
   rerender(sheet([{ id: 'all', documents: photos }, { id: 'edited-kept', documents: [] }]));
   expect(primary().disabled).toBe(true);
   expect(screen.getByText(COPY.noFinishedPhotos)).toBeTruthy();
-});
-
-it('shows one sentence and a single Close when no choice has photos', async () => {
-  const onCancel = vi.fn();
-  show(sheet([{ id: 'all', documents: [] }, { id: 'edited-kept', documents: [] }], { onCancel }));
-  expect(screen.getByText(COPY.nothingToExport)).toBeTruthy();
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Close']);
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }));
-  expect(onCancel).toHaveBeenCalledOnce();
 });

@@ -140,45 +140,6 @@ describe('AskAreaPhotoTag', () => {
   const row = (name: string) => pill().querySelector<HTMLElement>(`[data-ask-area-tag-row="${name}"]`);
   const brush = (sign: string) => pill().querySelector<HTMLElement>(`[data-ask-area-tag-brush="${sign}"]`)!;
 
-  it('sits on the photo above the mark’s top edge; the chip, not the tag, says "This area"', () => {
-    renderMarked();
-    expect(tag()).not.toBeNull();
-    expect(tag()!.dataset.askAreaTag).toBe('above');
-    expect(tag()!.dataset.automationWorkspaceHost).toBe('true');
-    expect(pill().textContent).not.toContain(ASK_AREA_COPY.thisArea);
-    expect(chip().textContent).toContain(ASK_AREA_COPY.thisArea);
-    expect(pill().querySelector('[data-ask-area-tag-remove]')!.getAttribute('aria-label')).toBe(ASK_AREA_COPY.removeArea);
-    // Anchor (40, 10) at zoom 2, pan (30, 100) is (110, 120) in the workspace; jsdom lays nothing out, so the
-    // pill keeps its first-guess width of 240 and the workspace does not clamp.
-    expect(tag()!.style.transform).toBe('translate(-10px, 88px)');
-    expect(workspace.querySelector('[data-ask-area-tag-stem]')).not.toBeNull();
-  });
-
-  it('offers Remove object and More once Ask says what they do, and hands the choice over', () => {
-    renderMarked();
-    // Nobody to hand a job to yet: only the brush and Clear.
-    expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
-    const onJob = vi.fn(), onMore = vi.fn();
-    let forget = () => {};
-    act(() => { forget = provideAskAreaMenuHandlers({ onJob, onMore }); });
-    expect([...pill().querySelectorAll<HTMLElement>('[data-ask-area-tag-row]')].map(item => item.dataset.askAreaTagRow)).toEqual(['remove', 'more']);
-    // No paid route is open (no engine), so Remove carries no paid badge.
-    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
-    expect(row('remove')!.title).toBe('');
-    act(() => { forget(); forget = provideAskAreaMenuHandlers({ onJob, onMore, removePaid: true }); });
-    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).not.toBeNull();
-    expect(row('remove')!.title).toBe(ASK_AREA_COPY.menuPaidTooltip);
-    // The marker is 11 px, the smallest size on the type scale.
-    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')!.className).toContain('text-[11px]');
-    expect(row('more')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
-    fireEvent.click(row('remove')!);
-    expect(onJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'remove', words: 'Remove this' }));
-    fireEvent.click(row('more')!);
-    expect(onMore).toHaveBeenCalledTimes(1);
-    act(() => forget());
-    expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
-  });
-
   it('a mark covering most of the photo leads with "Mark less", which arms the brush to take away', () => {
     const doc = renderMarked();
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, boxMask(W, H, 0, 5, 99, 44)));

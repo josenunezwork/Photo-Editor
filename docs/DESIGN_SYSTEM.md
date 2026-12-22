@@ -366,7 +366,6 @@ on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 | Secondary | 8.01 | 6.53 | 5.25 |
 | Muted | 7.60 | 6.19 | 4.98 |
 
-`src/theme/tokens.pairs.contrast.test.ts` measures every ink on every surface it is used on, translucent fields included.
 `src/theme/proseAdmission.ts` records both themes' prose admission; `tokens.contrast.test.ts`
 measures it against the shipped CSS. Graphite admits all three text tokens on raised chrome and
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
@@ -414,8 +413,7 @@ slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and
 Animate opacity and transform. Height is animated only by a fold, never width, left or top. Under reduced motion the
 tokens collapse to 1 ms, 0 px and scale 1. Script takes the same numbers from `MOTION_MS` and `MOTION_EASE` in
 `src/ui/primitives/motion.ts` and checks `motionStill()`, because Web Animations, SMIL and smooth scrolling ignore the
-stylesheet's reduced-motion rule. `motionFocusScan.contract.test.ts` and `motionLanguage.contract.test.ts` in
-`src/theme/` fail on a one-off.
+stylesheet's reduced-motion rule.
 
 ## Icons
 
@@ -460,7 +458,7 @@ The rule in short:
 3. Every state answers in fill, never in size: rest, one step on hover, one more step pressed. Only the 97% dip moves.
 4. On, chosen and busy never change the label's weight or the button's width.
 5. Heights are 32, 28, 24 (chips, segments, small icons). A 20 px icon still takes a 24 px press (`.btn-hit`).
-6. A call site adds layout only. `src/ui/primitives/buttonSystem.contract.test.ts` holds this.
+6. A call site adds layout only.
 
 - **Sizes.** Regular is 28 px (`min-h-7`, `px-3`, 12 px label); large is 32 px (`min-h-8`, `px-3.5`, 13 px label) for
   dialog footers and a view's main action standing alone. Buttons in one row share one size, so they align. A coarse
@@ -490,7 +488,7 @@ The rule in short:
   `src/index.css` in both themes. New code uses the recipes; a call site adds layout (`w-full`, margins), never a fill,
   a border or a disabled look.
 
-Measured from the shipped tokens (`buttonStyles.test.ts` holds the floors). Fill against surface uses the 1.30:1
+Measured from the shipped tokens. Fill against surface uses the 1.30:1
 product floor of ADR 0112, not 3:1: the label, at 4.5:1 or more, is what identifies a quiet button.
 
 | Pair | App | Panel | Raised | Dialog | Floor |
@@ -546,7 +544,6 @@ What lies over what, app-wide. Use the class; never a number from 30 up. A numbe
 
 Two surfaces on one level are ordered by where they are in the page, which is how a notice once ended up behind the project page. If
 two can show together, give them two levels. A dialog is raised by adding a later class (`z-over-dialog`) to its own.
-`src/theme/layers.contract.test.ts` holds the list.
 
 ## Surfaces and chrome
 
@@ -568,8 +565,6 @@ What everything sits in. Derived from the shared dialog, the menu family and the
 - **Type:** 20 px semibold page title or big number, 15 px semibold dialog title, 13 px semibold group title, 12 px body and labels (medium
   when it names a thing), 11 px help. A section label is 11 px semibold uppercase, muted. Nothing else.
 - **Scrollbars** are a thumb with no track, so they take the colour of whatever they sit on.
-
-`src/theme/surfaces.contract.test.ts` keeps this from drifting.
 
 ## Form controls
 
@@ -593,7 +588,7 @@ layout only (width, margin, a minimum height for a text area), never a fill, an 
   `--accent-surface` with a 1.5 px ink edge when chosen, the shared ring on focus. Increased contrast outlines the resting card.
 - **Nothing moves when a value changes.** A figure grows into its own side of the row, a select is as wide as its
   widest option (up to 16 characters), the drag bubble floats.
-- `src/ui/primitives/formControls.contract.test.ts` holds this: no hand-written field recipe outside the primitives.
+- No hand-written field recipe outside the primitives.
 
 ## Empty, first-run and result moments
 
@@ -632,8 +627,6 @@ Ask feels alive because it answers what a person or the work just did, never bec
 - **Touch answers.** A row that offers a picture lifts the picture (`ASK_LIFT_CLASS`), not the row; a press dips with `mo-press`. A tool that
   is on carries the Ask tint alone, so the box's own focus line stays the only Ask outline.
 - **Still form.** Under reduced motion every state above reads by shape and colour with nothing moving.
-
-`src/theme/askLiving.contract.test.ts` holds the first, third and fifth.
 
 ## Canvas cursors and marks
 

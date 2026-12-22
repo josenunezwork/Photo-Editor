@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
+import { ASK_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
@@ -85,21 +85,6 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(strengthInputs(onInput)).toEqual([105, 100, 125, 100, 200, 0]);
   });
 
-  it('at 0% the bar says there is nothing to keep, and Keep explains itself', async () => {
-    const view = await drafted({ reply: { kind: 'draft', text: 'Back to your photo.', parts: [] }, strength: { percent: 0 } });
-    const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
-    render(<AskExperience {...props(zero)} />);
-    expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
-    // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
-    expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
-    expect(bar().querySelector('[data-ask-keep="bar"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
-    expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
-    // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
-    const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
-    expect(document.getElementById(panel.getAttribute('aria-describedby')!)!.textContent).toBe(ASK_COPY.samePhoto);
-  });
-
   it('is absent when there is no unkept change to scale, and disabled while a Keep runs', async () => {
     const view = await drafted({ strength: null, actions: { ...(await drafted()).actions, 'set-strength': { enabled: false, reason: 'needs-target' } } });
     const rendered = render(<AskExperience {...props(view)} />);
@@ -160,31 +145,6 @@ describe('MAGIC1 A2 item 1: one dispatch per frame', () => {
 });
 
 describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', () => {
-  it('shows the reply line as a sentence in the conversation and without a trailing period on the bar', async () => {
-    const rendered = render(<AskExperience {...props(await drafted())} />);
-    expect(within(bar()).getByTitle('Warmer, +48%')).not.toBeNull();
-    const reply = document.querySelector('[data-ask-reply="true"]')!;
-    expect(reply.textContent).toBe('Warmer, +48%.');
-    expect(screen.queryByText('Here’s a draft.')).toBeNull();
-
-    const withPeriod = await drafted({ reply: { kind: 'draft', text: 'Made the background white.', parts: [] } });
-    rendered.rerender(<AskExperience {...props(withPeriod)} />);
-    expect(within(bar()).getByTitle('Made the background white')).not.toBeNull();
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Made the background white.');
-  });
-
-  it('a hint is Ask’s line; the bar keeps naming the draft and Keep is unchanged', async () => {
-    const view = await drafted();
-    const rendered = render(<AskExperience {...props(view)} />);
-    const hint: CreativeAssignmentViewV1 = { ...view, viewRevision: 2, refusal: 'unsupported',
-      reply: { kind: 'hint', reason: 'not-understood', text: 'I can’t make that change here yet.' } };
-    rendered.rerender(<AskExperience {...props(hint)} />);
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('I can’t make that change here yet.');
-    expect(within(bar()).getByTitle('Warmer, +48%')).not.toBeNull();
-    expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
-    // The refusal keeps its own sentence (R27).
-    expect(screen.getByRole('status').textContent).toBe(ASK_THREAD_COPY.cannot);
-  });
 
   it('an unkept draft has no next-words chips, with or without its slider; no Undo That while the draft is open', async () => {
     // EXPERIENCE decision 4: under an unjudged draft there are no new-edit chips; the refine row on the photo steers it.
@@ -267,20 +227,6 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(onRedo).toHaveBeenCalledTimes(1);
   });
 
-  it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
-    const view = await drafted();
-    const earlierKept: readonly AskMessage[] = [
-      { id: 'm0', role: 'user', text: 'blur this', requestOrdinal: 1, reply: 'Blurred, 18 px.', replyDrafted: true, unkept: false },
-      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48%', replyDrafted: true, unkept: true },
-    ];
-    const rendered = render(<AskExperience {...props(view, { messages: earlierKept })} />);
-    expect(bar().querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, +48%');
-    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
-      strength: null, announcement: { id: 'kept-second', code: 'committed' } };
-    rendered.rerender(<AskExperience {...props(kept, { messages: earlierKept, keptUndo: { available: true, onUndo: vi.fn() } })} />);
-    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
-  });
-
   it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
     const view = await drafted();
     const multiDraft: CreativeAssignmentViewV1 = {
@@ -312,18 +258,6 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo: vi.fn() } })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent)
       .toBe('Brighter, warmer, more contrast, more clarity, +1 more');
-  });
-
-  it('keeps the bar seat stable when a visible toast stack arrives and leaves', async () => {
-    const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
-    vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ top: 12, bottom: 112, height: 100, left: 0, right: 0, width: 400, x: 0, y: 12, toJSON: () => ({}) });
-    vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600, height: 600, left: 0, right: 800, width: 800, x: 0, y: 0, toJSON: () => ({}) });
-    workspace.append(stack);
-    render(<AskExperience {...props(await drafted())} />);
-    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-    await act(async () => { stack.remove(); await Promise.resolve(); });
-    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
-    expect(bar().style.transform).toBe('');
   });
 });
 

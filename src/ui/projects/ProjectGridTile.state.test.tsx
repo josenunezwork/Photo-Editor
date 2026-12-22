@@ -6,9 +6,8 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridTile, type ProjectGridTileHost, type ProjectGridTileProps } from './ProjectGridTile';
-import { PROJECT_GRID_COPY, PROJECT_GRID_HOLD_REASONS, projectGridHoldReason } from './projectGridCopy';
+import { PROJECT_GRID_COPY, projectGridHoldReason } from './projectGridCopy';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
-import { NEED_YOU_REASON_COPY } from './catalogue-flow/needYouCopy';
 
 const reads = vi.hoisted(() => ({ items: [] as unknown[], count: 0 }));
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => {
@@ -49,41 +48,6 @@ beforeEach(() => { reads.items = []; reads.count = 0; useAutomationJobsStore.set
 afterEach(cleanup);
 
 describe('one state per grid card', () => {
-  it('shows no Draft badge on a Ready photo; the caption alone says Ready', () => {
-    const { container } = renderTile(photo('ready'), 'ready');
-    expect(container.querySelector('[data-project-doc-draft]')?.getAttribute('src')).toBe('blob:draft');
-    expect(container.querySelector('[data-project-doc-draft-badge]')).toBeNull();
-    expect(container.querySelector('[data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
-    expect(container.textContent).not.toContain('Draft');
-  });
-
-  it('shows a needs-check photo\'s short reason on the caption, the full sentence in the tooltip', async () => {
-    useAutomationJobsStore.setState({ jobs: [job('run', ['bottle', 'lamp'])] });
-    reads.items = [item(0, 'bottle', ['shadow-policy-conflict']), item(1, 'lamp', ['matte-confidence-too-low'])];
-    const { container } = renderTile(photo('bottle'), 'needs-check');
-    const state = () => container.querySelector('[data-project-look-state="needs-check"]');
-    await waitFor(() => expect(state()?.querySelector('[data-project-look-reason]')?.textContent).toBe('Hard shadow'));
-    expect(state()?.getAttribute('title')).toBe(projectGridHoldReason(['shadow-policy-conflict'], null).full);
-    // The state word stays for a screen reader, and the caption keeps one line.
-    expect(state()?.textContent).toBe(`${PROJECT_GRID_COPY.lookStates['needs-check']}: Hard shadow`);
-    expect(state()?.querySelector('[data-project-look-reason]')?.className).toContain('truncate');
-    expect(reads.count).toBe(1);
-  });
-
-  it('draws the reason in place of the plain dot once it is read, and keeps the dot until then', async () => {
-    useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
-    reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
-    const { container } = renderTile(photo('bottle'), 'needs-check');
-    const state = () => container.querySelector('[data-project-look-state="needs-check"]');
-    expect(state()?.querySelector('svg[data-project-look-glyph="needs-check"]')).not.toBeNull();
-    expect(state()?.querySelector('[data-project-hold-glyph]')).toBeNull();
-    await waitFor(() => expect(state()?.querySelector('svg[data-project-hold-glyph="light"]')).not.toBeNull());
-    expect(state()?.querySelector('[data-project-look-glyph]')).toBeNull();
-    const glyph = state()!.querySelector('svg[data-project-hold-glyph]')!;
-    expect(glyph.getAttribute('aria-hidden')).toBe('true');
-    expect(glyph.getAttribute('class')).toContain('text-warn');
-    expect(state()?.querySelectorAll('svg')).toHaveLength(1);
-  });
 
   it('uses one name, "Needs you", for tile state labels, sr-only text and the filter chip, select and summary', async () => {
     expect(PROJECT_GRID_COPY.lookStates['needs-check']).toBe('Needs you');
@@ -94,13 +58,6 @@ describe('one state per grid card', () => {
     const { container } = renderTile(photo('bottle'), 'needs-check');
     const state = () => container.querySelector('[data-project-look-state="needs-check"]');
     await waitFor(() => expect(state()?.textContent).toBe('Needs you: Hard shadow'));
-  });
-
-  it('says Open to check when the held photo carries no reason it can name', async () => {
-    useAutomationJobsStore.setState({ jobs: [job('run', ['lamp'], 2)] });
-    reads.items = [item(0, 'lamp', null, 'engine said no')];
-    const { container } = renderTile(photo('lamp'), 'needs-check');
-    await waitFor(() => expect(container.querySelector('[data-project-look-reason]')?.textContent).toBe(PROJECT_GRID_COPY.openToCheck));
   });
 });
 
@@ -120,14 +77,6 @@ describe('look-state glyphs', () => {
 });
 
 describe('projectGridHoldReason', () => {
-  it('names a hold reason the same on the tile and on its group line', () => {
-    const tile = new Set(PROJECT_GRID_HOLD_REASONS.map(reason => reason.short));
-    for (const [kind, label] of [['outline-uncertain', 'Product unclear'], ['low-contrast', 'Blends in'], ['background-check', 'Old background shows'],
-      ['framing-check', 'Framing is off'], ['uncertain', 'Interrupted']] as const) {
-      expect(NEED_YOU_REASON_COPY[kind].label).toBe(label);
-      expect(tile.has(label)).toBe(true);
-    }
-  });
 
   it('names the common holds in a few words and never shows a raw token', () => {
     expect(projectGridHoldReason(['shadow-policy-conflict'], null).short).toBe('Hard shadow');

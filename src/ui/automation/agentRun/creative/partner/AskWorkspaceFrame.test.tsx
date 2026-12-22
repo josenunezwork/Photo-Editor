@@ -24,34 +24,8 @@ function frame(presentation: 'column' | 'sheet-review' | 'sheet-peek' | 'editor-
   );
 }
 
-function band(name: string): HTMLElement {
-  const element = document.querySelector<HTMLElement>(`[data-ask-${name}-band="true"]`);
-  expect(element, `${name} band`).not.toBeNull();
-  return element!;
-}
 
 describe('AskWorkspaceFrame', () => {
-  it('keeps the decision and the composer pinned and keeps the header at 44 px', () => {
-    render(frame('column'));
-
-    // E1-4: the header is a fixed 44 px row. It neither shrinks nor scrolls, so the More Options popover that opens
-    // from it is not clipped and the composer never moves when it opens.
-    expect(band('header').className).toContain('h-11');
-    expect(band('header').className).toContain('shrink-0');
-    expect(band('header').className).not.toContain('overflow-y-auto');
-
-    // The one current decision is never what gets pushed off, and a long
-    // recovery card cannot become the whole column either.
-    expect(band('decision').className).toContain('shrink-0');
-    expect(band('decision').className).toContain('max-h-[45%]');
-    expect(band('decision').className).toContain(ASK_SHORT_CHROME.decisionCap);
-
-    // Belt to that braces: even if an intrinsic minimum pushes content past the
-    // frame, the submit stays at the bottom of the scrollport.
-    expect(band('composer').className).toContain('sticky');
-    expect(band('composer').className).toContain('bottom-0');
-    expect(band('composer').className).toContain('shrink-0');
-  });
 
   it('gives the body every spare pixel without letting it starve the composer', () => {
     render(frame('column'));

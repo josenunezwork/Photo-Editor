@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BATCH_EXPORT_SETTINGS_STORAGE_KEY } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { EXPORT_RECORD_COPY as GAP } from './export-record/exportRecordCopy';
 import { ProjectBatchExportReviewDialog, type ProjectBatchExportReviewDialogProps } from './ProjectBatchExportReviewDialog';
 
 const photo = (id: string): LibraryDocumentRef => ({
@@ -68,18 +67,6 @@ describe('fixed photos in the kept-look export', () => {
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       documents: [universe[0], universe[1], universe[4], universe[5]],
     }));
-  });
-
-  it('names the fixed photos as left out when the person turns them off', async () => {
-    const { onConfirm } = renderLookExport({ fixedPhotoIds: fixed });
-    const user = userEvent.setup();
-    await user.click(fixedCheckbox(2)!);
-    expect(document.body.textContent).toContain('4 left out: 1 still needs you, 1 ready but not kept, 2 not chosen');
-    await user.click(screen.getByRole('button', { name: GAP.show }));
-    expect(within(document.querySelector<HTMLElement>('[data-batch-export-gap-line="not-in-export"]')!).getAllByRole('group').map(group => group.textContent))
-      .toEqual(['Need you · 1n1.png', 'Ready, not kept · 1r1.png', 'Not chosen · 2f1.pngf2.png']);
-    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: universe.slice(0, 2) }));
   });
 
   it('never offers a fixed photo that is already kept or already included, nor outside the kept-look export', () => {

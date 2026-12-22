@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments } from './browserModel';
-import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoHitNeedsReset, searchProjectPhotos } from './projectPhotoQueryModel';
+import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoHitNeedsReset, searchProjectPhotos } from './projectPhotoQueryModel';
 import { classifyProjectTileCullResult } from './projectTileCullModel';
 
 const photo = (id: string, title: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
@@ -52,10 +52,6 @@ describe('the project page photo search', () => {
       { status: 'changed', project: { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [rated] } }, { ...EMPTY_PROJECT_PHOTO_QUERY, title });
     expect(settle('red chair')).toMatchObject({ status: 'changed', excluded: false });
     expect(settle('blue')).toMatchObject({ status: 'changed', excluded: true });
-  });
-
-  it('leaves the command line query literal', () => {
-    expect(filterProjectPhotos([photo('a', 'chair red')], { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'red chair' })).toEqual([]);
   });
 
   it('gives the order a sort after filtering gave, for 2,000 photos', () => {

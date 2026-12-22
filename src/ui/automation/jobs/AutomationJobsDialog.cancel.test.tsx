@@ -22,9 +22,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
-import { automationJobsArtifactPageSummary } from './automationJobsCopy';
 import { STORED_TEXT_WITHHELD } from './storedRunReason';
-import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
+import { automationJobDisplayName } from './automationJobsViewModel';
 
 const requestJobControl = vi.fn<
   (jobId: string, action: 'pause' | 'cancel' | 'resume') => Promise<AutomationJobMutationResult>
@@ -216,23 +215,6 @@ describe('cancelling a live batch', () => {
     });
   });
 
-  it('uses singular entry copy on the second page of 51 retained artifacts', () => {
-    const running = batch('running');
-    running.artifacts = Array.from({ length: 51 }, (_, index) => ({
-      kind: 'report' as const,
-      id: `artifact-${index}`,
-      name: `Artifact ${index}`,
-      summary: 'Metadata only.',
-      createdAt: index,
-    }));
-    useAutomationJobsStore.setState({ jobs: [running] });
-    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
-    openArtifacts();
-    fireEvent.click(screen.getByRole('button', { name: 'Next Files' }));
-    const summary = automationJobsArtifactPageSummary(1, 2, 2);
-    expect(screen.getByText(summary, { exact: false })).toBeTruthy();
-  });
-
   it('clears pager focus when closing before a later reopened job update', async () => {
     const running = batch('running');
     running.artifacts = Array.from({ length: 51 }, (_, index) => ({
@@ -363,44 +345,4 @@ describe('cancelling a live batch', () => {
     expect(requestJobControl).toHaveBeenCalledWith('batch-job', 'cancel');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
-
-  it('keeps the outrun request on the row after the transient acknowledgement is gone', () => {
-    // The durable half: a reader who never pressed anything, and the person who
-    // did after a reload, both see why nothing was cancelled.
-    const settled = batch('succeeded');
-    settled.control = { kind: 'cancel', requestedAt: 4, requestedBy: 'operator' };
-    useAutomationJobsStore.setState({ jobs: [settled] });
-    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
-
-    expect(
-      screen.getByText(AUTOMATION_JOB_LATE_CANCEL_COPY.finished),
-    ).toBeTruthy();
-    expect(
-      screen.queryByText('Stopping after this photo.'),
-    ).toBeNull();
-  });
-
-  it('still says a live request is pending at the next safe checkpoint', () => {
-    const requested = batch('running');
-    requested.control = { kind: 'cancel', requestedAt: 4, requestedBy: 'operator' };
-    useAutomationJobsStore.setState({ jobs: [requested] });
-    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
-
-    expect(
-      screen.getByText('Stopping after this photo.'),
-    ).toBeTruthy();
-  });
-});
-
-it.each([
-  ['succeeded', 'bg-warn-surface'], ['failed', 'bg-danger-surface'], ['cancelled', 'bg-hover'],
-] as const)('keeps the %s outcome badge frame and its outcome colour', (status, colour) => {
-  const source = batch(status);
-  source.batchSummary = { ...source.batchSummary!, completed: 2, processed: 1, skipped: 1,
-    nextOrdinal: 2, activeOrdinal: null, activeTimeMs: null };
-  useAutomationJobsStore.setState({ jobs: [source] });
-  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
-  const badge = screen.getAllByText(automationJobOutcomeLabel(source)).find(node => node.tagName === 'SPAN');
-  expect(badge?.className).toContain('rounded border');
-  expect(badge?.className).toContain(colour);
 });

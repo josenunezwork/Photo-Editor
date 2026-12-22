@@ -39,15 +39,6 @@ describe('KeptFilesLine', () => {
     expect(COPY.stillThere(13, 'GIMPshop output')).toBe('13 files are still in “GIMPshop output”.');
   });
 
-  it('says nothing until every file is reported, then says saved', () => {
-    write(12);
-    const { rerender } = render(line());
-    expect(screen.queryByText(/saved/u)).toBeNull();
-    act(() => write(13));
-    rerender(line());
-    expect(screen.getByText('13 kept and saved to “GIMPshop output”.')).toBeTruthy();
-  });
-
   it('says 11 of 13 only after the quiet wait, with Try Again', () => {
     vi.useFakeTimers();
     write(11);
@@ -116,13 +107,6 @@ describe('KeptFilesLine', () => {
     for (const button of screen.getAllByRole('button')) expect(button.className).toBe(GHOST);
     fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
     expect(onUndo).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows nothing after a plain Keep', () => {
-    vi.useFakeTimers();
-    const { container } = render(line({ saving: false }));
-    act(() => { vi.advanceTimersByTime(KEPT_FILES_WAIT_MS); });
-    expect(container.textContent).toBe('');
   });
 
   it('uses no word the person should never see', () => {

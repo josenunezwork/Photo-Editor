@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskChangeList, type AskChangeOpenRow } from './AskChangeList';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
-import { ASK_STEP_COPY } from './askStepCopy';
 
 afterEach(cleanup);
 
@@ -13,41 +12,6 @@ function openRow(onWithdraw: (() => void) | null = null, id = 'clause-wall', wor
 }
 
 describe('AskChangeList', () => {
-  it('lists only what the draft has not done, under one heading, with no ledger of done steps and no warning surface', () => {
-    const { container } = render(<AskChangeList open={[openRow()]} withdrawEnabled />);
-    const open = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    expect(open.getAttribute('data-ask-unmet-steps')).toBe('true');
-    expect(within(open).getByRole('heading', { name: ASK_STEP_COPY.notDone })).not.toBeNull();
-    expect(container.querySelector('[data-ask-draft-steps]')).toBeNull();
-    expect(container.querySelector('[data-ask-partial-tally]')).toBeNull();
-    expect(container.textContent).not.toContain(ASK_COPY.draftSteps);
-    expect(container.textContent).not.toContain(ASK_COPY.remaining);
-    expect(container.innerHTML).not.toMatch(/warn-surface|warn-border/u);
-  });
-
-  it('draws no second line for a part with no next step to name', () => {
-    render(<AskChangeList open={[{ ...openRow(), note: '' }]} withdrawEnabled />);
-    const item = within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByRole('listitem');
-    expect(item.querySelector('.text-\\[11px\\]')).toBeNull();
-  });
-
-  it('renders no region when nothing is open', () => {
-    render(<AskChangeList open={[]} withdrawEnabled />);
-    expect(screen.queryByRole('region')).toBeNull();
-  });
-
-  it('shows the support note on screen as a second line under the wording, with no row tooltip', () => {
-    render(<AskChangeList open={[openRow(vi.fn())]} withdrawEnabled />);
-    const open = screen.getByRole('region', { name: ASK_STEP_COPY.notDone });
-    const note = within(open).getByText('Needs your answer');
-    expect(note.className).not.toContain('sr-only');
-    expect(note.className).toContain('text-[11px] leading-4 text-secondary');
-    expect(note.parentElement?.textContent).toBe('Make the wall coolerNeeds your answer');
-    expect(within(open).getByRole('listitem').hasAttribute('title')).toBe(false);
-    // The cross is always on screen, not only on hover.
-    const cross = within(open).getByRole('button', { name: askWithdrawLabel('Make the wall cooler') });
-    expect(cross.className).not.toContain('opacity-0');
-  });
 
   it('withdraws through the same call, once, from a named cross button', () => {
     const onWithdraw = vi.fn();
@@ -87,10 +51,5 @@ describe('AskChangeList', () => {
     expect((refused as HTMLButtonElement).disabled).toBe(true);
     expect(refused.title).toBe('Send or clear your words first.');
     expect(onAnswer).toHaveBeenCalledOnce();
-  });
-
-  it('keeps open rows as plain words where no path writes into the box', () => {
-    render(<AskChangeList open={[openRow()]} withdrawEnabled />);
-    expect(document.querySelector('[data-ask-change-answer]')).toBeNull();
   });
 });

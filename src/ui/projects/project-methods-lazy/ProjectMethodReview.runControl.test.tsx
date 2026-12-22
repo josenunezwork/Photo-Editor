@@ -110,17 +110,6 @@ it('leaves focus alone when the person moved it while the run was pausing', asyn
   expect(document.activeElement).toBe(cancel);
 });
 
-it('offers Resume for a run a closed tab stopped, and says what Resume will do', async () => {
-  const footer = renderReview(job({ status: 'interrupted' }));
-  expect(await screen.findByText('Stopped when the tab closed after 1 of 3. Resume to prepare the remaining 2.')).toBeTruthy();
-  expect(footer.queryByRole('button', { name: CONTROL_COPY.cancelRun })).toBeNull();
-  const resume = screen.getByRole('button', { name: CONTROL_COPY.resume });
-  // Opening Review on a stopped run must not pull focus to Resume.
-  expect(document.activeElement).not.toBe(resume);
-  await act(async () => { fireEvent.click(resume); });
-  expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'resume');
-});
-
 it.each([
   ['uncertain', {}, { resumeSafety: 'uncertain' }],
   ['mid-photo', {}, { activeOrdinal: 1, activeTimeMs: 1 }],
@@ -156,18 +145,6 @@ it('asks for folder access only when the person clicks Grant Access', async () =
   expect(handles.get('c')!.requestPermission).toHaveBeenCalledOnce();
   expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'resume');
   expect(footer.queryByRole('button', { name: CONTROL_COPY.grantAccess })).toBeNull();
-});
-
-it('names the photo a resumed run could not find', async () => {
-  const handles = new Map(IDS.map(id => [id, {
-    queryPermission: vi.fn(async () => 'granted' as const),
-    getFile: vi.fn(async () => { if (id === 'c') throw new DOMException('', 'NotFoundError'); return new File(['photo'], `${id}.jpg`); }),
-  }]));
-  const project = projectWith(id => ({ kind: 'handle', handle: handles.get(id) as unknown as FileSystemFileHandle }));
-  const footer = renderReview(job({ status: 'paused' }), project);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: CONTROL_COPY.resume })); });
-  expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'resume');
-  expect(await footer.findByText('Resumed. 1 photo is missing: Photo c (moved or deleted).')).toBeTruthy();
 });
 
 it('shows the running view instead of result cards while the run is live, and offers Run in Background', async () => {

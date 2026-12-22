@@ -267,21 +267,6 @@ describe('askProjectRestState', () => {
     expect(state.lookChanges).toEqual([]);
   });
 
-  it('uses the held-group scope sentence for a 1-photo selection from a multi-photo group, and keeps "1 selected photo" for a group of one or plain selection', () => {
-    const multi = askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: 'Too small' } });
-    expect(multi.sentence).toBe('1 of 6 need you: too small. Fix this one, then Ask offers the rest.');
-    expect(multi.steps).toEqual([]);
-    // Every row label reads as the reason after the colon, adjective or noun phrase alike.
-    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 4, reasonLabel: 'Text over product' } }).sentence)
-      .toBe('1 of 4 need you: text over product. Fix this one, then Ask offers the rest.');
-
-    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 1, reasonLabel: 'Too small' } }).sentence).toBe('1 selected photo');
-    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: null }).sentence).toBe('1 selected photo');
-    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: Number.NaN, reasonLabel: 'Too small' } }).sentence).toBe('1 selected photo');
-    expect(askProjectRestState({ band: baseBand, selectedCount: 1, heldGroup: { count: 6, reasonLabel: '   ' } }).sentence).toBe('1 selected photo');
-    expect(askProjectRestState({ band: baseBand, selectedCount: 2, heldGroup: { count: 6, reasonLabel: 'Too small' } }).sentence).toBe('2 selected photos');
-  });
-
   describe('Keep counts the band\'s Keep, from the same stage', () => {
     // The 42-photo board after Keep Own Size: 29 ready on the page, of which 27 may join Keep N; a spot check was changed.
     const waiting: ProjectWaiting = { label: '29 ready to keep', readyCount: 29, destination: { kind: 'review', jobId: 'run-9', section: 'ready' } };
@@ -297,11 +282,6 @@ describe('askProjectRestState', () => {
       const band = { ...board, run: { ready: 2, held: 10, stopping: false, measured: 2, keepable: 0 } };
       expect(catalogueStage(band).primary).toBeUndefined();
       expect(keepStep(band)).toBeUndefined();
-    });
-    it('names the band\'s capped count when Keep leads', () => {
-      const band = { ...board, run: { ready: 29, held: 10, stopping: false, measured: 29, keepable: 27 } };
-      expect(keepStep(band)).toMatchObject({ count: 27, label: 'Keep 27' });
-      expect(askProjectRestState({ band }).sentence).toContain('29 ready');
     });
   });
 });

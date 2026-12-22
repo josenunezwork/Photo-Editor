@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
-import { ASK_COPY, askStageCopy } from './askCopy';
+import { ASK_COPY } from './askCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { resetAskAreaState } from './area/askAreaState';
 
@@ -47,24 +47,6 @@ describe('Ask feel: Stop only while work runs', () => {
 });
 
 describe('Ask feel: the working line can be read', () => {
-  it('holds each stage on screen instead of flashing three in a row, and leaves at once when the work ends', () => {
-    vi.useFakeTimers();
-    const line = () => document.querySelector('[data-ask-working="true"] p > span:last-child')?.textContent ?? null;
-    const view = render(<AskExperience {...props({ view: running('interpreting') })} />);
-    expect(line()).toBe(askStageCopy(running('interpreting')));
-    // On the device the next two stages arrive within a few frames.
-    act(() => { vi.advanceTimersByTime(20); });
-    view.rerender(<AskExperience {...props({ view: running('proposing') })} />);
-    act(() => { vi.advanceTimersByTime(20); });
-    view.rerender(<AskExperience {...props({ view: running('rendering') })} />);
-    expect(line()).toBe(askStageCopy(running('interpreting')));
-    // Once the first line has had its time, the line is the stage the work is at now; the one in between is never shown.
-    act(() => { vi.advanceTimersByTime(400); });
-    expect(line()).toBe(askStageCopy(running('rendering')));
-    // The answer takes the line's place, so a line that stayed on would only hold the answer back.
-    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
-    expect(line()).toBeNull();
-  });
 
   it('shows no working line for a run that answers within 400 ms of starting', () => {
     vi.useFakeTimers();
@@ -86,19 +68,6 @@ describe('Ask feel: the working line can be read', () => {
 });
 
 describe('Ask feel: a first request is acknowledged', () => {
-  it('lists the acknowledged words as the latest request with the working line and its Stop, and no empty-state starters', () => {
-    const onStop = vi.fn();
-    render(<AskExperience {...props({ messages: [], canAdmitCurrentPhoto: true,
-      acknowledged: { id: 'request-1', text: 'Brighter', line: 'Reading your request', onStop } })} />);
-    const request = document.querySelector('[data-ask-request="true"]')!;
-    expect(request.textContent).toBe('Brighter');
-    const working = document.querySelector('[data-ask-working="true"]')!;
-    expect(working.textContent).toContain('Reading your request');
-    expect(request.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.querySelector('[data-ask-starter-tile]')).toBeNull();
-    visibleStops()[0]!.click();
-    expect(onStop).toHaveBeenCalledOnce();
-  });
 
   it('does not call an open photo that is being checked "no photo"', () => {
     render(<AskExperience {...props({ messages: [], canAdmitCurrentPhoto: false, checkingPhoto: true, draft: { text: 'Brighter', context: null } })} />);

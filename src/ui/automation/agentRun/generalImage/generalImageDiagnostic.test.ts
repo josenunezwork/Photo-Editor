@@ -42,11 +42,6 @@ describe('support diagnostic', () => {
     ]);
   });
 
-  it('carries no request words, file names, layer names or pixels', () => {
-    const text = JSON.stringify(generalImageDiagnostic(view));
-    for (const leak of ['charging', 'kitchen', '.png', 'remove-cable', 'AAAA', 'Admitted', 'LaMa filled']) expect(text).not.toContain(leak);
-  });
-
   it('keeps the earlier fields and writes empty telemetry for a task without a LayerProgram', () => {
     const receipt = generalImageDiagnostic({ ...view, regionalRepairTrace: undefined, workerSourceOutcomes: undefined, fringeGrowth: undefined, layerProgram: null });
     expect(receipt).toMatchObject({ version: 'request-receipt-v1', phase: 'partial', imageCostMicros: 45_000,

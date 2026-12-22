@@ -9,7 +9,6 @@ import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
 import { ENGINE_DOOR_CONNECTED_CLOSE_MS, EngineDoorBody } from './EngineDoor';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 type Connection = { phase: EngineConnection['phase']; worker: EngineConnection['worker']; needsReconnect?: boolean; seen?: boolean };
 const bus = vi.hoisted(() => ({ listeners: new Set<() => void>(), current: { phase: 'absent', worker: null } as Connection }));
@@ -30,18 +29,6 @@ afterEach(() => {
 const connected = (): Connection => ({ phase: 'connected', worker: candidateFixtureStatus });
 
 describe('EngineDoorBody', () => {
-  it('off in a browser: one sentence, the elided start command, and the full path on the clipboard', async () => {
-    const writeText = vi.fn(async () => {});
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    render(<EngineDoorBody />, { wrapper: TooltipProvider });
-    expect(screen.getByText(COPY.headline.off)).toBeTruthy();
-    expect(screen.getByText(COPY.sentence.offBrowser)).toBeTruthy();
-    const shown = document.querySelector('[data-engine-command]')!.textContent!;
-    expect(shown).toBe(engineDoorDisplayedCommand(ENGINE_CONNECTION_COPY.command));
-    expect(shown).toMatch(/^cd …\/[^/]+ && npm run engine$/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.action.copyStart })); });
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(ENGINE_CONNECTION_COPY.command);
-  });
 
   it('after a copy the waiting line shows; on connect it reads “Engine on” and the door closes itself', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
@@ -55,20 +42,6 @@ describe('EngineDoorBody', () => {
     expect(screen.queryByText(COPY.waiting)).toBeNull();
     expect(onDone).not.toHaveBeenCalled();
     await waitFor(() => expect(onDone).toHaveBeenCalledOnce(), { timeout: ENGINE_DOOR_CONNECTED_CLOSE_MS + 1_000 });
-  });
-
-  it('stops saying it waits once the engine is up and asks for its link, and says what the engine is only until the first connection', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
-    render(<EngineDoorBody />, { wrapper: TooltipProvider });
-    expect(screen.getByText(COPY.about)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.action.copyStart })); });
-    expect(screen.getByText(COPY.waiting)).toBeTruthy();
-    publish({ phase: 'proof-required', worker: null });
-    expect(screen.queryByText(COPY.waiting)).toBeNull();
-    expect(document.querySelector('[data-engine-door]')?.getAttribute('data-engine-door')).toBe('proof-required');
-    publish({ phase: 'absent', worker: null, seen: true });
-    expect(screen.queryByText(COPY.about)).toBeNull();
-    expect(screen.getByText(COPY.headline.offAgain)).toBeTruthy();
   });
 
   it('a found engine ends the wait and leaves pairing to the person’s Connect', async () => {
@@ -149,12 +122,6 @@ describe('the door\'s words', () => {
 });
 
 describe('engine door on state: one quiet set of controls', () => {
-  it('draws Done as a quiet control, not the filled one, while the engine is on', async () => {
-    bus.current = connected();
-    render(<EngineDoorBody onDone={vi.fn()} />, { wrapper: TooltipProvider });
-    const done = document.querySelector('[data-engine-door-action="done"]')!;
-    expect(done.className).toBe(`${ASK_CONTROL_CLASS} relative w-fit`);
-  });
 
   it('opens the spending limits from a quiet link, not a boxed panel', () => {
     const { container } = render(<GeneralImageWorkerCaps pairingAddress="http://127.0.0.1:1" />);

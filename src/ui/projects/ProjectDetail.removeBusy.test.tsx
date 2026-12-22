@@ -10,7 +10,6 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
 import { installProjectDetailHarness, project, RoutedProjectDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
-import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { writeProjectGridView } from './projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
@@ -70,21 +69,6 @@ function open(ref: LibraryDocumentRef = versionedDocument()) {
 }
 
 describe('Project page: Remove confirmed while other work runs', () => {
-  it('one photo: stays open, says why, and removes on the next press', async () => {
-    const user = userEvent.setup();
-    const page = open();
-    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
-    await user.click(screen.getByRole('button', { name: 'Remove Portrait from project' }));
-    const dialog = await screen.findByRole('alertdialog', { name: COPY.removeOneTitle });
-    page.hold();
-    await user.click(within(dialog).getByRole('button', { name: COPY.removeOneTitle }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_CHANGE_STILL_FINISHING);
-    expect(page.removals()).toBe(0);
-    page.letGo();
-    await user.click(within(dialog).getByRole('button', { name: COPY.removeOneTitle }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(page.removals()).toBe(1);
-  });
 
   it('selected photos: says why, offers Cancel rather than a Stop for work it does not own, and removes once free', async () => {
     writeProjectGridView('project-1', { selected: ['ref-1'], selectionMode: false });

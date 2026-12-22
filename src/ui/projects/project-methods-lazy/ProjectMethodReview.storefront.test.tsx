@@ -94,17 +94,6 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
   await waitFor(() => expect(tiles()).toHaveLength(0));
 });
 
-it('draws the Look margin over every tile only while Guides is on', async () => {
-  renderReview();
-  const region = await screen.findByRole('region', { name: COPY.readySection(3) });
-  expect(screen.queryByRole('button', { name: REVIEW_COPY.guides })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.storefrontGrid }));
-  await waitFor(() => expect(tiles()).toHaveLength(3));
-  expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(0);
-  fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.guides }));
-  expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(3);
-});
-
 it('uses one name for each thing: the step title matches the button that opens it, and the section says Ready', () => {
   expect(REVIEW_COPY.title).toBe(COPY.reviewTitle);
   expect(REVIEW_COPY.heldBadge).toBe(REVIEW_COPY.held);

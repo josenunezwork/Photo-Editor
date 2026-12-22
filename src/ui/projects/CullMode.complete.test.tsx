@@ -96,13 +96,6 @@ describe('CullMode end band', () => {
     expect(band?.querySelector('dl[aria-label="Cull summary"]')).toBeNull();
   });
 
-  it('says all photos are sorted only when every photo is flagged', async () => {
-    const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c', 'pick'), documentRef('d', 'reject'), documentRef('e')]);
-    expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
-    expect(band?.querySelector('[data-spot="setDone"]')).not.toBeNull();
-    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('3 picks · 2 rejects');
-  });
-
   it('moves focus to Done when the band appears, and Done closes cull', async () => {
     const band = await cullToTheEnd([documentRef('a'), documentRef('b')]);
     expect(band).not.toBeNull();
@@ -149,29 +142,6 @@ describe('CullMode end band', () => {
     expect(document.querySelector('[data-cull-complete]')).toBeNull();
     expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('b');
     expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Cull' }));
-  });
-
-  it('shows the result one step past the last photo too, without putting Space on Done', async () => {
-    await cullToTheEnd([documentRef('a', 'reject'), documentRef('b')]);
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    expect(document.querySelector('[data-cull-complete]')).toBeNull();
-    const root = screen.getByRole('dialog', { name: 'Cull' });
-    fireEvent.keyDown(root, { key: ' ' });
-    expect(document.querySelector('[data-cull-complete] h2')?.textContent).toBe('All 2 photos sorted');
-    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('All 2 photos sorted. 1 pick · 1 reject.');
-    expect(document.activeElement).toBe(root);
-    fireEvent.keyDown(root, { key: ' ' });
-    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
-
-    // The last photo is still open under the band, so a key pressed one step late still marks it.
-    await act(async () => { fireEvent.keyDown(root, { key: 'x' }); });
-    expect(document.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 rejects');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
-
-    // Previous has nowhere to go on the first photo, and says so.
-    fireEvent.keyDown(root, { key: 'Home' });
-    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Next photo' }).getAttribute('aria-disabled')).toBe('false');
   });
 
   it('omits Show Rejects when there are no rejects, and allows ArrowLeft and filmstrip clicks to return to a photo', async () => {

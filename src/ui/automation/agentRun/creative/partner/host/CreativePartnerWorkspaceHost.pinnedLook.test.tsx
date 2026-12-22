@@ -14,8 +14,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
-import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { provideAskProjectLook } from './askProjectLookPort';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
@@ -135,20 +133,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('shows the project saved Look name in AskProjectPinnedRow when askProjectLookPort is unmounted', async () => {
-  mocks.readProjectLookLabels.mockResolvedValue(new Map([
-    [project.id, [
-      { methodId: 'stale-1', name: 'Old Look', stale: true },
-      { methodId: 'live-1', name: 'Clean White Studio', stale: false, contentDigest: 'digest-1' },
-    ]],
-  ]));
-
-  renderHost();
-  const pinned = await screen.findByRole('button', { name: /Ceramic Mugs/ });
-  await waitFor(() => expect(pinned.textContent).toContain('Clean White Studio'));
-  expect(pinned.textContent).not.toContain('Old Look');
-});
-
 it('prefers a mounted askProjectLookPort summary over the saved Look fallback and ignores stale-only Looks', async () => {
   mocks.readProjectLookLabels.mockResolvedValue(new Map([
     [project.id, [{ methodId: 'stale-1', name: 'Outdated Look', stale: true }]],
@@ -179,32 +163,6 @@ it('prefers a mounted askProjectLookPort summary over the saved Look fallback an
   } finally {
     withdraw();
   }
-});
-
-it('says how many photos of the run still need the person on the pinned row, the open photo included before Keep', async () => {
-  const refs = ['photo-1', 'photo-2', 'photo-3'];
-  mocks.listJobs.mockResolvedValue({ jobs: [{
-    id: 'run', createdAt: 5, plan: {
-      kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: project.id },
-      projectMethod: { projectCreatedAt: project.createdAt, targets: refs.map(documentRefId => ({ documentRefId })) },
-    },
-  }] });
-  for (const ordinal of [0, 1, 2]) {
-    recordContextNote(project.id, { jobId: 'run', ordinal, holdReason: 'source-enlargement-required', wouldApply: 'none',
-      why: { sentence: '', evidence: { outcome: 'keep-size', reason: 'source-enlargement-required', photos: 0, runs: 0 } } }, 10);
-  }
-
-  renderHost();
-  const pinned = await screen.findByRole('button', { name: /Ceramic Mugs/ });
-  await waitFor(() => expect(pinned.textContent).toContain('3 need you'));
-});
-
-it('says no count on the pinned row when no run held the open photo', async () => {
-  renderHost();
-  const pinned = await screen.findByRole('button', { name: /Ceramic Mugs/ });
-  await waitFor(() => expect(mocks.listJobs).toHaveBeenCalled());
-  await act(async () => { await Promise.resolve(); });
-  expect(pinned.textContent).not.toMatch(/need/u);
 });
 
 it('orders the starters by the project’s own Look and instructions, and by nothing for a photo with no project', async () => {

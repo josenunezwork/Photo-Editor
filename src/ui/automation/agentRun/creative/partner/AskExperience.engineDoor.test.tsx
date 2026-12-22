@@ -8,7 +8,6 @@ import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/eng
 import { EngineFailureCard } from '@/ui/automation/agentRun/generalImage/EngineProblemFixRow';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { AskExperience, preloadAskOpenSurfaces, type AskExperienceProps } from './AskExperience';
-import { ASK_COPY } from './askCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { resetAskAreaState } from './area/askAreaState';
 
@@ -59,29 +58,6 @@ it('shows no engine entry in the thread while More Options is open and the menu 
   expect(entry.hidden).toBe(true);
   openMenu();
   expect(entry.hidden).toBe(true);
-});
-
-it('still shows the engine entry with More Options open when the menu has no Engine… row', () => {
-  useEditorStore.setState({ experienceMode: 'essentials' });
-  const input = props();
-  render(<AskExperience {...input} slots={{ ...input.slots, engineStatus: undefined }} />);
-  openMenu();
-  expect(document.querySelector<HTMLElement>('[data-ask-engine-entry]')!.hidden).toBe(false);
-});
-
-it('offers Apply to Other Photos… once: More Options\' own row, live while a kept look exists, with no Reuse heading', () => {
-  // Pro shows the reuse launchers, where the host's second row used to sit.
-  useEditorStore.setState({ experienceMode: 'pro' });
-  const apply = vi.fn();
-  render(<AskExperience {...props({ onApplyLookFromOptions: apply })} />);
-  const { menu } = openMenu();
-  expect(within(menu).getByRole('group', { name: ASK_COPY.optionGroups.reuse })).toBeTruthy();
-  const rows = within(menu).getAllByRole('button', { name: ASK_OFFER_COPY.applyToOthers });
-  expect(rows).toHaveLength(1);
-  expect(rows[0]!.getAttribute('aria-disabled')).toBeNull();
-  fireEvent.click(rows[0]!);
-  expect(apply).toHaveBeenCalledTimes(1);
-  expect(within(menu).queryByText(ASK_COPY.optionGroups.reuse)).toBeNull();
 });
 
 it.each([

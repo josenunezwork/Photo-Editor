@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import { ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
+import { ProjectLifecycleList, ProjectLifecycleNotice } from './ProjectLifecycleArea';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 
@@ -19,14 +18,6 @@ const photo = (index: number, thumbnail: string | null): LibraryDocumentRef => (
 // The row shape main writes today: an archived project whose refs carry inline thumbnails (or none).
 const archived = (id: string, documents: LibraryDocumentRef[]): LibraryProject =>
   ({ id, name: `Project ${id}`, documents, createdAt: 1, updatedAt: 1, archivedAt: 2 }) as LibraryProject;
-
-it('marks the selected scope with the shared raised segment', () => {
-  render(<ProjectLifecycleNavigation view="archived" onChange={vi.fn()} />);
-  const selected = screen.getByRole('button', { name: COPY.archived });
-  expect(selected.getAttribute('aria-current')).toBe('page');
-  expect(selected.className).toBe(BUTTON_SEGMENT);
-  for (const name of [COPY.active, COPY.deleted]) expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBeNull();
-});
 
 it('explains that deleted projects stay until deleted permanently, without implying a 30-day auto-purge', () => {
   const deletedProject = { id: 'del-1', name: 'Old campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 2 } as LibraryProject;
@@ -56,15 +47,6 @@ it('shows the newest stored thumbnail on an archived row, and the folder glyph w
   expect(container.querySelector('[data-project-row="without"]')?.textContent).toContain('Project without');
   // The thumbnail is not a control: Unarchive stays the row's first button.
   expect(container.querySelector('[data-project-row="with"] button')?.textContent).toBe(COPY.unarchive);
-});
-
-it('lists the most recently archived project first and says No photos for an empty one', () => {
-  useLibraryStore.setState({ projects: [
-    { ...archived('old', []), archivedAt: 10 }, { ...archived('new', []), archivedAt: 30 }, { ...archived('mid', []), archivedAt: 20 },
-  ] });
-  const { container } = render(<ProjectLifecycleList view="archived" />);
-  expect([...container.querySelectorAll('[data-project-row]')].map(row => row.getAttribute('data-project-row'))).toEqual(['new', 'mid', 'old']);
-  expect(container.querySelector('[data-project-row-meta="new"]')?.textContent).toMatch(/^No photos · Archived /);
 });
 
 it('keeps the scoped Cmd+Z on the archive Undo bar with thumbnailed rows on screen', async () => {

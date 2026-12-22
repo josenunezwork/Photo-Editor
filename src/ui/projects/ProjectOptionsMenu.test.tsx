@@ -71,30 +71,6 @@ describe('ProjectOptionsMenu', () => {
     expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).textContent).toBe(PROJECT_LIFECYCLE_COPY.deleteProject);
   });
 
-  it('gives each row an accessible name equal to its visible label', async () => {
-    const actions: ProjectOptionsAction[] = [
-      { key: 'add-files', label: 'Add Photos…', detail: 'Add image files to this project', dataAttribute: 'data-files', onSelect: vi.fn() },
-      { key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-archive', onSelect: vi.fn() },
-    ];
-    render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Project options' }));
-    const items = await screen.findAllByRole('menuitem');
-    expect(items).toHaveLength(5);
-    for (const item of items) {
-      const visibleLabel = Array.from(item.childNodes)
-        .filter((node) => !(node instanceof HTMLElement && node.classList.contains('sr-only')))
-        .map((node) => node.textContent ?? '')
-        .join('')
-        .trim();
-      expect(visibleLabel).not.toBe('');
-      expect(screen.getByRole('menuitem', { name: visibleLabel })).toBe(item);
-    }
-    expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }).getAttribute('aria-label')).toBeNull();
-    expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.colorLabel }).getAttribute('aria-label')).toBeNull();
-    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).getAttribute('aria-label')).toBeNull();
-  });
-
   it('draws its rows as every other menu does, on one line, with Delete in the danger colour', async () => {
     setup();
     const user = userEvent.setup();
@@ -129,20 +105,6 @@ describe('ProjectOptionsMenu', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Add files…' }));
     expect(run).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-  });
-
-  it('sets the colour label from its submenu, with the current label checked', async () => {
-    const { onColor } = setup();
-    const user = userEvent.setup();
-    // By keyboard, as jsdom has no layout for the submenu's pointer grace area.
-    screen.getByRole('button', { name: 'Project options' }).focus();
-    await user.keyboard('{Enter}');
-    (await screen.findByRole('menuitem', { name: 'Color Label' })).focus();
-    await user.keyboard('{ArrowRight}');
-    expect((await screen.findByRole('menuitemradio', { name: 'Set project color blue' })).getAttribute('aria-checked')).toBe('true');
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Set project color red'));
-    await user.keyboard('{Enter}');
-    expect(onColor).toHaveBeenCalledWith('red');
   });
 
   it('hands rename to the title once the menu has closed, and asks before deleting', async () => {

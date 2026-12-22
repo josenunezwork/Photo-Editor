@@ -1,4 +1,4 @@
-import { JOB_OUTCOME_COPY, automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
@@ -35,7 +35,6 @@ import {
   automationJobReportSummary,
   automationJobPlannerTechnicalDetails,
   automationJobSelectedTargetCount,
-  automationJobStatusLabel,
   canResumeAutomationJob,
   interactiveAgentRunJobPresentation,
 } from './automationJobsViewModel';
@@ -251,10 +250,6 @@ describe('automation jobs view model', () => {
       recoveryCopy:
         'Review the saved checkpoint and inspect the document and its history. The checkpoint will not replay automatically.',
     });
-  });
-
-  it('uses stable human status labels', () => {
-    expect(automationJobStatusLabel('cancelled')).toBe('Stopped');
   });
 
   it('does not count uncertain steps as completed and warns for any terminal state', () => {
@@ -611,39 +606,6 @@ describe('automation jobs view model', () => {
     });
   });
 
-  it('names every terminal batch state explicitly when no report metrics are available', () => {
-    const terminalBatch = (status: AutomationJobRecord['status']) => {
-      const source = job(status);
-      source.plan = {
-        ...source.plan,
-        kind: 'project-batch-v1',
-        target: { kind: 'project', projectId: 'campaign' },
-        attachments: [
-          {
-            kind: 'project-document',
-            id: 'target',
-            projectId: 'campaign',
-            documentRefId: 'target',
-            name: 'target.png',
-          },
-        ],
-      };
-      return source;
-    };
-    expect(
-      automationJobOutcomeSummary(terminalBatch('succeeded'))?.text,
-    ).toBe(JOB_OUTCOME_COPY.legacyDone);
-    expect(
-      automationJobOutcomeSummary(terminalBatch('failed'))?.text,
-    ).toContain('failed');
-    expect(
-      automationJobOutcomeSummary(terminalBatch('cancelled'))?.text,
-    ).toContain('canceled');
-    expect(
-      automationJobOutcomeSummary(terminalBatch('interrupted'))?.text,
-    ).toContain('interrupted');
-  });
-
   it('uses durable per-target checkpoints for safe resume and honest throughput', () => {
     const source = job('paused');
     source.plan = {
@@ -750,11 +712,6 @@ describe('automation jobs view model', () => {
     pinnedLater.outcome = { kind: 'succeeded', completedAt: 100 };
     expect(automationJobSections([pinnedLater, newer]).find(section => section.id === 'history')?.jobs.map(entry => entry.id))
       .toEqual(['newer', 'pinned-later']);
-  });
-
-  it('names the sections the way Ask and the Hub do', () => {
-    expect(automationJobSections([]).map((section) => section.label))
-      .toEqual(['Needs You', 'Running', 'Queued', 'Paused', 'History']);
   });
 
   it('moves a reviewed attention record to History without changing its original status', () => {

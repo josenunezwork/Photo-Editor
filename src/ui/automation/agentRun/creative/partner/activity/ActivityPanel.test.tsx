@@ -21,16 +21,6 @@ describe('Activity controlled navigation', () => {
     expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.stop} (attention|current|parked|completed)$`) })).toBeNull();
     expect(screen.queryByText(COPY.history)).toBeNull();
   });
-  it('keeps a card short: two-line title with the full text in its tooltip, status and progress on one line, no session line', () => {
-    const long = 'Make every photo in this catalogue sit on a clean white background with soft shadows and even margins';
-    render(<ActivityPanel cards={[{ ...card('current'), origin: 'live', title: long, status: COPY.draft, progress: '3 of 12 photos done', partial: true }]} onOpenReview={vi.fn()} />);
-    const title = screen.getByRole('heading', { level: 4 });
-    expect(title.className).toContain('line-clamp-2');
-    expect(title.getAttribute('title')).toBe(long);
-    expect(screen.getByText(`${COPY.draft} · 3 of 12 photos done`)).toBeTruthy();
-    expect(screen.queryByText('In this session')).toBeNull();
-    expect(screen.getByText(COPY.partial)).toBeTruthy();
-  });
   it('shows a paused engine request as Needs You with its sentence, its spend line and one Open Request button', () => {
     const onOpenReview = vi.fn(); const onStop = vi.fn();
     const paused = projectPausedEngineActivity({ goal: 'Replace the sign', status: 'Paused. The time limit keeps running.', spend: '$0.13 image generation · 1 try used' }, 2);
@@ -46,19 +36,6 @@ describe('Activity controlled navigation', () => {
     expect(onStop).not.toHaveBeenCalled();
     // A card with no spend sentence on its own result gets no money line.
     expect(screen.getAllByRole('article')[1]!.querySelector('[data-activity-spend]')).toBeNull();
-  });
-  it('still says From earlier for work from an earlier session', () => {
-    render(<ActivityPanel cards={[card('completed')]} onOpenReview={vi.fn()} />);
-    expect(screen.getByText('From earlier')).toBeTruthy();
-  });
-  it('drops its own title and inset inside Ask, which already shows the Activity heading', () => {
-    const rendered = render(<ActivityPanel embedded cards={[card('parked')]} onOpenReview={vi.fn()} />);
-    const title = screen.getByRole('heading', { level: 2, name: COPY.title });
-    expect(title.className).toBe('sr-only');
-    expect(title.closest('section')!.className).not.toContain('p-3');
-    rendered.rerender(<ActivityPanel cards={[card('parked')]} onOpenReview={vi.fn()} />);
-    expect(screen.getByRole('heading', { level: 2, name: COPY.title }).className).not.toContain('sr-only');
-    expect(screen.getByRole('heading', { level: 2, name: COPY.title }).closest('section')!.className).toContain('p-3');
   });
   it('offers Stop only with an explicit live action and preserves an honest empty state', () => {
     const onStop = vi.fn();

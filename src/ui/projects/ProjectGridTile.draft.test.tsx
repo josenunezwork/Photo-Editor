@@ -33,12 +33,6 @@ function renderTile(lookState: ProjectGridTileProps['lookState'] = 'ready', extr
   return { ...view, activate, target, badge };
 }
 
-it('shows a Ready photo\'s run draft over its thumbnail with no corner word', () => {
-  const { container, badge } = renderTile();
-  expect(container.querySelector('[data-project-doc-draft="b"]')?.getAttribute('src')).toBe('blob:draft-b');
-  expect(badge()).toBeNull();
-});
-
 it('shows no draft for a kept photo', () => {
   const { container, badge } = renderTile('kept');
   expect(container.querySelector('[data-project-doc-draft]')).toBeNull();

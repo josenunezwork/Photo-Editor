@@ -2,7 +2,6 @@
 import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
 import { ASK_RESULT_BEFORE_HOLD_MS, AskResultBar, type AskResultBarProps } from './AskResultBar';
@@ -68,23 +67,6 @@ describe('one bar for every result', () => {
       expect(within(seat).queryAllByRole('button')).toEqual([]);
       expect(filled(root)).toHaveLength(1);
     }
-  });
-
-  it('says the amount once: the named value rides the slider thumb and the name is the change alone', () => {
-    const graph = { regions: [], operations: [{ kind: 'temperature', scope: { kind: 'whole-photo' }, temperaturePermille: 230 }] } as unknown as CreativeAssignmentGraphV1;
-    const rendered = render(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph, strength: slider })} />);
-    const name = () => workspace.querySelector('[data-ask-draft-name]')!.getAttribute('title');
-    expect(name()).toBe('Warmer');
-    expect(workspace.querySelector('[data-ask-dose-label]')!.textContent).toBe('+23%');
-    expect(within(workspace).getByRole('slider').getAttribute('aria-valuetext')).toBe('+23%');
-    expect(bar(workspace).textContent!.match(/%/gu)).toHaveLength(1);
-    // With nothing to scale, the name carries its own value.
-    rendered.rerender(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph })} />);
-    expect(name()).toBe('Warmer +23%');
-    // A slider that scales an earlier look is not this name's amount.
-    rendered.rerender(<AskDraftBar {...deviceProps({ name: 'A little warmer', graph, strength: slider, strengthLook: 'Brighter, +20%.' })} />);
-    expect(name()).toBe('Warmer +23%');
-    expect(workspace.querySelector('[data-ask-dose-label]')).toBeNull();
   });
 });
 

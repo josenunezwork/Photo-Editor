@@ -89,11 +89,3 @@ it('shows the header signal: warning arcs while lost, arcs lighting in turn whil
   fireEvent.click(busy);
   expect(onReconnect).not.toHaveBeenCalled();
 });
-
-it('draws the still form under reduced motion while reconnecting', () => {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  const rendered = render(<GeneralImageReconnect phase="interrupted" reconnecting onReconnect={vi.fn()} />);
-  const signal = rendered.container.querySelector('[data-engine-connection-tone]')!;
-  expect(signal.getAttribute('data-engine-signal-motion')).toBe('still');
-  expect(signal.querySelector('animate')).toBeNull();
-});

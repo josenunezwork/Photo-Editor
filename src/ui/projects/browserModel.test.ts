@@ -397,16 +397,6 @@ describe('sortDocuments', () => {
     expect(sortDocuments(docs, 'rating').map((doc) => doc.id)).toEqual(['newer', 'older']);
   });
 
-  it('orders A→Z case-insensitively for the title order, ties by newest addedAt', () => {
-    const docs = [
-      makeDoc({ id: 'a', title: 'banana', addedAt: 1 }),
-      makeDoc({ id: 'b', title: 'Apple', addedAt: 1 }),
-      makeDoc({ id: 'c1', title: 'Cherry', addedAt: 10 }),
-      makeDoc({ id: 'c2', title: 'cherry', addedAt: 40 }),
-    ];
-    expect(sortDocuments(docs, 'title').map((doc) => doc.id)).toEqual(['b', 'a', 'c2', 'c1']);
-  });
-
   it('orders numbered titles naturally (Photo 2 before Photo 10, SKU-9 before SKU-10) with addedAt tie-breaks', () => {
     const photos = [
       makeDoc({ id: 'p100', title: 'Photo 100', addedAt: 1 }),

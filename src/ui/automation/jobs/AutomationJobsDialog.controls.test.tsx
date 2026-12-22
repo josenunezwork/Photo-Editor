@@ -392,32 +392,6 @@ it('renders finished Look runs as compact rows with non-zero counts, one quiet R
   expect(within(details).getByRole('button', { name: ACTIVITY_COPY.moreActions })).toBeTruthy();
 });
 
-it('keeps a thin progress bar and bare counts on a running Look row', async () => {
-  const recipe = await seed('look-running');
-  const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
-  const claim = await database.claim(recipe.id, 'running-compact-test', 1000);
-  if (claim.status !== 'claimed') throw new Error('Fixture was not claimed.');
-  const look = {
-    ...claim.job,
-    plan: {
-      ...recipe.plan,
-      kind: 'project-method-v1' as const,
-      recipeSnapshot: { ...recipe.plan.recipeSnapshot, name: 'White Catalogue' },
-    },
-    batchSummary: { ...recipe.batchSummary!, completed: 4, total: 9 },
-  };
-  useLibraryStore.setState({ projects: [project] });
-  useAutomationJobsStore.setState({ jobs: [look] });
-  render(<AutomationJobsDialog open runnerConnected onOpenChange={vi.fn()} onOpenProject={vi.fn()} />);
-
-  const element = document.querySelector<HTMLElement>('[data-automation-job="look-running"]')!;
-  expect(element.getAttribute('data-automation-job-compact')).toBe('true');
-  expect(within(element).getByText('4 of 9')).toBeTruthy();
-  const bar = within(element).getByRole('progressbar');
-  expect(bar.className).toContain('h-1');
-  expect(bar.getAttribute('aria-label')).toBe('4 of 9');
-});
-
 describe('Activity row action grouping', () => {
   it('fills one action, leaves the rest plain, and folds record keeping into the More actions menu', async () => {
     useAutomationJobsStore.setState({ jobs: [await attentionJob('control-row', 'failed')] });

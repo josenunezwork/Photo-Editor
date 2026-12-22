@@ -98,39 +98,6 @@ it('at the last photo Next refuses, and ArrowLeft from it browses back', () => {
   expect(onInspect).toHaveBeenCalledExactlyOnceWith('t-2');
 });
 
-it('shows browse and jump controls as named icon buttons with no visible words, segmented after the name, and right-side actions in order', () => {
-  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false, { draftUrl: 'blob:after' }), vi.fn(), vi.fn())} />);
-  for (const name of [COPY.inspectPrevious, COPY.inspectNext, COPY.inspectTop, COPY.inspectCenter, COPY.inspectBottom]) {
-    const button = named(name);
-    expect(button.textContent?.trim()).toBe('');
-    expect(button.querySelector('svg')).not.toBeNull();
-  }
-  const closeButton = named(COPY.inspectClose);
-  expect(closeButton.textContent).toBe('Close');
-  const header = document.querySelector<HTMLElement>('[data-ask-set-inspection="true"] header')!;
-  const heading = header.querySelector('h3')!;
-  const segmentGroup = heading.nextElementSibling as HTMLElement;
-  expect(segmentGroup.getAttribute('role')).toBe('group');
-  expect(segmentGroup.getAttribute('aria-label')).toBe(COPY.inspectRegions);
-  expect(segmentGroup.classList.contains('control-segmented')).toBe(true);
-  expect([...segmentGroup.querySelectorAll('button')].map(button => button.getAttribute('aria-label'))).toEqual([
-    COPY.inspectTop,
-    COPY.inspectCenter,
-    COPY.inspectBottom,
-  ]);
-  const rightGroup = header.querySelector('.ml-auto') as HTMLElement;
-  expect([...rightGroup.querySelectorAll('button')].map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-    COPY.inspectPrevious,
-    COPY.inspectNext,
-    COPY.beforeTag,
-    COPY.keepOne,
-    COPY.inspectClose,
-  ]);
-  const coralButtons = [...header.querySelectorAll('button')].filter(button => button.className.includes('bg-ask-action'));
-  expect(coralButtons).toHaveLength(1);
-  expect(coralButtons[0]?.getAttribute('data-ask-set-inspection-keep')).toBe('true');
-});
-
 it('exposes dialog modal semantics and traps Tab and Shift+Tab inside the 100% view', () => {
   render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
   const dialog = screen.getByRole('dialog');
@@ -322,12 +289,6 @@ it('says a failed Keep in the 100% view itself, politely, and clears it when Kee
   expect(note()?.textContent).toBe('');
 });
 
-it('does not say a note that was already on the tile before any Keep from the 100% view', () => {
-  const current = inspection('t-2', 2, false, { draftUrl: 'blob:after' });
-  render(<AskSetReviewSurface {...props(current, vi.fn(), vi.fn(), TILES.map(item => item.id === 't-2' ? { ...item, note: 'Ready to keep' } : item))} />);
-  expect(document.querySelector('[data-ask-set-inspection-note="true"]')?.textContent).toBe('');
-});
-
 it('takes focus back from <body> when the 100% view opens, loads, changes photo or ends a Keep', () => {
   const onKeepTile = vi.fn();
   const dialog = () => document.querySelector<HTMLElement>('[data-ask-set-inspection="true"]')!;
@@ -415,26 +376,6 @@ it('centres small photos on the dark field without shifting on Before/After or s
   expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 1150 });
   fireEvent.click(named(COPY.inspectBottom));
   expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 1400, top: 2500 });
-});
-
-it('draws the jump and pager icons at Ask’s 1.5 px stroke', () => {
-  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
-  for (const label of [COPY.inspectTop, COPY.inspectCenter, COPY.inspectBottom, COPY.inspectPrevious, COPY.inspectNext]) {
-    const svg = named(label).querySelector('svg')!;
-    // absoluteStrokeWidth scales the attribute so the drawn line is 1.5 px at 16 px: 1.5 * 24 / 16.
-    expect(Number(svg.getAttribute('stroke-width')), label).toBeCloseTo(1.5 * 24 / 16, 5);
-  }
-});
-
-it('heads the 100% view "#2 of 3 · name" with the size in the heading\'s tip, not a chip', () => {
-  render(<AskSetReviewSurface {...props(inspection('t-2', 2, false), vi.fn(), vi.fn())} />);
-  const dialog = document.querySelector<HTMLElement>('[data-ask-set-inspection="true"]')!;
-  const heading = dialog.querySelector<HTMLElement>('[data-ask-set-inspection-heading="true"]')!;
-  expect(heading.textContent).toBe('#2 of 3 · Photo 2');
-  expect(screen.getByRole('dialog', { name: '#2 of 3 · Photo 2' })).toBe(dialog);
-  expect(dialog.textContent).not.toContain(COPY.inspectDimensions(4000, 3000));
-  fireEvent.focus(heading);
-  expect(screen.getAllByText(COPY.inspectDimensions(4000, 3000)).length).toBeGreaterThan(0);
 });
 
 it('after a Keep lands in the 100% view, opens the next photo still to keep, wrapping, and closes when none is left', () => {

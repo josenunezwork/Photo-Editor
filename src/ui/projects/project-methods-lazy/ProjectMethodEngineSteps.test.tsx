@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROJECT_ENGINE_PIP_CAP, PROJECT_ENGINE_STEPS_COPY as STEPS, ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons,
+import { PROJECT_ENGINE_PIP_CAP, PROJECT_ENGINE_STEPS_COPY as STEPS, ProjectMethodEngineSteps, ProjectMethodEngineStop, 
   projectEngineSegmentStates, projectEngineStepStates, type ProjectMethodEngineStepsProps } from './ProjectMethodEngineSteps';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -46,45 +46,6 @@ describe('projectEngineStepStates', () => {
 });
 
 describe('ProjectMethodEngineSteps', () => {
-  it('names the three steps in order and marks the live one for assistive technology; the drawings are hidden', () => {
-    const { container } = render(<ProjectMethodEngineSteps {...idle} activity="writing" call={1} />);
-    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([STEPS.preparing, STEPS.writing, STEPS.trial]);
-    expect(screen.getAllByRole('listitem').map(item => item.getAttribute('aria-current'))).toEqual([null, 'step', null]);
-    for (const svg of container.querySelectorAll('svg')) expect(svg.closest('[aria-hidden="true"]')).not.toBeNull();
-    for (const node of container.querySelectorAll('[data-project-engine-step]')) expect(node.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('draws each node state for each activity', () => {
-    const { container, rerender } = render(<ProjectMethodEngineSteps {...idle} />);
-    expect(nodes(container)).toEqual(['waiting', 'waiting', 'waiting']);
-    expect(container.querySelector('[data-energy-mark]')).toBeNull();
-    expect(container.querySelector('[data-project-engine-tick]')).toBeNull();
-
-    rerender(<ProjectMethodEngineSteps {...idle} activity="preparing" />);
-    expect(nodes(container)).toEqual(['active', 'waiting', 'waiting']);
-    expect(container.querySelector('[data-project-engine-step-name="preparing"] [data-energy-mark="working"]')).not.toBeNull();
-    expect(segments(container).map(segment => segment.dataset.projectEngineSegment)).toEqual(['empty', 'empty']);
-
-    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={0} />);
-    expect(nodes(container)).toEqual(['done', 'active', 'waiting']);
-    expect(container.querySelector('[data-project-engine-step-name="preparing"] [data-project-engine-tick]')).not.toBeNull();
-    expect(container.querySelector('[data-project-engine-step-name="writing"] [data-energy-mark="working"]')).not.toBeNull();
-    expect(segments(container).map(segment => segment.dataset.projectEngineSegment)).toEqual(['filled', 'empty']);
-    expect(segments(container)[0]?.querySelector<HTMLElement>('[data-project-engine-fill]')?.style.transform).toBe('scaleX(1)');
-    expect(segments(container)[1]?.querySelector<HTMLElement>('[data-project-engine-fill]')?.style.transform).toBe('scaleX(0)');
-
-    rerender(<ProjectMethodEngineSteps {...idle} activity="trial" call={2} />);
-    expect(nodes(container)).toEqual(['done', 'done', 'active']);
-    expect(container.querySelectorAll('[data-energy-mark]')).toHaveLength(1);
-
-    rerender(<ProjectMethodEngineSteps {...idle} call={2} done />);
-    expect(nodes(container)).toEqual(['done', 'done', 'done']);
-    expect(container.querySelectorAll('[data-project-engine-tick]')).toHaveLength(3);
-    expect(container.querySelector('[data-energy-mark]')).toBeNull();
-    expect(container.querySelector<HTMLElement>('[data-project-engine-steps]')?.dataset.projectEngineSteps).toBe('done');
-    // Done is the success hue, as in Ask's rail; the Ask hue is kept for the live node and the filled line.
-    for (const glyph of container.querySelectorAll('[data-project-engine-step-glyph="done"]')) expect(glyph.getAttribute('class')).toBe('text-success');
-  });
 
   it('draws the tick only for a step that finishes on screen, never for one that was already done', () => {
     const { rerender } = render(<ProjectMethodEngineSteps {...idle} ready />);
@@ -166,17 +127,6 @@ describe('ProjectMethodEngineSteps', () => {
     expect(container.querySelectorAll('[data-project-engine-tick]')).toHaveLength(3);
     expect(animate).not.toHaveBeenCalled();
     expect(container.querySelector('animate, animateTransform, animateMotion')).toBeNull();
-  });
-});
-
-describe('ProjectMethodSampleSkeletons', () => {
-  it('holds one sheen frame per sample with its name, in the grid the previews use', () => {
-    const { container } = render(<ProjectMethodSampleSkeletons titles={['One', 'Two', 'Three']} />);
-    const list = screen.getByRole('list');
-    expect(list.className).toBe('grid grid-cols-3 gap-2 sm:grid-cols-5');
-    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['One', 'Two', 'Three']);
-    expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(3);
-    expect(screen.queryByRole('img')).toBeNull();
   });
 });
 

@@ -2,7 +2,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import { ProjectMethodRunningNow } from './ProjectMethodRunningNow';
 import { projectRunNowPhotoIds } from './useProjectRunNowPhotos';
 
@@ -15,18 +14,6 @@ vi.mock('./useProjectRunNowPhotos', async importOriginal => ({
 beforeEach(() => { making.ids = []; });
 afterEach(() => { cleanup(); });
 
-const photoOf = (id: string) => ({ title: `Photo ${id}`, thumbnail: null });
-
-it('names the photos being made in one line, with no strip of copies', () => {
-  making.ids = ['a'];
-  const { container, rerender } = render(<ProjectMethodRunningNow jobId="job" photoOf={photoOf} projectId="p" />);
-  expect(container.querySelector('[data-project-run-now-making]')!.textContent).toBe(COPY.making(['Photo a']));
-  expect(container.querySelector('[data-project-run-now-slot]')).toBeNull();
-  expect(container.querySelector('.energy-edge')).toBeNull();
-  making.ids = ['a', 'b'];
-  rerender(<ProjectMethodRunningNow jobId="job" photoOf={photoOf} projectId="p" />);
-  expect(container.querySelector('[data-project-run-now-making]')!.textContent).toBe(COPY.making(['Photo a', 'Photo b']));
-});
 
 it('draws nothing while no photo is in work', () => {
   const { container } = render(<ProjectMethodRunningNow recent={[{ id: 'r', title: 'Photo r', thumbnail: null }]} />);

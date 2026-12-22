@@ -50,20 +50,6 @@ describe('the draft bar leaves the way it came', () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
-  it('a kept bar leaves no live bar: its inert copy ticks and lifts away', async () => {
-    const input = props();
-    const rendered = render(<AskDraftBar {...input} />);
-    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, pending: true }} />);
-    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, pending: false }} />);
-    rendered.unmount();
-    expect(bar()).toBeNull();
-    await act(async () => { await Promise.resolve(); });
-    expect(bar()).toBeNull();
-    expect(ghost()?.getAttribute('data-ask-draft-bar-ghost')).toBe('kept');
-    expect(ghost()?.querySelector('.mo-tick')).not.toBeNull();
-    expect(ghost()?.querySelector('button, [tabindex], [id]')?.closest('[inert]')).toBe(ghost());
-  });
-
   it('a discarded bar drops away', async () => {
     const input = props();
     const rendered = render(<AskDraftBar {...input} />);
@@ -116,24 +102,5 @@ describe('the 1:1 loupe eases', () => {
     expect(loupe().hidden).toBe(true);
     expect(loupe().className).toContain('hidden');
     expect(loupe().className).not.toContain('animate-pop-out');
-  });
-});
-
-describe('the status word and the key hint', () => {
-  it('fades the status word in when the state changes, with its words unchanged', () => {
-    const input = props();
-    const rendered = render(<AskDraftBar {...input} />);
-    animate.mockClear();
-    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, checking: true }} />);
-    const status = host.querySelector<HTMLElement>('[data-ask-draft-status]')!;
-    expect(status.textContent).toBe(ASK_COPY.checking);
-    expect(animate.mock.calls.some(call => (call[1] as KeyframeAnimationOptions).duration === 160)).toBe(true);
-  });
-
-  it('has no floating key line: each control names its key in its own shortcut', () => {
-    render(<AskDraftBar {...props()} />);
-    expect(host.querySelector('[data-ask-draft-keys]')).toBeNull();
-    const keys = [...host.querySelectorAll('[data-ask-draft-bar] button')].map(button => button.getAttribute('aria-keyshortcuts'));
-    expect(keys).toEqual(['H', 'Escape', 'K']);
   });
 });

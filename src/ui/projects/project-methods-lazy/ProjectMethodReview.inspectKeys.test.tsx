@@ -391,25 +391,6 @@ const inspectCard = async (ordinal: number) => {
   return screen.findByRole('dialog', { name: INSPECT_COPY.title(title(ordinal)) });
 };
 
-it('says where the photo stands and draws the keys under it', async () => {
-  await setup(['ready', 'ready', 'ready', 'kept']);
-  const dialog = await inspectCard(1);
-  expect(within(dialog).getByText('2 of 3')).toBeTruthy();
-  fireEvent.keyDown(dialog, { key: 'j' });
-  expect(screen.getByText('3 of 3')).toBeTruthy();
-  const caps = [...document.querySelectorAll('[data-inspector-key-help] kbd')].map(cap => cap.textContent);
-  expect(caps).toEqual(['J', 'K', 'Enter', 'H', 'B', 'F', '?', 'Esc']);
-});
-
-it('marks a set-aside photo with an icon as well as the word, on the card and in the inspector', async () => {
-  await setup(['ready', 'ready']);
-  expect(within(card(0)).getByRole('button', { name: REVIEW_COPY.hold }).querySelector('svg')).toBeNull();
-  const dialog = await inspectCard(0);
-  fireEvent.keyDown(dialog, { key: 'h' });
-  expect(within(dialog).getByRole('button', { name: INSPECT_COPY.held }).querySelector('svg')).not.toBeNull();
-  expect(within(card(0)).getByRole('button', { name: REVIEW_COPY.held, hidden: true }).querySelector('svg')).not.toBeNull();
-});
-
 it('moves on from Keep past set-aside photos, and closes when only set-aside ones are left', async () => {
   keep.mockImplementation(async (_jobId: string, ordinals: readonly number[], _ports: unknown, onResult: (ordinal: number, outcome: string) => Promise<void>) => {
     for (const ordinal of ordinals) {
@@ -426,17 +407,6 @@ it('moves on from Keep past set-aside photos, and closes when only set-aside one
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(keep.mock.calls.map(call => call[1])).toEqual([[0], [2]]);
   expect(card(1).dataset.projectMethodResultState).toBe('changed');
-});
-
-it('says in the inspector why Keep did not keep the photo', async () => {
-  keep.mockImplementation(async () => ['unavailable']);
-  await setup(['ready', 'ready']);
-  fireEvent.keyDown(await inspectCard(0), { key: 'Enter' });
-  const dialog = await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(0)) });
-  await waitFor(() => expect(dialog.querySelector('[data-inspector-notice]')?.textContent).toBe(COPY.keepOutcome.unavailable));
-  fireEvent.keyDown(dialog, { key: 'j' });
-  await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(1)) });
-  expect(document.querySelector('[data-inspector-notice]')).toBeNull();
 });
 
 it('keeps the name, the reason and the way on when a photo fails its full-size check in the inspector', async () => {

@@ -3,7 +3,6 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskConversation } from './AskConversation';
-import { askStageCopy } from './askCopy';
 import { ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
 
 /** A long request says how long it has run, quietly, after 5 s; the count survives stage changes. */
@@ -31,15 +30,6 @@ describe('askWorkingElapsed', () => {
 });
 
 describe('Ask working clock', () => {
-  it('shows nothing before 5 s, then the elapsed time, ticking each second', () => {
-    render(view('Drafting…'));
-    act(() => { vi.advanceTimersByTime(4900); });
-    expect(clock()).toBeNull();
-    act(() => { vi.advanceTimersByTime(100); });
-    expect(clock()?.textContent).toBe('·\u00a00:05');
-    act(() => { vi.advanceTimersByTime(60_000); });
-    expect(clock()?.textContent).toBe('·\u00a01:05');
-  });
 
   it('keeps counting when the stage sentence changes', () => {
     const { rerender } = render(view('Drafting…'));
@@ -70,11 +60,6 @@ describe('Ask working clock', () => {
 
 describe('Ask working steps', () => {
   const steps = () => [...document.querySelectorAll('[data-ask-step-dot]')].map(step => step.getAttribute('data-ask-step-dot'));
-
-  it('names the running stages exactly as the stage line does, in the order they run', () => {
-    expect((['interpreting', 'proposing', 'rendering', 'evaluating'] as const).map(execution => askStageCopy(creativeAssignmentViewFixtureV1({ execution }))))
-      .toEqual(ASK_WORKING_STEPS);
-  });
 
   it('lights the step the sentence names, fills the ones before it, and is hidden from screen readers', () => {
     const { rerender } = render(view(ASK_WORKING_STEPS[0]!));

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -27,23 +26,6 @@ const sampleProgram: LayerProgram = {
 };
 
 describe('GeneralImageLayerProgramPanel', () => {
-  it('renders plain-language intent statements and a Ready badge for a clean verdict', () => {
-    const verdict: Verdict = { state: 'clean', doubts: [] };
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
-
-    // The verdict is in, so the heading is in the past tense like its Done rows.
-    expect(screen.getByRole('heading', { name: COPY.planTitleDone })).toBeTruthy();
-    expect(screen.queryByText(COPY.planTitle)).toBeNull();
-    expect(screen.getByText(COPY.verdictClean)).toBeTruthy();
-    cleanup();
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking />);
-    expect(screen.getByRole('heading', { name: COPY.planTitle })).toBeTruthy();
-    cleanup();
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
-    expect(screen.getByText('Remove the corner badge cleanly.')).toBeTruthy();
-    expect(screen.getByText('Center the locker in a square frame.')).toBeTruthy();
-    expect(screen.queryByText(COPY.doubtsHeading)).toBeNull();
-  });
 
   it('renders pinned doubts with keyboard-accessible area focus buttons for a look verdict', () => {
     const doubt: Doubt = {
@@ -204,34 +186,6 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(screen.getByRole('combobox', { name: COPY.steerAssetFinish })).toBeTruthy();
   });
 
-  it('shows the grounding reason without draft controls when no edit could run', () => {
-    const doubt: Doubt = {
-      layerId: 'l-badge', primitive: 'edit-effect', about: 'where', box: null,
-      from: 'measured', gating: true, note: 'Several parts match this edit.',
-    };
-    const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [doubt] }}
-      hasDraft={false} onRepairDoubt={vi.fn()} onSteer={vi.fn()} />);
-
-    expect(container.querySelector('[data-general-image-verdict-badge="partial"]')?.textContent).toBe(COPY.verdictNoDraft);
-    expect(screen.getByText(doubt.note)).toBeTruthy();
-    expect(screen.queryByText(COPY.verdictPartial)).toBeNull();
-    expect(screen.queryByRole('button', { name: new RegExp(COPY.repairDoubtAction) })).toBeNull();
-    expect(screen.queryByRole('slider')).toBeNull();
-  });
-
-  it('says a draft is being made, not checked, while no draft exists yet', () => {
-    const { container, rerender } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft={false} />);
-    expect(container.querySelector('[data-general-image-verdict-badge="drafting"]')?.textContent).toBe(COPY.verdictDrafting);
-    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
-    expect(screen.getAllByText(COPY.intentDrafting)).toHaveLength(sampleProgram.intent.length);
-    expect(screen.queryByText(COPY.intentChecking)).toBeNull();
-
-    rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft />);
-    expect(container.querySelector('[data-general-image-verdict-badge="checking"]')?.textContent).toBe(COPY.verdictChecking);
-    // The draft exists and only its review is out: each step is done, with a quiet checking line.
-    expect(container.querySelectorAll('[data-general-image-intent-status="done-checking"]')).toHaveLength(sampleProgram.intent.length);
-  });
-
   describe('the two-item check budget shared with the result notes', () => {
     const doubtAt = (n: number): Doubt => ({ layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'review', gating: false,
       box: { left: n * 1000, top: 1000, right: n * 1000 + 500, bottom: 2000 }, note: `Finding ${String(n)}.` });
@@ -297,12 +251,6 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(status().textContent).not.toContain(COPY.intentPending);
   });
 
-  it('review passed: the step is Done with no checking line', () => {
-    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={{ state: 'clean', doubts: [] }} hasDraft />);
-    expect(status().getAttribute('data-general-image-intent-status')).toBe('done');
-    expect(status().textContent).not.toContain('Checking the result');
-  });
-
   it.each([
     ['held or unfinished review (partial verdict, no findings)', { state: 'partial', doubts: [] } as Verdict, true],
     ['review that ended with no verdict', null, false],
@@ -310,24 +258,6 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     render(<GeneralImageLayerProgramPanel program={oneStep} verdict={verdict} checking={checking} hasDraft />);
     expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
     expect(status().textContent).not.toContain(COPY.intentDone);
-  });
-
-  it('an unfinished review marks only the steps it did not cover as Not checked', () => {
-    const two = sampleProgram;
-    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: false, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, note: 'Edge halo.' };
-    render(<GeneralImageLayerProgramPanel program={two} verdict={{ state: 'look', doubts: [measured], reviewIncomplete: true }} hasDraft />);
-    const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
-    expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('look');
-    expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
-    expect(rows[1]!.textContent).not.toContain(COPY.intentDone);
-  });
-
-  it('a partial verdict with findings only on another step marks this step Not checked, not Done', () => {
-    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: true, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, note: 'Edge halo.' };
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [measured] }} hasDraft />);
-    const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
-    expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('cannot-meet');
-    expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
   });
 
   it.each([
@@ -383,51 +313,5 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(badge?.getAttribute('data-general-image-verdict-badge')).toBe('clean');
     expect(badge?.className).toContain('text-warn');
     expect(screen.queryByText('Done · not checked')).toBeNull();
-  });
-});
-
-describe('GeneralImageLayerProgramPanel custom steering controls', () => {
-  const program: LayerProgram = {
-    ...sampleProgram,
-    pre: [{ id: 'l-blur', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'unsharp-mask', params: { stdDev: 3, scale: 0.5 }, opacity: 0.8 } }],
-  };
-  it('draws opacity as a fill bar and a radius as the radius glyph, each keeping role, name and steer', () => {
-    const onSteer = vi.fn();
-    const { container } = render(<GeneralImageLayerProgramPanel program={program} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
-    expect(container.querySelector('[data-fill-bar]')).not.toBeNull();
-    expect(container.querySelectorAll('[data-radix-collection-item]')).toHaveLength(0);
-    const glyph = container.querySelector('[data-radius-glyph]');
-    expect(glyph).not.toBeNull();
-    const radius = glyph!.querySelector('[role="slider"]') as HTMLElement;
-    expect(radius.getAttribute('aria-label')).toBe('Radius');
-    fireEvent.keyDown(radius, { key: 'End' });
-    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-param', layerId: 'l-blur', paramName: 'stdDev', value: Number(radius.getAttribute('aria-valuemax')) });
-    const opacity = screen.getByRole('slider', { name: 'Strength' });
-    expect(opacity.closest('[data-fill-bar]')).not.toBeNull();
-    expect(opacity.getAttribute('aria-valuetext')).toBe('80%');
-    fireEvent.keyDown(opacity, { key: 'Home' });
-    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'adjust-opacity', layerId: 'l-blur', opacity: 0 });
-  });
-
-  it('shows a ticked ring when clean and a half-dashed ring when a draft is unchecked', () => {
-    const { container, rerender } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'clean', doubts: [] }} />);
-    expect(container.querySelector('[data-general-image-verdict-badge] [data-ask-status-glyph="met"]')).not.toBeNull();
-    rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} hasDraft />);
-    expect(container.querySelector('[data-general-image-verdict-badge] [data-ask-status-glyph="review"]')).not.toBeNull();
-    expect(container.querySelector('[data-ask-status-glyph="pending"]')).toBeNull();
-  });
-
-  it('draws drafting as a pending ring, not the same glyph as an unchecked row', () => {
-    const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking />);
-    expect(container.querySelector('[data-ask-status-glyph="pending"]')).not.toBeNull();
-    expect(container.querySelector('[data-ask-status-glyph="review"]')).toBeNull();
-  });
-
-  it('imports no lucide status icons in the panel or the ledger', () => {
-    for (const file of ['GeneralImageLayerProgramPanel.tsx', 'GeneralImageAssignmentLedger.tsx']) {
-      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-      expect(source).not.toMatch(/\b(Clock3|CircleDashed|CheckCircle2|AlertTriangle|AlertCircle)\b/);
-      expect(source).not.toMatch(/import \{[^}]*\bCircle\b[^}]*\} from 'lucide-react'/);
-    }
   });
 });

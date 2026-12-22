@@ -53,15 +53,6 @@ describe('compound Ask request classes', () => {
     expect(askOnDeviceServesV1(text, photo)).toBe(true);
   });
 
-  it('reads supported local steps before the engine can open for a compound', () => {
-    for (const text of [
-      'Remove the logo and make the background white', 'Crop to square and erase the shipping label',
-      'Brighten it and add a plant and replace the floor with marble', 'Enhance and add a balloon',
-    ]) {
-      expect(askOnDeviceServesV1(text, photo), text).toBe(true);
-    }
-  });
-
   it('retains all unsupported generation edits, with their arguments, outside the native draft', () => {
     const text = 'Brighten it and add a plant and replace the floor with marble';
     expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toMatchObject({

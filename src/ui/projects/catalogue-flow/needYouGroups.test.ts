@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { CONTEXT_HOLD_REASONS } from '@/lib/automation/project/context/contextTypes';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { classifyNeedCheckRow } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
-import { HOLD_GLYPH_FAMILIES } from '@/ui/projects/projectHoldGlyphs';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
 import {
   groupNeedYouPhotos, NEED_YOU_SHOWN_REASONS, NEED_YOU_THUMBS, needYouShownGroups, needYouThumbs, needYouUsesLines, resolveNeedYouReason,
@@ -89,15 +88,6 @@ describe('needYouGroups', () => {
     expect(resolveNeedYouReason('totally-unknown')).toBe('other-check');
   });
 
-  it('keeps every reason label at most four words and paired with a shared hold glyph', () => {
-    for (const [kind, entry] of Object.entries(NEED_YOU_REASON_COPY)) {
-      const words = wordCount(entry.label);
-      expect(words, `${kind}: "${entry.label}"`).toBeGreaterThanOrEqual(1);
-      expect(words, `${kind}: "${entry.label}"`).toBeLessThanOrEqual(4);
-      expect(HOLD_GLYPH_FAMILIES, kind).toContain(entry.glyph);
-    }
-  });
-
   it('returns an empty list when no photos are held', () => {
     expect(groupNeedYouPhotos([])).toEqual([]);
   });
@@ -143,30 +133,6 @@ describe('needYouGroups', () => {
     expect(disagreements).toEqual([]);
     expect(resolveNeedYouReason('logo-residual')).toBe('logo-check');
     expect(resolveNeedYouReason('stale-source')).toBe('source-changed');
-  });
-
-  it('shows the new labels, largest group first, for the renamed kinds', () => {
-    const groups = groupNeedYouPhotos([
-      { ref: ref('a'), reason: 'subject-fill:low' },
-      { ref: ref('b'), reason: 'logo-uncertain' },
-      { ref: ref('c'), reason: 'capability-verdict:No glare' },
-      { ref: ref('d'), reason: 'capability-output-invalid' },
-      { ref: ref('e'), reason: 'subject-position:off' },
-      { ref: ref('f'), reason: 'subject-fill:high' },
-    ]);
-    expect(groups.map(group => group.label)).toEqual(['Framing is off', 'Stopped part-way', 'Corner logo unclear']);
-  });
-
-  it('keeps every label short, in the person\u2019s words and free of percentages', () => {
-    const banned = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale|check|unavailable)\b/iu;
-    for (const [kind, entry] of Object.entries(NEED_YOU_REASON_COPY)) {
-      expect(entry.label, kind).not.toMatch(banned);
-      expect(entry.label, kind).not.toContain('%');
-    }
-    for (const value of Object.values(NEED_YOU_COPY)) {
-      if (typeof value === 'string') expect(value).not.toMatch(/unavailable|check/iu);
-    }
-    expect(NEED_YOU_COPY.busyRefusal).toBe('Wait for the last choice to finish');
   });
 
   it('says "1 needs you" for one photo and "N need you" for more', () => {

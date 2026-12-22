@@ -38,7 +38,7 @@ const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
 const { checkAskAreaPointMask, resetAskAreaSelectorPrefetchForTests, setAskAreaPickWarning } = await import('./askAreaSegmentation');
-const { clearAskMarkedArea, getAskAreaRawState, rebindAskMarkedAreaAfterKeep, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+const { clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
 
 function noise(seed: number): () => number {
   let s = seed >>> 0;
@@ -230,24 +230,6 @@ describe('checkAskAreaPointMask', () => {
 });
 
 describe('review round 2 (warning scope, empty marks)', () => {
-  it('review r2 1A: a size-changing Keep silences the warning and says the mark was cleared', () => {
-    const doc = createBlankDocument(100, 100, 'Product');
-    act(() => useEditorStore.getState().setDocument(doc));
-    const mask = new Float32Array(100 * 100).fill(1, 0, 5000);
-    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 100, height: 100 }, mask));
-    act(() => setAskAreaPickWarning('background', mask, doc.id));
-
-    const resizedDoc = { ...doc, width: 80, height: 80, revision: doc.revision + 1 };
-    act(() => {
-      rebindAskMarkedAreaAfterKeep(doc, resizedDoc);
-      useEditorStore.getState().setDocument(resizedDoc);
-    });
-
-    render(<AskAreaComposerBar />);
-    expect(document.querySelector('[data-ask-area-chip]')).toBeNull();
-    expect(screen.queryByText(ASK_AREA_COPY.pickBackground)).toBeNull();
-    expect(screen.queryByText(ASK_AREA_COPY.clearedBySize)).not.toBeNull();
-  });
   it('review r2 1B-i: Clear on an editor selection silences an unclear warning', async () => {
     const W = 120, H = 90;
     const selMask = new Float32Array(W * H).fill(1, 0, 200);

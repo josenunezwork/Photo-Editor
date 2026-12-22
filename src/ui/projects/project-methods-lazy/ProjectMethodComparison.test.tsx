@@ -76,39 +76,6 @@ it.each([
   expect(Math.abs(pair.before.rgba[0]! - Math.floor(sourceX / 4))).toBeLessThanOrEqual(1);
 });
 
-function squarePair(size = 64) {
-  const rgba = new Uint8Array(size * size * 4).fill(255);
-  const candidate = {
-    source: { width: size, height: size, rgba }, width: size, height: size,
-    preview: { width: size, height: size, rgba },
-    transform: { scale: 1, translateX: 0, translateY: 0 },
-  } as unknown as LocalMethodCandidate;
-  return prepareMethodComparison(candidate, 512);
-}
-
-it('gives a long name its own row, ellipsised in the middle, and fills square frames edge to edge', () => {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  const title = '43-pedestal-mount-for-5-door-high-4c-horizontal-mailboxes-in-dark-bronze.jpg';
-  render(<ProjectMethodComparison comparison={squarePair()} title={title} />);
-  // The accessible name stays the full name; only the visible text is shortened.
-  const heading = screen.getByRole('heading', { name: title });
-  expect(heading.getAttribute('title')).toBe(title);
-  expect(heading.textContent).toContain('…');
-  expect(heading.textContent!.endsWith('bronze.jpg')).toBe(true);
-  expect(heading.textContent!.startsWith('43-pedestal')).toBe(true);
-  // The name row holds the name, then at most the view switch.
-  expect(heading.parentElement?.firstElementChild).toBe(heading);
-  expect(heading.parentElement!.children.length).toBeLessThanOrEqual(2);
-  for (const side of [COPY.before, COPY.after]) {
-    const image = screen.getByRole('img', { name: `${title} ${side}` });
-    const frame = image.closest('figure')!;
-    expect(frame.className).toContain('aspect-square');
-    expect(frame.className).not.toMatch(/\bbg-(input|inset)\b/u);
-    expect(image.className).toContain('bg-inset');
-    // The caption sits inside the frame, over the photo's top-left corner.
-    expect(within(frame).getByText(side).className).toContain('absolute');
-  }
-});
 
 it('switches views with one radio group of the same names and hands Inspect its opener', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

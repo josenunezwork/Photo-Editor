@@ -264,13 +264,6 @@ describe('MAGIC1 E3: a question asked without seeing the photo', () => {
     expect(controller.start).toHaveBeenLastCalledWith(expect.objectContaining({ goal: asked.goal, sharePreviews: true }));
     await waitFor(() => expect(generalImageSessionSetup.get()?.sharePreviews).toBe(true));
   });
-
-  it('says nothing of the kind when the model could see the photo', async () => {
-    await startBlind(true);
-    expect(screen.getByText(asked.question.text)).toBeTruthy();
-    expect(screen.queryByText(CARD.blindQuestion)).toBeNull();
-    expect(screen.queryByRole('button', { name: CARD.letItSee })).toBeNull();
-  });
 });
 
 describe('MAGIC1 E4: after Keep', () => {

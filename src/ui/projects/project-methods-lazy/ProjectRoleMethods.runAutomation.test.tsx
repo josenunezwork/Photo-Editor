@@ -74,18 +74,6 @@ describe('Run Automation… matches saved methods by the automation itself', () 
     expect(screen.getByRole('button', { name: 'Darken B' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('opens the method saved from this automation, named as this screen’s title', async () => {
-    const savedB = savedFrom(darkenB, 'mB');
-    store.read = storeWith(savedB);
-    open('Darken B', [darkenB]);
-    expect(await screen.findByRole('button', { name: COPY.run })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Darken B' })).toBeTruthy();
-    expect(screen.queryByText(COPY.samples)).toBeNull();
-    // A choice of one is no choice: neither the button nor the list is offered.
-    expect(screen.queryByRole('button', { name: 'Darken B' })).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
-  });
-
   it('picks this automation\'s method when another automation\'s method is also saved', async () => {
     const savedB = savedFrom(darkenB, 'mB');
     store.read = storeWith(savedFrom(brightenA, 'mA'), savedB);

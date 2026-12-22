@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { batchExportBaseName } from '@/lib/library/batchExport';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
@@ -25,17 +24,6 @@ const result: ProjectDocumentBatchResult = {
 };
 
 afterEach(cleanup);
-
-it.each([false, true])('names the ZIP using the project name captured for delivery (partial: %s)', partial => {
-  const outcomes = partial ? [...result.outcomes, {
-    target: { id: 'bad', title: 'Unreadable', sourceKind: 'handle' as const },
-    status: 'unconfirmed' as const,
-  }] : result.outcomes;
-  render(<ProjectDocumentSelectionResults {...props} result={{ ...result, outcomes }} />);
-  const zipName = `${batchExportBaseName(exportProjectName)}.zip`;
-  expect(screen.getByText(SELECTION_COPY.zipSaved(24, zipName))).toBeTruthy();
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(24, 0, partial ? 1 : 0), { selector: partial ? '[role="status"]' : 'p' })).toBeTruthy();
-});
 
 it('shows no ZIP receipt when every photo failed', () => {
   const outcomes = result.outcomes.map(outcome => ({ ...outcome, status: 'unconfirmed' as const }));

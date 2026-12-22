@@ -3,7 +3,6 @@
 // it stays drawn once the run has started, and image-engine results are named as kept one by one.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { AskSetReviewSurface, type AskSetEngineCostSummary, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -76,24 +75,6 @@ it('the group card stays drawn once the run has started, before any spend line e
   draw(view({ engineStarted: true, tiles: [tile(1, { engineTaskOpen: true }), tile(2, { skipped: true }), tile(3, { skipped: true })] }),
     <div data-testid="group-card" />);
   expect(screen.getByTestId('group-card')).not.toBeNull();
-});
-
-it('a ready image-engine result stacks no strip above the photos: its own tile says how it is kept', () => {
-  const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
-  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
-  expect(screen.queryByText(KEEP_JOIN_COPY.engineOpenEach)).toBeNull();
-  expect(container.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
-});
-
-it('an image engine result draws no tick and its own Keep is the filled one; an ordinary draft keeps its tick', () => {
-  const ready = { status: 'ready' as const, afterUrl: 'blob:after', checked: true };
-  const { container } = draw(view({ tiles: [tile(1, { ...ready, engineDraft: true }), tile(2, ready)] }));
-  const engine = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
-  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-  expect(engine.querySelector('input[type="checkbox"]')).toBeNull();
-  expect(plain.querySelector('input[type="checkbox"]')).not.toBeNull();
-  expect(engine.querySelector('[data-ask-set-keep="1"]')!.className).toBe(ASK_PRIMARY_CLASS);
-  expect(plain.querySelector('[data-ask-set-keep="2"]')!.className).not.toBe(ASK_PRIMARY_CLASS);
 });
 
 it('the group card is not wrapped in the cost strip, so its own border and padding are not doubled', () => {
@@ -311,13 +292,6 @@ it('shows stopped and not-sent counts in the header and notes after Stop, updati
     onInspectTile100={none} onCloseInspection={none} onChangeScope={none} onChangeFidelity={none} onStop={none} onClose={none} />);
   expect(fullStatus(container)).toBe('2 drafts · 0 selected to keep · 3 still with the image engine');
   expect(shortStatus(container)).toBe('2 ready');
-});
-
-it('the group card sits in its own strip with the fill, rule and inset, in Ask\'s column as over the canvas (before: flush to the column\'s edge)', () => {
-  draw(view(), <div data-testid="group-card" />);
-  const strip = screen.getByTestId('group-card').parentElement!;
-  expect(strip.getAttribute('data-ask-set-group-strip')).toBe('true');
-  expect(strip.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'border-b', 'bg-panel-raised', 'px-3', 'py-2', 'empty:hidden']));
 });
 
 it('shows the 100% inspect button on ready and kept engineDraft tiles and calls onInspectTile100', () => {

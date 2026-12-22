@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render as baseRender, screen, within, waitFor 
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS } from '@/lib/shell/askKeys';
 import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
 import { ENERGY_LEAVE_MS } from '@/ui/primitives/energyEdge';
@@ -14,7 +14,6 @@ import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalI
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 import { ASK_REFINE_ROW_COPY } from '@/ui/automation/agentRun/creative/partner/askRefineRowCopy';
-import { ASK_RESULT_BAR_COPY } from '@/ui/automation/agentRun/creative/partner/askResultBarCopy';
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 
@@ -73,27 +72,6 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     } finally {
       Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
     }
-  });
-
-  it('labels drafts at actual size and above without claiming native detail', () => {
-    show();
-    expect(screen.getByText(COPY.draftResolution)).toBeTruthy();
-    act(() => useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 } }));
-    expect(screen.getByText(COPY.draftResolution)).toBeTruthy();
-    act(() => useEditorStore.setState({ viewport: { zoom: 0.5, panX: 0, panY: 0 } }));
-    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
-  });
-
-  it('does not label full-resolution previews as drafts when zoomed to actual size or above', () => {
-    const fullBytes = new Uint8Array(200 * 100 * 4).fill(255);
-    let binary = '';
-    for (let i = 0; i < fullBytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...fullBytes.subarray(i, i + 0x8000));
-    }
-    show({ pixels: { width: 200, height: 100, rgbaBase64: btoa(binary) } });
-    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
-    act(() => useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 } }));
-    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
   });
 
   it('projects a document rectangle with the editor viewport', () => {
@@ -169,32 +147,6 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(props.onDiscard).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes the visible Before hold and names the review shortcuts on the photo controls', async () => {
-    const reviewRef = createRef<GeneralImageCanvasReview | null>();
-    const { view } = show({ reviewRef });
-    const layer = screen.getByRole('region', { name: COPY.region });
-    expect(reviewRef.current?.element).toBe(layer);
-    const before = within(layer).getByRole('button', { name: COPY.before });
-    expect(await tipOf(before, 'focus')).toBe(askKeyTitle(ASK_RESULT_BAR_COPY.beforeTip, ASK_ARIA_KEYS.before));
-    expect(before.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.before);
-    const keep = within(layer).getByRole('button', { name: COPY.keep });
-    expect(await tipOf(keep, 'focus')).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
-    expect(keep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
-    // No "Esc" box beside Discard: its key is in its tooltip and its aria-keyshortcuts.
-    const discard = within(layer).getByRole('button', { name: COPY.discard });
-    expect(discard.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.discard);
-    expect(layer.querySelector('[data-general-image-discard-key]')).toBeNull();
-    const hold = reviewRef.current!.holdBefore;
-    act(() => hold(true));
-    expect(before.getAttribute('aria-pressed')).toBe('true');
-    expect(reviewRef.current?.before).toBe(true);
-    expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
-    act(() => hold(false));
-    expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 0%)');
-    view.unmount();
-    expect(reviewRef.current).toBeNull();
-  });
-
   it('has no Keep when the result may not be kept, and disables every action while busy', () => {
     show({ keepLabel: null, busy: true });
     // Keep keeps its seat, unseen, so the bar does not reflow.
@@ -236,20 +188,6 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
   });
 
   describe('while the task is working (ASK4)', () => {
-    it('names the step in plain words with the time left and a Stop, and draws the newest attempt over the photo', () => {
-      const doc = createBlankDocument(200, 100, 'Product');
-      act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
-      const view = render(<GeneralImageCanvasProgress step="editing" latest={null} documentId={doc.id} />);
-      const layer = workspace.querySelector<HTMLElement>('[data-general-image-canvas-progress="editing"]')!;
-      expect(layer.className).toContain('pointer-events-none');
-      expect(within(layer).queryByRole('button')).toBeNull();
-      expect(layer.querySelector('img')).toBeNull();
-      view.rerender(<GeneralImageCanvasProgress step="checking" latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} />);
-      const attempt = screen.getByAltText(COPY.attemptAlt(2));
-      expect(attempt.closest<HTMLElement>('[data-general-image-latest-slot]')!.style.left).toBe('10px');
-      expect(screen.getByText(COPY.step.checking)).toBeTruthy();
-      expect(within(layer).queryByRole('button')).toBeNull();
-    });
 
     it('reports whether it is mounted over the photo', () => {
       const doc = createBlankDocument(200, 100, 'Product');

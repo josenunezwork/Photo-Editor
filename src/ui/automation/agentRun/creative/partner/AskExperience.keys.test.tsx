@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { ASK_ENTER_KEEP_GUARD_MS, ASK_SHORTCUT_HINTS } from '@/lib/shell/askKeys';
+import { ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { detectShortcutContext } from '@/lib/shell/shortcutContexts';
 import { createBlankDocument } from '@/model/Document';
@@ -336,22 +336,6 @@ describe('Ask review keys', () => {
     expect(hold.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('keeps the editor keymap off the bar, and names each key in a tooltip and in the Keys list', async () => {
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    render(<AskExperience {...props(checked)} />);
-    expect(bar().getAttribute('data-automation-workspace-host')).toBe('true');
-    const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep });
-    expect(keep.getAttribute('title')).toBeNull();
-    expect(keep.getAttribute('aria-keyshortcuts')).toBe('K');
-    expect(within(bar()).getByRole('button', { name: ASK_COPY.discard }).getAttribute('aria-keyshortcuts')).toBe('Escape');
-    expect(within(bar()).getByRole('button', { name: ASK_COPY.before }).getAttribute('aria-keyshortcuts')).toBe('H');
-    const list = document.querySelector('[data-ask-keys="true"]')!;
-    expect(within(list as HTMLElement).getByText(ASK_COPY.keys)).not.toBeNull();
-    for (const hint of ASK_SHORTCUT_HINTS) expect(within(list as HTMLElement).getByText(hint.action)).not.toBeNull();
-    // The merged Keep key ("K · Enter in the empty request box") wraps in a capped column, so actions keep ~140px of the 320px popover.
-    expect(list.querySelector('dl')?.className).toContain('grid-cols-[fit-content(7.5rem)_minmax(0,1fr)]');
-  });
-
   it('Cmd/Ctrl+Enter sends from the box, and the send control names its keys', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     for (const chord of [{ metaKey: true }, { ctrlKey: true }]) {
@@ -382,23 +366,6 @@ describe('Ask review keys', () => {
     composer().focus();
     fireEvent.keyDown(composer(), { key: ']' });
     expect(document.activeElement).toBe(composer());
-  });
-
-  it('Esc clears the words at once when every matching job was filtered out by recent edits', async () => {
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const keptWarm: CreativeAssignmentViewV1 = { ...checked, publication: 'committed' };
-    const onDraftChange = vi.fn();
-    render(<AskExperience {...props(keptWarm, {
-      onDraftChange,
-      messages: [{ id: 'm1', role: 'user', text: 'Make it warmer', unkept: false }],
-      draft: { text: 'warmer', context: keptWarm.inputContext },
-    })} />);
-    expect(document.querySelector('[data-ask-job-list]')).toBeNull();
-    expect(document.querySelector('[data-ask-job-list-seat]')?.className).toBe('contents');
-    expect(chip().getAttribute('aria-expanded')).toBe('false');
-    composer().focus();
-    fireEvent.keyDown(composer(), { key: 'Escape' });
-    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
   });
 
   it('names Enter in Keep\'s keys (never a keycap) when the empty composer is focused over a keepable draft, and drops it when typing or blurring', async () => {

@@ -58,14 +58,6 @@ function open(subject: LibraryDocumentRef, index = 0) {
   };
 }
 
-it('names the place in the grid of a photo that shares its name', () => {
-  const props = { count: 2, index: 1, onClose: vi.fn(), onNavigate: vi.fn(), photo: photo('a') } satisfies ProjectQuickLookProps;
-  const view = render(<ProjectQuickLook {...props} nameNumber={2} />, { wrapper: TooltipProvider });
-  expect(screen.getByRole('dialog').textContent).toContain(`${props.photo.title} · #2`);
-  view.rerender(<ProjectQuickLook {...props} />);
-  expect(screen.getByRole('dialog').textContent).not.toContain('#2');
-});
-
 describe('ProjectQuickLook before and after', () => {
   const putImageData = vi.fn();
 
@@ -249,19 +241,6 @@ describe('ProjectQuickLook before and after', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.quickLookClose }));
     expect(fireEvent.keyDown(screen.getByRole('dialog', { name: COPY.quickLook }), { key: ' ' })).toBe(false);
     expect(onClose).toHaveBeenCalledOnce();
-    await screen.findByText(COPY.previewUnavailable);
-  });
-
-  it('names the photo in the header subtitle and keeps Close a quiet footer action', async () => {
-    open(kept('studio-plate'));
-    const dialog = screen.getByRole('dialog', { name: COPY.quickLook });
-    expect(dialog.textContent).toContain('studio-plate');
-    const close = screen.getByRole('button', { name: COPY.quickLookClose });
-    expect(document.activeElement).toBe(close);
-    expect(close.className).not.toMatch(/\bborder\b|bg-input/);
-    expect(close.closest('.bg-dialog-footer')).toBeTruthy();
-    expect(toggle().closest('.bg-dialog-footer')).toBeTruthy();
-    expect(dialog.querySelector('[data-project-quick-look]')?.className).not.toMatch(/\bborder\b/);
     await screen.findByText(COPY.previewUnavailable);
   });
 

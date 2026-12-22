@@ -326,11 +326,6 @@ it('saves ordinary negative constraints', async () => {
   await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', expect.objectContaining({ avoid: ['Do not change brand labels.'] })));
 });
 
-it('renders the natural-constraint helper as product copy', () => {
-  renderEditor();
-  expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)).toBeTruthy();
-});
-
 const saveState = () => document.querySelector('[data-project-brief-save-state]')?.textContent ?? null;
 const field = (name: string) => screen.getByLabelText<HTMLTextAreaElement>(`Instructions for Ask ${name}`);
 

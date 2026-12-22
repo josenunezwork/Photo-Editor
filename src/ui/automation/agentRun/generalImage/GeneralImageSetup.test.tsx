@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
-import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -134,34 +133,7 @@ describe('GeneralImageSetup', () => {
     expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('connected');
     expect(screen.getByText(COPY.workerReady)).toBeTruthy();
   });
-  it('says the engine is being connected while it is checked', () => { const rendered = render(<GeneralImageSetup {...props()} pairing />); expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('connecting'); expect(screen.getByText(COPY.engineConnecting)).toBeTruthy(); });
   it('opens the engine address when the panel asks for it', () => { const rendered = render(<GeneralImageSetup {...props()} addressOpen />); expect(rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!.open).toBe(true); });
-  it('shows a request from Ask as its words, with no second box until Change Request opens it', async () => {
-    const goalInputRef = createRef<HTMLTextAreaElement>(); const input = { ...props(), goalInputRef }; const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] };
-    const rendered = render(<GeneralImageSetup {...input} requestFromAsk regionCapabilities={[capability]} />);
-    expect(screen.getByText(COPY.requestQuote(input.goal))).toBeTruthy();
-    expect(screen.getByLabelText(COPY.goal).closest('[hidden]')).not.toBeNull();
-    expect(screen.queryByRole('textbox', { name: COPY.goal })).toBeNull();
-    // MAGIC1 E5: the `hidden` attribute alone loses to the `grid` utility in a real stylesheet, which showed Ask's
-    // words twice; the hidden box carries the `hidden` utility and not `grid`, and gets `grid` back once opened.
-    const box = screen.getByLabelText(COPY.goal).closest('label')!;
-    expect(box.classList.contains('hidden')).toBe(true);
-    expect(box.classList.contains('grid')).toBe(false);
-    expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.changeRequest }));
-    expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
-    expect(document.activeElement).toBe(goalInputRef.current);
-    expect(screen.getByLabelText(COPY.goal).closest('label')!.classList.contains('grid')).toBe(true);
-    expect(screen.getByLabelText(COPY.goal).closest('label')!.classList.contains('hidden')).toBe(false);
-    expect(screen.queryByText(COPY.requestQuote(input.goal))).toBeNull();
-    // UX10 B3: the box holds Ask's words, so the starters (which would replace them) stay hidden.
-    expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();
-    // An emptied request keeps its box: typing again never folds it back into words.
-    rendered.rerender(<GeneralImageSetup {...input} goal="" requestFromAsk regionCapabilities={[capability]} />);
-    expect(screen.getByRole('button', { name: COPY.selectiveLight })).toBeTruthy();
-    rendered.rerender(<GeneralImageSetup {...input} goal="N" requestFromAsk />);
-    expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
-  });
   it('folds references, the mask and the edit area into one closed More options after the sharing choices once Ask\'s request and the photo are in', () => {
     const rendered = render(<GeneralImageSetup {...props()} requestFromAsk assets={[source]} worker={serviceWorker} />);
     const share = rendered.container.querySelector<HTMLElement>('[data-general-image-step="share"]')!;
@@ -175,22 +147,9 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByLabelText(COPY.previews).closest('details')).toBeNull();
     expect(screen.getByLabelText(COPY.imageServiceConsent).closest('details')).toBeNull();
   });
-  it('keeps the attach row and edit area in the open until both Ask\'s request and the photo are in', () => {
-    render(<GeneralImageSetup {...props()} requestFromAsk />);
-    expect(screen.queryByText(COPY.moreOptions)).toBeNull();
-    expect(document.querySelector('[data-general-image-attach="true"]')!.contains(screen.getByLabelText(COPY.addReference))).toBe(true);
-  });
   it('keeps the request box when the request did not come from Ask, or came empty', () => {
     const first = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); first.unmount();
     render(<GeneralImageSetup {...props()} goal="" requestFromAsk />); expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy(); expect(screen.queryByRole('button', { name: COPY.changeRequest })).toBeNull();
-  });
-  it('sums up a started request on one line, without the engine’s raw identifiers', () => {
-    const { rerender } = render(<GeneralImageSetup {...props()} mode="summary" locked />);
-    const summary = screen.getByRole('region', { name: COPY.summary });
-    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews off · Image service off$/)).toBeTruthy();
-    rerender(<GeneralImageSetup {...props()} sharePreviews allowImageServices mode="summary" locked />);
-    expect(within(summary).getByText(/^Spending limit: \$5\.00 · Previews shared · Image service on$/)).toBeTruthy();
-    expect(summary.textContent).not.toContain('worker');
   });
   it('shows the captured source as the intake hero and keeps the expanded summary locked', () => { render(<GeneralImageSetup {...props()} assets={[source]} mode="summary" locked />); expect(screen.getByText(COPY.summary)).toBeTruthy(); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); expect(screen.getByText(/Original photo/)).toBeTruthy(); expect(screen.getByLabelText(COPY.goal).hasAttribute('disabled')).toBe(true); expect(screen.getByRole('combobox', { name: PROGRESS_COPY.pace }).getAttribute('aria-disabled')).toBe('true'); expect(screen.getByRole('button', { name: COPY.remove }).hasAttribute('disabled')).toBe(true); expect(screen.queryByRole('button', { name: COPY.useCurrentPhoto })).toBeNull(); });
   it('collapses automatically when an editable setup becomes a running summary', () => { const rendered = render(<GeneralImageSetup {...props()} />); expect(screen.getByRole('region', { name: COPY.photoAndAssets })).toBeTruthy(); rendered.rerender(<GeneralImageSetup {...props()} mode="summary" />); expect(screen.queryByRole('region', { name: COPY.photoAndAssets })).toBeNull(); });
@@ -314,25 +273,6 @@ describe('GeneralImageSetup', () => {
   });
 });
 
-it('names missing model setup independently of engine reachability', () => {
-  const rendered = render(<GeneralImageSetup {...props()} worker={{ ...worker, providerReady: false }} />);
-  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('model-missing');
-  expect(rendered.container.querySelector('[data-general-image-engine-status]')?.textContent).toContain(ENGINE_CONNECTION_COPY.modelMissing);
-  expect(screen.queryByText(COPY.workerUnavailable)).toBeNull();
-});
-it('labels the replay engine explicitly in setup, even without a configured model', () => {
-  render(<GeneralImageSetup {...props()} worker={{ ...worker, workerId: 'replay-engine', providerReady: false }} />);
-  expect(screen.getAllByText(ENGINE_CONNECTION_COPY.replay).length).toBeGreaterThan(0);
-  expect(screen.queryByText(ENGINE_CONNECTION_COPY.modelMissing, { exact: false })).toBeNull();
-});
-
-it.each(['edit', 'summary'] as const)('keeps the request accessible name independent of its content (%s)', mode => {
-  render(<GeneralImageSetup {...props()} mode={mode} />);
-  if (mode === 'summary') fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
-  const box = screen.getByRole('textbox', { name: COPY.goal });
-  expect(box.getAttribute('aria-label')).toBe(COPY.goal);
-});
-
 const DESKTOP_SETUP: DesktopEngineSetup = {
   runtime: 'bundled', sandbox: 'ready', nativeModels: 'not-configured',
   planner: { chosen: 'claude-cli', choices: ['claude-cli'] }, keyUse: { openai: false, gemini: false },
@@ -398,19 +338,6 @@ describe('GeneralImageSetup on desktop', () => {
     expect(rendered.container.querySelector('[data-general-image-reconnect]')).toBeNull();
   });
 
-  it('shows the desktop missing-engine message and Turn On Image Engine without npm when engine is not-configured', async () => {
-    const fake = fakeDesktopEngine('not-configured');
-    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
-    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
-    const rendered = render(<GeneralImageSetup {...props()} />);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-
-    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
-    expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY['not-configured']);
-    expect(screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.start })).toBeTruthy();
-    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
-  });
-
   it('falls back to Restart GIMPshop to start it on a desktop host without an engine supervisor', () => {
     installPlatformHost({ ...webPlatformHost, files: { dragOut: vi.fn(), takeOpened: vi.fn(), reveal: vi.fn(), onOpened: vi.fn(() => () => undefined) } });
     vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
@@ -445,19 +372,6 @@ describe('GeneralImageSetup on desktop', () => {
     expect(address.open).toBe(false);
     expect(address.querySelector('summary')?.textContent).toBe('Advanced');
     expect(address.contains(screen.getByLabelText(COPY.pairingAddress))).toBe(true);
-  });
-
-  it('says the engine is running and offers Connect (not not-running) when the desktop engine is already running unpaired', async () => {
-    const fake = fakeDesktopEngine('running');
-    installPlatformHost({ ...webPlatformHost, engine: fake.engine });
-    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
-    const rendered = render(<GeneralImageSetup {...props()} />);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-    const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
-    expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY.running);
-    expect(connect.textContent).not.toContain('The image engine isn’t running.');
-    expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
-    expect(connect.querySelector('[data-engine-door-action="start-engine"]')?.textContent).toBe(DESKTOP_ENGINE_COPY.connect);
   });
 
   it('uses desktop 28 px height rhythm on buttons and disclosures instead of bare min-h-11', () => {

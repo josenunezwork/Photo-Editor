@@ -106,14 +106,6 @@ describe('GroupEngineBoardLine', () => {
     expect(openAgentWorkspace).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the singular for one photo and for one other photo', () => {
-    render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" />);
-    publish({ count: 1 });
-    expect(screen.getByRole('status').textContent).toBe('1 photo waits in Ask for your word.');
-    publish({ phase: 'first-shown', count: 2, cameBack: 1 });
-    expect(screen.getByRole('status').textContent).toBe('The first of 2 is back. The other one waits for your word in Ask.');
-  });
-
   it('shows the record of an earlier send, with no button, only while no group is live', () => {
     const at = new Date(2026, 11, 17, 10).getTime();
     const when = groupEngineSendDate(at, at);

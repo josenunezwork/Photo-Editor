@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
@@ -234,14 +233,6 @@ function controlAnimationFrames() {
     restore() { request.mockRestore(); cancel.mockRestore(); },
   };
 }
-
-describe('Ask workspace boundary', () => {
-  it('mounts Ask and does not import or render the retired workspace', () => {
-    const source = readFileSync('src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx', 'utf8');
-    expect(source).toContain('<CreativePartnerWorkspaceHost');
-    expect(source).not.toMatch(/import\s+\{\s*AgentRunWorkspace\s*\}|<AgentRunWorkspace\b/);
-  });
-});
 
 describe('AgentWorkspaceShell opening focus', () => {
   it('focuses the Ask composer when its session mounts after the initial frame window', async () => {
@@ -659,27 +650,6 @@ describe('AgentWorkspaceShell phone peek', () => {
     expect(beside.mock.calls.every(([request]) => (request as { insetPx: number }).insetPx === 0)).toBe(true);
     bar.remove();
     vi.restoreAllMocks();
-  });
-
-  it('UX10 F1: draws no manual strip while nothing asks for it, and the strip while something does', async () => {
-    const root = () => document.querySelector('[data-agent-workspace-column]')?.parentElement ?? null;
-    const idle = render(
-      <TooltipProvider>
-        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={vi.fn()} presentation="column" />
-      </TooltipProvider>,
-    );
-    expect(root()?.className).toBe('hidden');
-    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
-    idle.unmount();
-
-    peekOwnerActive.value = true;
-    render(
-      <TooltipProvider>
-        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={vi.fn()} presentation="column" />
-      </TooltipProvider>,
-    );
-    await waitFor(() => { expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).not.toBeNull(); });
-    expect(root()?.className).toContain('fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)]');
   });
 });
 

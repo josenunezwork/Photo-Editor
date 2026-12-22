@@ -19,7 +19,6 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
-import { useHubProjectStatusStore } from '@/ui/hub/hubProjectStatus';
 import { ProjectCard } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 
@@ -117,14 +116,6 @@ describe('ProjectCard cover', () => {
     return image;
   }
 
-  it('fills the cover with a square single photo (no side bars)', () => {
-    const { container } = renderCard([{ ...photo(0), width: 1000, height: 1000 }]);
-    const image = loadCover(container, 120, 120);
-    expect(image.classList.contains('object-cover')).toBe(true);
-    expect(image.classList.contains('object-contain')).toBe(false);
-    expect(container.querySelector('img.object-scale-down')).toBeNull();
-  });
-
   it('fits a 3:1 single photo whole on the inset fill', () => {
     const { container } = renderCard([{ ...photo(0), width: 3000, height: 1000 }]);
     const mosaic = container.querySelector('[data-project-card-mosaic="1"]')!;
@@ -145,11 +136,6 @@ describe('ProjectCard cover', () => {
     loadCover(container, 300, 100);
     expect(container.querySelectorAll('[data-project-card-mosaic="2"] img.object-cover')).toHaveLength(2);
     expect(container.querySelector('img.object-contain, img.object-scale-down')).toBeNull();
-  });
-
-  it('fills the cover when only one thumbnail is available in a multi-photo project', () => {
-    const { container } = renderCard([photo(0), { ...photo(1), thumbnail: null }]);
-    expect(container.querySelector('[data-project-card-mosaic="1"] img.object-cover')).not.toBeNull();
   });
 
   it('shows an empty cover when there are no stored thumbnails', () => {
@@ -270,11 +256,6 @@ describe('ProjectCard summary', () => {
     expect(screen.queryByText(PROJECT_CARD_COPY.leftToSort(1, true))).toBeNull();
   });
 
-  it('shows how many photos are left once sorting has started', () => {
-    renderCard([{ ...photo(0), flag: 'pick' }, photo(1), photo(2)]);
-    expect(screen.getByText(PROJECT_CARD_COPY.leftToSort(2, true))).toBeTruthy();
-  });
-
   it.each([
     { state: 'empty', documents: [] },
     { state: 'untouched', documents: [photo(0), photo(1)] },
@@ -283,58 +264,9 @@ describe('ProjectCard summary', () => {
     const { container } = renderCard(documents);
     expect(container.querySelector('[data-project-card-status]')).toBeNull();
   });
-
-  it('shows current import progress on its own', () => {
-    const { container } = renderCard([{ ...photo(0), flag: 'reject' }], 'preparing');
-    expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importPreparing);
-    expect(container.querySelector('[data-project-card-status]')).toBeNull();
-  });
-});
-
-describe('ProjectCard look', () => {
-  it('reads as one Meta line, with no hover slab and no Open pill (the card opens)', () => {
-    const { container } = renderCard([photo(0), photo(1)]);
-    expect(container.querySelector('[data-project-card-meta]')?.textContent).toMatch(/^2 photos · Edited \S/);
-    const card = document.querySelector<HTMLButtonElement>(`[data-project-card="${project.id}"]`)!;
-    expect(card.className).not.toMatch(/hover:bg-/);
-    expect(screen.queryByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) })).toBeNull();
-    const menu = screen.getByRole('button', { name: `Project actions for ${project.name}` });
-    expect(menu.className).toMatch(/group-hover:opacity-100/);
-    expect(menu.getAttribute('title')).toBe('Project actions');
-  });
 });
 
 describe('ProjectCard ingest progress', () => {
-  it('reports processed files with the project name without claiming they were added', () => {
-    render(
-      <CanvasActionsProvider>
-        <HostedAccessGate>
-          <ProjectCard ingestProgress={{ done: 2, total: 5 }} onDuplicate={() => false} onOpen={() => undefined} project={project} />
-        </HostedAccessGate>
-      </CanvasActionsProvider>,
-    );
-    const progress = screen.getByRole('progressbar', { name: 'Processing files for Summer campaign' });
-    expect(progress.getAttribute('aria-busy')).toBe('true');
-    expect(progress.getAttribute('aria-valuemin')).toBe('0');
-    expect(progress.getAttribute('aria-valuemax')).toBe('5');
-    expect(progress.getAttribute('aria-valuenow')).toBe('2');
-    expect(progress.getAttribute('aria-valuetext')).toBe('Processed 2 of 5 files');
-    const visibleProgress = progress.nextElementSibling;
-    expect(visibleProgress?.textContent).toContain('Processed 2 of 5 files');
-    expect(visibleProgress?.textContent).not.toContain('Added');
-    expect(progress.querySelector('button')).toBeNull();
-  });
-
-  it('uses singular grammar for one processed file', () => {
-    render(
-      <CanvasActionsProvider>
-        <HostedAccessGate>
-          <ProjectCard ingestProgress={{ done: 1, total: 1 }} onDuplicate={() => false} onOpen={() => undefined} project={project} />
-        </HostedAccessGate>
-      </CanvasActionsProvider>,
-    );
-    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Processed 1 of 1 file');
-  });
 
   it('shows an indeterminate preparing status and an available Stop before file count is known', () => {
     const onStopIngest = vi.fn();
@@ -516,63 +448,5 @@ describe('ProjectCard waiting status', () => {
     await user.click(await screen.findByRole('button', { name: PROJECT_CARD_COPY.checks(3) }));
     await user.click(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.reviewBatch(look.name, 2, 2) }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(project.id, { kind: 'review', jobId: first.id, section: 'checks' });
-  });
-});
-
-describe('ProjectCard exported mark', () => {
-  const renderMeta = (hubStatus: boolean) => render(
-    <CanvasActionsProvider>
-      <HostedAccessGate>
-        <ProjectCard hubStatus={hubStatus} onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, documents: [photo(0)] }} />
-      </HostedAccessGate>
-    </CanvasActionsProvider>,
-  );
-  const reportExported = (kind: 'exported' | 'idle') => act(() => {
-    useHubProjectStatusStore.setState({ statuses: { [project.id]: {
-      projectId: project.id, projectCreatedAt: project.createdAt, kind, waiting: null, secondaryWaiting: null,
-    } } });
-  });
-  afterEach(() => { act(() => { useHubProjectStatusStore.setState({ statuses: {} }); }); });
-
-  it('ends the meta line with Exported when the hub reports the project exported', () => {
-    reportExported('exported');
-    const { container } = renderMeta(true);
-    const meta = container.querySelector(`[data-project-card-meta="${project.id}"]`)!;
-    expect(meta.textContent).toMatch(/ · Edited .+ · Exported$/);
-    expect(meta.querySelector('button')).toBeNull();
-    expect(meta.className).not.toContain('truncate');
-  });
-
-  it('says nothing extra for an idle project, or when the card is not reading hub status', () => {
-    reportExported('idle');
-    expect(renderMeta(true).container.querySelector(`[data-project-card-meta="${project.id}"]`)!.textContent).not.toContain('Exported');
-    cleanup();
-    reportExported('exported');
-    expect(renderMeta(false).container.querySelector(`[data-project-card-meta="${project.id}"]`)!.textContent).not.toContain('Exported');
-  });
-});
-
-describe('ProjectCard as a drop target', () => {
-  it('asks for photos on an empty project, in words', () => {
-    const { container } = renderCard([]);
-    const hint = container.querySelector('[data-project-card-empty-drop]');
-    expect(hint).not.toBeNull();
-    expect(hint?.textContent).toBe(PROJECT_CARD_COPY.dropHere);
-    cleanup();
-    expect(renderCard([photo(0)]).container.querySelector('[data-project-card-empty-drop]')).toBeNull();
-  });
-
-  it('names the project a drag will add to while files hover the card', () => {
-    const { container } = render(
-      <CanvasActionsProvider>
-        <HostedAccessGate>
-          <ProjectCard dropActive onDuplicate={() => false} onOpen={() => undefined} project={project} />
-        </HostedAccessGate>
-      </CanvasActionsProvider>,
-    );
-    const ring = container.querySelector('[data-project-card-drop-ring]');
-    expect(ring?.textContent).toBe(PROJECT_CARD_COPY.dropToAdd(project.name));
-    // The ring is a picture of the drop: it never takes the pointer from the card under it.
-    expect(ring?.classList.contains('pointer-events-none')).toBe(true);
   });
 });

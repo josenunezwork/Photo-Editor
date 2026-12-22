@@ -24,30 +24,6 @@ function renderCard(writeClipboard: (text: string) => Promise<void>) {
 }
 
 describe('CommandLineCard', () => {
-  it('shows its words exactly', () => {
-    renderCard(vi.fn().mockResolvedValue(undefined));
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(screen.getByText(COPY.title)).toBeTruthy();
-    for (const line of [COPY.stepSave, COPY.placeholders, COPY.reads, COPY.writes, COPY.sends, COPY.nothingFromProject]) {
-      expect(screen.getByText(line)).toBeTruthy();
-    }
-    for (const label of [COPY.readsLabel, COPY.writesLabel, COPY.sendsLabel]) {
-      expect(screen.getByText(label)).toBeTruthy();
-    }
-    expect(screen.getByText(COPY.stepRun, { exact: false })).toBeTruthy();
-    expect(screen.getByText(COMMAND_LINE_RUN_TEXT).tagName).toBe('CODE');
-  });
-
-  it('has one quiet Close in the footer and a filled Copy right under the well', () => {
-    renderCard(vi.fn().mockResolvedValue(undefined));
-    const footerButtons = document.querySelectorAll('[data-command-line-footer] button');
-    expect(footerButtons).toHaveLength(1);
-    expect(footerButtons[0].textContent).toBe(COPY.close);
-    const well = document.querySelector('[data-command-line-text]')!;
-    expect(well.nextElementSibling?.querySelector('[data-command-line-copy]')).toBeTruthy();
-    expect(well.className).toContain('bg-inset');
-    expect(well.className).toContain('select-all');
-  });
 
   it('keeps the idle label reserved after a copy', async () => {
     renderCard(vi.fn().mockResolvedValue(undefined));

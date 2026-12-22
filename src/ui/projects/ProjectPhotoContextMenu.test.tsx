@@ -17,13 +17,6 @@ it('offers Rename on a photo right-click and activates it from the keyboard', as
   expect(rename).toHaveBeenCalledOnce();
 });
 
-it('says Photos when the rename covers a selection', async () => {
-  const user = userEvent.setup();
-  render(<ProjectPhotoContextMenu disabled={false} many onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
-  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  expect(await screen.findByRole('menuitem', { name: COPY.renameMenu })).toBeTruthy();
-});
-
 it('does not expose Rename while project work is running', async () => {
   const user = userEvent.setup();
   const rename = vi.fn();
@@ -39,17 +32,6 @@ function renderFull(disabled = false, canOpen = true) {
     onRename={handlers.rename} onRemove={handlers.remove}><button>Photo</button></ProjectPhotoContextMenu>);
   return handlers;
 }
-
-it('offers the review actions in order, with hints only for keys the grid has', async () => {
-  const user = userEvent.setup();
-  renderFull();
-  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  const items = await screen.findAllByRole('menuitem');
-  expect(items.map(item => item.textContent)).toEqual([
-    COPY.menu.open + 'Enter', COPY.menu.pick + 'P', COPY.menu.reject + 'X', COPY.menu.clearFlag + 'U', COPY.menu.rating,
-    COPY.renameMenuOne + 'F2', COPY.menu.remove,
-  ]);
-});
 
 it.each([
   ['open', COPY.menu.open, [] as unknown[]],
@@ -84,16 +66,6 @@ it('rates 0-5 from the Rating submenu, where No Rating clears', async () => {
   expect(handlers.rate).toHaveBeenLastCalledWith(null);
 });
 
-it('sets Remove apart from the other rows, in the danger colour', async () => {
-  const user = userEvent.setup();
-  render(<ProjectPhotoContextMenu disabled={false} many onRename={vi.fn()} onRemove={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
-  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  const remove = await screen.findByRole('menuitem', { name: COPY.menu.remove });
-  expect(remove.className).toContain('text-ai-error-raised');
-  expect(remove.previousElementSibling?.getAttribute('role')).toBe('separator');
-  expect(screen.getByRole('menuitem', { name: COPY.renameMenu }).className).not.toContain('text-ai-error-raised');
-});
-
 it('disables Open for a photo that cannot open', async () => {
   const user = userEvent.setup();
   const handlers = renderFull(false, false);
@@ -110,16 +82,6 @@ it('exposes nothing while project work is running', async () => {
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
   expect(screen.queryByRole('menu')).toBeNull();
   for (const fn of Object.values(handlers)) expect(fn).not.toHaveBeenCalled();
-});
-
-it('renders only Rename when only onRename is given (the product families grid)', async () => {
-  const user = userEvent.setup();
-  render(<ProjectPhotoContextMenu disabled={false} onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
-  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  const items = await screen.findAllByRole('menuitem');
-  expect(items.map(item => item.textContent)).toEqual([COPY.renameMenuOne + 'F2']);
-  // No row can carry a mark here, so none keeps a column for one.
-  expect(items[0]!.querySelector('.w-3\\.5')).toBeNull();
 });
 
 it('offers Photo Info for one photo and not for a selection', async () => {

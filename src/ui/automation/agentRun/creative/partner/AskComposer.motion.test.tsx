@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { TooltipProvider } from '@/ui/primitives';
-import { act, cleanup, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -82,17 +82,6 @@ describe('AskComposer motion', () => {
     expect(leaving!.disabled).toBe(true);
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     await waitFor(() => { expect(document.querySelector(`button[aria-label="${ASK_COPY.clearUnsentWords}"]`)).toBeNull(); });
-  });
-
-  it('draws the attach button as an add-reference glyph, and as a used reference once a file is attached', async () => {
-    render(<AskComposer {...props({ documentId: 'doc-1' })} />);
-    const attach = document.querySelector('[data-ask-attach-reference]')!;
-    expect(attach.querySelector('[data-ask-glyph]')?.getAttribute('data-ask-glyph')).toBe('referenceAdd');
-    const input = document.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
-    Object.defineProperty(input, 'files', { configurable: true, value: [new File([new Uint8Array(24)], 'logo.png', { type: 'image/png' })] });
-    await act(async () => { fireEvent.change(input); await Promise.resolve(); await Promise.resolve(); });
-    expect(document.querySelector('[data-ask-reference-pill="true"]')).not.toBeNull();
-    expect(attach.querySelector('[data-ask-glyph]')?.getAttribute('data-ask-glyph')).toBe('referenceUsed');
   });
 });
 

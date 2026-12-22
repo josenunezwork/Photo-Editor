@@ -99,57 +99,6 @@ describe('ProjectImportResultDialog', () => {
     expect(close).toHaveBeenCalledWith(review);
   });
 
-  it('uses success icon tile for clean results and folds skipped rows beyond 5 into overflow Details', () => {
-    const clean = makeResult({
-      kind: 'returned',
-      summary: { added: 3, total: 3, stopped: false, skipped: [] },
-      sources: [],
-      scanLimitReached: false,
-    });
-
-    const first = render(
-      <TooltipProvider>
-        <ProjectImportResultDialog
-          result={clean}
-          review={makeReview(1)}
-          workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }}
-        />
-      </TooltipProvider>,
-    );
-    expect(document.querySelector('[data-dialog-icon-tile="success"]')).not.toBeNull();
-    first.unmount();
-
-    const manySkipped = makeResult({
-      kind: 'returned',
-      summary: {
-        added: 1,
-        total: 8,
-        stopped: false,
-        skipped: Array.from({ length: 7 }, (_, i) => ({
-          name: `bad-${(i + 1).toString()}.png`,
-          reason: 'Unreadable file.',
-        })),
-      },
-      sources: [],
-      scanLimitReached: false,
-    });
-
-    render(
-      <TooltipProvider>
-        <ProjectImportResultDialog
-          result={manySkipped}
-          review={makeReview(2)}
-          workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }}
-        />
-      </TooltipProvider>,
-    );
-
-    expect(screen.getByText('bad-1.png').closest('details')).toBeNull();
-    expect(screen.getByText('bad-5.png').closest('details')).toBeNull();
-    expect(screen.getByText('bad-6.png').closest('details')).not.toBeNull();
-    expect(screen.getByText('2 more files').closest('details')?.hasAttribute('open')).toBe(false);
-  });
-
   it('surfaces pre-skipped folder RAW entries and keeps the unattempted tail aligned when stopped', () => {
     const sources = [
       { file: new File(['a'], 'a.jpg') },

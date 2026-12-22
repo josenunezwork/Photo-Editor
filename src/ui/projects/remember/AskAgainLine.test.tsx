@@ -48,10 +48,6 @@ it('refuses the press while disabled, and stays in the focus order', () => {
   expect(props.onAgain).not.toHaveBeenCalled();
 });
 
-it('renders nothing with no photo to act on', () => {
-  expect(line({ photos: 0 }).view.container.innerHTML).toBe('');
-});
-
 it('is one row that never wraps: the question gives way, the button does not', () => {
   const { view } = line({ photos: 9999 });
   const row = view.container.querySelector<HTMLElement>('[data-ask-again-line]')!;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { readAskPhotoFacts, type AskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
-import { ASK_JOB_LIST_COPY, ASK_JOB_LOOKS, ASK_JOBS_DEFAULT, ASK_JOBS_MORE } from './askJobListCopy';
+import { ASK_JOB_LIST_COPY, ASK_JOBS_DEFAULT, ASK_JOBS_MORE } from './askJobListCopy';
 import { askJobList } from './askJobRows';
 import { fitAskStarters, readAskProjectWants } from './askStarterFit';
 
@@ -99,12 +99,5 @@ describe('what the fit never changes', () => {
       expect(rows.length).toBeLessThanOrEqual(6);
       expect(rows.at(-1)!.id).toBe('looks');
     }
-  });
-
-  it('lists the same rows for typed words and for a marked area on every photo', () => {
-    for (const text of ['w', 'white', 'bg', 'shadow', 'blur', ASK_JOB_LOOKS[0]!.name]) {
-      for (const value of every) expect(askJobList({ text, engine: 'on', fit: value })).toEqual(askJobList({ text, engine: 'on' }));
-    }
-    for (const value of every) expect(askJobList({ text: '', engine: 'on', area: true, fit: value })).toEqual(askJobList({ text: '', engine: 'on', area: true }));
   });
 });

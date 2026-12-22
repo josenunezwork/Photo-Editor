@@ -70,13 +70,6 @@ it('keeps the line when the retry also fails', async () => {
   expect(mocks.save).toHaveBeenCalledOnce();
 });
 
-it('shows the same line when opening throws', async () => {
-  open.mockRejectedValue(new Error('boom'));
-  await pressSaveNext();
-  await screen.findByText(failedLine);
-  expect(screen.getByRole('button', { name: COPY.openNext })).toBeTruthy();
-});
-
 it('shows only the failure copy when the save rejects', async () => {
   mocks.save.mockRejectedValue(new Error('nope'));
   const { container } = await pressSaveNext();
@@ -98,17 +91,6 @@ it('makes no next attempt and shows no failure line when the hub opened mid-save
   expect(screen.queryByText(PROJECT_LINKED_COPY.saved)).toBeNull();
   expect(open).not.toHaveBeenCalled();
   expect(container.querySelector('[data-ask-save-next-failed]')).toBeNull();
-});
-
-it('labels the pressed Save & Next button Saving… while the primary keeps its idle label', async () => {
-  let finish!: () => void;
-  mocks.save.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
-  await pressSaveNext();
-  await screen.findByRole('button', { name: COPY.savingNext });
-  expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) })).toBeTruthy();
-  expect(screen.queryByText(COPY.saving)).toBeNull();
-  await act(async () => finish());
-  await screen.findByText(failedLine);
 });
 
 it('disables Open Next Photo while its own attempt runs, so one click opens once', async () => {

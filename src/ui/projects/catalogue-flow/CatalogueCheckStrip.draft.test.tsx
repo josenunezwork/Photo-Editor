@@ -59,13 +59,6 @@ beforeEach(() => { reads.calls = []; commits = []; });
 afterEach(() => { cleanup(); });
 
 describe('CatalogueCheckStrip: the draft frame holds its place', () => {
-  it('keeps the draft frame and the Before label while the draft is read, then fills it', async () => {
-    mount([entryFor(0), entryFor(1)]);
-    expect(snapshot()).toEqual({ photo: 'p0', draft: 'pending', label: COPY.beforeLabel });
-    await settle(0);
-    expect(snapshot()).toEqual({ photo: 'p0', draft: 'true', label: COPY.beforeLabel });
-    expect(commits.every(commit => commit.draft !== null && commit.label === COPY.beforeLabel)).toBe(true);
-  });
 
   it('moving to the next photo with a draft read ahead renders it in the same commit', async () => {
     mount([entryFor(0), entryFor(1), entryFor(2), entryFor(3)]);

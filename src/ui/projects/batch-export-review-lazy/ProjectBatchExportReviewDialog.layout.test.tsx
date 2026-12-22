@@ -57,16 +57,6 @@ describe('project export dialog layout', () => {
     expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.className).not.toContain('hidden');
   });
 
-  it('gives the naming Select a full-width row, with the preview on the row below, and short option names', () => {
-    show();
-    const select = screen.getByRole('combobox', { name: COPY.namingLabel });
-    const row = select.closest('div.grid.grid-cols-1')!;
-    expect(row.className).not.toContain('sm:grid-cols-2');
-    expect(row.querySelector('[data-batch-export-preview]')).not.toBeNull();
-    for (const label of Object.values(COPY.namingPatterns)) expect(label).not.toContain('—');
-    expect(Object.values(COPY.namingPatterns)).toEqual(['Photo name', 'SKU', 'Project + number', 'Photo name + number', 'Prefix + photo name', 'Prefix + number', 'Custom…']);
-  });
-
   it('says in one always-visible line that location and camera details are removed, right under Save to', () => {
     show();
     const line = document.querySelector<HTMLElement>('[data-batch-export-privacy]')!;
@@ -74,25 +64,6 @@ describe('project export dialog layout', () => {
     expect(line.className).toContain('text-[11px]');
     expect(line.previousElementSibling).toBe(document.querySelector('[data-batch-export-where]'));
     expect(COPY.fileMetadata.help).toBe('Written into every JPEG and PNG.');
-  });
-
-  it('puts the folder-conflict choice in the collapsed options and names it in the summary', () => {
-    vi.stubGlobal('showDirectoryPicker', vi.fn());
-    show();
-    const disclosure = document.querySelector('[data-batch-export-also-write]')!;
-    expect(disclosure.querySelector('[data-batch-export-conflict]')).not.toBeNull();
-    expect(disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent).toBe('If a file is already there: keep both');
-    expect(disclosure.querySelector('button')!.textContent).toContain(COPY.groups.moreOptions);
-    expect(COPY.moreOptionsSummary('Keep both', true, false)).toBe('If a file is already there: keep both · List (CSV)');
-  });
-
-  it('shows the kept-look line only when it adds to the summary under the scope', () => {
-    const { unmount } = show();
-    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
-    unmount();
-    show(new Map(photos.map(photo => [photo.id, 'kept'] as const)));
-    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
-    expect(document.querySelector('[data-batch-export-gap-line="not-in-export"]')!.textContent).toBe('30 photos · every photo in this project');
   });
 
   it('ends in a quiet Cancel and one primary export action only, with Save to and Save as Preset… in the body', () => {

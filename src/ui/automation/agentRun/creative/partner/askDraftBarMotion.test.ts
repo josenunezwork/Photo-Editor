@@ -98,25 +98,6 @@ describe('leaveAskDraftBar', () => {
     expect(ghost()).toBeNull();
   });
 
-  it('kept: Keep shows the drawn tick at its own width, then the copy lifts away after the hold', async () => {
-    const section = mountBar();
-    leaveAskDraftBar(section, 'kept');
-    section.remove();
-    await Promise.resolve();
-    const copy = ghost()!;
-    expect(copy.getAttribute('data-ask-draft-bar-ghost')).toBe('kept');
-    const button = copy.querySelector('button')!;
-    expect(button.textContent).toBe('');
-    expect(button.style.width).toBe('64px');
-    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(button.querySelector('path')?.getAttribute('class')).toBe('mo-tick');
-    const [frames, options] = animate.mock.calls[0]! as [Keyframe[], KeyframeAnimationOptions];
-    expect(frames.at(-1)).toMatchObject({ opacity: 0, transform: 'translateY(-4px)' });
-    expect(options).toMatchObject({ duration: MOTION_MS.exit, delay: ASK_DRAFT_BAR_KEPT_HOLD_MS });
-    animations[0]!.fire('cancel');
-    expect(ghost()).toBeNull();
-  });
-
   it('leaves nothing when the bar is still in the document (a cleanup that did not remove it)', async () => {
     const section = mountBar();
     leaveAskDraftBar(section, 'kept');

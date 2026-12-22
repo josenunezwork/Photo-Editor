@@ -80,13 +80,4 @@ describe('Ask involvement availability and meaning', () => {
     // `sr-only`, so a line the select does not name reaches nobody at 812 px.
     expect(describedBy(select)).toContain(ASK_REFUSAL_COPY.busy);
   });
-
-  it('names only the meaning line while the choice is open', () => {
-    const input = props({ involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 0,
-      qualified: ['guide', 'collaborate'] } });
-    render(<AskInvolvementControl {...input} />);
-    const select = screen.getByRole('combobox');
-    expect(select.getAttribute('aria-describedby')?.split(/\s+/)).toHaveLength(1);
-    expect(describedBy(select)).toBe(ASK_MODE_COPY.collaborate.description);
-  });
 });

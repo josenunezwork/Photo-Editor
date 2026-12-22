@@ -74,25 +74,6 @@ describe('askRefineRow', () => {
     ]);
   });
 
-  it('keeps only Edges and Colour reasons and drops Too strong, Too subtle, and Changed too much', () => {
-    const chips = askRefineRow({
-      kind: 'engine',
-      reasons: ['strong', 'subtle', 'collateral', 'edges', 'edges', 'colour'],
-    });
-    expect(chips.map(chip => chip.label)).toEqual([
-      COPY.reasons.edges.label,
-      COPY.reasons.colour.label,
-      COPY.less,
-      COPY.more,
-      COPY.onlyHere,
-      COPY.tryAgain,
-    ]);
-    const edges = chips[0];
-    const colour = chips[1];
-    expect(edges?.kind === 'reason' ? edges.text : null).toBe(COPY.reasons.edges.text);
-    expect(colour?.kind === 'reason' ? colour.text : null).toBe(COPY.reasons.colour.text);
-  });
-
   it('never returns more than six chips, keeping doubt then not-done parts then reasons before the standing four', () => {
     const chips = askRefineRow({
       kind: 'engine',

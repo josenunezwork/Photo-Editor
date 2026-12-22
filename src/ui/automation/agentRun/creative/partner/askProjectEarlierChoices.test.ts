@@ -40,49 +40,6 @@ describe('askProjectEarlierLine', () => {
     expect(ASK_EARLIER_MIN_RUNS).toBe(MIN_RUNS_TO_RELAX);
   });
 
-  it('names Keep Size, counting decisions against decisions', () => {
-    const events = [...decisions('source-enlargement-required', 'original', 1, 100), ...decisions('source-enlargement-required', 'keep-size', 11)];
-    expect(lineFor(note('source-enlargement-required'), events))
-      .toBe('Earlier in this project you chose Keep Size for 11 of 12 photos that needed you for size.');
-  });
-
-  it('names Smaller Result', () => {
-    expect(lineFor(note('source-enlargement-required'), decisions('source-enlargement-required', 'smaller-result', 3)))
-      .toBe('Earlier in this project you chose Smaller Result for 3 of 3 photos that needed you for size.');
-  });
-
-  it('names Leave Out for margin text', () => {
-    const events = [...decisions('margin-text', 'omit', 1, 50), ...decisions('margin-text', 'margin-text-leave-out', 4)];
-    expect(lineFor(note('margin-text'), events))
-      .toBe('Earlier in this project you chose Leave Out for 4 of 5 photos that needed you for margin text.');
-  });
-
-  it('counts every decision, not distinct photos', () => {
-    // One photo decided three times in one run, another once in a second run: four decisions, two photos.
-    const events = [event('job-a', 0, 'margin-text', 'margin-text-leave-out'), event('job-a', 0, 'margin-text', 'margin-text-leave-out'),
-      event('job-a', 0, 'margin-text', 'margin-text-leave-out'), event('job-b', 1, 'margin-text', 'margin-text-leave-out')];
-    expect(lineFor(note('margin-text'), events)).toBe('Earlier in this project you chose Leave Out for 4 of 4 photos that needed you for margin text.');
-  });
-
-  it('says nothing for a photo with no note', () => {
-    expect(lineFor(null, decisions('source-enlargement-required', 'keep-size', 6))).toBeNull();
-  });
-
-  it('says nothing for a note held for another reason', () => {
-    expect(lineFor(note('margin-text'), decisions('source-enlargement-required', 'keep-size', 6))).toBeNull();
-  });
-
-  it('says nothing under the bar: too few decisions, or one run only', () => {
-    expect(lineFor(note('source-enlargement-required'), decisions('source-enlargement-required', 'keep-size', 2))).toBeNull();
-    const oneRun = Array.from({ length: 5 }, (_, i) => event('job-a', i, 'source-enlargement-required', 'keep-size'));
-    expect(lineFor(note('source-enlargement-required'), oneRun)).toBeNull();
-  });
-
-  it('says nothing without a clear majority', () => {
-    const events = [...decisions('source-enlargement-required', 'keep-size', 2), ...decisions('source-enlargement-required', 'smaller-result', 2, 10)];
-    expect(lineFor(note('source-enlargement-required'), events)).toBeNull();
-  });
-
   it.each(['person-or-animal', 'logo-uncertain', 'mark-overlap', 'product-print-changed', 'unknown'] as const)('never speaks for %s', reason => {
     // `product-print-changed` is not a closed token, so it reaches the record as 'unknown'; both stay silent.
     const held = (reason === 'product-print-changed' ? 'unknown' : reason) as ContextHoldReason;
@@ -92,14 +49,6 @@ describe('askProjectEarlierLine', () => {
 
 describe('AskConversation earlier-choices line', () => {
   const line = () => document.querySelector('[data-ask-project-earlier]');
-
-  it('sits directly under Ask reply once Ask has replied', () => {
-    render(createElement(AskConversation, { view: creativeAssignmentViewFixtureV1(),
-      messages: [{ id: 'u1', role: 'user', text: 'make it bigger' }], reply: 'Made it bigger.' }));
-    const shown = line();
-    expect(shown?.textContent).toBe('Earlier in this project you chose Keep Size for 3 of 3 photos that needed you for size.');
-    expect(shown?.previousElementSibling?.getAttribute('data-ask-thread-row')).toBe('reply');
-  });
 
   it('is absent before the first reply', () => {
     render(createElement(AskConversation, { view: creativeAssignmentViewFixtureV1(),

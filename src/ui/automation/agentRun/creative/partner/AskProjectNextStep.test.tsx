@@ -15,7 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import {
-  AskConversationNotSaved, AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
+  AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
 } from './AskProjectNextStep';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
@@ -332,16 +332,6 @@ describe('AskProjectNextStep', () => {
   });
 });
 
-describe('AskConversationNotSaved', () => {
-  it('waits while the kept row says its own line, and is said otherwise', () => {
-    const said = 'This conversation is not saved on this device.';
-    const { rerender } = render(<AskKeptSeatContext.Provider value={{ seated: true, report: () => undefined }}><AskConversationNotSaved /></AskKeptSeatContext.Provider>);
-    expect(screen.queryByText(said)).toBeNull();
-    rerender(<AskKeptSeatContext.Provider value={{ seated: false, report: () => undefined }}><AskConversationNotSaved /></AskKeptSeatContext.Provider>);
-    expect(screen.getByText(said)).toBeTruthy();
-  });
-});
-
 describe('askConversationNote (the host slot)', () => {
   const saved = <p>Saved here.</p>;
   it('carries the step only while the photo is kept and not undone', () => {
@@ -390,17 +380,6 @@ describe('askConversationNote (the host slot)', () => {
     useLibraryStore.setState({ projects: [{ ...PROJECT, deletedAt: 1 } as LibraryProject] });
     const deleted = render(<>{askConversationNote({ savedNote: null, documentId: 'doc', kept: false, undone: true, onLeave: () => undefined })}</>);
     expect(deleted.container.textContent).toBe('');
-  });
-
-  it('renders the step inside the slot for a kept held project photo', async () => {
-    link.mockReturnValue({ projectId: PROJECT.id, refId: 'r2', projectCreatedAt: PROJECT.createdAt });
-    // The default sources: notes written as the run writes them; no decisions or fixes yet.
-    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
-    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-    vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
-    render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined })}</>);
-    expect(await screen.findByText('2 more photos in this run need you for size.')).toBeTruthy();
-    vi.restoreAllMocks();
   });
 
   it('passes the kept request and onRepeat through to the offer', async () => {

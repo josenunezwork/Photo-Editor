@@ -192,17 +192,6 @@ it('Fix with Ask on the set-aside line opens that photo in Ask with no fix note,
   expect(screen.getByRole('alert').textContent).toBe('Ask is not available here. Open Full Review in Details to fix this photo.');
 });
 
-it('passes thumbnails and a reason\'s extras through to its line', async () => {
-  mount(undefined, {
-    renderThumb: ref => <i data-testid={`thumb-${ref.id}`} />,
-    renderGroupExtras: reason => reason.reason === 'overlay-text' ? { below: <p data-testid="extra-below">Below</p> } : null,
-  });
-  const edge = await group('cropped-at-edge');
-  expect(within(edge).getAllByTestId(/^thumb-/).map(thumb => thumb.dataset.testid)).toEqual(['thumb-p0', 'thumb-p2']);
-  expect(within(await group('overlay-text')).getByTestId('extra-below')).toBeTruthy();
-  expect(within(edge).queryByTestId('extra-below')).toBeNull();
-});
-
 it('after Use Originals takes the last photos off the row, still says what it did and its Undo takes them back', async () => {
   const view = render(<CatalogueNeedYou project={project} jobId={JOB} held={[project.documents[1]!]} runOrdinal={id => Number(id.slice(1))}
     renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);

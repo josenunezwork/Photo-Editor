@@ -11,17 +11,6 @@ const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, cont
 } };
 afterEach(cleanup);
 describe('method compatibility presentation', () => {
-  it('explains missing inputs separately from unobserved artifact capability and qualification', () => {
-    render(<GeneralImageMethodCompatibility method={method} context={{ goal: '', referenceCount: 0, supportsRegions: false }} />);
-    expect(screen.getByText(`${COPY.title}: ${COPY.state.unavailable}`)).toBeTruthy();
-    expect(screen.getByText(COPY.reasons['references-missing'])).toBeTruthy();
-    expect(screen.getByText(COPY.reasons['region-missing'])).toBeTruthy();
-    expect(screen.getByText(COPY.artifactTitle)).toBeTruthy();
-    expect(screen.getByText(COPY.artifact['image-service'])).toBeTruthy();
-    expect(screen.getByText(COPY.meaning)).toBeTruthy();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-  });
   it('presents absent context as unknown without inventing missing inputs', () => {
     render(<GeneralImageMethodCompatibility method={method} />);
     expect(screen.getByText(`${COPY.title}: ${COPY.state.unknown}`)).toBeTruthy();

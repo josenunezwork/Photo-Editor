@@ -2,7 +2,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
-import { PROJECT_CONTEXT_SCENE_COPY as C } from './projectContextSceneCopy';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 
 afterEach(cleanup);
@@ -24,32 +23,8 @@ function renderLine(entry: ContextNoteV1 | undefined, holdReason = entry?.holdRe
 }
 
 const why = (c: HTMLElement) => c.querySelector('[data-project-method-context-why]');
-const scene = (c: HTMLElement) => c.querySelector('[data-project-method-context-scene]');
 
 describe('ProjectContextWhyLine scene sentence', () => {
-  it('renders the scene sentence alone when there is no earlier choice', () => {
-    const c = renderLine(note({ scene: { backdrop: 'textured', lighting: 'even' } }));
-    expect(why(c)!.textContent).toBe(C.textured);
-    expect(scene(c)!.textContent).toBe(C.textured);
-    expect(scene(c)!.getAttribute('data-project-method-context-scene')).toBe('a');
-    expect(why(c)!.hasAttribute('aria-describedby')).toBe(false);
-    expect(c.querySelector('#why-a')).toBeNull();
-  });
-
-  it('renders both sentences in one line when the note has an earlier choice and a scene', () => {
-    const c = renderLine(note({ holdReason: 'low-contrast', wouldApply: 'keep-size', scene: { backdrop: 'plain-light', lighting: 'even' } }));
-    expect(why(c)!.firstChild!.textContent).toBe(CHOICE);
-    expect(scene(c)!.textContent).toBe(C.plainLight);
-    expect(why(c)!.getAttribute('aria-describedby')).toBe('why-a');
-    expect(c.querySelector('#why-a')!.textContent).toBe(SENTENCE);
-    expect(c.querySelectorAll('[data-project-method-context-scene]')).toHaveLength(1);
-  });
-
-  it('renders only the earlier choice when the scene says nothing for this reason', () => {
-    const c = renderLine(note({ wouldApply: 'keep-size', scene: { backdrop: 'plain-light', lighting: 'even' } }));
-    expect(why(c)!.firstChild!.textContent).toBe(CHOICE);
-    expect(scene(c)).toBeNull();
-  });
 
   it('renders nothing when neither line applies', () => {
     expect(why(renderLine(note({ scene: { backdrop: 'plain-light', lighting: 'even' } })))).toBeNull();

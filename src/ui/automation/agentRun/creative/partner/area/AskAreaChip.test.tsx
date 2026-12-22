@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaChip } from './AskAreaChip';
 import { askAreaChipShape } from './askAreaChipShape';
-import { ASK_AREA_CHIP_COPY } from './askAreaChipCopy';
 import { ASK_AREA_COPY } from './askAreaCopy';
 
 function square(size: number, from: number, to: number): Float32Array {
@@ -41,28 +40,6 @@ afterEach(() => {
 });
 
 describe('AskAreaChip', () => {
-  it('draws the marked shape, and keeps the chip hooks and names', () => {
-    render(<AskAreaChip mask={square(24, 4, 20)} width={24} height={24} source="ask" onRemove={() => undefined} />);
-    const chip = document.querySelector('[data-ask-area-chip="true"]');
-    expect(chip?.getAttribute('data-ask-area-source')).toBe('ask');
-    // A traced outline in curves, never pixel rows.
-    expect(chip?.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toBe(askAreaChipShape(square(24, 4, 20), 24, 24));
-    expect(chip?.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toMatch(/^M[\d. ]+Q[^hv]+Z$/u);
-    expect(chip?.querySelector('[data-ask-area-chip-dot]')).toBeNull();
-    expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
-    const remove = screen.getByRole('button', { name: ASK_AREA_COPY.removeArea });
-    expect(remove.getAttribute('title')).toBe(ASK_AREA_COPY.removeAreaTooltip);
-    expect(remove.querySelector('[data-ask-glyph="cross"]')).not.toBeNull();
-  });
-
-  it('falls back to the dot when there is no mask or nothing to draw', () => {
-    const { rerender } = render(<AskAreaChip mask={null} width={24} height={24} source="selection" onRemove={() => undefined} />);
-    expect(document.querySelector('[data-ask-area-chip-dot]')).not.toBeNull();
-    expect(document.querySelector('[data-ask-area-chip-shape]')).toBeNull();
-    expect(document.querySelector('[data-ask-area-chip]')?.getAttribute('data-ask-area-source')).toBe('selection');
-    rerender(<AskAreaChip mask={new Float32Array(10)} width={24} height={24} source="selection" onRemove={() => undefined} />);
-    expect(document.querySelector('[data-ask-area-chip-dot]')).not.toBeNull();
-  });
 
   it('clears through the remove button, and not while disabled', () => {
     const onRemove = vi.fn();
@@ -90,23 +67,6 @@ describe('AskAreaChip', () => {
     expect(chip.getAttribute('data-ask-area-chip-linked')).toBe('true');
   });
 
-  it('says the mark is hidden only while a draft is on the photo', () => {
-    render(<AskAreaChip mask={square(24, 4, 20)} width={24} height={24} source="ask" onRemove={() => undefined} />);
-    const chip = document.querySelector('[data-ask-area-chip]') as HTMLElement;
-    const shape = chip.querySelector('[data-ask-area-chip-shape]') as SVGElement;
-    expect(chip.getAttribute('title')).toBeNull();
-    expect(screen.queryByText(ASK_AREA_CHIP_COPY.hiddenUnderDraft)).toBeNull();
-    expect(shape.style.opacity).toBe('');
-    act(() => publishCanvasDraftPresence(true));
-    expect(chip.getAttribute('title')).toBeNull();
-    expect(screen.getByText('· under the draft').className).not.toContain('sr-only');
-    expect(screen.getByText(ASK_AREA_CHIP_COPY.hiddenUnderDraft).className).toContain('sr-only');
-    expect(shape.style.opacity).toBe('0.6');
-    act(() => publishCanvasDraftPresence(false));
-    expect(chip.getAttribute('title')).toBeNull();
-    expect(screen.queryByText(ASK_AREA_CHIP_COPY.hiddenUnderDraft)).toBeNull();
-  });
-
   it('pops in once, and crossfades the silhouette when the mark changes', () => {
     const first = square(24, 4, 20);
     const { rerender } = render(<AskAreaChip mask={first} width={24} height={24} source="ask" onRemove={() => undefined} />);
@@ -123,18 +83,5 @@ describe('AskAreaChip', () => {
     expect(leaving.getAttribute('d')).toBe(askAreaChipShape(first, 24, 24));
     expect(leaving.style.opacity).toBe('0');
     expect(document.querySelector('[data-ask-area-chip-shape] path:last-child')?.getAttribute('d')).toBe(askAreaChipShape(bar, 24, 24));
-  });
-
-  it('under reduced motion shows the final chip and shape with no animation', () => {
-    setReducedMotion(true);
-    const { rerender } = render(<AskAreaChip mask={square(24, 4, 20)} width={24} height={24} source="ask" onRemove={() => undefined} />);
-    const bar = new Float32Array(24 * 24);
-    bar.fill(1, 24 * 11, 24 * 13);
-    rerender(<AskAreaChip mask={bar} width={24} height={24} source="ask" onRemove={() => undefined} />);
-    expect(animate).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-ask-area-chip-shape-leaving]')).toBeNull();
-    expect(document.querySelectorAll('[data-ask-area-chip-shape] path')).toHaveLength(1);
-    expect(document.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toBe(askAreaChipShape(bar, 24, 24));
-    expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
   });
 });

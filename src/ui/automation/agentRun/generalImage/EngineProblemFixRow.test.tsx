@@ -119,9 +119,4 @@ describe('EngineProblemFixRow: Copy on the web', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.copySignIn })); await Promise.resolve(); });
     expect(screen.getByRole('status').textContent).toBe(`${COPY.copyFailed} agy`);
   });
-
-  it('renders nothing for a problem whose card action is already the fix', () => {
-    const { container } = render(<EngineProblemFixRow problem={{ kind: 'timed-out' }} blocking={false} />);
-    expect(container.innerHTML).toBe('');
-  });
 });

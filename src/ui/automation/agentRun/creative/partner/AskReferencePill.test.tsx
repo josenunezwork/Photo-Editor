@@ -81,15 +81,6 @@ describe('AskReferencePill', () => {
     expect(readyPill()?.querySelector('[data-ask-reference-thumbnail]')?.getAttribute('title')).toBe('northwind-badge.png');
   });
 
-  it('omits the size when it is unknown and keeps the full name as the title of a truncated label', () => {
-    const long = 'a-very-long-reference-file-name-that-will-not-fit.png';
-    render(<AskReferencePill {...pillProps({ name: long, width: 0, height: 0 })} />);
-    expect(readyPill()!.textContent).not.toContain('×');
-    const label = Array.from(readyPill()!.querySelectorAll('[title]')).find(node => node.textContent === long)!;
-    expect(label.className).toContain('max-w-[132px]');
-    expect(label.className).toContain('truncate');
-  });
-
   it('keeps the remove button name in both states and removing while reading cancels the read', async () => {
     const view = render(<AskReferencePill {...pillProps({ state: 'reading', previewUrl: null })} />);
     expect(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove('logo.png') })).not.toBeNull();

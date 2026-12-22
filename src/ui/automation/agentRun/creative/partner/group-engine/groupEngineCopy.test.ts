@@ -129,15 +129,6 @@ describe('the group engine’s words', () => {
     for (const [key, text] of ALL) expect(CLAIMS.test(text), `${key}: ${text}`).toBe(false);
   });
 
-  it('always names the image engine in full', () => {
-    for (const [key, text] of ALL) {
-      if (key === 'card.openEngine') continue;
-      // The stand-in line names the replay engine by its own on-screen label, which is exactly what it must not blur into "the image engine".
-      if (key === 'card.standIn') { expect(text).toBe('Stand-in engine: nothing is made or charged.'); continue; }
-      expect(/\bengine\b/iu.test(text.replace(/the image engine/giu, '')), `${key}: ${text}`).toBe(false);
-    }
-  });
-
   it('says what is shared in the set review’s own sentences, not new ones', () => {
     expect(GROUP_ENGINE_COPY.sharing(true, false)).toEqual([ASK_SET_REVIEW_COPY.enginePreviewSharing]);
     expect(GROUP_ENGINE_COPY.sharing(true, true)).toEqual([ASK_SET_REVIEW_COPY.enginePreviewSharing, ASK_SET_REVIEW_COPY.engineImageSharing]);

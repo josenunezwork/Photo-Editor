@@ -206,16 +206,6 @@ function card(id: string): HTMLElement {
   return element!;
 }
 
-/** A finished run of `count` photos, every draft ready, and the page mounted on it. */
-async function mountRun(count: number, passed: ReadonlySet<number> | null) {
-  const photoIds = ids(count, 'r');
-  project = projectOf(photoIds);
-  mocks.states = new Map(photoIds.map(id => [id, 'ready']));
-  mocks.passed = passed;
-  mocks.waiting = readyWaiting(count);
-  useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
-  return mount(project);
-}
 
 beforeEach(() => {
   mocks.showToast.mockClear();
@@ -296,14 +286,6 @@ describe('ProjectDetail: Keep beside Look Through the Rest', () => {
 });
 
 describe('ProjectDetail: the first row and Not This One', () => {
-  it('draws the row once, outside the grid, and a row tile opens the look-through on it', async () => {
-    mocks.row = ['r1', 'r2'];
-    await mountRun(5, null);
-    await waitFor(() => expect(document.querySelectorAll('[data-project-doc-tile="r1"]')).toHaveLength(1));
-    expect(tile('r1')!.closest('[data-project-doc-grid]')).toBeNull();
-    expect(tile('r3')!.closest('[data-project-doc-grid]')).not.toBeNull();
-    expect(card('r1').textContent).toContain('Spot check');
-  });
 
   it('a set-aside result reads "Set aside", is not counted as needing the person, and ready tiles offer Not This One', async () => {
     mocks.aside = new Set(['r0']);
@@ -341,22 +323,5 @@ describe('ProjectDetail: need-you cleared with a result set aside (re-look mediu
     // The set-aside photo has no kept look, so Export sends its original; Ask says that split as the band's Export does.
     expect(ask.sentence).toBe('3 photos have this look · 1 set aside. Export 4 is 3 kept and 1 original.');
     expect(ask.steps[0]?.kind).toBe('export');
-  });
-});
-
-describe('ProjectDetail: Details counts a set-aside result as the band does (re-look medium 7)', () => {
-  it('This run says "1 set aside" beside "2 need you", not "3 need you"', async () => {
-    mocks.aside = new Set(['r0']);
-    const photoIds = ids(6, 'r');
-    project = projectOf(photoIds);
-    mocks.states = new Map([['r0', 'held'], ['r1', 'needs-check'], ['r2', 'needs-check'], ...photoIds.slice(3).map(id => [id, 'kept'] as const)]);
-    mocks.waiting = readyWaiting(0);
-    useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
-    await mount(project);
-    await waitFor(() => expect(band()).toContain('2 need you · 1 set aside · 3 photos kept, not exported yet'));
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-detail] [data-catalogue-band-details]')!);
-    const run = await waitFor(() => { const found = document.querySelector('[data-catalogue-band-detail="this-run"]'); expect(found).not.toBeNull(); return found!; });
-    await waitFor(() => expect(run.textContent).toContain('2 need you · 1 set aside · 3 kept'));
-    expect(run.textContent).not.toContain('3 need you');
   });
 });

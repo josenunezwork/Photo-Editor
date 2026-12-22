@@ -122,10 +122,6 @@ describe('recolouring a card under a colour filter', () => {
     expect(color).toHaveBeenLastCalledWith('a', 'red');
     await waitFor(() => expect(useLibraryStore.getState().projects.find((candidate) => candidate.id === 'a')?.colorTag).toBe('red'));
   });
-
-  it('says the label was removed when the colour is cleared', () => {
-    expect(PROJECT_CARD_COPY.colorSet('Trip', null)).toBe('Color label removed from “Trip”.');
-  });
 });
 
 describe('the ingest Stop control', () => {

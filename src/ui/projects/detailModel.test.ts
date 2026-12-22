@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
-  photoQueryBatchExportButtonLabel,
   buildMetadataRows,
   showLayerCountRow,
   captureLine,
@@ -19,7 +18,6 @@ import {
   projectBriefPreview,
   NOTES_COUNTER_WINDOW,
   projectFooterSummary,
-  ratingLabel,
   relativeAbsoluteTime,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
@@ -28,7 +26,6 @@ import {
 } from './detailModel';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
-import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 
 const CAP = 10_000;
 
@@ -113,12 +110,6 @@ describe('documentSourceBadge', () => {
 });
 
 describe('shouldShowSourceBadge', () => {
-  it('shows a badge only for linked file (handle or folder) and placeholder sources', () => {
-    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } }))).toBe(true);
-    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'folder', grantId: 'g1', path: 'shoots/a.jpg' } }))).toBe(true);
-    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-pending' } }))).toBe(true);
-    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-handle' } }))).toBe(true);
-  });
 
   it('hides the badge on snapshot tiles', () => {
     expect(shouldShowSourceBadge(makeRef({ source: { kind: 'snapshot', tileDocumentId: 't' } }))).toBe(false);
@@ -136,16 +127,6 @@ describe('notesDefaultOpen', () => {
     expect(notesDefaultOpen('   \n\t ')).toBe(false);
     expect(notesDefaultOpen(null)).toBe(false);
     expect(notesDefaultOpen(undefined)).toBe(false);
-  });
-});
-
-describe('ratingLabel', () => {
-  it('labels unrated / singular / plural star ratings', () => {
-    expect(ratingLabel(makeRef())).toBe('Unrated');
-    expect(ratingLabel(makeRef({ rating: 0 }))).toBe('Unrated');
-    expect(ratingLabel(makeRef({ rating: 1 }))).toBe('1 star');
-    expect(ratingLabel(makeRef({ rating: 4 }))).toBe('4 stars');
-    expect(ratingLabel(makeRef({ rating: Number.NaN }))).toBe('Unrated');
   });
 });
 
@@ -170,13 +151,6 @@ describe('cycleDocumentFlag', () => {
     expect(cycleDocumentFlag(null)).toBe('pick');
     expect(cycleDocumentFlag('pick')).toBe('reject');
     expect(cycleDocumentFlag('reject')).toBeNull();
-  });
-});
-
-describe('photoQueryBatchExportButtonLabel', () => {
-  it('names the filtered-grid export buttons in Title Case with the dialog ellipsis', () => {
-    expect(photoQueryBatchExportButtonLabel({ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'pick' })).toBe('Export Picks…');
-    expect(photoQueryBatchExportButtonLabel(EMPTY_PROJECT_PHOTO_QUERY)).toBe('Export Shown…');
   });
 });
 

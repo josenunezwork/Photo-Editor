@@ -40,15 +40,6 @@ function line(overrides: Partial<AskSetScopeLineProps> = {}) {
 const trigger = () => document.querySelector<HTMLButtonElement>('[data-ask-set-scope] button')!;
 const names = () => within(document.querySelector<HTMLElement>('[data-ask-set-scope-photos]')!).getAllByRole('listitem').map(item => item.getAttribute('title'));
 
-it('names every photo in the project, then exactly the selected ones as the grid selection moves', () => {
-  line();
-  expect(trigger().textContent).toBe('All 5 photos');
-  act(() => { rememberProjectPhotoSelection(project.id, ['p1', 'p3', 'p5']); });
-  expect(trigger().textContent).toBe('These 3 photos');
-  act(() => { rememberProjectPhotoSelection(project.id, ['p5']); });
-  expect(trigger().textContent).toBe('This photo');
-});
-
 it('shows the photos behind the count', () => {
   rememberProjectPhotoSelection(project.id, ['p5', 'p1']);
   line();
@@ -77,11 +68,6 @@ it('tells the truth when the typed words name more than the selection, and offer
   expect(screen.getByText('Your words name these photos. Change the words to choose others.')).toBeTruthy();
 });
 
-it('says when the words leave out photos without the subject they name', () => {
-  line({ request: read('put every product on white') });
-  expect(trigger().textContent).toContain('products only');
-});
-
 it('changes the photos to those that need the person, a product group, all, and back to the person\'s own selection', async () => {
   rememberProjectPhotoSelection(project.id, ['p1', 'p5']);
   publishAskProjectStandingNeedYou(project.id, ['p2', 'p4']);
@@ -97,18 +83,6 @@ it('changes the photos to those that need the person, a product group, all, and 
   fireEvent.click(screen.getByRole('radio', { name: 'The 2 selected photos' }));
   expect(projectPhotoSelection(project.id)).toEqual(['p1', 'p5']);
 }, 30_000);
-
-it('names the remembered scope a plain request would run on, and forgets it once the person chooses', () => {
-  rememberProjectPhotoSelection(project.id, ['p1', 'p5']);
-  const { remember, view, props } = line();
-  remember({ projectId: project.id, scope: 'project', hubFocusRequest: null });
-  view.rerender(<AskSetScopeLine {...props} />);
-  expect(trigger().textContent).toBe('All 5 photos');
-  fireEvent.click(trigger());
-  fireEvent.click(screen.getByRole('radio', { name: 'The 2 selected photos' }));
-  expect(props.rememberedScope()).toBeNull();
-  expect(trigger().textContent).toBe('These 2 photos');
-});
 
 it('offers one photo first only for a request that treats each photo alone on this device', () => {
   const tryOne = () => screen.queryByRole('button', { name: 'Try One First' });

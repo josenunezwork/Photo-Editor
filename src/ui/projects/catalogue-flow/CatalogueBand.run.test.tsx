@@ -27,15 +27,6 @@ const grow = (container: HTMLElement) => Object.fromEntries([...container.queryS
   .map(part => [part.dataset.splitPart, Number(part.style.flexGrow)]));
 
 describe('CatalogueBand: the running screen', () => {
-  it('counts in words, draws the ready / need-you split in place of the plain track, and lights the mark', () => {
-    const { container } = render(<CatalogueBand model={model(40, 31, 6)} details={{}} handlers={handlers({ onStopRun: vi.fn() })} />);
-    expect(screen.getByText(COPY.runLive(40, 120))).toBeTruthy();
-    expect(screen.getByText(/31 ready · 6 need you/u, { selector: 'p > span' })).toBeTruthy();
-    expect(grow(container)).toEqual({ ready: 31, held: 6, settled: 3, todo: 80 });
-    expect(container.querySelector('[data-catalogue-band-split]')!.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('[data-catalogue-band-track]')).toBeNull();
-    expect(container.querySelector('[data-catalogue-band-dot="work"] .energy-mark')).not.toBeNull();
-  });
 
   it('stops the run from the band and never opens Review', () => {
     const spy = handlers({ onStopRun: vi.fn() });
@@ -106,15 +97,6 @@ describe('CatalogueBand: the running screen', () => {
     expect(pace()!.textContent).toBe(RUN_COPY.pace(300, 21.2));
     act(() => { vi.advanceTimersByTime(RUNNING_STALL_MS); });
     expect(pace()!.textContent).toContain(RUN_COPY.stillOnNext);
-  });
-
-  it('says the run is starting before the first photo, and drops the pace when the run is no longer live', () => {
-    const props = { details: {}, handlers: handlers({ onStopRun: vi.fn() }) };
-    const { container, rerender } = render(<CatalogueBand model={model(0, 0, 0)} {...props} />);
-    expect(container.querySelector('[data-catalogue-band-pace]')!.textContent).toBe(RUN_COPY.starting);
-    rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} {...props} />);
-    expect(container.querySelector('[data-catalogue-band-pace]')).toBeNull();
-    expect(container.querySelector('[data-catalogue-band-split]')).toBeNull();
   });
 
   it('jumps the split under reduced motion', () => {

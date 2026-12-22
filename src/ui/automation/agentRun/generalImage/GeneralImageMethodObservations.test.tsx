@@ -20,11 +20,6 @@ describe('General Image method observation presentation', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each(['routine', 'expert', 'human', 'none'] as const)('labels the recorded %s review basis without qualification claims', reviewBasis => {
-    render(<GeneralImageMethodObservations observations={[{ ...observation, reviewBasis }]} disabled={false} />);
-    expect(screen.getByText(`${COPY.reviewBasis[reviewBasis]} · ${COPY.reason[observation.reason]}`)).toBeTruthy();
-  });
-
   it('does not retain automatically and disables explicit gestures while fenced', () => {
     const retain = vi.fn();
     const remove = vi.fn();

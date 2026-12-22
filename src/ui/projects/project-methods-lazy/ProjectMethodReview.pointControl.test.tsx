@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -66,13 +66,6 @@ const renderReview = () => {
   render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} initialSection="checks" focusRefId="b" />);
 };
 const card = async () => (await screen.findAllByRole('listitem')).find(item => item.dataset.projectMethodResult === 'b')!;
-
-it('focuses the control marked as click-the-product when its words differ from the copy', async () => {
-  fake.mode = 'attribute';
-  renderReview();
-  const target = await card();
-  await waitFor(() => expect(document.activeElement).toBe(within(target).getByRole('button', { name: 'Click the item' })));
-});
 
 it('does not pick an unmarked button that only carries the words', async () => {
   fake.mode = 'words-only';

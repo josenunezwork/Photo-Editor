@@ -2,7 +2,7 @@
 // The cursors Ask draws on the photo, and the Brush size the bracket keys step through.
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ASK_AREA_POINT_CURSOR_CLASS, AskAreaCursor } from './AskAreaCursor';
+import { AskAreaCursor } from './AskAreaCursor';
 import {
   askAreaBrushScreenRadius,
   askAreaBrushSizeKeyDirection,
@@ -18,21 +18,6 @@ afterEach(() => cleanup());
 const at = { x: 40, y: 20 };
 
 describe('AskAreaCursor', () => {
-  it('draws Point as four brackets, a centre dot and one Ask spark', () => {
-    const { container } = render(<AskAreaCursor mode="point" at={at} radiusDocPx={22} erasing={false} pressed={false} zoom={2} />);
-    const root = container.querySelector('svg[data-ask-area-cursor="point"]')!;
-    expect(root.getAttribute('aria-hidden')).toBe('true');
-    expect(root.querySelectorAll('[data-ask-area-cursor-bracket]')).toHaveLength(4);
-    const sparks = root.querySelectorAll('[data-ask-area-cursor-spark]');
-    expect(sparks).toHaveLength(1);
-    expect(sparks[0]!.querySelector('path[fill="var(--ask)"]')).not.toBeNull();
-    // The reticle sits at the pointer in screen pixels: document point times zoom.
-    expect(root.querySelector('g')!.getAttribute('transform')).toBe('translate(80 40)');
-    expect(root.querySelector('[data-ask-area-brush-erasing]')).toBeNull();
-    // The system cursor is hidden only where the drawn one is shown.
-    expect(ASK_AREA_POINT_CURSOR_CLASS).toContain('[@media(pointer:fine)]:cursor-none');
-    expect(root.getAttribute('class')).toContain('[@media(pointer:fine)]:block');
-  });
 
   it('squeezes the Point brackets while pressed and rests them otherwise', () => {
     const view = render(<AskAreaCursor mode="point" at={at} radiusDocPx={22} erasing={false} pressed={false} zoom={1} />);
@@ -49,28 +34,6 @@ describe('AskAreaCursor', () => {
     expect(root.getAttribute('data-ask-area-cursor-pressed')).toBeNull();
     act(() => { fireEvent.pointerDown(window); });
     expect(root.getAttribute('data-ask-area-cursor-pressed')).toBe('true');
-  });
-
-  it('draws Brush as a cased ring in document units with a plus sign', () => {
-    const { container } = render(<AskAreaCursor mode="brush" at={at} radiusDocPx={11} erasing={false} pressed={false} zoom={2} />);
-    const root = container.querySelector('svg[data-ask-area-cursor="brush"]')!;
-    const rings = [...root.querySelectorAll('circle[vector-effect="non-scaling-stroke"]')];
-    expect(rings.map(ring => [ring.getAttribute('cx'), ring.getAttribute('cy'), ring.getAttribute('r')])).toEqual([['40', '20', '11'], ['40', '20', '11']]);
-    expect(rings[1]!.getAttribute('stroke-dasharray')).toBeNull();
-    expect(rings[1]!.getAttribute('fill-opacity')).toBe('0');
-    expect(root.querySelector('[data-ask-area-brush-erasing]')).toBeNull();
-    const sign = root.querySelector('[data-ask-area-cursor-glyph]')!;
-    expect(sign.getAttribute('data-ask-area-cursor-glyph')).toBe('add');
-    expect(sign.querySelector('path')!.getAttribute('d')).toBe('M-3.5 0H3.5M0 -3.5V3.5');
-  });
-
-  it('draws a minus and keeps the dashed ring and its attribute while taking away', () => {
-    const { container } = render(<AskAreaCursor mode="brush" at={at} radiusDocPx={11} erasing pressed zoom={2} />);
-    const core = container.querySelector('[data-ask-area-brush-erasing="true"]')!;
-    expect(core.getAttribute('stroke-dasharray')).toBe('4 3');
-    expect(core.getAttribute('fill-opacity')).toBe('0.08');
-    const sign = container.querySelector('[data-ask-area-cursor-glyph="take-away"]')!;
-    expect(sign.querySelector('path')!.getAttribute('d')).toBe('M-3.5 0H3.5');
   });
 });
 

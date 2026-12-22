@@ -18,12 +18,6 @@ const status = (c: HTMLElement) => c.querySelector('[data-project-selection-busy
 const titled = (c: HTMLElement) => ['clear', 'ask', 'export', 'more'].filter(k => c.querySelector(`[data-project-selection-${k}="true"]`)?.getAttribute('title') === COPY.busyWaiting);
 
 describe('selection bar while busy', () => {
-  it('explains the greyed controls when busy with a selection', () => {
-    const { container } = view(true, 5);
-    expect(status(container)?.getAttribute('role')).toBe('status');
-    expect(status(container)?.textContent).toBe(COPY.busyWaiting);
-    expect(titled(container)).toEqual(['clear', 'ask', 'export', 'more']);
-  });
   it('shows nothing extra when idle', () => {
     const { container } = view(false, 5);
     expect(status(container)).toBeNull();

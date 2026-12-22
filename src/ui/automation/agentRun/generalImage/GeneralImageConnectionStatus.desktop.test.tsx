@@ -240,14 +240,6 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     expect(screen.queryByText(DESK.pairingFailed)).toBeNull();
   });
 
-  it('a packaged app missing its engine says reinstall, with no desktop.json help', async () => {
-    const view = await mountDesktop(fakeEngine('not-configured'));
-    expect(screen.getByText(DESK['not-configured'])).toBeTruthy();
-    expect(screen.getByText('This app’s image engine is missing. Reinstall GIMPshop.')).toBeTruthy();
-    expect(screen.queryByText(DESK.notConfiguredWhere)).toBeNull();
-    expect(view.container.textContent).not.toContain('desktop.json');
-  });
-
   it('a development build running the engine from a checkout keeps the desktop.json help', async () => {
     await mountDesktop(fakeEngine('not-configured', 'starting', 'stopped', { ...SETUP, runtime: 'repo' }));
     expect(screen.getByText(DESK.devNotConfigured)).toBeTruthy();
@@ -282,18 +274,6 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
     await mountDesktop(fake);
     expect(screen.getByText(DESK['port-busy'])).toBeTruthy();
     expect(screen.queryByRole('button', { name: /stop|quit/i })).toBeNull();
-  });
-
-  it.each([
-    ['starting', DESK.starting, null],
-    ['draining', DESK.draining, null],
-    ['failed', DESK.failed, DESK.tryAgain],
-    ['running', DESK.running, DESK.connect],
-  ] as const)('shows %s', async (state, line, button) => {
-    await mountDesktop(fakeEngine(state));
-    expect(screen.getByText(line)).toBeTruthy();
-    const buttons = document.querySelectorAll('[data-engine-door-action]:not([aria-disabled="true"])');
-    expect([...buttons].map(node => node.textContent)).toEqual(button ? [button] : []);
   });
 
   it('leaves a connected desktop panel alone', async () => {

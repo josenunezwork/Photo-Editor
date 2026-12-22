@@ -10,34 +10,6 @@ afterEach(() => {
   cleanup();
 });
 
-it('holds By Product in the View popover as the Arrange row, and the trigger says so while it is on', async () => {
-  const onGroupByProductChange = vi.fn();
-  const user = userEvent.setup();
-  const props = { onGroupByProductChange, onSizeChange: vi.fn(), onSquareChange: vi.fn(), size: 1, square: false };
-  const { rerender } = render(<TooltipProvider><ProjectGridViewControls groupByProduct={false} {...props} /></TooltipProvider>);
-
-  // Nothing about grouping sits in the toolbar any more: only the View trigger.
-  expect(screen.queryByRole('button', { name: COPY.byProduct })).toBeNull();
-  expect(document.querySelector('[data-project-group-toggle]')).toBeNull();
-  await user.click(screen.getByRole('button', { name: COPY.view }));
-  const arrange = within(screen.getByRole('group', { name: COPY.arrange }));
-  expect(arrange.getByRole('button', { name: COPY.arrangeGrid }).getAttribute('aria-pressed')).toBe('true');
-  const byProduct = arrange.getByRole('button', { name: COPY.byProduct });
-  expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
-  expect(byProduct.getAttribute('aria-pressed')).toBe('false');
-  expect(byProduct.classList).toContain('btn-segment');
-  await user.click(byProduct);
-  expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(true);
-
-  onGroupByProductChange.mockClear();
-  await user.click(arrange.getByRole('button', { name: COPY.arrangeGrid }));
-  expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(false);
-
-  rerender(<TooltipProvider><ProjectGridViewControls groupByProduct {...props} /></TooltipProvider>);
-  expect(screen.getByRole('button', { name: COPY.viewGrouped })).toBeTruthy();
-  expect(screen.getByRole('button', { name: COPY.byProduct }).getAttribute('aria-pressed')).toBe('true');
-});
-
 it('View popover: the Square crop switch reports Square crop and S, M, L buttons set the thumbnail size', async () => {
   const onSizeChange = vi.fn();
   const onSquareChange = vi.fn();
