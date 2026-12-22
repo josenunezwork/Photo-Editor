@@ -2,16 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import {
-  DIALOG_BODY_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_FOOTER_CLASS,
-  DIALOG_HEADER_CLASS,
-  DIALOG_OVERLAY_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS,
-  DIALOG_TITLE_CLASS,
-  dialogSurfaceClass,
-} from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_OVERLAY_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 import { admitLayerMaskReviewPresentation, bindLayerMaskReviewContent, captureLayerMaskReviewFocus,
   closeLayerMaskReview, confirmLayerMaskReview, focusLayerMaskReviewAction, hasLayerMaskConsequences,

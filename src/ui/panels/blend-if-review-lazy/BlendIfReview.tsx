@@ -6,16 +6,8 @@ import { BLEND_IF_BANDS, BLEND_IF_CHANNEL_LABEL, blendIfTrackGradient, type Blen
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
 import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
-import {
-  DIALOG_BODY_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_FOOTER_CLASS,
-  DIALOG_HEADER_RICH_CLASS,
-  DIALOG_OVERLAY_CLASS,
-  DIALOG_RICH_TITLE_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS,
-  dialogSurfaceClass,
-} from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
+  dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
