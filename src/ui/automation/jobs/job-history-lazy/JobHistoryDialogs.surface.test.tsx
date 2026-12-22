@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobHistoryOwner } from '@/ui/automation/jobs/useAutomationJobHistoryReview';
@@ -7,6 +8,11 @@ import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/u
 
 import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReviewPanel';
 import { JobHistoryReview } from './JobHistoryReview';
+import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/interactiveRunCheckpointReviewCopy';
+import { AutomationJobTargetResults } from '@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel';
+import { TARGET_RESULTS_REVIEW_COPY } from '@/ui/automation/jobs/target-review-lazy/targetResultsLabels';
+import { DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
+import { JOB_HISTORY_COPY } from './jobHistoryCopy';
 
 afterEach(cleanup);
 
@@ -22,54 +28,89 @@ function makeOwner(): AutomationJobHistoryOwner {
   } as unknown as AutomationJobHistoryOwner;
 }
 
-describe('Job history legacy dialogs on elevated surface', () => {
-  it('renders JobHistoryReview on bg-elevated with bg-dialog-footer and no bg-panel-raised bars', () => {
-    render(<JobHistoryReview liveUpdatedAt={null} onRestoreFocus={vi.fn()} owner={makeOwner()} />);
-    const dialog = screen.getByRole('dialog');
+const checkpointReview = {
+  jobId: 'job-1', loading: false, unavailable: true, requiresRefresh: false, feedback: null, snapshot: null, deletion: null,
+} as unknown as InteractiveRunCheckpointReviewState;
+
+interface Handlers { onClose: () => void; onRestoreFocus: () => void }
+
+const REVIEWS: readonly (readonly [string, string, (handlers: Handlers) => ReactNode, (handlers: Handlers) => ReactNode])[] = [
+  ['checkpoint review', INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.title,
+    (handlers) => <InteractiveRunCheckpointReview {...handlers} onBeginDelete={vi.fn()} onCancelDelete={vi.fn()}
+      onConfirmDelete={vi.fn()} onRefresh={vi.fn()} review={checkpointReview} stale={false} />,
+    (handlers) => <InteractiveRunCheckpointReview {...handlers} onBeginDelete={vi.fn()} onCancelDelete={vi.fn()}
+      onConfirmDelete={vi.fn()} onRefresh={vi.fn()} review={null} stale={false} />],
+  ['run history', JOB_HISTORY_COPY.title,
+    ({ onClose, onRestoreFocus }) => <JobHistoryReview liveUpdatedAt={null} onRestoreFocus={onRestoreFocus}
+      owner={{ ...makeOwner(), close: onClose }} />,
+    () => null],
+  ['results', TARGET_RESULTS_REVIEW_COPY.title,
+    (handlers) => <AutomationJobTargetResults {...handlers} feedback={null} onDownload={vi.fn()}
+      onDownloadMatching={vi.fn(async () => undefined)} onRefresh={vi.fn()}
+      review={{ jobId: 'job-1', loading: false, error: null, result: null }} stale={false} />,
+    (handlers) => <AutomationJobTargetResults {...handlers} feedback={null} onDownload={vi.fn()}
+      onDownloadMatching={vi.fn(async () => undefined)} onRefresh={vi.fn()} review={null} stale={false} />],
+];
+
+describe.each(REVIEWS)('%s in the dialog family', (_name, title, openReview, closedReview) => {
+  const handlers = () => ({ onClose: vi.fn(), onRestoreFocus: vi.fn() });
+
+  it('has the family header, and a pinned footer that ends in a quiet Close', async () => {
+    render(openReview(handlers()));
+    await act(async () => {});
+    const dialog = screen.getByRole('dialog', { name: title });
+    expect(within(dialog).getByRole('heading', { name: title }).className).toBe(DIALOG_RICH_TITLE_CLASS);
     expect(dialog.className).toContain('bg-elevated');
-    expect(dialog.className).toContain('[box-shadow:var(--shadow-dialog)]');
-    expect(dialog.className).toContain('data-[state=open]:animate-dialog-in');
-    expect(dialog.className).not.toContain('bg-panel');
-    const header = dialog.querySelector('header');
-    const footer = dialog.querySelector('footer');
-    expect(header?.className).toContain('bg-elevated');
-    expect(header?.className).not.toContain('bg-panel-raised');
-    expect(footer?.className).toContain('bg-dialog-footer');
-    expect(footer?.className).not.toContain('bg-panel-raised');
+    const footer = dialog.querySelector('footer') as HTMLElement;
+    expect(footer.className).toBe(DIALOG_PINNED_FOOTER_CLASS);
+    expect(footer.closest('[data-run-review-body]')).toBeNull();
+    expect(within(footer).getAllByRole('button').at(-1)?.textContent).toBe('Close');
+    // Presses must survive while a run is opening and closing its documents.
+    expect(dialog.closest('[data-automation-workspace-host="true"]')).toBe(dialog);
   });
 
-  it('renders InteractiveRunCheckpointReview on bg-elevated with bg-dialog-footer and no bg-panel-raised bars', () => {
-    const review = {
-      jobId: 'job-1',
-      loading: false,
-      unavailable: true,
-      requiresRefresh: false,
-      feedback: null,
-      snapshot: null,
-      deletion: null,
-    } as unknown as InteractiveRunCheckpointReviewState;
-    render(
-      <InteractiveRunCheckpointReview
-        onBeginDelete={vi.fn()}
-        onCancelDelete={vi.fn()}
-        onClose={vi.fn()}
-        onConfirmDelete={vi.fn()}
-        onRefresh={vi.fn()}
-        onRestoreFocus={vi.fn()}
-        review={review}
-        stale={false}
-      />,
-    );
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.className).toContain('bg-elevated');
-    expect(dialog.className).toContain('[box-shadow:var(--shadow-dialog)]');
-    expect(dialog.className).toContain('data-[state=open]:animate-dialog-in');
-    expect(dialog.className).not.toContain('bg-panel');
-    const header = dialog.querySelector('header');
-    const footer = dialog.querySelector('footer');
-    expect(header?.className).toContain('bg-elevated');
-    expect(header?.className).not.toContain('bg-panel-raised');
-    expect(footer?.className).toContain('bg-dialog-footer');
-    expect(footer?.className).not.toContain('bg-panel-raised');
+  it('keeps the close tooltip quiet on open and shows it once the person moves', async () => {
+    render(openReview(handlers()));
+    await act(async () => {});
+    const close = screen.getByRole('button', { name: `Close ${title} dialog` });
+    const tooltip = `Close ${title} (Esc)`;
+    act(() => close.focus());
+    expect(screen.queryAllByText(tooltip)).toHaveLength(0);
+    act(() => close.blur());
+    fireEvent.keyDown(close, { key: 'Tab' });
+    act(() => close.focus());
+    expect(screen.queryAllByText(tooltip).length).toBeGreaterThan(0);
   });
+
+  it('closes on Escape, but not while a word is being composed', async () => {
+    const calls = handlers();
+    render(openReview(calls));
+    await act(async () => {});
+    const dialog = screen.getByRole('dialog');
+    fireEvent.compositionStart(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(calls.onClose).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(dialog);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(calls.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands focus back once, after it has left the page', async () => {
+    const calls = handlers();
+    const view = render(openReview(calls));
+    await act(async () => {});
+    expect(calls.onRestoreFocus).not.toHaveBeenCalled();
+    view.rerender(<>{closedReview(calls)}</>);
+    await waitFor(() => expect(calls.onRestoreFocus).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+it('gives the two text reviews one width', async () => {
+  for (const [, , openReview] of REVIEWS.slice(0, 2)) {
+    render(openReview({ onClose: vi.fn(), onRestoreFocus: vi.fn() }));
+    await act(async () => {});
+    expect(screen.getByRole('dialog').className).toContain(DIALOG_WIDTH_LG);
+    cleanup();
+  }
 });

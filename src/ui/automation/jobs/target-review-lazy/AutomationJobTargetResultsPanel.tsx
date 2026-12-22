@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-import * as Dialog from '@radix-ui/react-dialog';
-import { AlertTriangle, Download, LayoutGrid, RefreshCw, Table as TableIcon, X } from 'lucide-react';
+import { AlertTriangle, Download, LayoutGrid, RefreshCw, Table as TableIcon } from 'lucide-react';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
@@ -9,21 +8,22 @@ import type {
   AutomationJobTargetResultsReview,
   BatchTargetNativeSource,
 } from '@/ui/automation/jobs/useAutomationJobTargetResults';
+import { RunReviewDialog } from '@/ui/automation/jobs/RunReviewDialog';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
-import {
-  automationJobTargetResultReason,
-  automationJobTargetResultsUnavailable,
-} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
-import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary } from './targetResultsLabels';
+import { TargetResultsTable } from './TargetResultsTable';
+import { automationJobTargetResultsUnavailable } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultsPageSummary } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
 import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from '@/ui/automation/jobs/automationJobTargetResults';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
-import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
+  /** Names the run: Activity, which lists it, is closed while its results are open. */
+  readonly runName?: string;
   readonly stale: boolean;
   readonly feedback: string | null;
   readonly onClose: () => void;
@@ -38,59 +38,44 @@ const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 ite
 
 /** Readonly, paged presentation of the captured durable ledger metadata. */
 export function AutomationJobTargetResults({
-  review, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onSelectMatchingInProject, onRestoreFocus,
+  review, runName, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onSelectMatchingInProject, onRestoreFocus,
 }: AutomationJobTargetResultsProps) {
   const copy = TARGET_RESULTS_REVIEW_COPY;
-  const composingRef = useRef(false);
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
-  useLayoutEffect(() => { composingRef.current = false; }, [review?.jobId]);
 
   return (
-    <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
-        <Dialog.Content
-          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
-          data-gimpshop-focus-layer="true"
-          data-automation-job-target-results="true"
-          onCompositionStart={() => { composingRef.current = true; }}
-          onCompositionEnd={() => { composingRef.current = false; }}
-          onEscapeKeyDown={(event) => {
-            if (composingRef.current || event.isComposing || event.keyCode === 229) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus(); }}
-        >
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-elevated px-4 py-3">
-            <Dialog.Title className="text-[15px] font-semibold leading-5">{copy.title}</Dialog.Title>
-            <div className="ml-auto flex items-center gap-2">
-              <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onRefresh} type="button">
-                {review?.loading ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
-                {copy.refresh}
-              </button>
-              {snapshot ? <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onDownload} type="button">
-                <Download aria-hidden="true" className="h-4 w-4" />{copy.downloadCaptured}
-              </button> : null}
-            </div>
-            <Dialog.Close asChild>
-              <button aria-label={copy.close} className={CONTROL_CLASS} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
-            </Dialog.Close>
-          </header>
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-[12px]">
-            <Dialog.Description className="sr-only">{copy.description}</Dialog.Description>
-            {stale ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
-            {review?.loading ? <p className="text-secondary" role="status">{snapshot ? copy.refreshing : copy.loading}</p> : null}
-            {review?.error ? <p className="rounded border border-warn-border p-3 text-primary" role="status">{review.error}</p> : null}
-            {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
-            {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
-            {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
-              initialNeedsReview={review?.attentionOnly ?? false} previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
-              targetSources={review?.targetSources}
-              loading={review?.loading ?? false} onCloseReview={onClose} onDownloadMatching={onDownloadMatching}
-              onSelectMatchingInProject={onSelectMatchingInProject} /> : null}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <RunReviewDialog
+      bodyClassName="flex flex-col gap-2"
+      closeLabel={copy.close}
+      description={copy.description}
+      descriptionHidden
+      footerStart={<button className={CONTROL_CLASS} disabled={review?.loading} onClick={onRefresh} type="button">
+        {review?.loading ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+        {copy.refresh}
+      </button>}
+      fullWindow
+      marker="data-automation-job-target-results"
+      onClose={onClose}
+      onRestoreFocus={onRestoreFocus}
+      open={review !== null}
+      reviewId={review?.jobId}
+      primary={snapshot ? <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-2`} disabled={review?.loading} onClick={onDownload} type="button">
+        <Download aria-hidden="true" className="h-4 w-4" />{copy.downloadCaptured}
+      </button> : null}
+      subtitle={runName}
+      title={copy.title}
+    >
+      {stale ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
+      {review?.loading ? <p className="text-secondary" role="status">{snapshot ? copy.refreshing : copy.loading}</p> : null}
+      {review?.error ? <p className="rounded border border-warn-border p-3 text-primary" role="status">{review.error}</p> : null}
+      {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
+      {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
+      {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
+        initialNeedsReview={review?.attentionOnly ?? false} previews={review?.previews} fallbackBeforeUrls={review?.fallbackBeforeUrls}
+        targetSources={review?.targetSources}
+        loading={review?.loading ?? false} onCloseReview={onClose} onDownloadMatching={onDownloadMatching}
+        onSelectMatchingInProject={onSelectMatchingInProject} /> : null}
+    </RunReviewDialog>
   );
 }
 
@@ -178,13 +163,13 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
   };
   return <>
     <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
-      className={CONTROL_CLASS} onClick={() => { void loadWorkspace(); }} type="button">
+      className={`${CONTROL_CLASS} self-start`} onClick={() => { void loadWorkspace(); }} type="button">
       {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
-    {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
+    {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring flex flex-col rounded has-[table]:min-h-0" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
       <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
-    </div> : page ? <div className="space-y-2" key="basic" ref={bindBasicReview}>
+    </div> : page ? <div className="flex flex-col gap-2 has-[table]:min-h-0" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
                   className={`flex items-center gap-2 rounded border px-3 py-2 text-[12px] text-primary ${
@@ -261,20 +246,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     targetSources={targetSources}
                     onCloseReview={onCloseReview}
                   />
-                ) : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded-floating border border-hairline" role="region" tabIndex={0}>
-                  <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
-                    <thead className="bg-dialog-footer text-secondary"><tr>
-                      {[copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}
-                    </tr></thead>
-                    <tbody>{page.rows.map((row) => <tr className={`border-t border-hairline ${automationJobTargetResultNeedsReview(row) ? 'bg-warn-surface' : ''}`} key={row.ordinal}>
-                      <th className={`p-2 align-top font-normal tabular-nums ${automationJobTargetResultNeedsReview(row) ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
-                      <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
-                      <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>
-                      <td className="p-2 align-top tabular-nums text-secondary">{row.downloadRequestCount === null ? copy.unavailable : row.downloadRequestCount.toLocaleString()}</td>
-                      <td className="max-w-[320px] break-words p-2 align-top text-secondary">{automationJobTargetResultReason(row)}</td>
-                    </tr>)}</tbody>
-                  </table>
-                </div>}
+                ) : <TargetResultsTable rows={page.rows} />}
               <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
                 <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{copy.previous}</button>
                 <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{copy.next}</button>
