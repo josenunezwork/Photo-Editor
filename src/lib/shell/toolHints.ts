@@ -183,6 +183,14 @@ export function askAreaHintText(
   return 'Drag to add · ' + key + '-drag to remove · Esc to finish';
 }
 
+/** What a drag does with each effect brush, whichever of its modes is on. */
+const EFFECT_BRUSH_ACTION: Partial<Record<ToolId, string>> = {
+  blurSharpen: 'Drag to blur or sharpen',
+  dodgeBurn: 'Drag to lighten or darken',
+  smudge: 'Drag to smear color along the stroke',
+  sponge: 'Drag to add or remove color',
+};
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -237,14 +245,17 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to paint.';
     }
 
-    return 'Drag to paint ' + targetName(context) + '; Shift-click draws a line, Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    const stroke = activeTool === 'eraser'
+      ? 'Drag to erase ' + (context.editingMask ? 'the mask' : 'to transparent') + '; Shift-click erases a line'
+      : 'Drag to paint ' + targetName(context) + '; Shift-click draws a line';
+    return stroke + ', Esc resets it; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked pixel layer to use this brush.';
     }
-    return 'Drag to apply the effect; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+    return (EFFECT_BRUSH_ACTION[activeTool] ?? 'Drag to apply the effect') + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'clone') {
@@ -311,7 +322,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'bucket') {
-    return 'Click to fill a similar area.';
+    return 'Click to fill similar pixels with the foreground color.';
   }
 
   if (activeTool === 'gradient') {

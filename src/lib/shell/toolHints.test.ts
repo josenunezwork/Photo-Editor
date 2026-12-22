@@ -41,7 +41,7 @@ describe('toolHintText', () => {
       'Select an unlocked pixel layer to paint.',
     );
     const maskHint = toolHintText('eraser', { ...rasterContext, editingMask: true });
-    expect(maskHint).toContain('paint mask');
+    expect(maskHint).toContain('erase the mask');
     expect(maskHint).toContain('Shift-click');
     expect(maskHint).toContain('Esc resets it');
     expect(maskHint).toContain(SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp);
@@ -121,8 +121,20 @@ describe('toolHintText', () => {
     expect(healToolHint('Win32')).toContain('Alt-click or Set source');
   });
 
+  it('says the Eraser erases, not paints', () => {
+    expect(toolHintText('eraser', rasterContext)).toBe('Drag to erase to transparent; Shift-click erases a line, Esc resets it; [/] changes size.');
+    expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toContain('Drag to erase the mask;');
+  });
+
+  it('says which color Bucket Fill pours', () => {
+    expect(toolHintText('bucket', rasterContext)).toBe('Click to fill similar pixels with the foreground color.');
+  });
+
   it('guides effect brushes to raster-layer pixels', () => {
-    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to apply the effect; [/] changes brush size.');
+    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to lighten or darken; [/] changes size.');
+    expect(toolHintText('sponge', rasterContext)).toBe('Drag to add or remove color; [/] changes size.');
+    expect(toolHintText('blurSharpen', rasterContext)).toBe('Drag to blur or sharpen; [/] changes size.');
+    expect(toolHintText('smudge', rasterContext)).toBe('Drag to smear color along the stroke; [/] changes size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to use this brush.');
   });
 
