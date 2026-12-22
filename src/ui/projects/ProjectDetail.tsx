@@ -24,6 +24,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
+import { sameNameNumbers } from './sameNameNumbers';
 import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
@@ -1109,6 +1110,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
   }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
+  const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
   // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
   // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
@@ -3495,7 +3497,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const hasSessionAbove = photoSessions.length > 0;
 
     return (
-      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
+      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} nameNumber={nameNumbers.get(ref.id)} projectId={project.id} pane={tileCull.paneRef}
         selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id || newPhotos.ringed.has(ref.id)} tabStop={pinned || grid.tabStopId === ref.id}
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
@@ -4435,7 +4437,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} status={photoStatusWord(grid.quickLook.id)} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
       {grid.info ? <Suspense fallback={null}><PhotoInfoDialog onClose={grid.closeInfo} photo={grid.info} status={photoStatusWord(grid.info.id)} /></Suspense> : null}
       <ProjectDocumentOpenStatus
         busy={working}
@@ -4520,6 +4522,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
             fixKinds={photoFixKinds}
+            nameNumbers={nameNumbers}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
