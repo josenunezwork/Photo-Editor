@@ -108,7 +108,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -282,10 +282,11 @@ import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
-import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
+import { trackLineStart, CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
+import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -4152,44 +4153,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const continueClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, admitSegment = false) => {
-      const line = cloneRef.current?.straightSegment === true;
-      if (line && !admitSegment) return cloneRef.current?.pointerId === event.pointerId;
-      return cloneSessionMachine.continue(
-        cloneRef, getDrawableTarget,
-        { applyImage, applyImageRegion, document, restoreTarget, toolOptions: line ? { ...toolOptions, brushSmoothing: 0 } : toolOptions },
-        event, docPoint,
-      );
-    },
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => cloneSessionMachine.continue(
+      cloneRef, getDrawableTarget,
+      { applyImage, applyImageRegion, document, restoreTarget, toolOptions },
+      event, docPoint,
+    ),
     [applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const finishClone = useCallback(
     (pointerId: number) => {
-      const session = cloneRef.current;
-      const target = getDrawableTarget();
-      const endpoint = session?.pointerId === pointerId && target ? sourceToDocumentPoint(target.layer, session.lastRaw) : null;
-      let published = false;
-      // The save may finish after this call (a large layer reads back later), so the
-      // line's start point moves inside the commit itself, whenever that runs.
-      const publish = <Witness extends DocumentCommitWitness | null>(commit: () => Witness): Witness => {
-        published = true;
-        if (endpoint) straightPaintGesture?.publishing(pointerId);
-        const witness = commit();
-        if (endpoint) straightPaintGesture?.settle(pointerId, witness, endpoint);
-        return witness;
-      };
-      const handled = cloneSessionMachine.finish(
-        cloneRef, getDrawableTarget,
-        {
-          applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget,
-          commitRegionTileCommand: (...args) => publish(() => commitRegionTileCommand(...args)),
-          commitCompletedResourceCommand: (...args) => publish(() => commitCompletedResourceCommand(...args)),
-          planTileHistory,
-        },
-        pointerId,
-      );
-      if (endpoint && !published && !pendingAsyncCommitRef.current) straightPaintGesture?.settle(pointerId, null, endpoint);
+      const line = trackLineStart(straightPaintGesture, pointerId, cloneRef.current, getDrawableTarget()?.layer);
+      const handled = cloneSessionMachine.finish(cloneRef, getDrawableTarget, {
+        applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget, planTileHistory,
+        commitRegionTileCommand: line.commits(commitRegionTileCommand), commitCompletedResourceCommand: line.commits(commitCompletedResourceCommand),
+      }, pointerId);
+      line.finished(pendingAsyncCommitRef.current !== null);
       return handled;
     },
     [applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, toolOptions],
@@ -7289,7 +7268,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const healing = healStrokeRef.current;
         if (segmentStart && cloneRef.current) {
           cloneRef.current.straightSegment = true;
-          continueClone(event, docPoint, true);
+          continueClone(event, docPoint);
         } else if (segmentStart && healing) {
           healing.straightSegment = true;
           healing.endpoint = docPoint;
@@ -7772,6 +7751,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // discard a backup or replay a source preview into the transient document.
   };
 
+  const smoothedStroke = (): SmoothedStroke | null => {
+    const mask = quickMaskStrokeRef.current;
+    if (mask) return { pointerId: mask.pointerId, at: { x: mask.smoother.x, y: mask.smoother.y }, pointer: mask.lastRaw };
+    const line = strokeRef.current?.straightSegment || cloneRef.current?.straightSegment;
+    const session = strokeRef.current ?? cloneRef.current ?? convolveRef.current ?? smudgeRef.current;
+    const target = session && !line ? getDrawableTarget() : null;
+    return session && target ? {
+      pointerId: session.pointerId,
+      at: sourceToDocumentPoint(target.layer, session.smoother),
+      pointer: sourceToDocumentPoint(target.layer, session.lastRaw),
+    } : null;
+  };
+  const trackSmoothedStroke = useStrokeCatchUp({
+    stroke: smoothedStroke,
+    advance: (sample, docPoint) => {
+      const event = sample as PointerEvent<HTMLElement>;
+      if (tabOperationBusyRef.current || drawableStrokeIsHidden(event.pointerId)) return;
+      if (!(continueQuickMaskPaint(event, docPoint) || continuePaint(event, docPoint) || continueClone(event, docPoint) || continueConvolve(event, docPoint))) {
+        continueSmudge(event, docPoint);
+      }
+    },
+    smoothing: toolOptions.brushSmoothing,
+    zoom: viewport.zoom,
+  }, brushHudRef);
+
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
       straightPaintGesture?.retire();
@@ -7958,11 +7962,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (continueQuickMaskPaint(event, docPoint)) {
+      trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
     }
 
     if (continuePaint(event, docPoint)) {
+      trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
     }
@@ -7979,17 +7985,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (continueClone(event, docPoint)) {
+    const cloneLine = cloneRef.current?.straightSegment && cloneRef.current.pointerId === event.pointerId;
+    if (cloneLine || continueClone(event, docPoint)) {
+      trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
     }
 
     if (continueConvolve(event, docPoint)) {
+      trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
     }
 
     if (continueSmudge(event, docPoint)) {
+      trackSmoothedStroke(event, docPoint);
       event.preventDefault();
       return;
     }

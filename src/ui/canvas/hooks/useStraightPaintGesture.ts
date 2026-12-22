@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 
 import type { Document } from '@/model/Document';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { activeLayerOf } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
@@ -37,6 +38,33 @@ export interface StraightPaintGesturePort {
   retire: () => boolean;
   leave: () => void;
   shift: (held: boolean) => void;
+}
+
+/**
+ * Moves the next line's start to where a stroke ended, inside its own History
+ * commit: a large layer saves after the release returns, so the finish call
+ * cannot report it.
+ */
+export function trackLineStart(
+  gesture: StraightPaintGesturePort | undefined,
+  pointerId: number,
+  session: Readonly<{ pointerId: number; lastRaw: LocalPoint }> | null,
+  layer: Parameters<typeof sourceToDocumentPoint>[0] | undefined,
+) {
+  const endpoint = layer && session?.pointerId === pointerId ? sourceToDocumentPoint(layer, session.lastRaw) : null;
+  let committed = false;
+  return {
+    commits: <Args extends unknown[], Witness extends DocumentCommitWitness | null>(commit: (...args: Args) => Witness) => (...args: Args): Witness => {
+      committed = true;
+      if (endpoint) gesture?.publishing(pointerId);
+      const witness = commit(...args);
+      if (endpoint) gesture?.settle(pointerId, witness, endpoint);
+      return witness;
+    },
+    finished: (savePending: boolean) => {
+      if (endpoint && !committed && !savePending) gesture?.settle(pointerId, null, endpoint);
+    },
+  };
 }
 
 interface Owner {

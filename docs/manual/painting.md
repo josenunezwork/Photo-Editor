@@ -241,6 +241,7 @@ one History step — **Brush stroke** or **Pencil stroke**.
   trail further behind the pointer.* At 0 the stroke follows your raw pointer path exactly. Above 0
   a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
+  Hold the pointer still and the paint catches up with it; a thin line shows how far behind it is.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
   **Multiply**, and **Screen**. (This is a *tool* blend mode; the far larger set of layer blend modes
   lives in the Layers panel and is a separate feature.)
@@ -266,7 +267,8 @@ at the same 192 px diameter.
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
 the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
-by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush tips** and, once you import one, shows how
+by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
+through the list and Enter picks. The popover is headed **Brush tips** and, once you import one, shows how
 many slots are used, for example `3 of 24 imported`.
 
 The list is:
@@ -663,7 +665,7 @@ foreground colour without switching tools, mutating pixels, or writing History. 
 Brush keep **Alt/Option-click** for setting their sample source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 px, by 10 px from 96 px, by 20 px from 200 px and by 50 px from 500 px,
-clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
+clamped to 1–1000 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
 
