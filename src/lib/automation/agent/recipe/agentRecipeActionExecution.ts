@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
 import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
-import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
+import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, hasCanvasSizedMaskV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentApplyPortableLookV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from '@/lib/automation/agent/execution/agentCommitWitness';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
@@ -193,6 +193,7 @@ export async function executeAgentResizeCanvasV1(binding: AgentRecipeDocumentBin
     build: (before) => {
     const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };
     if (before.width === action.width && before.height === action.height) return { ok: false, code: 'no-op' };
+    if (hasCanvasSizedMaskV1(before)) return { ok: false, code: 'capability-unavailable' };
     try {
       if (!options.assessLiveCapability) return { ok: false, code: 'capability-unavailable' };
       const capability = options.assessLiveCapability({ kind: 'resize', width: action.width, height: action.height }, before);

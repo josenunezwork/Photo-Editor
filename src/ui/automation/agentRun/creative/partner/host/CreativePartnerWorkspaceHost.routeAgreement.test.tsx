@@ -341,7 +341,7 @@ describe('Ask route for an attached image', () => {
     expect(reachedEngine()).toEqual([]);
   });
   it.each([
-    ['paid images on', true, ASK_ROUTE_LINE_COPY.engine(null) + ASK_ROUTE_LINE_COPY.upTo(250_000)],
+    ['paid images on', true, ASK_ROUTE_LINE_COPY.engine(null) + ASK_ROUTE_LINE_COPY.upTo(250_000, null)],
     ['paid images off', false, ASK_ROUTE_LINE_COPY.engine(null)],
   ] as const)('an engine request can take the image, and the press hands both over (%s)', async (_case, paid, said) => {
     const composer = await renderAsk('connected', true, { paid });

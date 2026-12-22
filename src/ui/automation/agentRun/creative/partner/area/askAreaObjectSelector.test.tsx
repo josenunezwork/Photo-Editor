@@ -18,10 +18,11 @@ vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({
   runPointObjectWorker, preparePointObjectWorker, warmPointObjectWorker,
 }));
 const selectAskObject = vi.fn();
+const refineAskObject = vi.fn(async (_options: { mask: Float32Array; signal: AbortSignal }) => null as Float32Array | null);
 const warmAskObjectSelector = vi.fn(async () => false);
 const declineAskObjectSelector = vi.fn();
 vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({
-  selectAskObject, warmAskObjectSelector, declineAskObjectSelector, askObjectSelectorDeclined: () => false,
+  selectAskObject, refineAskObject, warmAskObjectSelector, declineAskObjectSelector, askObjectSelectorDeclined: () => false,
 }));
 // The prefetch's model download (prepare); by default this browser cannot run the selector, as on a CPU-only machine.
 const prepare = vi.fn(async (_options: { signal: AbortSignal; onProgress: (p: { loaded: number; total: number }) => void }) =>
@@ -34,7 +35,9 @@ const { resolveAskAreaBrushObject } = await import('./askAreaBrushObject');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { AskAreaComposerBar, AskAreaComposerTools } = await import('./AskAreaComposerBar');
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
-const { getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+const { askAreaRefinementRunning, settleAskAreaRefinement } = await import('./askAreaMarkRefinement');
+const { isAskAreaPointPick } = await import('./askAreaHideCover');
+const { askAreaMarkRoot, clearAskMarkedArea, getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
 
 // Large enough that the 22 px Brush ring (at zoom 1) is a stroke, not the whole photo.
 const W = 200, H = 150;
@@ -70,6 +73,7 @@ afterEach(() => {
   preparePointObjectWorker.mockClear();
   warmPointObjectWorker.mockClear();
   selectAskObject.mockReset();
+  refineAskObject.mockReset().mockResolvedValue(null);
   warmAskObjectSelector.mockClear();
   declineAskObjectSelector.mockClear();
   prepare.mockClear();
@@ -206,6 +210,46 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(object));
     expect(prepare).toHaveBeenCalledOnce();
     expect(selectAskObject.mock.calls[0]![0]).toMatchObject({ mode: 'click', points: [{ x: 20, y: 15 }] });
+    workspace.remove();
+  });
+
+  it('marks at once, then swaps in the better outline; a request sent meanwhile waits for it, and Clear drops it', async () => {
+    const object = objectMask(), better = objectMask();
+    better.fill(1, 125 * W + 50, 125 * W + 150);
+    let finish = (_mask: Float32Array | null) => {};
+    refineAskObject.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    selectAskObject.mockResolvedValue({ ok: true, mask: object });
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo')));
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    render(<AskAreaCanvasOverlay active sampleMergedPixels={sample} />);
+    act(() => setAskAreaToolMode('point'));
+    await waitFor(() => expect(warmAskObjectSelector).toHaveBeenCalledOnce());
+    const live = () => getAskAreaRawState().entry?.featheredMask ?? null;
+    pointer(document.querySelector('[data-ask-area-surface]')!, 'pointerdown', 60, 60);
+    await waitFor(() => expect(refineAskObject).toHaveBeenCalledOnce());
+    const first = live()!;
+    expect(first).toBe(object);
+    expect(getAskAreaRawState().finding).toBe(false);
+    let sent = false;
+    const request = settleAskAreaRefinement().then(() => { sent = true; });
+    await Promise.resolve();
+    expect(sent).toBe(false);
+    await act(async () => { finish(better); await request; });
+    expect(live()![125 * W + 60]).toBe(1);
+    expect(isAskAreaPointPick(live())).toBe(true);
+    expect(askAreaMarkRoot(live())).toBe(first);
+    expect(askAreaRefinementRunning()).toBe(false);
+
+    selectAskObject.mockResolvedValue({ ok: true, mask: objectMask() });
+    act(() => setAskAreaToolMode('point'));
+    pointer(document.querySelector('[data-ask-area-surface]')!, 'pointerdown', 60, 60);
+    await waitFor(() => expect(refineAskObject).toHaveBeenCalledTimes(2));
+    act(() => clearAskMarkedArea());
+    expect(refineAskObject.mock.calls[1]![0].signal.aborted).toBe(true);
+    await act(async () => { finish(better); await settleAskAreaRefinement(); });
+    expect(live()).toBeNull();
     workspace.remove();
   });
 

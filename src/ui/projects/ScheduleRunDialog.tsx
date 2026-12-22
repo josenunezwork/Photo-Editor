@@ -169,6 +169,10 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
     // Moved to the trash, or removed, while its photos were read.
     const still = currentProject(entry.projectId);
     if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) { cause = 'project-deleted'; throw new Error('The project is gone.'); }
+    // The look, too, may have been deleted meanwhile.
+    const looks = await readSavedProjectMethods(entry.projectId);
+    if (!looks) { cause = 'project-unreadable'; throw new Error('The looks could not be read.'); }
+    if (!looks.methods.some(method => method.methodId === entry.methodId)) { cause = 'look-missing'; throw new Error('The look is gone.'); }
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
     return { jobId: result.job.id, unreadable };

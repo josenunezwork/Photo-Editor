@@ -139,10 +139,10 @@ describe('PropertiesPanel effect stack', () => {
     act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
 
     // Looks starts expanded by default so Save Look is reachable immediately.
-    const save = button('Save 2 effects as an effect preset');
+    const save = button('Save 2 effects as a look');
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
-    const dialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
+    const dialog = screen.getByRole('dialog', { name: 'Save Look' });
     expect(dialog.textContent).toContain(lookChosenCount(2));
     expect(dialog.textContent).toContain(LOOK_EXCLUSION_COPY.lut);
 
@@ -158,15 +158,15 @@ describe('PropertiesPanel effect stack', () => {
     expect(screen.queryByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBeNull();
     expect(globalThis.document.querySelector(`[data-look-preset-id="${saved[saved.length - 1]!.id}"]`)).not.toBeNull();
 
-    fireEvent.click(button('Save 2 effects as an effect preset'));
-    const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });
+    fireEvent.click(button('Save 2 effects as a look'));
+    const nextDialog = screen.getByRole('dialog', { name: 'Save Look' });
     const beforeCount = useEditorStore.getState().customPresets.length;
     const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(staleSubmit).not.toBeNull();
     staleSubmit?.addEventListener('click', () => useEditorStore.getState().newDocument(160, 90, 'transparent'), { once: true });
     fireEvent.click(staleSubmit as HTMLButtonElement);
     expect(useEditorStore.getState().customPresets).toHaveLength(beforeCount);
-    expect(screen.queryByRole('dialog', { name: 'Save Effect Preset' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Save Look' })).toBeNull();
   });
 
   it('discards a numeric effect draft when the same node IDs move to another document', () => {

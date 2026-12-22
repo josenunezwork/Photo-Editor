@@ -196,7 +196,8 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    {/* The sample drafts the first of these same resolved photos, in project order whatever order the grid shows. */}
     {canTryOneFirst(request, scope, photos.length) ? <button type="button" data-ask-set-try-one="true" className={`${ASK_QUIET_ACTION_CLASS} shrink-0`}
-      title={COPY.tryOneHint(photos.length)} onClick={event => { toAskBox(event.currentTarget); onTryOne(); }}>{COPY.tryOne}</button> : null}
+      title={COPY.tryOneHint(photos[0]!.name, photos.length)} onClick={event => { toAskBox(event.currentTarget); onTryOne(); }}>{COPY.tryOne}</button> : null}
   </div>;
 }
