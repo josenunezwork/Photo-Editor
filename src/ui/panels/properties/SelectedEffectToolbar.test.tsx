@@ -33,6 +33,13 @@ it('makes disabled reorder endpoints keyboard-reachable with their actual reason
   fireEvent.click(down); expect(action).not.toHaveBeenCalled();
 });
 
+it('names each menu action in words beside its icon', () => {
+  fixture();
+  for (const [action, text] of [['up', 'Move Up'], ['down', 'Move Down'], ['duplicate', 'Duplicate'], ['delete', 'Delete']] as const) {
+    expect(screen.getByRole('button', { name: effectWorkspaceActionLabel(action, 'Exposure') }).textContent).toBe(text);
+  }
+});
+
 it('explains filtered reorder refusal and does not dispatch the action', async () => {
   const action = fixture(true, true);
   const up = screen.getByRole('button', { name: effectWorkspaceActionLabel('up', 'Exposure') });

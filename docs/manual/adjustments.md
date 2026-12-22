@@ -632,10 +632,10 @@ in the stored stack; exit Solo to judge the full stack.
 | --- | --- |
 | Eye *(Hide / Show)* | Hides or shows the selected adjustment; its settings remain available. |
 | Reset to defaults *(toolbar; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
-| Up arrow *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
-| Down arrow *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
-| Copy *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
-| Trash *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Move Up *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
+| Move Down *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
+| Duplicate *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
+| Delete *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
 | Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
