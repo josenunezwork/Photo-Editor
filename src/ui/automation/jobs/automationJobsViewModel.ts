@@ -19,6 +19,7 @@ import {
   AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY,
   AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY,
   AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY,
+  ACTIVITY_COPY,
   automationJobsBatchOutcomeSummary,
 } from './automationJobsCopy';
 
@@ -843,6 +844,22 @@ export function automationJobControlError(
  */
 export function automationJobEndedAt(job: Pick<AutomationJobRecord, 'outcome' | 'updatedAt'>): number {
   return job.outcome?.completedAt ?? job.updatedAt;
+}
+
+/**
+ * The time a row shows, and the word that says what happened then (none for an ended run). `updatedAt` moves on every
+ * photo, pin and acknowledgement, so a run that has not ended reads its attempts, the only durable clock.
+ */
+export function automationJobRowTime(
+  job: Pick<AutomationJobRecord, 'status' | 'outcome' | 'updatedAt' | 'createdAt' | 'attempts'>,
+): { at: number; word: string | null } {
+  switch (job.status) {
+    case 'running': return { at: job.attempts[0]?.startedAt ?? job.createdAt, word: ACTIVITY_COPY.rowTime.running };
+    case 'queued': return { at: job.createdAt, word: ACTIVITY_COPY.rowTime.queued };
+    case 'paused':
+    case 'interrupted': return { at: job.attempts.at(-1)?.endedAt ?? job.updatedAt, word: ACTIVITY_COPY.rowTime[job.status] };
+    default: return { at: automationJobEndedAt(job), word: null };
+  }
 }
 
 /** Queue ordering is execution ordering: oldest submitted job is next. */

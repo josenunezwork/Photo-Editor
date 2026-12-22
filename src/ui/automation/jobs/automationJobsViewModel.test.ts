@@ -16,6 +16,7 @@ import {
   automationJobLiveStatus,
   automationJobBatchProgress,
   automationJobActiveElapsedMs,
+  automationJobRowTime,
   automationJobModelActivity,
   automationJobModelActivityHandoffText,
   automationJobMissionScopePresentation,
@@ -1295,3 +1296,16 @@ describe('a cancel request the runner outran', () => {
    expect(automationJobLiveStatus(source)).toBe(automationJobOutcomeLabel(source));
    expect(automationJobOutcomeSummary(source)?.text).not.toContain('Succeeded');
  });
+
+it('dates a row by what happened to the run, not by its last write', () => {
+  const attempt = { status: 'cancelled' as const, number: 1, ownerId: 'owner', fencingEpoch: 1, startedAt: 100, endedAt: 200, error: null };
+  const at = (status: AutomationJobRecord['status'], attempts: AutomationJobRecord['attempts']) =>
+    automationJobRowTime({ status, attempts, outcome: null, createdAt: 50, updatedAt: 900 } as AutomationJobRecord);
+  expect(at('running', [attempt, { ...attempt, number: 2, startedAt: 300, endedAt: null }])).toEqual({ at: 100, word: 'Started' });
+  expect(at('running', [])).toEqual({ at: 50, word: 'Started' });
+  expect(at('queued', [])).toEqual({ at: 50, word: 'Queued' });
+  expect(at('paused', [attempt])).toEqual({ at: 200, word: 'Paused' });
+  expect(at('interrupted', [])).toEqual({ at: 900, word: 'Interrupted' });
+  expect(automationJobRowTime({ ...job('succeeded'), outcome: { kind: 'succeeded', completedAt: 400 }, updatedAt: 900 } as AutomationJobRecord))
+    .toEqual({ at: 400, word: null });
+});

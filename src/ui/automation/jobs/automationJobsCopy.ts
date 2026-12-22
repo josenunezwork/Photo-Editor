@@ -17,6 +17,8 @@ export const ACTIVITY_COPY = {
   stoppingExport: PROJECT_BATCH_EXPORT_COPY.stopping,
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
+  /** A row's time while its run has not ended; an ended run shows the plain time it ended. */
+  rowTime: { running: 'Started', queued: 'Queued', paused: 'Paused', interrupted: 'Interrupted' },
   more: 'More',
   moreActions: 'More actions',
   files: (count: number) => `Files (${count.toLocaleString()})`,

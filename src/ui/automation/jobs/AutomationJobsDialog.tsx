@@ -3,7 +3,7 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
-import { exactTimeText, exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
+import { exactTimeText, exactTimeTitle, whenFragment, whenText } from '@/lib/shell/timeFormat';
 import {
   Fragment,
   Suspense,
@@ -119,6 +119,7 @@ import {
   automationJobProjectIdentity,
   automationJobProgress,
   automationJobRequiresReview,
+  automationJobRowTime,
   automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
@@ -1122,8 +1123,10 @@ function JobRow({
     : displayName;
   // A finished run has no progress left to show, and its badge already reads the outcome sentence.
   const finishedSteps = !isLook && job.status === 'succeeded';
-  const rowTime = whenText(automationJobEndedAt(job));
-  const rowExactTime = exactTimeTitle(automationJobEndedAt(job));
+  const rowMoment = automationJobRowTime(job);
+  const rowWhen = whenText(rowMoment.at);
+  const rowTime = rowMoment.word ? `${rowMoment.word} ${whenFragment(rowWhen)}` : rowWhen;
+  const rowExactTime = exactTimeTitle(rowMoment.at);
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
@@ -1259,7 +1262,7 @@ function JobRow({
         <h3 className="min-w-0 break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
           {title}
         </h3>
-        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span> : null}
+        <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span>
       </div>
       <div className="text-[12px] leading-4 text-secondary"><RunStarterNote job={job} /></div>
 
