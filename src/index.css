@@ -836,6 +836,43 @@
   box-shadow: inset 0 0 0 1px var(--text-on-canvas), inset 0 0 0 2px var(--bg-canvas);
 }
 
+/*
+ * The Activity button floats over the corner of these scrolling pages, so their last row can scroll clear of it: its
+ * 1rem seat, its height and 1rem of air. A selection bar already holds that much room, and a pane's padding lifts it.
+ */
+:root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+  --activity-clearance: 4.25rem;
+  padding-bottom: var(--activity-clearance);
+  scroll-padding-bottom: var(--activity-clearance);
+}
+@media (pointer: coarse) {
+  :root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+    --activity-clearance: 4.75rem;
+  }
+}
+
+/*
+ * An open More on a one-line run keeps its place in that line. Without a box of its own, the disclosure leaves its
+ * heading in the row and only its content wraps to a full-width line below.
+ */
+@supports selector(::details-content) {
+  [data-automation-job-more-inline] {
+    display: contents;
+  }
+  [data-automation-job-more-inline]::details-content {
+    display: none;
+  }
+  [data-automation-job-more-inline][open]::details-content {
+    display: block;
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--hairline);
+    padding-top: 0.5rem;
+  }
+}
+
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
 [data-ask-stage='true'] [data-canvas-bottom-controls] {
   right: 7.75rem;

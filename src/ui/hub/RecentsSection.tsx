@@ -159,7 +159,7 @@ export function RecentsSection({
   const exportList = exports.length > 0 ? <ProjectExportList projects={projects} receipts={exports} /> : null;
   if (recentPreview.length === 0) {
     return (
-      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'}>
+      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'} data-activity-clearance={exportList ? 'true' : undefined}>
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={RECENTS_SECTION_COPY.emptyDescription}
@@ -175,7 +175,7 @@ export function RecentsSection({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-activity-clearance="true">
       <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-files">{RECENTS_SECTION_COPY.activityHeading}</h2>
       <div
         aria-labelledby="recents-files"
