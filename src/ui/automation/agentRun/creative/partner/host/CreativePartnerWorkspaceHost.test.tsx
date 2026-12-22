@@ -14,6 +14,7 @@ import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorComm
 import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
+import { flushSync } from 'react-dom';
 import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2752,6 +2753,27 @@ it('counts typing after the opening focus as interaction, so a keyboard-only req
   fireEvent.input(composer, { target: { value: 'make the mug warmer' } });
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(session.prepareSource).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});
+
+it('keeps the first letter typed after Ask opens by itself', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  // A browser runs microtasks between the capture and bubble listeners of a real key press, so React commits there.
+  const flushBetween = () => { flushSync(() => undefined); };
+  composer.addEventListener('input', flushBetween);
+  await act(async () => { fireEvent.input(composer, { target: { value: 'm' } }); });
+  composer.removeEventListener('input', flushBetween);
+  expect(composer.value).toBe('m');
   vi.useRealTimers();
 });
 
