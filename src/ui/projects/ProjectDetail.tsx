@@ -3086,7 +3086,27 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
     dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
   };
-  const projectOptionActions: ProjectOptionsAction[] = [
+  // Each inner list is one group of the ⋯ menu, a hairline between groups: this project's photos, runs, the command
+  // line, and safekeeping. Archive sits last, beside Delete.
+  const projectOptionGroups: ProjectOptionsAction[][] = [[
+    ...(continueInOptions ? [{
+      key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
+      refused: openSessionBlocked,
+      onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
+    }] : []),
+    ...(activeDocument ? [{
+      key: 'add-current', label: addCurrentLabel,
+      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
+      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
+      refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
+    }] : []),
+    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
+    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
+    ...(hasPhotos && bandOffersExport ? [{
+      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
+      refused: working || !actions || exportableProjectDocuments.length === 0,
+      onSelect: () => beginProjectExportReview(),
+    }] : []),
     {
       key: 'match-product-list',
       label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
@@ -3096,25 +3116,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
-    ...(hasPhotos && bandOffersExport ? [{
-      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
-      refused: working || !actions || exportableProjectDocuments.length === 0,
-      onSelect: () => beginProjectExportReview(),
-    }] : []),
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
-    {
-      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
-    },
-    {
-      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
-      dataAttribute: 'data-project-command-line-results',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
-    },
+  ], [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
@@ -3137,25 +3144,32 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         setRunAutomationOpen(true);
       },
     },
+    // These two start unattended work; their header buttons show only while on.
+    ...(hotFolderAvailable() ? [{
+      key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
+      onSelect: () => hotFolderOpenRef.current?.(),
+    }] : []),
+    ...(scheduleRunAvailable() ? [{
+      key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
+      onSelect: () => scheduleOpenRef.current?.(),
+    }] : []),
     {
       key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
       onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
         detail: { opener: 'recipe-history', projectId: project.id },
       })),
     },
+  ], [
     {
-      key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
-      refused: working || ingestBusy,
-      onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
     },
-    ...(activeDocument ? [{
-      key: 'add-current', label: addCurrentLabel,
-      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
-      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
-      refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
-    }] : []),
-    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
-    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
+    {
+      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
+      dataAttribute: 'data-project-command-line-results',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
+    },
+  ], [
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -3163,7 +3177,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refused: exportRefusal !== null, dataAttribute: 'data-project-export-archive',
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
-  ];
+    ...(savedContextFor === project.id ? [{
+      key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
+      onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
+    }] : []),
+  ]];
+  const projectOptionActions = projectOptionGroups.flatMap((group, groupIndex) =>
+    group.map((action, index) => (groupIndex > 0 && index === 0 ? { ...action, separatorBefore: true } : action)));
+  const archiveAction: ProjectOptionsAction = {
+    key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
+    refused: working || ingestBusy,
+    onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+  };
   const addMenuItems: ProjectAddAction[] = [
     {
       key: 'add-photos', label: FIRST_RUN_EMPTY_COPY.addPhotos,
@@ -3184,28 +3209,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refused: ingestBusy, dataAttribute: 'data-project-import-photos', onSelect: (trigger: PersonEvent) => void handleImportFromPhotos(trigger),
     }] : []),
   ];
-  // Watch Folder… and Schedule… start unattended work; they open from here (their header buttons show only while on).
-  const recipeHistoryIndex = projectOptionActions.findIndex(action => action.key === 'recipe-history');
-  const unattendedActions: ProjectOptionsAction[] = [
-    ...(hotFolderAvailable() ? [{
-      key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
-      onSelect: () => hotFolderOpenRef.current?.(),
-    }] : []),
-    ...(scheduleRunAvailable() ? [{
-      key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
-      onSelect: () => scheduleOpenRef.current?.(),
-    }] : []),
-  ].map((action, index) => (index === 0 ? { ...action, separatorBefore: true } : action));
-  projectOptionActions.splice(recipeHistoryIndex + 1, 0, ...unattendedActions);
-  if (continueInOptions) projectOptionActions.unshift({
-    key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
-    refused: openSessionBlocked,
-    onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
-  });
-  if (savedContextFor === project.id) projectOptionActions.push({
-    key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
-    onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
-  });
 
   // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
   // only when its own photo, selection or chrome changes.
@@ -3875,6 +3878,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <ScheduleRunDialog opener={scheduleOpener} project={project} />
             <ProjectOptionsMenu
               actions={projectOptionActions}
+              archive={archiveAction}
               colorTag={project.colorTag}
               onColor={(colorTag) => {
                 const projectId = project.id;

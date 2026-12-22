@@ -801,7 +801,7 @@ describe('Project Detail title row and Options', () => {
     }
   });
 
-  it.each([0, 2])('moves Watch Folder… and Schedule… into ⋯ after Project Activity… for %i photos and opens them from there', async (count) => {
+  it.each([0, 2])('keeps Watch Folder… and Schedule… with the other runs in ⋯, before Project Activity…, for %i photos and opens them from there', async (count) => {
     installPlatformHost({ ...webPlatformHost, folders: { pick: vi.fn() } as never, background: { hold: vi.fn(), release: vi.fn() } as never });
     try {
       const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
@@ -815,9 +815,10 @@ describe('Project Detail title row and Options', () => {
       const watch = await screen.findByRole('menuitem', { name: HOT_FOLDER_COPY.launch });
       const schedule = screen.getByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch });
       const history = screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.recipeHistory });
-      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
-      expect(history.nextElementSibling?.nextElementSibling).toBe(watch);
+      expect(watch.previousElementSibling?.hasAttribute('data-project-run-automation')).toBe(true);
       expect(watch.nextElementSibling).toBe(schedule);
+      expect(schedule.nextElementSibling).toBe(history);
+      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
       await user.click(watch);
       expect((await screen.findByRole('dialog', { name: HOT_FOLDER_COPY.title })).textContent).toContain(HOT_FOLDER_COPY.title);
       await user.keyboard('{Escape}');
