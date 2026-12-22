@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -8,6 +8,7 @@ import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';
+import { AskStepTrack } from './AskStepTrack';
 import { AskStopControl } from './AskStopControl';
 import { ASK_LIVE_LINE_COPY as COPY, ASK_LIVE_PHASES, askLiveLine, type AskLivePhase } from './askLiveLineCopy';
 
@@ -29,27 +30,6 @@ function useLiveClock(now: () => number, ticking: boolean): number {
     return () => window.clearInterval(timer);
   }, [now, ticking]);
   return current;
-}
-
-type DotStatus = 'done' | 'live' | 'todo';
-
-/**
- * One of the four step dots. The running step is a 14 px pill that widens into place (a paused one is the same pill,
- * hollow), so it never reads as one more finished dot; nothing loops.
- */
-function StepDot({ status, paused }: Readonly<{ status: DotStatus; paused: boolean }>) {
-  const look = status === 'live' ? (paused ? 'w-3.5 border border-[var(--text-secondary)] bg-transparent' : 'w-3.5 bg-ask') : status === 'done' ? 'w-1.5 bg-[var(--text-secondary)]' : 'w-1.5 border border-control bg-transparent';
-  return <span data-ask-live-dot={status} className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${look}`} />;
-}
-
-/**
- * The line between two step dots. It fills once, left to right, when the step after it starts, so the four dots read as
- * one track; the fill follows the request's own step and never a clock.
- */
-function StepLink({ reached }: Readonly<{ reached: boolean }>) {
-  return <span data-ask-live-link={reached ? 'reached' : 'ahead'} className="block h-px w-2.5 bg-[var(--border-control)]">
-    <span className={`block h-full origin-left bg-[var(--text-secondary)] transition-transform duration-[var(--mo-arrive)] ease-pro motion-reduce:transition-none ${reached ? 'scale-x-100' : 'scale-x-0'}`} />
-  </span>;
 }
 
 export interface AskEngineLiveLineProps {
@@ -90,7 +70,6 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
   const line = askLiveLine({ phase: step, doing: paused ? COPY.paused : phase === 'done' ? doing ?? COPY.finishing : doing,
     elapsedMs: startedAt === null ? 0 : Math.max(0, current - startedAt), usualMs: paused || phase === 'done' ? null : usualMs });
   const stepIndex = ASK_LIVE_PHASES.indexOf(step);
-  const dotStatus = (index: number): DotStatus => phase === 'done' || index < stepIndex ? 'done' : index === stepIndex ? 'live' : 'todo';
   const toggle = () => setOpen(value => !value);
 
   const body = useRef<HTMLDivElement>(null);
@@ -114,12 +93,7 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
   }, []);
 
   const canOpen = children !== undefined && children !== null && children !== false;
-  const dots = <span aria-hidden="true" className="flex items-center gap-0.5">
-    {ASK_LIVE_PHASES.map((name, index) => <Fragment key={name}>
-      {index > 0 ? <StepLink reached={dotStatus(index) !== 'todo'} /> : null}
-      <StepDot status={dotStatus(index)} paused={paused} />
-    </Fragment>)}
-  </span>;
+  const dots = <AskStepTrack count={ASK_LIVE_PHASES.length} current={phase === 'done' ? ASK_LIVE_PHASES.length : stepIndex} paused={paused} />;
   const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
   return <div ref={row} data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
     {/* A pointer may open the row from the words too; the dots are the one keyboard and screen-reader control. */}
