@@ -2773,7 +2773,7 @@ it('keeps the first letter typed after Ask opens by itself', async () => {
   composer.addEventListener('input', flushBetween);
   await act(async () => { fireEvent.input(composer, { target: { value: 'm' } }); });
   composer.removeEventListener('input', flushBetween);
-  expect(composer.value).toBe('m');
+  expect(composer).toHaveProperty('value', 'm');
   vi.useRealTimers();
 });
 
