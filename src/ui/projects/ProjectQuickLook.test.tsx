@@ -44,7 +44,9 @@ const fitted = {
   pixels: { width: 4, height: 2, data: new Uint8Array(4 * 2 * 4).fill(200) },
 };
 
-const toggle = () => screen.getByRole('button', { name: COPY.quickLookShowBefore });
+const toggle = () => screen.getByRole('button', { name: COPY.quickLookBefore });
+/** What the photo is said to be; the pill on it says the same. */
+const shownVersion = () => document.querySelector('[data-quick-look-version]')!.textContent;
 const press = (key: string, repeat = false) => fireEvent.keyDown(window, { key, repeat });
 
 function open(subject: LibraryDocumentRef, index = 0) {
@@ -81,15 +83,16 @@ describe('ProjectQuickLook before and after', () => {
 
   it('preserves the current preview for photos without earlier versions, and only offers comparison with an earlier source', async () => {
     const view = open(photo('plain'));
-    expect(screen.queryByRole('button', { name: COPY.quickLookShowBefore })).toBeNull();
-    expect(screen.queryByText(COPY.quickLookAfter)).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.quickLookBefore })).toBeNull();
+    expect(shownVersion()).toBe('');
+    expect(document.querySelector('[data-before-pill]')).toBeNull();
     expect(screen.getByRole('img', { name: 'plain' }).getAttribute('src')).toBe('/current.jpg');
     press('b');
 
     view.navigateTo(kept('saved'), 1);
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
     expect(toggle().getAttribute('aria-keyshortcuts')).toBe('B');
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
 
     view.navigateTo(photo('linked', { originalHandle: {} as FileSystemFileHandle }), 0);
     expect(toggle()).toBeTruthy();
@@ -102,8 +105,8 @@ describe('ProjectQuickLook before and after', () => {
     open(kept('saved'));
     press('B');
     expect(screen.getByText(COPY.quickLookBeforeLoading)).toBeTruthy();
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
-    await screen.findByText(COPY.quickLookBefore);
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
+    await waitFor(() => expect(shownVersion()).toBe(COPY.quickLookBefore));
     expect(screen.getByRole('img', { name: COPY.quickLookBeforeImage('saved') }).tagName).toBe('CANVAS');
     expect(screen.queryByRole('img', { name: 'saved' })).toBeNull();
     expect(mocks.loadHeader).toHaveBeenCalledExactlyOnceWith('tile-saved-oldest');
@@ -115,10 +118,28 @@ describe('ProjectQuickLook before and after', () => {
     press('B', true);
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
     press('b');
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
     fireEvent.click(toggle());
-    expect(screen.getByText(COPY.quickLookBefore)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookBefore);
     expect(mocks.loadFitted).toHaveBeenCalledTimes(1);
+  });
+
+  it('B stays on a tap and goes back when a held key is let go; the pill names the version shown', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    open(kept('saved'));
+    press('b');
+    now.mockReturnValue(1080);
+    fireEvent.keyUp(window, { key: 'b' });
+    await waitFor(() => expect(shownVersion()).toBe(COPY.quickLookBefore));
+    expect(document.querySelector('[data-before-pill]')!.textContent).toBe('Before');
+    press('b');
+    fireEvent.keyUp(window, { key: 'b' });
+    expect(document.querySelector('[data-before-pill]')!.textContent).toBe('After');
+    press('b');
+    now.mockReturnValue(1500);
+    expect(shownVersion()).toBe(COPY.quickLookBefore);
+    fireEvent.keyUp(window, { key: 'b' });
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
   });
 
   it('prefers the linked original and keeps the After image visible when it cannot be read', async () => {
@@ -128,15 +149,15 @@ describe('ProjectQuickLook before and after', () => {
     open(subject);
     press('b');
     await screen.findByText(COPY.quickLookBeforeNoAccess);
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
     expect(screen.getByRole('img', { name: 'linked' }).getAttribute('src')).toBe('/current.jpg');
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
 
     press('b');
     await screen.findByText(COPY.quickLookBeforeUnavailable);
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
     press('b');
-    await screen.findByText(COPY.quickLookBefore);
+    await waitFor(() => expect(shownVersion()).toBe(COPY.quickLookBefore));
     expect(mocks.loadOriginal).toHaveBeenCalledTimes(3);
     expect(mocks.loadOriginal).toHaveBeenLastCalledWith(expect.objectContaining({ originalHandle }));
     expect(mocks.loadFitted).not.toHaveBeenCalled();
@@ -159,15 +180,15 @@ describe('ProjectQuickLook before and after', () => {
     view.navigateTo(kept('second'), 1);
     await act(async () => { resolvePreview(fitted); });
     expect(putImageData).not.toHaveBeenCalled();
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
 
     press('b');
-    await screen.findByText(COPY.quickLookBefore);
+    await waitFor(() => expect(shownVersion()).toBe(COPY.quickLookBefore));
     fireEvent.click(screen.getByRole('button', { name: COPY.quickLookPrevious }));
     expect(view.onNavigate).toHaveBeenLastCalledWith('ArrowLeft');
     view.navigateTo(first, 0);
-    expect(screen.getByText(COPY.quickLookAfter)).toBeTruthy();
+    expect(shownVersion()).toBe(COPY.quickLookAfter);
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
     await screen.findByText(COPY.previewUnavailable);
     expect(mocks.loadFitted).toHaveBeenCalledTimes(2);
@@ -177,7 +198,6 @@ describe('ProjectQuickLook before and after', () => {
     { name: COPY.quickLookNext, index: 0 },
     { name: COPY.quickLookPrevious, index: 1 },
     { name: COPY.quickLookClose, index: 0 },
-    { name: COPY.quickLookShowBefore, index: 0 },
     { name: dialogCloseMeta(COPY.quickLook).ariaLabel, index: 0 },
   ])('leaves Space activation to the focused $name button', async ({ name, index }) => {
     const { onClose, onNavigate } = open(kept('keyboard'), index);
@@ -188,6 +208,16 @@ describe('ProjectQuickLook before and after', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
     await screen.findByText(COPY.previewUnavailable);
+  });
+
+  it('takes Space on the focused Before button as a press on Before, not as Close', async () => {
+    const { onClose } = open(kept('keyboard'));
+    toggle().focus();
+    fireEvent.keyDown(toggle(), { key: ' ' });
+    fireEvent.keyUp(toggle(), { key: ' ' });
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(shownVersion()).toBe(COPY.quickLookBefore));
   });
 
   it('restores focus when the Before toggle disappears and lets Space dismiss from a non-control target', async () => {

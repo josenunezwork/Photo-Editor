@@ -67,5 +67,5 @@ it('Space and Enter do the same: a tap latches, a second tap releases', () => {
 });
 
 it('says so in its hint', () => {
-  expect(RESULT_GRID_COPY.beforeHint).toBe('Click for Before, click again for After (or hold B)');
+  expect(RESULT_GRID_COPY.beforeHint).toBe('Click to compare, hold to peek (B)');
 });

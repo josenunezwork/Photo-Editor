@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_LOOKS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 
@@ -156,5 +157,5 @@ export const RESULT_GRID_COPY = {
   needYouRegion: 'Photos that need you',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
   before: 'Before',
-  beforeHint: 'Click for Before, click again for After (or hold B)',
+  beforeHint: `${BEFORE_COPY.tip} (B)`,
 } as const;

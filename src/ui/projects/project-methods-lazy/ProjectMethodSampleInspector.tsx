@@ -6,6 +6,7 @@ import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorC
 import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMethodSampleInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
+import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -35,6 +36,7 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
 }) {
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
+  const beginBeforePeek = useBeforeKeyPeek();
   const native = hasNativeSamplePixels(candidate);
   const content = useRef<HTMLDivElement>(null);
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
@@ -61,7 +63,10 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
           event.preventDefault();
           event.stopPropagation();
           if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
-          else setSide(current => current === 'before' ? 'after' : 'before');
+          else if (!event.repeat) {
+            beginBeforePeek(side === 'before' ? null : () => setSide('after'));
+            setSide(side === 'before' ? 'after' : 'before');
+          }
         }}>
         <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-hairline px-3">
           <div className="flex min-w-0 items-center gap-1">

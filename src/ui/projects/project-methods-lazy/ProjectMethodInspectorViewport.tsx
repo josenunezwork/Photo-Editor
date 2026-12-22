@@ -3,6 +3,7 @@ import { RgbaView, type RgbaPixels } from './RgbaView';
 import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ToggleGroup } from '@/ui/primitives';
+import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
@@ -114,6 +115,8 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side: chosenSi
         </div>}
         {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
       </div>
+      {side === 'after' ? null : <BeforePill className="left-2 top-2" />}
+      {side === 'split' ? <BeforePill className="right-2 top-2" side="after" /> : null}
   </div>;
 }
 
@@ -225,9 +228,9 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
           ...(actualDisabledReason ? { disabled: true, disabledReason: actualDisabledReason } : {}) },
       ]} />
       <ToggleGroup label={COPY.sideGroup} value={side} onValueChange={value => onSide(value as InspectorSide)} items={[
-        { value: 'before', label: COPY.before, tooltip: 'Show the original (B)' },
-        { value: 'after', label: COPY.after, tooltip: 'Show the result (B)' },
-        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Original left of centre, result right of it (S)' }] : []),
+        { value: 'before', label: COPY.before, tooltip: 'Show Before (B); hold to peek' },
+        { value: 'after', label: COPY.after, tooltip: 'Show After (B)' },
+        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Before left of centre, After right of it (S)' }] : []),
         ...(reference ? [{ value: 'reference', label: COPY.reference, tooltip: COPY.referenceTip,
           ...(reference.disabledReason ? { disabled: true, disabledReason: reference.disabledReason } : {}) }] : []),
       ]} />
