@@ -86,6 +86,7 @@ import {
   estimateDocumentSessionBytes,
   estimateDocumentRetainedBytes,
   documentTabsMemoryBytes,
+  MAX_DOCUMENT_TABS,
   MAX_DOCUMENT_TABS_SESSION_BYTES,
   nextDocumentTabIdAfterClose,
   type DocumentTabSession,
@@ -105,7 +106,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -206,6 +207,9 @@ interface BatchOpenFileOptions extends OpenImageFileOptions {
 /** Reported to a batch collector for a file no open route accepts. */
 class UnsupportedOpenFile extends Error {}
 
+/** A layered document sent to Place: it opens in its own tab, never as one layer. */
+class LayeredPlaceRefusal extends Error {}
+
 /**
  * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
  * name: a static import of the decode client would pull it into this boot chunk.
@@ -223,6 +227,7 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
 
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
+  if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
   if (error instanceof TextureLimitError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
@@ -1301,8 +1306,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         safeWidth > compositor.caps.maxTextureSize ||
         safeHeight > compositor.caps.maxTextureSize
       ) {
-        showToast(`Canvas size must be between 1 and ${compositor.caps.maxTextureSize}px per side.`, 'error');
-        return;
+        // Thrown, not toasted: a quiet return reads as a failed open, and the tab route then adds a
+        // second notice blaming an empty or damaged file.
+        throw new FileOpenRefusal(IO_COPY.canvasTooLarge(safeWidth, safeHeight, compositor.caps.maxTextureSize));
       }
 
       const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
@@ -1344,9 +1350,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken,
         reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
-      showInstalledDocumentToast('Created new canvas', 'success');
     },
-    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef, showInstalledDocumentToast],
+    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, tabTransitionRef],
   );
 
   const createSample = useCallback(async (
@@ -2517,6 +2522,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
         storagePressure,
+        thumbnail: tab.preview,
         resolve: (action) => {
           setCloseDocumentRequest(null);
           if (storagePressure && action === 'discard' && feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) {
@@ -3723,6 +3729,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           recentCaptureToken,
         );
       }
+      const refuseLayeredPlace = (): OpenFileResult => {
+        if (options.onOpenFailure) options.onOpenFailure(new LayeredPlaceRefusal(file.name));
+        else {
+          showToast(placeLayeredRefusalMessage(file.name), 'error', {
+            label: OPEN_IN_TAB_LABEL,
+            run: () => { void openFileByMode(file, 'open', {}, handle); },
+          });
+        }
+        return createOpenFileResult(false);
+      };
       try {
         // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
         // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
@@ -3735,8 +3751,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isGimpshopProjectFile(file)) {
           if (mode === 'place') {
-            showToast('Project files cannot be placed as layers.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           // Only the exact picker/drop/recent capability passed with this file
@@ -3748,8 +3763,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isOpenRasterFile(file)) {
           if (mode === 'place') {
-            showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           const opened = await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
@@ -3758,8 +3772,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
         if (isPhotoshopFileCandidate(file)) {
           if (mode === 'place') {
-            showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return createOpenFileResult(false);
+            return refuseLayeredPlace();
           }
 
           const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
@@ -3858,7 +3871,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       showToast(openBatchFailureMessage([], smallerCopies), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (skipped > 0) {
-      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+      showToast(openTabLimitMessage(skipped, MAX_DOCUMENT_TABS), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
@@ -3899,7 +3912,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         if (unreadableFailures.length > 0) {
           showToast(openBatchFailureMessage(unreadableFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
         } else if (skippedDirectoriesAtMaxDepth === 0) {
-          showToast('No supported images found in that folder.', 'info');
+          showToast(EMPTY_FOLDER_MESSAGE, 'info');
         }
         return;
       }
@@ -3937,7 +3950,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           }
         } else if (picked && picked.length > 1) {
           if (!picked.some(({ file }) => isOpenableFile(file))) {
-            showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+            showToast(nothingOpenableMessage(picked.map(({ file }) => file)), 'error');
           } else {
             await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
           }
@@ -4050,6 +4063,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const unreadableFiles: UnreadableDirectoryFile[] = [];
     const skippedFolderImages: Array<{ readonly name: string; readonly reason: string }> = [];
     let folderCount = 0;
+    let unreadableFolders = 0;
     let looseCount = 0;
     let scanTruncated = false;
     let skippedDirectoriesAtMaxDepth = 0;
@@ -4070,7 +4084,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         : isOpenableFileName;
       const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
-      if (scan === null) return;
+      if (scan === null) {
+        unreadableFolders += 1;
+        return;
+      }
       const { entries } = scan;
       if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
       skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
@@ -4148,10 +4165,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         showToast(openBatchFailureMessage(tabFailures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
       } else if ((files.length > 0 || folderCount > 0) && (unsupported.length > 0 || skippedDirectoriesAtMaxDepth === 0)) {
         // A folder whose photos all sat too deep already has its depth notice.
-        showToast(
-          files.length === 1 && folderCount === 0 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE,
-          'error',
-        );
+        if (looseCount === 0) {
+          if (unreadableFolders > 0) showToast(IO_COPY.openFolder, 'error');
+          else showToast(EMPTY_FOLDER_MESSAGE, 'info');
+        } else {
+          // Beside a dropped folder, `files` may hold that folder's placeholder: count only the refused files.
+          showToast(nothingOpenableMessage(folderCount === 0 ? files : unsupported.map(({ name }) => ({ name, type: '' }))), 'error');
+        }
       }
 
       return;
@@ -4746,7 +4766,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const openable = files.filter(isOpenableFile);
     const [first] = openable;
     if (!first) {
-      if (files.length > 0) showToast(files.length === 1 ? unsupportedOpenFileMessage(files[0]!) : UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+      if (files.length > 0) showToast(nothingOpenableMessage(files), 'error');
       return;
     }
 

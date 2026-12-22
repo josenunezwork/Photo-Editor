@@ -22,7 +22,6 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
   fileName: 'File name',
   cancelAction: 'Cancel',
   doneAction: 'Done',
-  returnAction: 'Return to Editor',
   /** Read per use: the desktop app writes the file itself, a browser owns its downloads. */
   get browserCaveat(): string {
     return savesGoStraightToDownloads()

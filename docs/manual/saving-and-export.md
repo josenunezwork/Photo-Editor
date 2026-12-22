@@ -102,7 +102,7 @@ was opened from."* Its action button is **Save Copy** in the desktop app and **S
 After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
 and explains how to retry. Once delivery is requested, the dialog shows the captured filename and
-the outcome, with **Done** and **Return to Editor**. Check browser downloads before making another
+the outcome, with one **Done** button. Check browser downloads before making another
 copy. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
 its reason visible and asks you to review the editor. Starting another copy requires a new Save As
 visit. Before submission, **Cancel** closes without saving.

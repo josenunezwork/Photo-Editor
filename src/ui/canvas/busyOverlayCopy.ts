@@ -15,6 +15,11 @@ export const selectionOutlineBusyLabel = 'Drawing selection';
 
 export const wandSelectionBusyLabel = 'Selecting region';
 
+/** A slow open, named for the file so a batch says which one it is on. */
+export function openingDocumentBusyLabel(title: string): string {
+  return `Opening “${title}”`;
+}
+
 /** What the overlay says while a named piece of work is in flight. */
 export function busyWorkAnnouncement(label: string): string {
   return label + '…';

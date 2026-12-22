@@ -45,7 +45,8 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const lines = request?.saveToProject ? [saveToProjectNotice(request.saveToProject)]
     : request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
-    : request?.canSave === false
+    // Once a copy has gone out, its own status line says what is left to do.
+    : request?.canSave === false && request.feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested
     ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
     : [];
   const description = (

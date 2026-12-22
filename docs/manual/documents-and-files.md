@@ -34,7 +34,8 @@ warning (see "Opening flat images").
 **File ▸ New Canvas…** opens the **New Canvas** dialog. It contains:
 
 - three canvas preset buttons (see below) that fill in width and height;
-- **Width** and **Height** fields;
+- **Width** and **Height** fields, with a **Swap width and height** button and, when a document of
+  another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
 - a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
 - a **Create Document** button.
@@ -94,8 +95,8 @@ titled **Try Sample: Editable Type**, **Try Sample: Live Stack**, and **Try Samp
 
 ### Refusals when creating
 
-- Out-of-range size: `Canvas size must be between 1 and <max>px per side.` where `<max>` is your
-  device's maximum texture size.
+- Too large: `A <width> × <height> px canvas is too large for this device. Each side can be up to
+  <max> px.` where `<max>` is your device's maximum texture size.
 - A document whose retained bytes would exceed the session budget is refused before any texture is
   allocated, with the byte-admission refusal message.
 
@@ -120,9 +121,9 @@ image/png, image/jpeg, image/webp, image/*
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
 `.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
 match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
-import and opens no tab. If nothing matches you get `No supported images found in that folder.`;
-if the tab limit is reached partway through, the remainder are skipped with
-`N files skipped — document tab limit`.
+import and opens no tab. If nothing matches you get `There is nothing in that folder the editor can open.`;
+if the tab limit is reached partway through, the rest stay unopened with
+`N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest.`
 
 ### Open Recent
 
@@ -163,12 +164,9 @@ open" when none is.
 ### Place as Layer
 
 **File ▸ Place as Layer…** inserts an image above the active layer, centred, in the current
-document. It is disabled without a document. Layered formats refuse placement with their own
-message:
-
-- `Project files cannot be placed as layers.`
-- `OpenRaster documents cannot be placed as a single layer. Open the document instead.`
-- `Photoshop documents cannot be placed as a single layer. Open the document instead.`
+document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
+placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
+notice’s **Open in a Tab** button opens that same file in its own tab.
 
 
 
@@ -368,7 +366,7 @@ For documents opened outside a Library project, use these file commands.
   **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
-  and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
+  and any editor follow-up. Check browser downloads, then choose **Done**;
   a new copy requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
@@ -871,7 +869,7 @@ the load; they are never patched over.
 stored PNG disagree. The load stops rather than uploading mismatched pixels.
 
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
-"N files skipped — document tab limit"** — The tab cap. Close something.
+"N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
 
 **"This document retains about X, above the Y per-tab safety limit…" / "Open document tabs would
 retain about X, above the Y live-session safety limit…"** — The memory budget, measured before

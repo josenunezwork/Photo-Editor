@@ -1,3 +1,5 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 import { savesGoStraightToDownloads } from './projectSaveCopy';
 
 export const DOCUMENT_IO_ERROR_COPY = {
@@ -9,6 +11,8 @@ export const DOCUMENT_IO_ERROR_COPY = {
   openStalled: (name: string) => `Opening ${name} stopped responding. Your open work is unchanged. Try opening it again.`,
   openPickedFile: 'The file could not be opened. Your work is still open. Choose the file again or check that you can access it.',
   openFolder: 'The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.',
+  canvasTooLarge: (width: number, height: number, maximum: number) =>
+    `A ${dimensionText(width, height)} canvas is too large for this device. Each side can be up to ${maximum.toLocaleString('en-US')} px.`,
   placeFile: (name: string) => `“${name}” could not be added. The file is unchanged. The file may be empty or damaged. Choose a different image.`,
   largePhotoshop: 'This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy.',
   prepareSave: 'The editor could not prepare the save. Your edits are still open. Review the document and try again.',
