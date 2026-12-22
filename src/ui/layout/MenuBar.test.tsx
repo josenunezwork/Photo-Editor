@@ -1632,14 +1632,16 @@ describe('menu information architecture', () => {
       'Content-Aware Scale…',
       'Canvas Size…',
       '-',
-      'Flip Horizontal',
-      'Flip Vertical',
-      'Rotate 90° Right',
-      'Rotate 90° Left',
-      'Rotate 180°',
+      'Flip Image Horizontal',
+      'Flip Image Vertical',
+      'Rotate Image 90° Right',
+      'Rotate Image 90° Left',
+      'Rotate Image 180°',
+      'Rotate Image by Angle…',
       '-',
       'Crop to Selection',
       'Trim…',
+      'Reveal All',
       '-',
       'Flatten Image',
       '-',
@@ -2215,7 +2217,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
+    for (const label of ['Flip Image Horizontal', 'Flip Image Vertical', 'Rotate Image 90° Right', 'Rotate Image 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2231,8 +2233,8 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
-    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
+    await user.click(screen.getByRole('button', { name: 'Flip Image Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate Image 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);

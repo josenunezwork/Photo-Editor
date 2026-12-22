@@ -227,8 +227,8 @@ describe('MenuBar workspace jargon', () => {
     ['Remove Specks…', 'Median Filter', 'editor.image.median-filter'],
     ['Reduce Colors…', 'Quantize Colors', 'editor.image.quantize-colors'],
     ['Cell Mosaic…', 'Superpixel Mosaic', 'editor.image.superpixel-mosaic'],
-    ['Rotate 90° Right', 'Rotate 90° CW', 'editor.image.rotate-90-cw'],
-    ['Rotate 90° Left', 'Rotate 90° CCW', 'editor.image.rotate-90-ccw'],
+    ['Rotate Image 90° Right', 'Rotate 90° CW', 'editor.image.rotate-90-cw'],
+    ['Rotate Image 90° Left', 'Rotate 90° CCW', 'editor.image.rotate-90-ccw'],
     ['Local Contrast…', 'Adaptive Equalize (CLAHE)', 'editor.image.adaptive-equalize-clahe'],
   ];
 

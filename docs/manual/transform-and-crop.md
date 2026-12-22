@@ -28,7 +28,7 @@ discard stored pixels; those are called out explicitly below.
 
 | Changes display geometry only (source pixels untouched) | Rewrites or discards stored pixels |
 | --- | --- |
-| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Horizontal / Flip Vertical, Image ▸ Rotate 90° Right / Left, Flip Layer Horizontal / Vertical |
+| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Image Horizontal / Vertical, Image ▸ Rotate Image 90° Right / Left, Flip Layer Horizontal / Vertical |
 
 Both kinds go on the undo stack as a single named command. "Rewrites stored pixels" means the change
 is undoable while it remains in history, not that it is un-undoable.
@@ -50,10 +50,12 @@ adjustment layers cannot carry one.
 | Image Size… | Image ▸ Image Size… | `Cmd/Ctrl+Alt+I` | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
 | Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
-| Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
-| Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate 90° Right / Rotate 90° Left / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
+| Flip Horizontal / Vertical (document) | Image ▸ Flip Image Horizontal / Flip Image Vertical | — | `Flip`, or `mirror`, `reflect` |
+| Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate Image 90° Right / 90° Left / 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
+| Rotate Image by Angle… | Image ▸ Rotate Image by Angle… | — | `Rotate Image by Angle`, or `arbitrary`, `degrees`, `tilt` |
 | Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `frame`, `selected area` |
 | Trim… | Image ▸ Trim… | — | `Trim`, or `autocrop`, `remove empty border` |
+| Reveal All | Image ▸ Reveal All | — | `Reveal All`, or `uncrop` |
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
@@ -541,7 +543,8 @@ toast reads `Content-Aware Scale resized the image to <W> × <H> px.` and the hi
 
 ## Whole-document flips and quarter turns
 
-**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° Right, Rotate 90° Left, Rotate 180°. No confirmation
+**Menu:** Image ▸ Flip Image Horizontal, Flip Image Vertical, Rotate Image 90° Right, Rotate Image 90° Left,
+Rotate Image 180°. The same commands for one layer are in Layer ▸ Transform, as **Flip Layer Horizontal** and so on. No confirmation
 dialog; each is a single undoable command with a matching history label.
 
 If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the
@@ -558,9 +561,23 @@ appearing to do nothing.
 
 Undo re-applies the inverse operation, so both are exactly reversible.
 
-There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
-Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
+### Rotate Image by Angle
+
+**Menu:** Image ▸ Rotate Image by Angle… Action button: **Rotate**.
+
+Turns the whole image by 0° to 180°, **Left** or **Right**, with the result drawn as you type or drag. The canvas grows
+to hold the turned photo and the new corners are see-through. Photo layers are re-posed, not resampled, so turning back
+loses nothing; exactly 90° and 180° move whole pixels. Masks on groups and adjustment layers are redrawn at the new
+angle. Shadows and gradients turn with the photo. History label **Rotate Image**.
+
+To level a photo and cut the corners off, use **Straighten** in the Crop tool. One layer turns with Free Transform or the
 Adjust panel's angle field.
+
+## Reveal All
+
+**Menu:** Image ▸ Reveal All. Grows the canvas just enough to show all of every visible layer, including what a crop
+left outside. Nothing is resampled, and hidden layers do not count. With nothing outside, it says *Nothing is outside the
+canvas.* History label **Reveal All**.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under

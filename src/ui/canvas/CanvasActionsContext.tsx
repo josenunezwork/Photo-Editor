@@ -431,6 +431,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
   trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
+  /** Turns the whole image clockwise by any angle; the canvas grows to hold it. */
+  turnCanvas?: (degrees: number) => void;
+  /** Grows the canvas to hold all of every visible layer. */
+  revealAll?: () => void;
   /** `dpi` sets the print resolution too, and alone when the size is the photo's own. */
   scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
   contentAwareScale: (request: SizeRequest) => void;
