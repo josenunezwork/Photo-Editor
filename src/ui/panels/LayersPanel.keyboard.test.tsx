@@ -164,3 +164,15 @@ describe('focus stays in the list', () => {
     expect(document.activeElement).toBe(document.body);
   });
 });
+
+it('says where a layer went after an arrange key, and shows its row', () => {
+  openStack([raster('Base'), raster('Middle'), raster('Hero')], 'Hero');
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  focusRow('Hero');
+  act(() => store().moveActiveLayer(-1));
+  expect(screen.getByText(/^Hero moved to 2 of 3\./)).toBeTruthy();
+  expect(scroll.mock.instances.at(-1)).toBe(row('Hero'));
+  act(() => store().moveActiveLayerToBoundary(-1));
+  expect(screen.getByText(/^Hero moved to 3 of 3\./)).toBeTruthy();
+});

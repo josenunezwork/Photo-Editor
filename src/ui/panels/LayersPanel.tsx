@@ -92,7 +92,7 @@ import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel }
 import type { SelectionCombineMode } from '@/model/Selection';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
@@ -126,7 +126,7 @@ import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore'
 import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
-import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
+import { LAYER_MOVE_COPY, layerMovedByKeyText, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
@@ -1032,6 +1032,8 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
+/** History labels of the four arrange commands; a drag or the Move dialog says its own result under the list. */
+const LAYER_KEY_MOVE_LABELS = new Set(['Move layer up', 'Move layer down', 'Move layer to top', 'Move layer to bottom']);
 const NO_LAYER_SELECTED_REASON = 'Select a layer first';
 
 /** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
@@ -1430,6 +1432,23 @@ export function LayersPanel() {
     });
     return () => cancelAnimationFrame(frame);
   }, [activeLayerId, document?.id, layerFilterActive]);
+  // Cmd/Ctrl+[ and ] move the layer without moving focus, so the new place is said, and the row kept in sight.
+  const announcedMoveRef = useRef<Document | null>(null);
+  useEffect(() => {
+    if (!document || !activeLayer || announcedMoveRef.current === document) return;
+    if (!LAYER_KEY_MOVE_LABELS.has(commandPublishedForDocument(document)?.label ?? '')) return;
+    announcedMoveRef.current = document;
+    const siblings = document.layers.filter((layer) => layer.parentId === activeLayer.parentId);
+    const text = layerMovedByKeyText({
+      count: useEditorStore.getState().selectedLayerIds.length,
+      groupName: findLayerById(document.layers, activeLayer.parentId)?.name ?? null,
+      name: activeLayer.name,
+      place: siblings.length - siblings.indexOf(activeLayer),
+      total: siblings.length,
+    });
+    setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
+    layerListRef.current?.querySelector('.layer-row-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeLayer, document]);
   const activeFacetFilterCount = (layerSearchResult.colorLabel === 'all' ? 0 : 1) + workflowFilterCount;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive

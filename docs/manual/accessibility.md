@@ -208,7 +208,8 @@ focused row:
 
 The list is one Tab stop, on the active layer's row. Among a row's controls, **←** and **→** move
 along the row, **↑** and **↓** go to the same control on the next row, and **Esc** returns to the row.
-None of these change which layer is active.
+None of these change which layer is active. After **Cmd/Ctrl+[** or **]** a screen reader hears where the
+layer went, for example *Shadow moved to 2 of 5.*
 
 Because `role="row"` is one of the roles the editor treats as a shortcut boundary, single-letter tool
 shortcuts do not fire while you are navigating the stack.
