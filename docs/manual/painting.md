@@ -68,7 +68,7 @@ wording is **"Select an unlocked pixel layer to paint."**; for Dodge / Burn, Spo
 and Smudge it is **"Select an unlocked pixel layer to use this brush."**; Clone says **"Select an
 unlocked pixel layer to clone."**, Healing Brush **"Select an unlocked pixel layer to heal."**, and
 Liquify **"Select an unlocked pixel layer to liquify."** When the tool *is* usable, the same hint
-tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
+tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source first, then drag to
 paint pixels."**
 
 ### While Quick Mask is on
@@ -197,7 +197,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Radial style | Rotations | Rotations / Mirrored |
 | Mode (paint blend mode) | Normal | Normal / Multiply / Screen |
 | Clone source alignment | Same spot | Same spot / Aligned |
-| Clone sample source | This layer | This layer / All layers |
+| Clone sample | This layer | This layer / All layers |
 | Dodge / Burn mode, range, exposure | Dodge, Midtones, 50 | — / — / 0–100 |
 | Sponge mode, rate | Saturate, 50 | — / 0–100 |
 | Blur / Sharpen mode, rate | Blur, 50 | — / 0–100 |
@@ -436,7 +436,7 @@ Clone (`S`) copies pixels from one place to another.
 1. Set the source point, by **Alt-click** (**Option-click** on a Mac) on the canvas or by pressing **Set source** in Tool
    Options and then pressing the canvas once. You get a **Clone source set** toast, and a blue
    crosshair plus a small HUD panel appear at that point showing the current mode and coordinates,
-   for example `Fixed · Layer` and `x 812, y 344`.
+   for example `Same spot · This layer` and `x 812, y 344`.
 2. Drag anywhere to paint the sampled pixels in.
 
 **Set source** is the route for a device with no Alt key. It is a toggle: pressing it arms the next
@@ -449,12 +449,12 @@ the canvas or press “Set source” in Tool Options."**
 
 **Options:**
 
-- **Set source** — *Set the clone source with the next canvas press*. The pointer route to step 1.
+- **Set source** — *The next canvas press sets the source*. The pointer route to step 1.
 
 - **Same spot / Aligned** — *Every stroke copies from the source you set*, or *The source follows the
   brush from one stroke to the next*. Changing the source point with
   Alt-click always resets the aligned offset.
-- **This layer / All layers** — *Clone from the active layer only*, or *Clone from
+- **This layer / All layers** — *Sample the active layer only*, or *Sample
   everything you see*.
 - Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
   applied to the clone result. Image brush tips and symmetry are not available.
@@ -477,7 +477,7 @@ The source follows the stroke at the offset you chose and stays available for th
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
 sizes up to 96 px. Choose **Sampled** for an explicit source; Alt-click or Set source switches
 to this mode. Larger brushes require an explicit source. Every source footprint and its
-Poisson boundary must be opaque. The sample-source control chooses **This layer** or **All layers**;
+Poisson boundary must be opaque. The sample control chooses **This layer** or **All layers**;
 All layers still reads the active layer for the destination tone.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
@@ -660,7 +660,7 @@ on* above, and the Selections chapter for the full workflow.
 Holding **Alt** (**Option** on a Mac) while **Brush**, **Pencil**, **Bucket Fill**, or **Gradient**
 is active temporarily previews the Eyedropper cursor and colour loupe; clicking samples the
 foreground colour without switching tools, mutating pixels, or writing History. (Clone and Healing
-Brush keep **Alt/Option-click** for setting their sample source.)
+Brush keep **Alt/Option-click** for setting their source.)
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
 clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
@@ -721,7 +721,7 @@ when you select a different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or
-switch the sample source between **This layer** and **All layers**.
+switch the sample between **This layer** and **All layers**.
 
 **"Brush tip library is full. Delete a custom tip before importing another."** You are at the 24-tip
 limit.

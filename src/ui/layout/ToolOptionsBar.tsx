@@ -630,8 +630,8 @@ export function ToolOptionsBar() {
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneSampleSourceToggleItems(activeTool)}
-              label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
+              items={cloneSampleSourceToggleItems()}
+              label={activeTool === 'heal' ? 'Heal sample' : 'Clone sample'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />

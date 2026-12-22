@@ -204,7 +204,7 @@ it. It is available in both the Essentials and Pro workspaces — creating, rena
 deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
 need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
 the end of this chapter, its **Export all photos** batch, and the Automation panel's
-project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
+project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-activity)).
 
 From **Start**, **More ways to start ▸ New Project…** brings you here too.
 
@@ -544,9 +544,9 @@ including hidden members; **Recover Sources** still reviews the whole project.
   failures ask you to check that document and browser downloads before trying again. Long titles
   are shortened in the middle, so use the Library title to identify the full name; duplicate
   titles remain possible. File arrival on disk remains unconfirmed.
-- **Remove All Project Rejects** — targets every
-  reject-flagged document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*"This can’t be undone. Photo files on your computer are not deleted."*), then removes them one at a time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+- **Remove All Rejected from Project** — targets every
+  rejected document in the project, whether or not the current filter shows it, and
+  the confirmation names that count. It confirms first (*“Snapshot documents have their stored pixels deleted; linked files stay on your device.”*), then removes them in batches; **Stop** ends it between batches. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
 

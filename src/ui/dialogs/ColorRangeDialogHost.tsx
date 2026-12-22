@@ -11,6 +11,7 @@ import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
 import {
   COLOR_RANGE_COMPUTE_ERROR,
   COLOR_RANGE_DOCUMENT_CHANGED_ERROR,
+  COLOR_RANGE_NO_MATCH_ERROR,
   COLOR_RANGE_SAMPLE_ERROR,
 } from './colorRangeDialogCopy';
 import {
@@ -233,10 +234,22 @@ export function ColorRangeDialogHost() {
     };
   }, [cancelPendingPreview]);
 
+  // An empty match would replace or clear the selection with nothing to show for it, so no combine mode commits one.
+  const refuseEmptyMatch = useCallback((selection: Selection): boolean => {
+    if (selection.bounds !== null) {
+      return false;
+    }
+    setSubmitError({ message: COLOR_RANGE_NO_MATCH_ERROR, session });
+    return true;
+  }, [session]);
+
   const commitResolvedSelection = useCallback((
     expectedDocument: EditorDocument,
     selection: Selection,
   ) => {
+    if (refuseEmptyMatch(selection)) {
+      return;
+    }
     const combined = combineSelectionsOwned(
       expectedDocument.selection,
       selection,
@@ -247,7 +260,7 @@ export function ColorRangeDialogHost() {
     attachCombinedSelectionBlockSummary(expectedDocument.selection, selection, combined, settings.mode);
     useEditorStore.getState().setSelectionDirect(combined, 'Color range select');
     closeDialog();
-  }, [closeDialog, settings.mode]);
+  }, [closeDialog, refuseEmptyMatch, settings.mode]);
 
   const submit = useCallback(() => {
     // A second press or Enter while computing would throw the work away and start over.
@@ -261,6 +274,9 @@ export function ColorRangeDialogHost() {
       const selection = computeSelection(settings);
 
       if (selection) {
+        if (refuseEmptyMatch(selection)) {
+          return;
+        }
         useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
         closeDialog();
         return;
@@ -285,7 +301,6 @@ export function ColorRangeDialogHost() {
       && cachedPreview.session === session
       && cachedPreview.maskKey === colorRangeMaskKey(settings)
     ) {
-      latestPreviewRef.current = null;
       commitResolvedSelection(expectedDocument, cachedPreview.selection);
       return;
     }
@@ -324,7 +339,7 @@ export function ColorRangeDialogHost() {
       setSubmitting(false);
       fail(COLOR_RANGE_COMPUTE_ERROR);
     });
-  }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
+  }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, refuseEmptyMatch, session, settings]);
 
   return (
     <ColorRangeDialog

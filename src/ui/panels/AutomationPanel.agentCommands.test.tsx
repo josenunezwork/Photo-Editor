@@ -290,7 +290,7 @@ describe('AutomationPanel read-only Agent Commands', () => {
     expect((screen.getByLabelText('Automation planned job sheet') as HTMLTextAreaElement).value).toContain(
       '"title": "Northstar launch creative queue"',
     );
-    expect(screen.getByText(/4 jobs \/ 4 bundles/)).toBeTruthy();
+    expect(screen.getByText(/4 runs \/ 4 bundles/)).toBeTruthy();
     expect(readOnlyStateWitness()).toBe(stateBefore);
   });
 

@@ -180,10 +180,10 @@ projects saved before annotations existed.
 
 ### Automatic session recovery is not a save
 
-While you have unsaved changes the editor keeps a private recovery snapshot in browser storage and
+While you have unsaved changes the editor keeps a private recovery copy in browser storage and
 offers to restore it after a crash. Saving a project normally clears it. If cleanup fails, the save
-still completes and a warning explains that the checkpoint remains. Retry is available only for an
-exactly identified checkpoint; older checkpoints stay stored for explicit handling in the recovery
+still completes and a warning explains that the copy remains. Retry is available only for an
+exactly identified copy; older copies stay stored for explicit handling in the recovery
 prompt. It never uploads. Treat it as a safety net, not as a saved file.
 
 ## Quick Export and Quick Export PNG

@@ -606,8 +606,8 @@ to sample."**
 There is no document, or no rendered composite to read. Open a document and let
 it render.
 
-**Color Range selected nothing.**
-Raise the threshold or pick a reference colour closer to what is actually in the
+**“No pixels match. Raise Threshold or pick another color.”**
+Color Range found nothing and left your selection as it was. Raise **Threshold** or pick a reference colour closer to what is actually in the
 image.
 
 **"Layer sample unavailable" / "Layer sample locked" on the Color Picker.**

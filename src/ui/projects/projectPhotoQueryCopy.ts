@@ -24,9 +24,9 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
   empty: 'No photos match these filters.',
-  removeRejects: 'Remove All Project Rejects',
-  removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
-  removeRejectsHelp: 'Removes every reject in this project, including ones the filters hide.',
+  removeRejects: 'Remove All Rejected from Project',
+  removeRejectsScope: 'Remove all rejected from project, including those hidden by filters',
+  removeRejectsHelp: 'Removes everything flagged Reject from this project, including what the filters hide.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
   /** The filtered-grid buttons open the export dialog, so they carry the ellipsis; the plain forms stay as that dialog's scope line. */
   exportShownButton: 'Export Shown…', exportPicksButton: 'Export Picks…',
