@@ -14,7 +14,7 @@ import {
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   writeRememberedBatchExportSettings,
-  type BatchExportSettings,
+  type BatchExportSettings, parseAltTextTemplate, renderBatchExportAltText, type BatchExportListRow, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH, MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH,
 } from './batchExportSettings';
 import { planConfiguredBatchExportNames, type BatchExportNamingPlan } from './batchExportNamePlanner';
 import { lastWrittenNamesOf } from './exportRecord/exportChanged';
@@ -25,6 +25,7 @@ import {
   runControlledProjectExport, type BatchExportPlanEntry, type NamedExportSubject, type ProjectExportDeps,
 } from './batchExport';
 import type { LibraryDocumentRef } from './types';
+import { parseNameTemplate } from './batchExportNameTemplate';
 
 /** An export nobody stops or edits underneath: every handoff stays current. */
 const runProjectExport = async (documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps) =>
@@ -1085,5 +1086,282 @@ describe('lastWrittenNames reuse for Export Changed', () => {
         lastWrittenNames: rolloverRecord,
       }).map(entry => entry.fileName),
     ).toEqual(['Summer_001.jpg', 'Summer_1000.jpg', 'Summer_1001.jpg']);
+  });
+});
+
+describe('batchExportSettings.altText', () => {
+  function memoryStorage(initial: Record<string, string> = {}): Storage {
+    const map = new Map(Object.entries(initial));
+    return {
+      get length() { return map.size; },
+      clear: () => map.clear(),
+      getItem: key => map.get(key) ?? null,
+      key: index => [...map.keys()][index] ?? null,
+      removeItem: key => { map.delete(key); },
+      setItem: (key, value) => { map.set(key, value); },
+    };
+  }
+
+  /** main's serializer at e4ca1ededd, verbatim: the list without an alt-text template must match it byte for byte. */
+  function mainSerializeBatchExportListCsv(rows: readonly BatchExportListRow[]): string {
+    const header = ['File Name', 'SKU', 'Width', 'Height', 'Pixel Size'].map(quoteCsvCell).join(',');
+    const body = rows.map((row) =>
+      [row.fileName, row.sku, row.width.toString(), row.height.toString(), [row.width, row.height].join('x')]
+        .map(quoteCsvCell)
+        .join(','),
+    );
+    return [header, ...body].join('\r\n') + '\r\n';
+  }
+
+  const PHOTOS = [
+    { title: 'Steel locker', sku: 'LK-100', width: 1600, height: 1200 },
+    { title: '=HYPERLINK("x")', sku: 'MB-2', width: 800, height: 800 },
+    { title: 'The  "Classic"\tbox', sku: '', width: 1024, height: 768 },
+  ] as const;
+
+  function altRows(template: string): BatchExportListRow[] {
+    const parsed = parseAltTextTemplate(template);
+    if (!parsed.ok) throw new Error('template should parse');
+    return PHOTOS.map((photo, index) => ({
+      fileName: `photo-${index + 1}.jpg`,
+      sku: photo.sku,
+      width: photo.width,
+      height: photo.height,
+      altText: renderBatchExportAltText(parsed.parts, {
+        title: photo.title, sku: photo.sku, project: 'Shop', seq: index + 1, seqDigits: 3,
+        width: photo.width, height: photo.height,
+      }),
+    }));
+  }
+
+  describe('export list alt-text column', () => {
+    it('adds one trailing Alt Text column for three written rows, formula-protected and quote-escaped', () => {
+      const csv = serializeBatchExportListCsv(altRows('{title} on white, {width}x{height}'), { altText: true });
+      expect(csv).toBe([
+        '"File Name","SKU","Width","Height","Pixel Size","Alt Text"',
+        '"photo-1.jpg","LK-100","1600","1200","1600x1200","Steel locker on white, 1600x1200"',
+        '"photo-2.jpg","MB-2","800","800","800x800","\'=HYPERLINK(""x"") on white, 800x800"',
+        '"photo-3.jpg","","1024","768","1024x768","The ""Classic"" box on white, 1024x768"',
+      ].join('\r\n') + '\r\n');
+    });
+
+    it('is byte-identical to main without a template', () => {
+      const rows = altRows('{title}').map(({ altText: _alt, ...row }) => row);
+      expect(serializeBatchExportListCsv(rows)).toBe(mainSerializeBatchExportListCsv(rows));
+      expect(serializeBatchExportListCsv([])).toBe(mainSerializeBatchExportListCsv([]));
+      // A stray altText on a row does not add a column unless the column is asked for.
+      expect(serializeBatchExportListCsv(altRows('{title}'))).toBe(mainSerializeBatchExportListCsv(rows));
+    });
+
+    it('renders plain text: no file-name cleaning, whitespace collapsed, at most 250 characters', () => {
+      const parsed = parseNameTemplate('{title}  ·  {sku} / #{seq}');
+      if (!parsed.ok) throw new Error('parse');
+      expect(renderBatchExportAltText(parsed.parts, {
+        title: ' Café: "red"\n box ', sku: 'A/B', project: 'P', seq: 7, seqDigits: 3,
+      })).toBe('Café: "red" box · A/B / #007');
+      const long = parseAltTextTemplate('{title}');
+      if (!long.ok) throw new Error('parse');
+      const text = renderBatchExportAltText(long.parts, { title: 'x '.repeat(400), sku: '', project: '', seq: 1, seqDigits: 3 });
+      expect(text.length).toBeLessThanOrEqual(250);
+      expect(text.startsWith('x x')).toBe(true);
+      expect(text.endsWith(' ')).toBe(false);
+    });
+
+    it('refuses {position}, which the export list cannot fill; {look} parses and is checked at export time', () => {
+      expect(parseAltTextTemplate('{look} photo').ok).toBe(true);
+      expect(parseAltTextTemplate('{sku} {position:2}')).toEqual({ ok: false, error: { kind: 'unknown-token', token: '{position}' } });
+      expect(parseAltTextTemplate('{title}').ok).toBe(true);
+    });
+  });
+
+  describe('stored altTextTemplate', () => {
+    it('reads a record main wrote unchanged, with no altTextTemplate', () => {
+      const mainRecord = {
+        format: 'png', longEdgePreset: '2048', customLongEdgePx: 2048, quality: 80, namingPattern: 'template',
+        customPrefix: 'shop', sourceChoice: 'edited', nameTemplate: '{sku}-{seq:2}', includeExportListCsv: true,
+      };
+      const storage = memoryStorage({ [BATCH_EXPORT_SETTINGS_STORAGE_KEY]: JSON.stringify(mainRecord) });
+      const read = readRememberedBatchExportSettings(storage);
+      expect(read).toStrictEqual(mainRecord);
+      expect('altTextTemplate' in read).toBe(false);
+    });
+
+    it.each([
+      ['a number', 42],
+      ['an object', { text: '{title}' }],
+      ['an unknown token', '{colour} box'],
+      ['{position}', '{position} shot'],
+      ['an unclosed brace', '{title'],
+      ['too long', 'a'.repeat(121)],
+      ['blank', '   '],
+    ])('loads %s as absent without throwing', (_label, value) => {
+      const storage = memoryStorage({
+        [BATCH_EXPORT_SETTINGS_STORAGE_KEY]: JSON.stringify({ ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true, altTextTemplate: value }),
+      });
+      const read = readRememberedBatchExportSettings(storage);
+      expect('altTextTemplate' in read).toBe(false);
+      expect(read).toStrictEqual({ ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true });
+    });
+
+    it('round-trips through save/load, a preset, and a Look export', () => {
+      const storage = memoryStorage();
+      const draft = { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true, altTextTemplate: '  {title} on white, {width}x{height} ' };
+      const saved = writeRememberedBatchExportSettings(draft, storage);
+      expect(saved.altTextTemplate).toBe('{title} on white, {width}x{height}');
+      expect(readRememberedBatchExportSettings(storage)).toStrictEqual(saved);
+
+      const added = addBatchExportPreset([], 'Shop alt', saved);
+      if (!added.ok) throw new Error('preset');
+      expect(writeBatchExportPresets(added.presets, storage)).toBe(true);
+      const [preset] = readBatchExportPresets(storage);
+      expect(preset?.settings.altTextTemplate).toBe('{title} on white, {width}x{height}');
+      expect(applyPresetToDraft(DEFAULT_BATCH_EXPORT_SETTINGS, preset!).altTextTemplate).toBe('{title} on white, {width}x{height}');
+
+      const look = rememberLookExportChoices(saved, { ...DEFAULT_BATCH_EXPORT_SETTINGS, altTextTemplate: '{sku}' });
+      expect(look.altTextTemplate).toBe('{title} on white, {width}x{height}');
+      expect('altTextTemplate' in rememberLookExportChoices(DEFAULT_BATCH_EXPORT_SETTINGS, { ...DEFAULT_BATCH_EXPORT_SETTINGS, altTextTemplate: '{sku}' })).toBe(false);
+      expect(normalizeBatchExportSettings({ ...saved, altTextTemplate: '{bogus}' })).not.toHaveProperty('altTextTemplate');
+    });
+  });
+});
+
+describe('batchExportSettings.lookCarryMeta', () => {
+  /** main's rememberLookExportChoices before Author/Copyright were carried; the oracle for records without the two keys. */
+  function mainRememberLookExportChoices(draft: BatchExportSettings, previous: BatchExportSettings): BatchExportSettings {
+    const {
+      namingPattern, customPrefix, customSuffix, nameTemplate, includeExportListCsv, includeExportAuditCsv,
+      altTextTemplate,
+    } = normalizeBatchExportSettings(draft);
+    const {
+      customSuffix: _suffix, nameTemplate: _template, includeExportListCsv: _csv, includeExportAuditCsv: _audit,
+      altTextTemplate: _altText,
+      ...previousWithoutOptionalChoices
+    } = previous;
+    return {
+      ...previousWithoutOptionalChoices,
+      namingPattern,
+      customPrefix,
+      ...(customSuffix ? { customSuffix } : {}),
+      ...(nameTemplate ? { nameTemplate } : {}),
+      ...(includeExportListCsv ? { includeExportListCsv } : {}),
+      ...(includeExportAuditCsv ? { includeExportAuditCsv } : {}),
+      ...(altTextTemplate ? { altTextTemplate } : {}),
+    };
+  }
+
+  function memoryStorage(): Storage {
+    const values = new Map<string, string>();
+    return {
+      get length() { return values.size; },
+      clear: () => values.clear(),
+      getItem: key => values.get(key) ?? null,
+      key: index => [...values.keys()][index] ?? null,
+      removeItem: key => { values.delete(key); },
+      setItem: (key, value) => { values.set(key, value); },
+    };
+  }
+
+  /** The dialog's Look submit: remember the Look choices over what is stored, then store the result. */
+  function submitLookExport(draft: BatchExportSettings, storage: Storage): void {
+    writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings(storage)), storage);
+  }
+
+  const lookDraft = (extra: Partial<BatchExportSettings>): BatchExportSettings =>
+    ({ ...lookBatchExportSettings(false, DEFAULT_BATCH_EXPORT_SETTINGS), ...extra });
+
+  describe('Look exports carry the remembered Author and Copyright', () => {
+    it('lists both fields in the carry list', () => {
+      expect(LOOK_EXPORT_CARRY_FIELDS).toContain('fileAuthor');
+      expect(LOOK_EXPORT_CARRY_FIELDS).toContain('fileCopyright');
+    });
+
+    it('remembers a typed Author and Copyright and pre-fills the next Look export with them', () => {
+      const storage = memoryStorage();
+      submitLookExport(lookDraft({ fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop' }), storage);
+      const stored = JSON.parse(storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ?? '{}') as BatchExportSettings;
+      expect(stored.fileAuthor).toBe('A. Person');
+      expect(stored.fileCopyright).toBe('(c) 2026 Shop');
+      const next = lookBatchExportSettings(false, readRememberedBatchExportSettings(storage));
+      expect(next.fileAuthor).toBe('A. Person');
+      expect(next.fileCopyright).toBe('(c) 2026 Shop');
+      // Size and format still follow the Look, not the remembered ordinary export.
+      expect(next.format).toBe('jpeg');
+      expect(next.longEdgePreset).toBe('full');
+    });
+
+    it('carries the values typed in an ordinary export into the next Look export', () => {
+      const storage = memoryStorage();
+      writeRememberedBatchExportSettings({
+        ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '2048', fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop',
+      }, storage);
+      const look = lookBatchExportSettings(true, readRememberedBatchExportSettings(storage));
+      expect(look).toMatchObject({ format: 'png', longEdgePreset: 'full', fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop' });
+    });
+
+    it('drops a remembered Author when the Look draft empties it, keeping the Copyright', () => {
+      const storage = memoryStorage();
+      writeRememberedBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop' }, storage);
+      const prefilled = lookBatchExportSettings(false, readRememberedBatchExportSettings(storage));
+      submitLookExport({ ...prefilled, fileAuthor: '   ' }, storage);
+      const stored = JSON.parse(storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ?? '{}') as BatchExportSettings;
+      expect('fileAuthor' in stored).toBe(false);
+      expect(stored.fileCopyright).toBe('(c) 2026 Shop');
+      submitLookExport({ ...prefilled, fileAuthor: undefined, fileCopyright: '' }, storage);
+      const cleared = JSON.parse(storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ?? '{}') as BatchExportSettings;
+      expect('fileAuthor' in cleared || 'fileCopyright' in cleared).toBe(false);
+    });
+
+    it('normalises over-long and control-character values as normalizeBatchExportSettings does', () => {
+      const longAuthor = `  A.\u0000 Person ${'x'.repeat(MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH + 40)}`;
+      const longCopyright = `(c)\n2026 ${'y'.repeat(MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH + 40)}`;
+      const draft = lookDraft({ fileAuthor: longAuthor, fileCopyright: longCopyright });
+      const result = rememberLookExportChoices(draft, DEFAULT_BATCH_EXPORT_SETTINGS);
+      const expected = normalizeBatchExportSettings(draft);
+      expect(result.fileAuthor).toBe(expected.fileAuthor);
+      expect(result.fileCopyright).toBe(expected.fileCopyright);
+      expect(Array.from(result.fileAuthor ?? '')).toHaveLength(MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
+      expect(Array.from(result.fileCopyright ?? '')).toHaveLength(MAX_BATCH_EXPORT_FILE_COPYRIGHT_LENGTH);
+      expect(result.fileAuthor?.startsWith('A. Person')).toBe(true);
+    });
+
+    it('round-trips a record from main (no Author/Copyright keys) byte-identically', () => {
+      const records: unknown[] = [
+        { ...DEFAULT_BATCH_EXPORT_SETTINGS },
+        { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: 'custom', customLongEdgePx: 1500, quality: 80,
+          namingPattern: 'template', nameTemplate: '{sku}-{seq:2}', customSuffix: 'web', includeExportListCsv: true,
+          includeExportAuditCsv: true, altTextTemplate: '{title}', background: 'white', conflictPolicy: 'skip', maxFileKb: 300,
+          folderTemplate: '{sku}', sourceChoice: 'originals' },
+        { format: 'png', namingPattern: 'prefix-seq', customPrefix: 'shop' },
+      ];
+      for (const record of records) {
+        const storage = memoryStorage();
+        storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(record));
+        const read = readRememberedBatchExportSettings(storage);
+        expect(JSON.stringify(writeRememberedBatchExportSettings(read, memoryStorage())))
+          .toBe(JSON.stringify(normalizeBatchExportSettings(record)));
+        for (const draft of [read, lookDraft({}), lookDraft({ customSuffix: 'x', includeExportListCsv: true })]) {
+          const viaNew = rememberLookExportChoices(draft, read);
+          const viaMain = mainRememberLookExportChoices(draft, read);
+          expect(JSON.stringify(viaNew)).toBe(JSON.stringify(viaMain));
+          const newStorage = memoryStorage();
+          const mainStorage = memoryStorage();
+          writeRememberedBatchExportSettings(viaNew, newStorage);
+          writeRememberedBatchExportSettings(viaMain, mainStorage);
+          expect(newStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).toBe(mainStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY));
+        }
+        expect(JSON.stringify(lookBatchExportSettings(false, read)))
+          .toBe(JSON.stringify(mainRememberLookExportChoices(read, {
+            ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'jpeg', longEdgePreset: 'full', quality: 90, sourceChoice: 'edited',
+          })));
+      }
+    });
+
+    it('changes only the two new fields relative to main when the record has them', () => {
+      const previous: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', customSuffix: 'old' };
+      const draft = lookDraft({ customSuffix: 'new', fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop' });
+      const viaNew = rememberLookExportChoices(draft, previous);
+      const viaMain = mainRememberLookExportChoices(draft, previous);
+      expect(viaNew).toStrictEqual({ ...viaMain, fileAuthor: 'A. Person', fileCopyright: '(c) 2026 Shop' });
+    });
   });
 });
