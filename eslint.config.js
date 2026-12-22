@@ -115,7 +115,7 @@ export default tseslint.config(
       '.tmp/**',
       // Lane evidence directories that `.gitignore` keeps local: their scratch scripts can stay on
       // disk after a lane ends. Keep this list in step with the lane-evidence block in `.gitignore`;
-      // any other .artifacts/ file is still linted (scripts/eslint-artifacts.lint.test.ts).
+      // any other .artifacts/ file is still linted.
       '.artifacts/bootcut2/**',
       '.artifacts/bootcut3/**',
       '.artifacts/bootweight/**',

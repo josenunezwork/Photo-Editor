@@ -131,21 +131,8 @@ fallback, admission/fit/detail holds, geometry changes and detached counters.
 Without those environment variables, the process suite is explicitly skipped;
 that is not real-catalog qualification evidence.
 
-`benchmark.process.test.ts` additionally opts in with `CAMPAIGN_LAYOUT_PERF` (a
-new external output directory) and `CAMPAIGN_LAYOUT_FROZEN_MODULE` (the frozen
-layout index used for comparison). It replays catalog verification, then renders
-60 promotions from 24 exact originals, repeated two or three times with distinct
-prices, adjacent repeats and reverse-order distant repeats. Each of the frozen,
-cache-disabled and cached arms writes 180 native PNGs. The comparison checks every
-encoded PNG byte, decoded RGBA byte and returned box. Receipts retain timings,
-throughput, sampled process RSS and peak/current photo-cache accounting. Process
-RSS is sampled within one shared process and is not an isolated memory benchmark.
-All outputs and receipts belong outside Git. This layout benchmark excludes the
-buyer PDF and does not directly compare with the prior 145.9 s graphics-plus-PDF
-pilot.
-
 Retained local qualification on Node 24.20.0 compared frozen `67e7016ef` with this
-workflow using that 60-promotion workload:
+workflow on 60 promotions from 24 exact originals:
 
 | Arm | 180 native PNGs | Graphics / second |
 | --- | --- | --- |

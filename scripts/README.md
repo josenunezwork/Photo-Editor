@@ -103,8 +103,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `automation-agent-preflight.ts` | `automation:agent-preflight` | Reports installed Codex/Antigravity versions, the 24,000-byte rules pointer and Node pipeline minimum with remedies; only absence of both usable CLI version probes exits nonzero. |
 | `automationAgentKit/smoke-proof.json` | *(measured evidence)* | Exact argv, versions, timings, fixture/output hashes and browser observations from the shared CLI proof. |
 | `automationAgentKit/smoke-inputs.mjs` | `node scripts/automationAgentKit/smoke-inputs.mjs <new-input-directory>` | Generates three deterministic owned synthetic PNGs for the shared coding-agent batch recipe; never writes over inputs. |
-| `automationAgentKit/supervisor.process.test.ts` | *(process tests)* | Proves CLI status forwarding, deadline enforcement, launch failure and descendant cleanup for the generated headless supervisor. |
-| `automationAgentKit/preflight.ts`, `automationAgentKit/preflight.test.ts` | *(preflight helpers and tests)* | Bounded CLI version probes and pure byte-cut, version and availability checks. |
+| `automationAgentKit/preflight.ts` | *(preflight helpers)* | Bounded CLI version probes and pure byte-cut, version and availability checks. |
 | `write-automation-agent-kit.ts` | `automation:agent-kit` | Regenerates `automation-agent-kit/`, validating the canonical docs manifest and copying its bytes verbatim into the kit manifest. |
 | `check-automation-artifacts.ts` | `automation:artifacts:check` | Fails if a generated artifact was hand-edited or drifted, or if the agent-kit automation manifest differs byte-for-byte from the canonical docs manifest. |
 | `validate-automation.ts` | `automation:validate`, `automation:check` | Validates automation handoff JSON (and the manifest with `--manifest`). |
@@ -195,7 +194,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `generalImageWorker/durableJournalDirectory.ts` | *(worker module)* | Sync naming-parent entries through the journal directory ancestor chain and recheck filesystem identity before admission; callers retain ownership and leaf-symlink policy. |
 | `generalImageWorker/collectionSelection.ts`, `generalImageWorker/collectionSelectionCopy.ts` | *(worker selection helpers)* | Validate one bounded collection sample decision and keep parent selection states independent of child execution. |
 | `generalImageWorker/collectionReferenceRegistry.ts`, `generalImageWorker/collectionReferenceRegistry.test.ts` | *(worker reference registry and tests)* | Verify one fixed PNG reference per current collection epoch and derive immutable task inputs and critic preview. |
-| `generalImageWorker/nativeReadiness.ts`, `generalImageWorker/nativeReadiness.test.ts` | *(worker module and tests)* | Own native initialization under the shared native permit, independent of status-request cancellation. |
+| `generalImageWorker/nativeReadiness.ts` | *(worker module)* | Own native initialization under the shared native permit, independent of status-request cancellation. |
 | `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/providerPreflight.ts` | *(worker module)* | Retries only fixed OpenAI catalog GET and input-token-count POST preflights, at most three total transient attempts within one shared 60-second operation budget clipped by caller deadline/abort. Honors a valid Retry-After minimum in full or refuses retry if it cannot fit; paid generation remains single-dispatch. |
@@ -222,13 +221,13 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |
 | `generalImageWorker/geminiJpegDecode.ts`, `generalImageWorker/geminiJpegDecodeWorker.mjs` | *(fixed decoder modules)* | Validate exact JPEG geometry before a bounded, cancellable decode in a fixed Node worker with no inherited environment. |
 | `generalImageWorker/geminiJpegDecode.test.ts` | *(decoder tests)* | Reject malformed frames and geometry changes and check worker lifetime and pixel bounds. |
-| `generalImageWorker/mixedBackend.ts`, `generalImageWorker/mixedBackend.test.ts` | *(worker module and tests)* | Combines one fixed planner/critic recipient with one fixed optional image provider, preserving recipient identity. |
+| `generalImageWorker/mixedBackend.ts` | *(worker module)* | Combines one fixed planner/critic recipient with one fixed optional image provider, preserving recipient identity. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
 | `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task through bounded removable queues and admits separate sandbox/native pools with optional combined serialization. |
 | `generalImageWorker/taskRegionRegistry.ts` | *(worker module)* | Pins original task pixels and retains bounded raw regions, lineage and effective edit support. |
 | `generalImageWorker/samSelectionAdapter.ts`, `generalImageWorker/samSelectionAdapter.test.ts` | *(worker module and tests)* | Translates the editor's browser-safe `sam-selection-v1` requests to SAM 3.1 interactive prompts and back, reporting the real model identity. |
-| `generalImageWorker/removedWorkerFlags.ts`, `generalImageWorker/removedWorkerFlags.test.ts` | *(worker module and tests)* | Stops the worker with one sentence when a removed flag (the SAM 2.1 group, `--intermediate-stage-bytes`) is passed, instead of ignoring it. |
+| `generalImageWorker/removedWorkerFlags.ts` | *(worker module)* | Stops the worker with one sentence when a removed flag (the SAM 2.1 group, `--intermediate-stage-bytes`) is passed, instead of ignoring it. |
 | `generalImageWorker/samCleanup.ts` | *(worker module)* | The unconfirmed-child-exit error that closes the worker to further compute. |
 | `generalImageWorker/sam31Runner.ts` | *(worker module)* | Supervises pinned SAM 3.1 MPS inference, source-bound results and exact process cleanup. |
 | `generalImageWorker/samMaskCleanup.ts`, `generalImageWorker/samMaskCleanup.test.ts` | *(worker module and tests)* | Removes SAM 3.1 specks and fills pinholes under `max(24 px, 0.2 %)` of the largest part before selection and task regions derive digests, bounds or coverage; keeps the original when the change would exceed 5 % of the mask. |
@@ -245,7 +244,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `generalImageWorker/liveTask.ts` | `automation:image-worker:live-task` | Runs one real image task from a PNG and a goal through the production controller, worker service and sandbox with the planner the launcher flags select (a CLI planner costs nothing metered), and writes the delivered PNG and a receipt of every step. Needs `--allow-live`; `--toolkit-image` advertises the named helpers and the `--sam31-*` flags add segmentation. |
 | `generalImageWorker/qualification/fixtures.ts`, `generalImageWorker/qualification/oracles.ts` | *(qualification modules)* | Freeze six task assets and independently measure exact target and protected pixels. |
 | `generalImageWorker/qualification/harness.ts`, `generalImageWorker/qualification/liveBudget.ts` | *(qualification modules)* | Provide publication witnesses, fixture programs, bounded HTTP diagnostics and per-dispatch live cost reservations. |
-| `generalImageWorker/qualification/fixtures.test.ts`, `generalImageWorker/qualification/harness.test.ts`, `generalImageWorker/qualification/liveBudget.test.ts` | *(qualification tests)* | Check fixture identity, independent oracles and live allowance refusal before dispatch. |
+| `generalImageWorker/qualification/liveBudget.test.ts` | *(qualification test)* | Checks live allowance refusal before dispatch. |
 
 ## Local CSV graphics production
 
