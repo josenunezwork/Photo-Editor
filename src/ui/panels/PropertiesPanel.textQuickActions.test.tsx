@@ -559,7 +559,7 @@ describe('Inspector text quick actions', () => {
       const overflowTrigger = screen.getByRole('combobox', { name: /^Text box overflow/ });
       expect(overflowTrigger.getAttribute('aria-disabled')).toBe('true');
 
-      const returnToPoint = screen.getByRole<HTMLButtonElement>('button', { name: 'Return to point text' });
+      const returnToPoint = screen.getByRole<HTMLButtonElement>('button', { name: 'Remove Text Box' });
       expect(returnToPoint.disabled).toBe(true);
 
       for (const alignName of ['Align text left', 'Center text', 'Align text right', 'Justify text']) {

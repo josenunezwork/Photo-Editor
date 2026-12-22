@@ -33,7 +33,7 @@ Consequences worth knowing before you start:
 
 - **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
   newlines. Set **Box W** and **Box H** in the Adjust panel to make a bounded text box; its width wraps
-  words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Return to point text** removes
+  words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
   `font size × line height` pixels lower.

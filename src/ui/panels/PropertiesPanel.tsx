@@ -2462,7 +2462,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxWidth"
-            label="Box W"
+            label="Box width"
             max={textSourceSize.w}
             min={1}
             step={1}
@@ -2472,7 +2472,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxHeight"
-            label="Box H"
+            label="Box height"
             max={textSourceSize.h}
             min={1}
             step={1}
@@ -2495,7 +2495,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2572,7 +2572,7 @@ function TextEditorSection({
         />
       </div>
       {text.align === 'justify' && !text.boxWidth
-        ? <p className="text-[11px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
         : null}
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2618,7 +2618,7 @@ function TextEditorSection({
           value={Math.round(text.baselineShift ?? 0)}
         />
       </div>
-      <p className="text-[11px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <p className="text-[11px] leading-4 text-muted">These apply to every paragraph. A negative indent hangs the first line.</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
