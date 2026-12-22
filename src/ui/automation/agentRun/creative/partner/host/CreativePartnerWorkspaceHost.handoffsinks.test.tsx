@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -41,6 +41,8 @@ const effects = vi.hoisted(() => ({
   propose: vi.fn<GeneralImageWorkerPort['propose']>(),
   experiment: vi.fn<GeneralImageWorkerPort['experiment']>(),
   imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(),
+  /** The signals of captures the panel's photo warm-up took; every other capture belongs to a send. */
+  warmups: new WeakSet<AbortSignal>(),
   log: [] as string[],
   seen: new Set<string>(),
   inputs: [] as string[],
@@ -114,6 +116,13 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async imp
     record('continue', props.continueRequest);
     return <actual.GeneralImageTaskEntry {...props} />;
   } };
+});
+// The review card's warm-up runs for real. 150 ms after the card opens it reads the photo on this device, which a slow
+// machine reaches inside a test's waits, so its captures are marked and `started` can tell them from a send's.
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup')>();
+  return { GeneralImagePhotoWarmup: (props: Parameters<typeof actual.GeneralImagePhotoWarmup>[0]) =>
+    <actual.GeneralImagePhotoWarmup {...props} capture={signal => { effects.warmups.add(signal); return props.capture(signal); }} /> };
 });
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
@@ -225,6 +234,10 @@ function realSession(photo: ReturnType<typeof createBlankDocument>, options?: { 
   return { controller };
 }
 
+// The panel and the paused card load on first use. Loaded here, a started run or a card's button shows within `settle`.
+beforeAll(async () => {
+  await Promise.all([import('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost'), import('@/ui/automation/agentRun/generalImage/EngineProblemFixRow')]);
+}, 120_000);
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
@@ -300,7 +313,8 @@ const handOffs = () => [...effects.log];
 /** What the paused line's Open in engine makes of a hand-off: a send that would start on its own opens as a review. */
 const asReviewed = (log: readonly string[]) => log.map(entry => entry.replace(/^(express|continue):/, 'open:'));
 /** Whether anything began a run: the photo captured for a send, or the provider called. */
-const started = () => effects.capture.mock.calls.length > 0 || effects.propose.mock.calls.length > 0;
+const sendCaptures = () => effects.capture.mock.calls.filter(([signal]) => !effects.warmups.has(signal));
+const started = () => sendCaptures().length > 0 || effects.propose.mock.calls.length > 0;
 /** The paused line's Open in engine (the block itself, its request id, and its one button). */
 const pausedBlock = () => document.querySelector<HTMLElement>('[data-ask-engine-paused]');
 /** Sends words from Ask's composer, as the person does. */
@@ -417,6 +431,12 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     });
   }
 
+  it('an express send that is not held captures the photo for itself, so `started` sees a run', async () => {
+    await run(FAMILIES.find(family => family.name === 'express')!, false);
+    await waitFor(() => expect(sendCaptures()).not.toEqual([]), { timeout: 10_000 });
+    expect(started()).toBe(true);
+  });
+
   it('a held express hand-off sent again from the paused card pairs, captures and starts nothing until Start (round 4)', async () => {
     await run(FAMILIES.find(family => family.name === 'express')!, true);
     await settle(20);
@@ -426,7 +446,10 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
     await settle(20);
     expect(handOffs()).toEqual(['open:Put it on a beach']);
-    expect(effects.capture).not.toHaveBeenCalled();
+    // Not even once the review card's own warm-up has read the photo here.
+    await waitFor(() => expect(effects.capture).toHaveBeenCalled(), { timeout: 10_000 });
+    await settle();
+    expect(sendCaptures()).toEqual([]);
     expect(effects.propose).not.toHaveBeenCalled();
     // The express chain (pair, capture, start) never runs. A worker status read may still come from the connection
     // poll or the review card's one worker check (ADR 0097); neither reaches the provider.

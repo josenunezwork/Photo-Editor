@@ -3,6 +3,7 @@ import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import { updateLayerSet } from '@/state/layerStateHelpers';
 import { alignedLayerOffset, layerAlignTargetBounds, type LayerAlignBounds, type LayerAlignKind, type LayerAlignTarget } from './layerAlign';
+import { contentPlacedOffset } from './layerContentPlacement';
 import { layerMovedToOffset, quadTransform } from './layerQuad';
 import type { MaskProperties } from './maskProperties';
 import { sameOwnFields } from './sameOwnFields';
@@ -63,7 +64,7 @@ function alignmentOffsets(document: Document, memberIds: readonly string[], kind
 }
 
 export function layerAlignmentMemberOffset(layer: Layer, bounds: LayerAlignBounds, kind: LayerAlignKind): Point | null {
-  const offset = alignedLayerOffset(layer, bounds, kind);
+  const offset = contentPlacedOffset(layer, alignedLayerOffset, bounds, kind);
   return [offset.x, offset.y].every(Number.isFinite)
     && (!layer.quad || quadTransform(layerMovedToOffset(layer, offset))) ? offset : null;
 }

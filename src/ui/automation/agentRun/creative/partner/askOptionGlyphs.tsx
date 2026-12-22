@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_MS } from '@/ui/primitives/motion';
 
 /**
@@ -35,36 +36,10 @@ export function AskMarkAreaGlyph() {
   </OptionGlyph>;
 }
 
-/** Reviewed Areas: two overlapped areas; the front one is opaque over the back one, then tinted. */
-export function AskReviewedAreasGlyph() {
-  return <OptionGlyph name="reviewed-areas">
-    <rect x="2.25" y="2.25" width="7" height="7" rx="2" />
-    <rect x="6.75" y="6.75" width="7" height="7" rx="2" fill="var(--bg-panel)" />
-    <rect x="6.75" y="6.75" width="7" height="7" rx="2" fill="currentColor" fillOpacity={TINT} stroke="none" />
-  </OptionGlyph>;
-}
-
-/** Follow This Edit: an arc that lands on a dot. */
-export function AskFollowEditGlyph() {
-  return <OptionGlyph name="follow-edit">
-    <path d="M3 4.5A7 7 0 0 1 10 11.5" />
-    <circle cx="11.5" cy="12" r="1.25" fill="currentColor" stroke="none" />
-  </OptionGlyph>;
-}
-
-/** Compare: the ring split down the middle, the left (before) half tinted. */
-export function AskCompareGlyph() {
-  return <OptionGlyph name="compare">
-    <path d="M8 2.25A5.75 5.75 0 0 0 8 13.75Z" fill="currentColor" fillOpacity={TINT} stroke="none" />
-    <circle cx="8" cy="8" r="5.75" />
-    <path d="M8 2.25V13.75" />
-  </OptionGlyph>;
-}
-
 /** Stop: the family's stop shape (ring and filled square). */
 export function AskStopGlyph() {
   return <OptionGlyph name="stop">
-    <circle cx="8" cy="8" r="5.75" />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
     <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1.25" fill="currentColor" stroke="none" />
   </OptionGlyph>;
 }

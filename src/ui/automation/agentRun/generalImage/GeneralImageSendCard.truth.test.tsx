@@ -541,6 +541,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(rememberBox.checked).toBe(false);
   fireEvent.click(rememberBox);
   expect(onRememberReferencesForProjectChange).toHaveBeenCalledWith(true);
+  expect(screen.queryByText(GENERAL_IMAGE_SEND_CARD_COPY.useForThisProjectNote)).toBeNull();
 
   // Ticked 1 reference: recipient sentence says "1 reference photo" without repeating the filename; filename stays in the list and Details.
   const tickedOne: GeneralImageSendCardReference = { ...untickedRef, sendToImageService: true };
@@ -554,6 +555,9 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
       paidHoldSummary={baseHold}
+      canRememberReferencesForProject
+      rememberReferencesForProject
+      onRememberReferencesForProjectChange={onRememberReferencesForProjectChange}
       references={[tickedOne]}
       onAddReferenceFile={onAddReferenceFile}
       onToggleReferenceImageService={onToggleReferenceImageService}
@@ -564,6 +568,8 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       onMoreOptions={vi.fn()}
     />,
   );
+  // Remembered, the card says how long for, and that the image service is still a choice per request.
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.useForThisProjectNote)).toBeTruthy();
   const singleDisclosure = describeGeneralImageSendRecipients({
     plannerLabel: 'GPT-6.2 Sol',
     plannerPaidLimit: null,

@@ -15,6 +15,7 @@ import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/ene
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
+import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaLiveHoverOutlines, toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
@@ -47,6 +48,8 @@ export interface AskComposerProps {
   readonly reasonId?: string;
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
+  /** Asked once per press that could send; true holds that press and says why itself. `repeat`: the key is held down. */
+  readonly holdSend?: (repeat: boolean) => boolean;
   readonly onClear: (owner: HTMLButtonElement) => void;
   readonly composing: boolean;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -147,7 +150,7 @@ export { launchAskSendGlyph };
 export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
+export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, stopsEngine = false, sendRoute, placeholder: situationPlaceholder,
@@ -414,7 +417,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
-  const submit = (fromHeldRead = false) => {
+  const submit = (fromHeldRead = false, repeat = false) => {
     if (composing.current || compositionActive) return;
     // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
     // settles. A read that outlives the hold no longer blocks sending.
@@ -433,6 +436,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     }
     heldSend.current = null;
     mirrorHeld();
+    if (holdSend?.(repeat)) {
+      if (!repeat) setNudge(count => count + 1);
+      return;
+    }
     recalled.current = null;
     setRecalledAt(null);
     setSent(true);
@@ -471,7 +478,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   // Ideas with its list open, and Add image with an image added, look on exactly as Brush does (`AskAreaComposerBar`).
   const labelledClass = (on: boolean) => `btn focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 mo-press [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${on
-    ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]' : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
+    ? ASK_TOOL_ON_CLASS : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
   const clearClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
@@ -483,7 +490,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
         dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised outline-dashed outline-[1.5px] -outline-offset-4 outline-transparent [transition-property:box-shadow,background-color,outline-color] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] data-[ask-composer-drop=true]:bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] data-[ask-composer-drop=true]:outline-ask [&[data-ask-composer-drop=true]>div]:opacity-30`}>
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised outline-dashed outline-[1.5px] -outline-offset-4 outline-transparent [transition-property:box-shadow,background-color,outline-color] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [&:hover:not(:has(textarea:focus))]:shadow-[0_0_0_1px_var(--border-control)] [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] data-[ask-composer-drop=true]:bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] data-[ask-composer-drop=true]:outline-ask [&[data-ask-composer-drop=true]>div]:opacity-30`}>
     {/* The light rides on the surface's own border: the core band is centred on the frame line (1px out, 2px wide) and
         the bloom reaches 4px, each band's radius the panel radius plus its offset so it stays concentric at the corners.
         While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
@@ -570,7 +577,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           onListKey('down');
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          submit();
+          submit(false, event.repeat);
         }
       }} />
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}

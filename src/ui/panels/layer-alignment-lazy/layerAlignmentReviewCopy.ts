@@ -8,7 +8,7 @@ const BLOCKS: Record<LayerAlignmentBlock, string> = {
   adjustment: 'An adjustment layer cannot be aligned. Deselect it in Layers.',
   locked: 'This layer is locked. Unlock or deselect it in Layers, then try again.',
   'ancestor-locked': 'A group it sits in is locked. Unlock that group or deselect this layer, then try again.',
-  geometry: 'This layer has invalid position or transform geometry. Inspect it in Layers before opening a new review.',
+  geometry: 'This layer’s position or size could not be read. Check it in Layers, then try again.',
   ancestry: 'This layer’s group could not be read. Check Layers, then try again.',
 };
 export const LAYER_ALIGNMENT_REVIEW_COPY = {
@@ -28,11 +28,11 @@ export const LAYER_ALIGNMENT_REVIEW_COPY = {
   position: 'Alignment',
   targets: { canvas: 'Canvas', selection: 'Current Selection Bounds' } satisfies Record<LayerAlignTarget, string>,
   kinds: { left: 'Left', 'horizontal-center': 'Horizontal Center', right: 'Right', top: 'Top', 'vertical-center': 'Vertical Center', bottom: 'Bottom' } satisfies Record<LayerAlignKind, string>,
-  canvasUnavailable: 'The canvas bounds are invalid. Close this review and inspect the document.',
-  selectionUnavailable: 'There are no valid current selection bounds. Choose Canvas or close this review and create a selection.',
+  canvasUnavailable: 'The canvas size could not be read. Close this and check the document.',
+  selectionUnavailable: 'There is no selection to align to. Choose Canvas, or close this and make a selection.',
   invalid: 'The selected layers could not be read. Close this and check Layers before trying again.',
   blocked: 'Some selected layers can’t be aligned. See why below, then close this and change the selection in Layers.',
-  proposalInvalid: 'The proposed positions could not be confirmed. Close this review and inspect the transforms before trying again.',
+  proposalInvalid: 'The new positions could not be worked out. Close this and check the layers before trying again.',
   hidden: 'Hidden here or inside a hidden group',
   collapsed: 'Inside a collapsed group',
   transformed: 'Rotated or reshaped: aligned by its outer bounds',

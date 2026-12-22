@@ -121,3 +121,19 @@ it('renders only Rename when only onRename is given (the product families grid)'
   // No row can carry a mark here, so none keeps a column for one.
   expect(items[0]!.querySelector('.w-3\\.5')).toBeNull();
 });
+
+it('offers Photo Info for one photo and not for a selection', async () => {
+  const user = userEvent.setup();
+  const info = vi.fn();
+  const menu = (many: boolean) => <ProjectPhotoContextMenu disabled={false} many={many} onInfo={info} onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>;
+  const view = render(menu(false));
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  const row = await screen.findByRole('menuitem', { name: /Photo Info/ });
+  expect(row.textContent).toBe(COPY.menu.info + 'I');
+  await user.click(row);
+  expect(info).toHaveBeenCalledOnce();
+  view.rerender(menu(true));
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  expect(await screen.findByRole('menuitem', { name: /Rename Photos/ })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: /Photo Info/ })).toBeNull();
+});

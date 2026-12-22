@@ -1638,6 +1638,11 @@ toward full opacity (real marker/airbrush build-up).
    `cov += (1-cov)*mask*flow` (airbrush). `GL_MAX` approximates the ordinary ceiling only when `flow=1`.
 3. Composite `color.rgb` with alpha `= cov * image_opacity` over the layer in premultiplied-linear src-over.
 
+**Where our brush departs from GIMP.** Below Flow 100% the ceiling is soft: the first dab lays the flow, then
+overlapping dabs keep adding `(1-cov)*mask*b`, so scrubbing in one stroke builds toward Opacity.
+`b = 1-(1-flow)^(spacing/2)` makes a pass worth the same at any spacing (`coverageAfterDab` in
+`src/tools/paint/brush.ts`, mirrored in the sequential dab shader in `src/engine/gpuPaint.ts`).
+
 ## 6.4 Pencil vs Paintbrush vs Eraser
 
 - **Pencil** forces a **hard threshold** on the brush mask (binarized, `hardness` ignored, aliased); CONSTANT by default.

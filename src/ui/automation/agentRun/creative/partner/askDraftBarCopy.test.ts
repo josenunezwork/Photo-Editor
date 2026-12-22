@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { askDraftBarTightPercents, askDraftPercent, askDraftState } from './askDraftBarCopy';
+import { signedPercentText } from '@/lib/shell/copyFormat';
+import { askDraftBarTightPercents, askDraftState } from './askDraftBarCopy';
 
 const whole = { kind: 'whole-photo' } as const;
 function graph(operations: readonly Record<string, unknown>[], regions: readonly unknown[] = []): CreativeAssignmentGraphV1 {
@@ -30,9 +31,18 @@ describe('the draft bar names the draft by what is on the photo', () => {
     expect(askDraftState(null)).toBeNull();
   });
 
+  it('on top of a Keep, names the way the slider moved from the kept value, with the value it has now', () => {
+    const contrast = (contrastPermille: number) => ({ kind: 'brightness-contrast', instanceId: 'a', scope: whole, brightnessPermille: 0, contrastPermille });
+    const kept = new Map([['a', JSON.stringify(contrast(180))]]);
+    expect(askDraftState(graph([contrast(90)]), 'A bit less contrast', kept)).toEqual({ label: 'Less contrast', percent: 9 });
+    expect(askDraftState(graph([contrast(240)]), 'More contrast', kept)).toEqual({ label: 'More contrast', percent: 24 });
+    // Without a Keep under it, the draft is measured from the photo.
+    expect(askDraftState(graph([contrast(90)]), 'A bit less contrast')).toEqual({ label: 'More contrast', percent: 9 });
+  });
+
   it('writes per-cents without a space', () => {
-    expect(askDraftPercent(33)).toBe('+33%');
-    expect(askDraftPercent(-12)).toBe('−12%');
+    expect(signedPercentText(33)).toBe('+33%');
+    expect(signedPercentText(-12)).toBe('−12%');
     expect(askDraftBarTightPercents('Warmer, +26 %; more contrast +20 %')).toBe('Warmer, +26%; more contrast +20%');
   });
 });

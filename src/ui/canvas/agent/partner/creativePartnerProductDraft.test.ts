@@ -1,15 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { windowAskDraftDocument } from '@/engine/askDraftPreview';
 import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { stepContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
-import { createDocument } from '@/model/Document';
+import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   checkCreativePartnerProductDraftV1, commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from './creativePartnerProductDraft';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
-import { createCreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepCommits';
+import { prepareDenoisePreviewDocumentV1, prepareSubjectFrameOrShadowPreviewDocumentV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, createCreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepCommits';
 
 const frame = {
   kind: 'frame-subject', square: 1, squarePixels: 100, marginPermille: 60, scope: { kind: 'whole-photo' }, instanceId: 'frame',
@@ -250,4 +252,84 @@ it('removes a partially installed frame if the next layer fails, leaving the doc
   expect(useEditorStore.getState().document).toBe(t.before);
   expect(useEditorStore.getState().history).toBe(t.input.history);
   expect(t.raster).toEqual(new Map([[t.layer.id, t.data]]));
+});
+
+/** A photo larger than its draft copies, with a blur measured in its own pixels. */
+function setupLargeBlurredPhoto() {
+  const width = 2400, height = 1800;
+  const layer = createRasterLayer({ name: 'Locker', width, height });
+  layer.effects = [{ id: 'blur', type: 'gaussian-blur', enabled: true, params: { stdDevX: 20, stdDevY: 10 } }];
+  useEditorStore.getState().setDocument(createDocument({ name: 'Shop photo', width, height, layers: [layer], activeLayerId: layer.id }));
+  const before = useEditorStore.getState().document!;
+  const history = useEditorStore.getState().history;
+  const draw = (w: number) => {
+    const h = Math.round(w * height / width);
+    const alpha = new Uint8Array(w * h), data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, inside = x > w * 0.3 && x < w * 0.7 && y > h * 0.2 && y < h * 0.75;
+      alpha[i] = inside ? 255 : 0;
+      data.set(inside ? [63, 91, 122, 255] : [245, 246, 247, 255], i * 4);
+    }
+    return { width: w, height: h, data, alpha };
+  };
+  const bridge = { disposeLayer: vi.fn() } as unknown as LayerResourceBridge;
+  useEditorStore.setState({ resourceBridge: bridge });
+  const full = draw(width), working = draw(896);
+  const renderer = {
+    captureCompositeSample: (_: Document, edge: number) => draw(Math.min(edge, width)),
+    captureCompositeSampleAsync: async (_: Document, edge: number) => draw(Math.min(edge, width)),
+    readLayerPixelsSrgb: () => full, installLayerPixelsChecked: () => true, uploadPixelsToLayer: vi.fn(),
+    disposeLayerResource: vi.fn(), layerResourceAbsent: () => true, invalidate: vi.fn(), isContextLost: () => false,
+  } as unknown as Compositor;
+  const context = { getWorking: async () => working, getFullAlpha: async () => full.alpha };
+  const guard = createCreativePartnerKeepGuardV1({ document: before, history, bridge, renderer, sourceCurrent: () => true });
+  return { before, layer, renderer, bridge, context, guard, signal: new AbortController().signal };
+}
+
+/** The blur a document shows, in its own pixels: the filter runs in the layer's texture, which is then drawn at the layer's size. */
+function shownBlur(document: Document) {
+  const layer = document.layers.find(candidate => candidate.effects.length > 0)!;
+  const params = layer.effects[0]!.params as { stdDevX: number; stdDevY: number };
+  return { x: params.stdDevX * layer.size.w / layer.sourceSize.w, y: params.stdDevY * layer.size.h / layer.sourceSize.h };
+}
+
+// Ask refuses noise reduction together with a frame, so the subject frame, which cannot draw both, has no such row.
+it.each([
+  ['sized product', false], ['sized product', true], ['subject', false],
+] as const)('blurs the %s frame draft as strongly as Keep at every zoom (noise reduction: %s)', async (kind, denoise) => {
+  const t = setupLargeBlurredPhoto();
+  const { before: sourceDocument, renderer, context, signal, guard } = t;
+  const compiledDocument = !denoise ? sourceDocument : (await prepareDenoisePreviewDocumentV1({
+    compiledDocument: sourceDocument, sourceDocument, renderer, denoisePermille: 500, signal, runDenoise: pixels => Promise.resolve(pixels),
+  }))!.document;
+  const sized = { ...frame, squarePixels: 1800 }, subject = { ...frame, squarePixels: undefined };
+  const graph: CreativeAssignmentGraphV1 = {
+    version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
+    operations: [kind === 'subject' ? subject : sized],
+  };
+  const common = { sourceDocument, compiledDocument, renderer, context, signal };
+  const draft = kind === 'subject'
+    ? await prepareSubjectFrameOrShadowPreviewDocumentV1({ ...common, frameSubject: subject, floorShadow: null, backdropRgb: null })
+    : await prepareCreativePartnerProductPreviewV1({ ...common, edits: { frame: sized } });
+  // Keep never sees the draft's smaller noise copy.
+  const kept = kind === 'subject'
+    ? await commitFullSizeSubjectFrameOrShadowKeepV1({
+      beforeDocument: sourceDocument, afterModelDocument: sourceDocument, graph, guard, renderer, bridge: t.bridge,
+      frameSubject: subject, floorShadow: null, backdropRgb: null, context, hasModelAdjustments: true, signal,
+    })
+    : await commitCreativePartnerProductDraftV1({ ...common, compiledDocument: sourceDocument, edits: { frame: sized }, graph, guard });
+  expect(kept.code).toBe('committed');
+  const after = useEditorStore.getState().document!;
+  expect(after.layers.find(layer => layer.effects.length > 0)!.effects).toEqual(t.layer.effects);
+  const keep = shownBlur(after);
+
+  for (const scale of [0.15, 0.25, 0.5, 1]) {
+    const width = Math.round(draft!.document.width * scale), height = Math.round(draft!.document.height * scale);
+    const shown = shownBlur(windowAskDraftDocument(
+      draft!.document, { scale, x: 0, y: 0, width, height, fullWidth: width, fullHeight: height, cropped: false }, undefined, true,
+    ));
+    // The draft texture is a whole number of pixels, so its filter may be a fraction of a percent off.
+    expect(Math.abs(shown.x / scale / keep.x - 1)).toBeLessThan(0.01);
+    expect(Math.abs(shown.y / scale / keep.y - 1)).toBeLessThan(0.01);
+  }
 });

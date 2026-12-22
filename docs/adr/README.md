@@ -323,3 +323,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0314 | [A broken part of the editor fails in its own place, not as the whole app](0314-a-broken-part-of-the-editor-fails-in-its-own-place-not-as.md) |
 | 0315 | [Draft ADR — The engine offers its helpers on whatever sandbox image is installed](0315-draft-adr-the-engine-offers-its-helpers-on-whatever-sandbox.md) |
 | 0316 | [ADR — Draft — A look on a light backdrop waits for the product cutout, adds none of the white beside the product, and ends an added face at the product's edges](0316-adr-draft-a-look-on-a-light-backdrop-waits-for-the-product.md) |
+| 0317 | [Ask's object finder asks before it downloads its model](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md) |
+| 0318 | [Flow builds up within one stroke](0318-flow-builds-up-within-one-stroke.md) |
+| 0319 | [The look model downloads only on the person's yes, and its worker holds that rule](0319-the-look-model-downloads-only-on-the-person-s-yes.md) |

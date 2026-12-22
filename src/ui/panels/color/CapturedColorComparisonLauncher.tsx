@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 
-import { Contrast } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
 
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useEditorStore } from '@/state/editorStore';

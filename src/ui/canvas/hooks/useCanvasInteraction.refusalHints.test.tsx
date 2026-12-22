@@ -40,6 +40,7 @@ import {
   useCanvasInteractionState,
   type CanvasInteractionPorts,
   type InlineTextEditSettlement,
+  BUCKET_OUTSIDE_LAYER_HINT,
 } from './useCanvasInteraction';
 import type { InlineTextEditState } from './interactionTypes';
 
@@ -383,6 +384,28 @@ describe('inline text settlement gates', () => {
     expect(beginInlineTextEdit).toHaveBeenCalledOnce();
     unmount();
   });
+
+  it('ends an unchanged edit on a click away without starting new text', () => {
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Click away')));
+    const initialProps: HarnessProps = {
+      activeTool: 'text',
+      commitInlineTextEdit: () => ({ kind: 'settled', status: 'unchanged' }),
+      inlineTextEdit: {} as InlineTextEditState,
+      showToast: vi.fn(),
+    };
+    const { result, rerender, unmount } = renderHook(useHarnessWithState, { initialProps });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.interaction.onPointerDown(press));
+    expect(press.preventDefault).toHaveBeenCalled();
+    expect(result.current.state.interactionRef.current).toBeNull();
+
+    // With no edit open, the same press starts new text.
+    rerender({ ...initialProps, inlineTextEdit: null });
+    act(() => result.current.interaction.onPointerDown(pointerDown(12, 12)));
+    expect(result.current.state.interactionRef.current?.type).toBe('text-placement');
+    unmount();
+  });
 });
 
 describe('Gradient gestures', () => {
@@ -573,7 +596,7 @@ describe('Gradient gestures', () => {
     expect(Buffer.from(pixels).equals(Buffer.from(expected)), 'The released ramp must match every expected byte').toBe(true);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(
       vi.mocked(bridge.copyLayer).mock.calls[0][1], layer.id,
@@ -599,7 +622,7 @@ describe('Gradient gestures', () => {
     expect(bridge.applyImage).toHaveBeenCalledTimes(accepts ? 0 : 1);
     const { undoStack } = useEditorStore.getState().history;
     expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
-    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    expect(undoStack.at(-1)?.label).toBe('Linear gradient');
     act(() => useEditorStore.getState().undo());
     expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(vi.mocked(bridge.copyLayer).mock.calls[0]![1], layer.id);
   });
@@ -857,8 +880,8 @@ describe('hidden drawable refusal', () => {
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone', showToast } });
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
 
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
-      expect.objectContaining({ replaceKey: 'clone-source' }));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 12, y: 12 });
     expect(useEditorStore.getState().resourceBridge?.copyLayer).not.toHaveBeenCalled();
     unmount();
   });
@@ -921,7 +944,7 @@ describe('the clone source can be set without an Alt key', () => {
     const { result, unmount } = renderHook(useHarness, {
       initialProps: {
         activeTool: 'clone' as const,
-        compositor: {} as unknown as Compositor,
+        compositor: { readLayerRegionPixelsSrgb: () => null } as unknown as Compositor,
         showToast,
       },
     });
@@ -929,11 +952,8 @@ describe('the clone source can be set without an Alt key', () => {
     const press = pointerDown(12, 12);
     act(() => result.current.onPointerDown(press));
 
-    // The same success the Alt gesture reports — the branch that assigns the
-    // source point is the only place this sentence is spoken.
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
-      expect.objectContaining({ replaceKey: 'clone-source' }));
+    // The mark on the photo is the confirmation; a good source needs no message.
+    expect(showToast).not.toHaveBeenCalled();
     expect(press.preventDefault).toHaveBeenCalled();
     // Armed state never survives the press that spends it: the next drag paints.
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
@@ -951,13 +971,15 @@ describe('the clone source can be set without an Alt key', () => {
     const { result, unmount } = renderHook(useHarness, {
       initialProps: {
         activeTool: 'heal' as const,
-        compositor: {} as unknown as Compositor,
+        compositor: { readLayerRegionPixelsSrgb: () => null } as unknown as Compositor,
         showToast,
       },
     });
 
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healSourceSet, 'success');
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 12, y: 12 });
+    expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(false);
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();
@@ -997,7 +1019,8 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     useEditorStore.setState({
       resourceBridge: resourceBridge(),
       viewport: { zoom: 1, panX: 0, panY: 0 },
-      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneSourceArmed: false },
+      // Wide enough on screen to keep the plain crosshair; a tinier brush has its own cursor (`toolCursor.test.ts`).
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 16, cloneSourceArmed: false },
     });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));
@@ -1134,12 +1157,12 @@ describe('the Color Picker hover swatch', () => {
     expect(readCompositeRegionPixelsSrgbAsync).not.toHaveBeenCalled();
     await runFrames();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
-    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 11, y: 10, w: 1, h: 1 });
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 0, y: 0, w: 44, h: 43 });
     expect(loupe.hidden).toBe(false);
     expect(loupe.dataset.pickerLoupe).toBe('#336699');
     expect(loupe.querySelector('[data-picker-loupe-hex]')?.textContent).toBe('#336699');
 
-    // Moving on soon after: the swatch follows the pointer, and reads again only once it settles.
+    // Moving on soon after: the loupe redraws from the pixels it has, and reads again only once it settles.
     clock += 10;
     act(() => result.current.onPointerMove(hover(20, 20)));
     await runFrames();
@@ -1152,7 +1175,7 @@ describe('the Color Picker hover swatch', () => {
     await settle();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
 
-    // A read that lands after the pointer left its pixel is not shown; the next settle reads again.
+    // A read that lands after the pointer moved on shows the pixel under it now; the next settle reads again.
     hold = true;
     clock += 300;
     act(() => result.current.onPointerMove(hover(30, 30)));
@@ -1165,7 +1188,7 @@ describe('the Color Picker hover swatch', () => {
     expect(loupe.style.transform).not.toBe('');
     await settle();
     expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
-    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 40, y: 40, w: 1, h: 1 });
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 8, y: 8, w: 56, h: 56 });
 
     // A press hides it, and off the photo it hides instead of showing a stale colour.
     act(() => result.current.onPointerMove(hover(40, 40, 1)));
@@ -1289,6 +1312,112 @@ describe('Magic Wand and Magnetic Lasso on locked layers and All Layers', () => 
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 64 });
     expect(showToast).not.toHaveBeenCalled();
 
+    unmount();
+  });
+
+  it('outlines what a Bucket click would fill, inside the selection only, until the click', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const runFrames = () => act(async () => {
+      for (const callback of frames.splice(0)) callback(0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const blank = createBlankDocument(64, 64, 'bucket-hover');
+    const selection = rasterizeRectangle({ x: 4, y: 6, w: 40, h: 20 }, { width: 64, height: 64, antialias: false });
+    act(() => {
+      useEditorStore.getState().setDocument({ ...blank, selection });
+      useEditorStore.getState().setActiveTool('bucket');
+      useEditorStore.getState().updateToolOptions({ bucketAntialias: false, bucketSampleMerged: false, fillOpacity: 100 });
+    });
+    const pixels = splitHalvesBuffer();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgb: vi.fn(() => pixels) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast: vi.fn(), compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 4, y: 6, w: 28, h: 20 });
+
+    // At 0% a click paints nothing, so nothing is promised.
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 0 }));
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 100 }));
+    act(() => result.current.interaction.onPointerMove(hover(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).not.toBeNull();
+
+    act(() => result.current.interaction.onPointerDown(pointerDown(8, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    unmount();
+  });
+
+  it('says why a Bucket click beyond the layer fills nothing', () => {
+    const blank = createBlankDocument(64, 64, 'bucket-outside');
+    const small = updateLayer(blank, blank.activeLayerId!, (layer) => ({ ...layer, offset: { x: 40, y: 0 } }));
+    act(() => {
+      useEditorStore.getState().setDocument(small);
+      useEditorStore.getState().setActiveTool('bucket');
+      useEditorStore.getState().updateToolOptions({ bucketSampleMerged: false, fillOpacity: 100 });
+    });
+    const { history } = useEditorStore.getState();
+    const showToast = vi.fn();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => splitHalvesBuffer()) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast, compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+    act(() => result.current.interaction.onPointerDown(pointerDown(8, 12)));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(BUCKET_OUTSIDE_LAYER_HINT, 'info');
+    expect(useEditorStore.getState().history).toBe(history);
+    unmount();
+  });
+
+  it('outlines what a Bucket Fill click would paint, inside the selection, and drops it for Alt', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const runFrames = () => act(async () => {
+      for (const callback of frames.splice(0)) callback(0);
+      for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+    });
+    const data = new Float32Array(64 * 64);
+    for (let y = 10; y < 30; y += 1) data.fill(1, y * 64 + 20, y * 64 + 50);
+    const selection = { id: 'box', width: 64, height: 64, data, bounds: { x: 20, y: 10, w: 30, h: 20 }, feather: 0 };
+    act(() => useEditorStore.getState().setDocument({ ...createBlankDocument(64, 64, 'bucket-preview'), selection }));
+    act(() => useEditorStore.getState().updateToolOptions({
+      bucketAntialias: false, bucketContiguous: true, bucketSampleMerged: false, bucketThreshold: 15, fillOpacity: 100,
+    }));
+    const pixels = splitHalvesBuffer();
+    const compositor = { readLayerPixelsSrgb: vi.fn(() => pixels), readCompositePixelsSrgb: vi.fn(() => pixels) } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarnessWithState, {
+      initialProps: { activeTool: 'bucket' as const, showToast: vi.fn(), compositor, activeRasterLayer: realActiveRasterLayer },
+    });
+
+    act(() => result.current.interaction.onPointerMove(hover(24, 12)));
+    await runFrames();
+    // The bright half ends at 32; the selection starts at 20.
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 20, y: 10, w: 12, h: 20 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // A threshold that takes in both halves shows at once, with the pointer at rest.
+    act(() => useEditorStore.getState().updateToolOptions({ bucketThreshold: 255 }));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection?.bounds).toEqual({ x: 20, y: 10, w: 30, h: 20 });
+
+    // Alt picks a colour instead, so nothing would be filled.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
+
+    // At 0% opacity a click paints nothing, so no outline promises otherwise.
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 0 }));
+    act(() => result.current.interaction.onPointerMove(hover(26, 12)));
+    await runFrames();
+    expect(result.current.state.wandPreviewSelection).toBeNull();
+    act(() => useEditorStore.getState().updateToolOptions({ fillOpacity: 100 }));
     unmount();
   });
 

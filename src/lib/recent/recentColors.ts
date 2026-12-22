@@ -2,9 +2,35 @@ import { normalizeHexColor } from '@/lib/color/color';
 
 export const MAX_RECENT_COLORS = 12;
 
+const RECENT_COLORS_KEY = 'gimpshop.recentColors.v1';
+
+/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
+export function loadRecentColors(): string[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(RECENT_COLORS_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const colors = parsed.flatMap((entry) => (typeof entry === 'string' ? normalizeHexColor(entry) ?? [] : []));
+    return [...new Set(colors)].slice(0, MAX_RECENT_COLORS);
+  } catch {
+    return [];
+  }
+}
+
+/** Recents are a convenience: when storage refuses the write they still last until the tab closes. */
+export function persistRecentColors(colors: readonly string[]): void {
+  try {
+    if (colors.length > 0) window.localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(colors));
+    else window.localStorage.removeItem(RECENT_COLORS_KEY);
+  } catch {
+    // Kept in memory only.
+  }
+}
+
 export interface RecentColorBridge {
   read: () => readonly string[];
   publish: (hex: string) => void;
+  /** The Color panel's saved Palette, in its own order. */
+  readPalette?: () => readonly string[];
 }
 
 let recentColorBridge: RecentColorBridge | null = null;
@@ -14,17 +40,19 @@ export function registerRecentColorBridge(bridge: RecentColorBridge | null): voi
   recentColorBridge = bridge;
 }
 
-export function readBridgedRecentColors(): readonly string[] | null {
-  return recentColorBridge ? recentColorBridge.read() : null;
+export function readBridgedRecentColors(): readonly string[] {
+  return recentColorBridge?.read() ?? [];
 }
 
-export function publishBridgedRecentColor(hex: string): boolean {
-  if (!recentColorBridge) return false;
+export function readBridgedPalette(): readonly string[] {
+  return recentColorBridge?.readPalette?.() ?? [];
+}
+
+export function publishBridgedRecentColor(hex: string): void {
   try {
-    recentColorBridge.publish(hex);
-    return true;
+    recentColorBridge?.publish(hex);
   } catch {
-    return false;
+    // The workspace can refuse changes for a moment (an automation run holds it); a recent is not worth an error.
   }
 }
 
@@ -85,20 +113,20 @@ export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta
   if (count <= 0) {
     return {
       label,
-      tooltip: 'No recent colors yet this session. Recent colors keep the newest ' + MAX_RECENT_COLORS.toString() + ' colors.',
+      tooltip: 'No recent colors yet. Recent colors keep the newest ' + MAX_RECENT_COLORS.toString() + ' colors.',
     };
   }
 
   if (remaining <= 0) {
     return {
       label,
-      tooltip: 'Recent colors full; new picks replace the oldest session colors',
+      tooltip: 'Recent colors full; new picks replace the oldest',
     };
   }
 
   return {
     label,
-    tooltip: recentColorCountLabel(count) + ' available this session; ' + remaining.toString() + ' ' + (remaining === 1 ? 'slot' : 'slots') + ' remaining.',
+    tooltip: recentColorCountLabel(count) + '; ' + remaining.toString() + ' ' + (remaining === 1 ? 'slot' : 'slots') + ' remaining.',
   };
 }
 
@@ -157,7 +185,7 @@ export function recentColorsActionMeta(action: RecentColorsAction, colorCount: n
   return count > 0
     ? {
         label: 'Clear ' + countLabel,
-        tooltip: 'Clear ' + countLabel + ' from this session',
+        tooltip: 'Clear ' + countLabel + ' from this device',
       }
     : {
         label: 'No recent colors to clear',

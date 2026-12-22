@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrowText, countNoun, dimensionText, gridText, shortenName } from './copyFormat';
+import { arrowText, countNoun, dimensionText, gridText, shortenName, signedPercentText } from './copyFormat';
 
 describe('dimensionText', () => {
   it('spells a dimension with the Unicode multiplication sign and the px unit', () => {
@@ -61,6 +61,7 @@ describe('countNoun', () => {
     expect(countNoun(1, 'layer')).toBe('1 layer');
     expect(countNoun(2, 'layer')).toBe('2 layers');
     expect(countNoun(0, 'layer')).toBe('0 layers');
+    expect(countNoun(5_000, 'photo')).toBe('5,000 photos');
   });
 
   it('takes an explicit plural for a noun that does not take + s', () => {
@@ -98,5 +99,11 @@ describe('shortenName', () => {
 
   it('honours a caller-chosen budget', () => {
     expect(shortenName('abcdefghij', 5).length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('signedPercentText', () => {
+  it('signs a change and joins the percent sign, with nothing on zero', () => {
+    expect([26, -12, 0].map(signedPercentText)).toEqual(['+26%', '−12%', '0%']);
   });
 });

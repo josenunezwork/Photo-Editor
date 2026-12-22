@@ -47,9 +47,9 @@ describe('export workspace dimensions', () => {
 
   it('rejects targets that exceed the safe RGBA allocation contract', () => {
     expect(exportTargetValidationError(1600, 1000, 2)).toBeNull();
-    expect(exportTargetValidationError(16_384, 2000, 8)).toContain('maximum supported size');
+    expect(exportTargetValidationError(16_384, 2000, 8)).toContain('This export size is too large');
     // The photo is read at its own size first, so a smaller export of it cannot be saved either.
-    expect(exportTargetValidationError(16_384, 16_384, 0.5)).toContain('Photo dimensions');
+    expect(exportTargetValidationError(16_384, 16_384, 0.5)).toContain('This photo is too large');
   });
 });
 
@@ -135,7 +135,7 @@ describe('named export workspace presets', () => {
 
   it('judges a square export by its square, not by the photo inside it', () => {
     expect(exportTargetValidationError(600, 200, 1, 11_585)).toBeNull();
-    expect(exportTargetValidationError(600, 200, 1, 11_586)).toContain('Maximum supported');
+    expect(exportTargetValidationError(600, 200, 1, 11_586)).toContain('This export size is too large');
     expect(exportEstimateEligibility(600, 200, 1, 2000).eligible).toBe(true);
     expect(exportEstimateEligibility(600, 200, 1, 10_000).eligible).toBe(false);
   });

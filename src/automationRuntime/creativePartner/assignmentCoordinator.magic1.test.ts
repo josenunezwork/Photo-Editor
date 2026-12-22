@@ -254,7 +254,7 @@ describe('MAGIC1 L2: the strength input', () => {
     f.keep();
     expect(f.view().publication).toBe('committed');
   });
-  it('never compounds: back to 100 % is the request exactly', async () => {
+  it('never compounds: back to 100% is the request exactly', async () => {
     const f = fixture();
     await f.say('Make it warmer');
     const original = f.view().currentDraft!.graphDigest;

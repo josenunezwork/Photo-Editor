@@ -20,7 +20,8 @@ disconnected, the **Image Engine Address** disclosure in Image Engine setup lets
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and
-image limit, then optional marking and references. Choose one of:
+image limit, then optional marking and references. **Esc** or **Back to Ask** closes the card without sending
+anything. Choose one of:
 
 - **Send with photo** — also sends previews and close-ups of the photo to the named model provider.
 - **Send only words to the planner** — the planner receives your words, the photo's
@@ -49,7 +50,7 @@ where it goes. The graphic is placed on this device. If you also tick the attach
 service, the service is asked to print it onto the surface, and the print replaces the on-device placement only
 when it matches your graphic. A print that does not match is discarded and asked for once more; both tries are
 charged. The paid line then reads **Up to 2 tries** with the most both can hold, before you send. Without the
-tick nothing about the graphic is sent or charged. A graphic too close in colour to its surface, and a photo
+tick nothing about the graphic is sent or charged. A graphic too close in color to its surface, and a photo
 larger than about 2.8 megapixels, keep the on-device placement at no cost.
 
 After the first request, **Send** or a starting point can reuse the kept choices. Requests
@@ -70,10 +71,9 @@ Your provider determines the final charge.
 
 Each new result appears over the photo. **Checking whether this draft can be kept…** means
 a required photo check is still running. **Keep** becomes available once the browser's
-integrity checks and any required local-worker check pass. **Checking it — you can keep it now**
-means the model is still reviewing. Keep stops that review and any further work for the result.
+integrity checks and any required local-worker check pass. The model may still be reviewing the draft then. Keep stops that review and any further work for the result.
 If model review finishes first, a **Checked:** line gives its advice, including any concern.
-Detected regions appear as labelled outlines over the captured photo.
+Detected regions appear as labeled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
@@ -88,7 +88,7 @@ Enter on it) to see your own photo; **Compare** adds a divider that starts at th
 with the arrow keys. The panel gives one short result sentence, drawn from the review or the edit summary;
 it retains any uncertainty or visual limitation. Read the full review in **Details** and judge
 what is on the photo. The photo bar offers **Keep**, **Try Again** and **Discard**.
-**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Colour Is Off**,
+**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Color Is Off**,
 **Too Strong**, **Too Subtle** and **Changed Too Much**. Choosing one sends that correction;
 you can also write your own and choose **Try This Correction**. **Discard** stops
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
@@ -111,8 +111,7 @@ Keep.
 
 ### When a request fails
 
-The panel says what failed in one sentence (for example, “The engine or its model service did not return a usable
-answer.”) and then the next step. The engine's own message is in Details → **Activity**.
+The panel says what failed in one sentence (for example, “No usable answer came back from the engine.”) and then the next step. The engine's own message is in Details → **Activity**.
 
 - **Try Again** is the main action when trying again could help. It starts the same request with the same photo and
   the same choices, and only when you choose it; the sharing sentence and your choices are shown beside it. It is not
@@ -139,7 +138,7 @@ Before capturing the current photo, choose whether the current selection means *
 
 Alternatively, **Add Mask** supplies a source-sized mask: transparent pixels stay protected and nontransparent pixels may change. A valid mask needs both protected and editable pixels. Inspect the protected-area comparison as well as the edited area.
 
-Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect **Object regions** and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
+Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect the regions it found and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
 
 ## Recolor a neutral object with Color Balance
 
@@ -213,7 +212,7 @@ Inspect **Settings Adjustment Activity** and **Settings Adjustment History** for
 
 ## Review collection photos and edit an exception
 
-Collection photos appear in pages of up to 25 small previews. Switch **Preview display** between **Before** and **After**, then use **Inspect** on an individual photo for available full-size detail. Retained before/after previews remain available after delivery, but full-size result bytes may no longer be retained. A **Full-size image unavailable** message does not invalidate the recorded delivery status. Older entries may have only a result preview. These display previews do not approve results or confirm delivery.
+Collection photos appear in pages of up to 25 small previews. Switch **Preview display** between **Before** and **After**, then use **Inspect** on an individual photo for available full-size detail. Retained before/after previews remain available after delivery, but full-size result bytes may no longer be retained. A **Full-size result unavailable for inspection.** message does not invalidate the recorded delivery status. Older entries may have only a result preview. These display previews do not approve results or confirm delivery.
 
 When collection work is inactive, **Edit Individually** is available for photos marked **Needs repair** or **Unresolved**. It opens the exact original as a new editable document. If the original is unavailable locally, **Choose Original Photo** asks for that one matching file; you do not need to reattach the entire collection or Resume processing.
 
@@ -255,7 +254,7 @@ Model, image-service, and total allowances cover the whole collection. Collectio
 
 Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
 
-Storage and job quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local jobs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
+Storage and run quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local runs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
 
 ## Check the workflow without a provider
 
@@ -267,7 +266,7 @@ This checks the local replay protocol; it does not qualify your real provider, s
 
 Run `npm run engine -- --provider replay --origin http://127.0.0.1:5173` beside the agentic editor.
 Replay ignores saved engine settings, needs neither Docker nor credentials, and makes no provider requests.
-The editor labels it **Replay engine — no real generation**, including while a task is working.
+The editor labels it **Stand-in engine · replay**.
 Connect from Ask, allow previews, and submit an engine request. Replay returns a fixed warming plan and a single
 editable draft regardless of the wording. Keep it to apply the warming adjustment, then use Undo to return to the
 original. Start another request to try cancellation or reconnect to test pairing. Nothing is billed.

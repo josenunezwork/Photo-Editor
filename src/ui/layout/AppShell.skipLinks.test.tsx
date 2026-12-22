@@ -23,7 +23,7 @@ vi.stubGlobal(
 
 vi.mock('@/ui/canvas/CanvasView', () => ({
   CanvasView: () => useEditorStore(state => state.hubOpen)
-    ? <section id="project-hub" tabIndex={-1} />
+    ? <section id="project-hub" tabIndex={-1}><button data-project-photo-target="a" tabIndex={-1} /><button data-project-photo-target="b" tabIndex={0} /></section>
     : <section id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
@@ -73,6 +73,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div>Project co
 
 import { AppShell } from './AppShell';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 function setViewportWidth(width: number): void {
@@ -188,6 +189,19 @@ describe('AppShell skip links', () => {
     const hub = document.querySelector<HTMLElement>('#project-hub');
     hub?.focus();
     expect(document.activeElement).toBe(hub);
+  });
+
+  it('adds Skip to photos in an open project that has some, and it focuses the grid’s own stop', async () => {
+    const before = useLibraryStore.getState();
+    await renderShell();
+    act(() => { useEditorStore.setState({ hubOpen: true }); });
+    expect(screen.queryByRole('link', { name: 'Skip to photos' })).toBeNull();
+    const project = { id: 'p1', name: 'Mugs', createdAt: 1, updatedAt: 1, documents: [{ id: 'b' }] } as unknown as typeof before.projects[number];
+    act(() => { useLibraryStore.setState({ projects: [project], hubProjectId: 'p1' }); });
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Skip to photos' }));
+      expect(document.activeElement?.getAttribute('data-project-photo-target')).toBe('b');
+    } finally { act(() => { useLibraryStore.setState({ projects: before.projects, hubProjectId: before.hubProjectId }); }); }
   });
 
   it('hides the portaled canvas actions while the Hub owns the stage', async () => {
