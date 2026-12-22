@@ -323,6 +323,8 @@ const RULER_TOP_HEIGHT = 24;
 const RULER_LEFT_WIDTH = 28;
 /** Screen px a press must travel before a guide follows it. */
 const GUIDE_DRAG_SLOP_PX = 2;
+/** Screen px a drawn crop box must reach; a smaller one is a click. */
+const CROP_CLICK_SLOP = 4;
 
 function pointIsOnRulers(point: LocalPoint): boolean {
   return (point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH);
@@ -7043,6 +7045,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             kind: target,
             start: docPoint,
             baseRect: cropRect,
+            priorRect: interaction.rect,
           },
         });
         if (started) setCropHoverTarget(target);
@@ -7550,7 +7553,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
       startRectPointer(event, {
         type: activeTool,
-        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
+        // Redrawing the box keeps the photo as turned as it was.
+        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain, angle: interaction?.type === 'crop' ? interaction.angle : undefined } : {}),
         start: docPoint,
         current: docPoint,
         rect,
@@ -8569,6 +8573,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // A crop drag the browser took away is undone like Escape: the box it started from stays.
+    if (cancelled && interaction?.type === 'crop' && interaction.drag?.pointerId === event.pointerId && activeTool === 'crop') {
+      const prior = cancelledCropDragRect(interaction.drag);
+      setInteraction(prior ? { ...interaction, current: rectCenter(prior), rect: prior, drag: undefined } : null);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
     if (cancelled && interaction) {
       marqueeGestureRef.current = null;
       lassoGestureRef.current = null;
@@ -8709,10 +8721,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         setInteraction({ ...interaction, horizon: undefined, drawHorizon: false });
       }
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+      const drag = interaction.drag?.pointerId === event.pointerId ? interaction.drag : null;
+      const isClick = drag && (drag.kind === 'draw'
+        ? !rectHasArea(rect) || Math.max(rect.w, rect.h) * viewport.zoom < CROP_CLICK_SLOP
+        : interaction.current.x === drag.start.x && interaction.current.y === drag.start.y);
 
-      if (!rectHasArea(rect)) {
+      if (isClick) {
+        // A click draws and moves nothing, so the box that was there stays, whole.
+        const prior = cancelledCropDragRect(drag);
+        setInteraction(prior ? { ...interaction, current: rectCenter(prior), rect: prior, drag: undefined } : null);
+      } else if (!rectHasArea(rect)) {
         setInteraction(null);
-      } else if (interaction.drag?.pointerId === event.pointerId) {
+      } else if (drag) {
         setInteraction({
           ...interaction,
           current: rectCenter(rect),

@@ -314,6 +314,11 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
+  /**
+   * Crop only: the box as it was before the press. It can be larger than `baseRect`, which is already fitted to the
+   * straighten angle; a click or an Escape puts this one back so returning to 0° still restores the full box.
+   */
+  priorRect?: RectShape;
 }
 
 interface RectInteraction {

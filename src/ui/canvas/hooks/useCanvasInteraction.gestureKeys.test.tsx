@@ -631,6 +631,38 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     expect(crop(canvas)?.rect).toEqual(box);
   });
 
+  it('a click keeps the crop whole: beside the box, on it, and with the browser taking the pointer away', () => {
+    const raw = { x: 0, y: 0, w: 100, h: 100 };
+    const canvas = openCrop({ angle: 0.2, rect: raw });
+    const before = crop(canvas);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointerup', [50, 50]);
+    expect(crop(canvas)).toEqual(before);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [55, 50]);
+    key({ key: 'Escape' });
+    expect(crop(canvas)).toEqual(before);
+    cleanup();
+
+    const small = openCrop({ angle: 0.05 });
+    pointer(small, 'pointerdown', [50, 5]);
+    pointer(small, 'pointerup', [51, 6]);
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+    pointer(small, 'pointerdown', [50, 50]);
+    pointer(small, 'pointermove', [55, 50]);
+    fireEvent(small, Object.assign(new MouseEvent('pointercancel', { bubbles: true, cancelable: true, clientX: 55, clientY: 50 }), { pointerId: 1, pointerType: 'mouse' }));
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+  });
+
+  it('drawing a new box keeps the photo as turned as it was', () => {
+    const canvas = openCrop({ angle: 0.05 });
+    pointer(canvas, 'pointerdown', [50, 10]);
+    pointer(canvas, 'pointermove', [90, 40]);
+    pointer(canvas, 'pointerup', [90, 40]);
+    expect(crop(canvas)?.angle).toBe(0.05);
+    expect(crop(canvas)?.rect).not.toEqual(box);
+  });
+
   it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {
     const plain = openCrop({});
     pointer(plain, 'pointermove', [80, 80]);
