@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e84cc462bb768c1a2eb3e26bf9d07ddae85ad5c0",
-  "editorRevision": "e84cc462bb768c1a2eb3e26bf9d07ddae85ad5c0",
+  "qualifiedBase": "d81fea1cb7d47637b31bc24b167622c698a2bfab",
+  "editorRevision": "d81fea1cb7d47637b31bc24b167622c698a2bfab",
   "files": [
     {
       "path": "index.html",
@@ -12226,8 +12226,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "6991cb1a742cda6d429bcbcf9c7678c7c9a7f78ee564b5e932dbed028b57ae14",
-      "bytes": 67910
+      "sha256": "89105d3400bfb2de3439eed3bf0ccf87965bb4a5053af2b1d1a9482ae6dc2847",
+      "bytes": 68467
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -12301,8 +12301,8 @@
     },
     {
       "path": "src/tools/paint/symmetry.ts",
-      "sha256": "c4a7002ef14a3f9d393f99d10a7f8e13ae27ab3b39c3f6a5200e5c572d3e3abe",
-      "bytes": 5940
+      "sha256": "335c4329855e45f5d430329700ded3477cd6bfe2c062a14a1d8d593c925fa449",
+      "bytes": 7953
     },
     {
       "path": "src/tools/select/fillPreview.ts",
@@ -15391,8 +15391,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "1ec8680c4fe8efdef3ac3a9aaa1d0ab6263c1a09a0e5cd3a9a2bbc12ac2f220b",
-      "bytes": 621532
+      "sha256": "e861f302ed72aec2727d3f19b0e3f8c62e01f570f8e96896c0394404974e8025",
+      "bytes": 622292
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -16041,8 +16041,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "3459027e615f1cb7998af9956ccbe122e766adc88b44cc650a2042d30d4d6d3e",
-      "bytes": 426998
+      "sha256": "6ced62fa5a0468cd214a90651941186218f5bcc183a474ba49db570d499dd5c0",
+      "bytes": 427413
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
