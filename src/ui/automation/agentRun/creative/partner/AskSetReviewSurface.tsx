@@ -706,11 +706,7 @@ const SetTileCard = memo(function SetTileCard({
     </button>
   ) : null;
   const pointable = Boolean(canPointFixAction && onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
-  const cardBorder = tile.status === 'kept'
-    ? 'border-ask'
-    : reviewLabel
-      ? 'border-warn-border'
-      : 'border-transparent';
+  const cardBorder = reviewLabel ? 'border-warn-border' : 'border-transparent';
 
   if (compact && isCompactSetRow(tile)) {
     const ready = tile.status === 'ready';
@@ -777,7 +773,7 @@ const SetTileCard = memo(function SetTileCard({
             aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || !tile.canUndo || tile.busyAction !== null}
             onClick={() => onUndo(tile.id)}
-            className={`${ASK_CONTROL_CLASS} shrink-0`}
+            className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
             {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
           </button>
@@ -1023,7 +1019,7 @@ const SetTileCard = memo(function SetTileCard({
             aria-label={`${COPY.undoOne} #${tile.ordinal} ${tile.name}`}
             disabled={disabled || !tile.canUndo || tile.busyAction !== null}
             onClick={() => onUndo(tile.id)}
-            className={ASK_CONTROL_CLASS}
+            className={BUTTON_GHOST_WRAPPING}
           >
             {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
           </button>
