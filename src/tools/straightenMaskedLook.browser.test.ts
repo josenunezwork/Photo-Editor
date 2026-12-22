@@ -59,4 +59,59 @@ describe('Straighten Auto on a photo with masked looks', () => {
       expect(found.several!.seen).toBeCloseTo(0, 5);
     } finally { await page.close(); }
   }, 60_000);
+
+  it('still finds the horizon that only a look with a mask makes visible, and leaves every other photo as it was', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const found = await page.evaluate(async () => {
+        const [{ Compositor }, docs, layers, crop, straighten] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/tools/cropGeometry.ts")'),
+          (0, eval)('import("/src/tools/autoStraighten.ts")'),
+        ]) as [typeof import('@/engine/Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('./cropGeometry'), typeof import('./autoStraighten')];
+        const width = 1200, height = 800;
+        const scene = (gain: number) => {
+          const pixels = new Uint8Array(width * height * 4);
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const at = (y - 400) * Math.cos(.06) - (x - 600) * Math.sin(.06);
+            const [r, g, b] = at < -40 ? [170, 190, 225] : at < 0 ? [60, 70, 90] : [120, 140, 100];
+            pixels.set([r! * gain, g! * gain, b! * gain, 255], (y * width + x) * 4);
+          }
+          return pixels;
+        };
+        const maskOf = (value: (x: number, y: number) => number) => Float32Array.from({ length: width * height }, (_, i) => value(i % width, Math.floor(i / width)));
+        const full = maskOf(() => 1), vignette = maskOf((x, y) => Math.max(0, Math.min(1, 1.6 - Math.hypot((x - 600) / 600, (y - 400) / 400))));
+        const box = maskOf((x, y) => x >= 340 && x < 790 && y >= 205 && y < 550 ? 1 : 0);
+        const cos = Math.cos(.08), sin = Math.sin(.08);
+        const product = maskOf((x, y) => Math.abs((x - 600) * cos + (y - 400) * sin) < 300 && Math.abs((y - 400) * cos - (x - 600) * sin) < 200 ? 1 : 0);
+        const look = (exposure: number, extra: object = {}) => ({ ...layers.createAdjustmentLayer({ id: 'look', name: 'Look', width, height, effects: [{ id: 'e', type: 'exposure' as const, enabled: true, params: { exposure, blackLevel: 0 } }] }), ...extra });
+        const photo = layers.createRasterLayer({ id: 'photo', name: 'Photo', width, height });
+        const masked = { hasMask: true };
+        const cases = {
+          'all-white mask': [photo, scene(.12), look(3, masked), full], 'soft mask': [photo, scene(.12), look(3, masked), vignette], 'mask switched off': [photo, scene(.12), look(3, { ...masked, maskEnabled: false }), box],
+          'plain photo': [photo, scene(1), null, null], 'look without a mask': [photo, scene(1), look(.5), null], 'cut-out product': [{ ...photo, hasMask: true }, new Uint8Array(width * height * 4).map((_, i) => i % 4 === 3 ? 255 : 200), null, product],
+        } as const;
+        const out: Record<string, { shown: number | null; proposed: number | null }> = {};
+        for (const [name, [base, pixels, adjustment, mask]] of Object.entries(cases)) {
+          const renderer = new Compositor(document.createElement('canvas'));
+          const model = docs.createDocument({ id: 'd', name: 'd', width, height, layers: adjustment ? [base, adjustment] : [base] });
+          renderer.uploadPixelsToLayer('photo', width, height, pixels);
+          if (adjustment) renderer.uploadPixelsToLayer('look', width, height, new Uint8Array(width * height * 4));
+          if (mask) renderer.resources.uploadMaskData(adjustment ? 'look' : 'photo', width, height, mask);
+          const read = (sampled: typeof model) => straighten.proposeStraighten(renderer.captureCompositeSample(sampled, 384));
+          const degrees = (proposal: { angle: number } | null) => proposal && Math.round(proposal.angle * 18_000 / Math.PI) / 100;
+          out[name] = { shown: degrees(read(model)), proposed: degrees(crop.proposeStraightenForDocument(model, read)) };
+          renderer.dispose();
+        }
+        return out;
+      });
+      for (const [name, { shown, proposed }] of Object.entries(found)) {
+        expect.soft(shown, name).toBeCloseTo(name === 'cut-out product' ? 4.5 : -3.5, 5);
+        expect.soft(proposed, name).toBe(shown);
+      }
+    } finally { await page.close(); }
+  }, 60_000);
 });

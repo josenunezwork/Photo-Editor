@@ -1,5 +1,31 @@
-import { expect, it } from 'vitest';
-import { askCanvasEdgeStrip, askCanvasExtensionSize } from './askCanvasExtension';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createDocument } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { askCanvasEdgeStrip, askCanvasExtensionSize, extendAskCanvas } from './askCanvasExtension';
+
+afterEach(() => {
+  useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setDocument(null);
+});
+
+it('extends a photo, and one in a group, but not under a look or a group with a mask', () => {
+  const size = { width: 40, height: 20 };
+  const install = vi.fn(() => true);
+  const photo = createRasterLayer({ id: 'photo', name: 'Photo', ...size });
+  const look = createAdjustmentLayer({ id: 'over', name: 'Look', ...size, effects: [] }), group = createGroupLayer({ id: 'over', name: 'Group', ...size });
+  const extend = (over: typeof look | typeof group) => {
+    install.mockClear();
+    const document = createDocument({ id: 'extend', name: 'Extend', ...size, layers: [photo, over] });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().setResourceBridge({ readLayerPixels: () => ({ ...size, data: new Uint8Array(40 * 20 * 4).fill(255) }), installLayerPixelsChecked: install, disposeLayer: () => {} } as unknown as LayerResourceBridge);
+    return { outcome: extendAskCanvas({ aspect: [1, 1], side: 'auto' }), untouched: useEditorStore.getState().document === document, installs: install.mock.calls.length };
+  };
+  for (const over of [look, group]) {
+    expect(extend(over)).toMatchObject({ outcome: 'extended', untouched: false });
+    expect(extend({ ...over, hasMask: true })).toEqual({ outcome: 'unavailable', untouched: true, installs: 0 });
+  }
+});
 
 it.each([
   [4000, 3000, { aspect: [1, 1], side: 'auto' }, { width: 4000, height: 4000, anchor: 'center' }],

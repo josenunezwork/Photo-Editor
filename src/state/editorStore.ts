@@ -130,7 +130,7 @@ import {
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
-import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
@@ -5813,6 +5813,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       if (options?.isolationToken === undefined) return;
       const before = get().document;
+      if (before && (before.width !== safeWidth || before.height !== safeHeight) && hasCanvasSizedMaskV1(before)) {
+        throw new Error('An automation can’t change the canvas size while a look or a group has a mask. Use Canvas Size in the Image menu, or remove the mask.');
+      }
 
       // Growth admission before any command or resource work. The resize
       // builder is a pure model map, so previewing the after-state here is

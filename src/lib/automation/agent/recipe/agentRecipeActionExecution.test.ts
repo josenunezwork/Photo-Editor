@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -108,6 +108,17 @@ describe('closed Agent recipe action execution', () => {
     expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40, selection: null, layoutFrames: [expect.objectContaining({ x: 70 })] });
     useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toMatchObject({ width: 80, height: 40 });
     useEditorStore.getState().redo(); expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40 });
+  });
+
+  it('refuses to resize under a look or a group with a mask, and changes nothing', async () => {
+    const size = { width: 80, height: 40 };
+    for (const layer of [{ ...createAdjustmentLayer({ id: 'masked', name: 'Look', ...size, effects: [] }), hasMask: true }, createGroupLayer({ id: 'masked', name: 'Group', ...size, hasMask: true })]) {
+      const plain = fixture(), document = { ...plain, layers: [...plain.layers, layer] };
+      useEditorStore.getState().setDocument(document);
+      const outcome = await executeAgentResizeCanvasV1(binding(document), { width: 100, height: 40, anchor: 'center' }, { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const });
+      expect(outcome).toEqual({ code: 'capability-unavailable', receipt: null });
+      expect(useEditorStore.getState().document).toBe(document);
+    }
   });
 
   it('uses literal intersection geometry for an Agent-centered shrink and restores it through undo/redo', async () => {

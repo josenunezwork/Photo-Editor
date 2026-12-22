@@ -160,13 +160,20 @@ export function cropOutputRect(rect: RectShape, size: { width: number; height: n
   return { x, y, w: right - x, h: bottom - y };
 }
 
-/**
- * The photo as Straighten Auto reads it: a look with a mask changes nothing. The straight edge of such a mask
- * is not a line in the photo, yet it can outweigh the horizon.
- */
+/** The photo without its looks that have a mask in use, for `proposeStraightenForDocument`. */
 export function documentForStraightenAuto(document: Document): Document {
-  if (!document.layers.some(layer => layer.type === 'adjustment' && layer.hasMask)) return document;
-  return { ...document, layers: document.layers.map(layer => layer.type === 'adjustment' && layer.hasMask ? { ...layer, effects: [] } : layer) };
+  const misleads = (layer: Document['layers'][number]) => layer.type === 'adjustment' && layer.hasMask && layer.maskEnabled !== false;
+  if (!document.layers.some(misleads)) return document;
+  return { ...document, layers: document.layers.map(layer => misleads(layer) ? { ...layer, effects: [] } : layer) };
+}
+
+/**
+ * Reads the photo without its masked looks first: the straight edge of such a mask is not a line in the photo, yet
+ * it can outweigh the horizon. When that shows no line, the look may be what makes it visible, so the photo is read as shown.
+ */
+export function proposeStraightenForDocument<Proposal>(document: Document, read: (document: Document) => Proposal | null): Proposal | null {
+  const bare = documentForStraightenAuto(document);
+  return read(bare) ?? (bare === document ? null : read(document));
 }
 
 const rotationPreviews = new WeakMap<Document, { angle: number; preview: Document }>();

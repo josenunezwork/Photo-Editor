@@ -196,7 +196,7 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { cropOutputRect, documentForCropRotation, documentForStraightenAuto } from '@/tools/cropGeometry';
+import { cropOutputRect, documentForCropRotation, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
@@ -11313,9 +11313,11 @@ export function CanvasView() {
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
           const { proposeStraighten } = await import('@/tools/autoStraighten');
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-          const sample = compositorRef.current?.captureCompositeSample(documentForStraightenAuto(source), 384);
-          dirtyRef.current = true;
-          const proposal = sample ? proposeStraighten(sample) : null;
+          const proposal = proposeStraightenForDocument(source, shown => {
+            const sample = compositorRef.current?.captureCompositeSample(shown, 384);
+            dirtyRef.current = true;
+            return sample ? proposeStraighten(sample) : null;
+          });
           if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
           return proposal !== null;
         }}
