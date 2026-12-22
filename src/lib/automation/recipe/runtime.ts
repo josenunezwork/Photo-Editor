@@ -127,7 +127,8 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   fitToWindow: () => void;
   /** @deprecated Batch execution uses withTransientImageDocument. */
   openImageFile?: (file: File, mode?: 'open' | 'place') => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  /** A promise when the resize finishes later: the next step waits for it. */
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   withTransientImageDocument?: AutomationCanvasActions['withTransientImageDocument'];
@@ -477,6 +478,10 @@ function observeCanvasOwnedMutation(
     return undefined;
   }
   mutate();
+  return canvasMutationOutcome(runtime, historyLabel, before);
+}
+
+function canvasMutationOutcome(runtime: AutomationRuntime, historyLabel: string, before: AutomationDocumentWitness): CanvasActionOutcome {
   const after = runtime.editor.getDocumentWitness?.();
   if (!after || after.documentId !== before.documentId) {
     return { documentRevisionAfter: after?.revision ?? null, documentRevisionBefore: before.revision, historyLabel, reason: 'Treatment mutation changed the active document.', sideEffect: 'document', status: 'no-op' };
@@ -568,7 +573,18 @@ async function runAutomationStep(
     if (!runtime.actions) {
       throw new Error('Canvas actions are not ready.');
     }
-    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }));
+    let pending = undefined as void | Promise<unknown>;
+    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => {
+      pending = runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority });
+    });
+    if (pending) {
+      // The open photo's resize finishes later. A step run before then changes the document, and the resize refuses.
+      await pending;
+      guard?.assertActive();
+      const size = runtime.editor.getDocumentSize?.();
+      if (size && (size.width !== step.width || size.height !== step.height)) throw new Error('The canvas size couldn’t be changed, so the recipe stopped.');
+      if (documentWitnessBefore) outcome = canvasMutationOutcome(runtime, 'Resize canvas', documentWitnessBefore);
+    }
   } else if (isAutomationMintedRecipeStep(step)) {
     // ADR 0030: minted steps replay frozen reviewed values through the same
     // exact store command path the agent lane uses; the runtime already holds
@@ -1258,7 +1274,8 @@ async function runAutomationVariantQueueUnlocked(
     const result = await withRevertedDocumentState(async (lease) => {
       const recipeGuard = combineAutomationRunGuards(guard, lease);
       recipeGuard?.assertActive();
-      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard);
+      // The open photo's own resize can't start inside a variant's isolation; the lease's authority resizes within it.
+      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard, undefined, undefined, false, lease.mutationAuthority);
     });
     guard?.assertActive();
     const name = job.name ?? 'Variant ' + (index + 1).toString();

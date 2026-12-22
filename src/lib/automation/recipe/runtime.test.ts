@@ -448,6 +448,44 @@ describe('automation runtime', () => {
     expect(result.steps[1]?.documentWitnessAfter).toEqual({ documentId: 'active-document', revision: 9 });
   });
 
+  it('waits for the open photo’s resize before the next step, and stops when it was refused', async () => {
+    const recipe: AutomationRecipe = {
+      id: 'late-resize', name: 'Late resize', description: 'Crop, then a look.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'resize-canvas', width: 1000, height: 1000, anchor: 'center' }, { type: 'apply-look-preset', presetId: 'vivid' }],
+    };
+    const run = async (refused: boolean) => {
+      const calls: string[] = [];
+      const value = makeRuntime(calls);
+      let size = { width: 4000, height: 3000 }, revision = 1;
+      value.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision });
+      value.editor.getDocumentSize = () => size;
+      value.actions!.resizeCanvas = async (request) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        calls.push('resized');
+        if (!refused) { size = { width: request.width, height: request.height }; revision += 1; }
+      };
+      return { calls, done: runAutomationRecipe(recipe, value) };
+    };
+    const good = await run(false);
+    expect((await good.done).steps[0]!.outcome).toMatchObject({ status: 'applied', documentRevisionBefore: 1, documentRevisionAfter: 2 });
+    expect(good.calls).toEqual(['resized', 'look:vivid']);
+    const bad = await run(true);
+    await expect(bad.done).rejects.toThrow('The canvas size couldn’t be changed');
+    expect(bad.calls).toEqual(['resized']);
+  });
+
+  it('resizes a variant with its own branch’s authority', async () => {
+    const value = makeRuntime([]);
+    const authority = testMutationAuthority();
+    value.actions!.withRevertedDocumentState = async (callback) => callback({ assertActive: () => undefined, documentId: 'd', leaseId: 'l',
+      sourceDocumentId: 'd', sourceTabId: 't', tabId: 't', mutationAuthority: authority });
+    const seen: unknown[] = [];
+    value.actions!.resizeCanvas = (_request, options) => { seen.push(options?.mutationAuthority); };
+    await runAutomationVariantQueue({ id: 'v', name: 'V', description: 'Crop.', loop: 'social-variants', tags: [],
+      steps: [{ type: 'resize-canvas', width: 10, height: 10 }] }, [{ variables: {} }], value);
+    expect(seen).toEqual([authority]);
+  });
+
   it('emits an applied revision receipt for a live look preset', async () => {
     const calls: string[] = [];
     const runtime = makeRuntime(calls);

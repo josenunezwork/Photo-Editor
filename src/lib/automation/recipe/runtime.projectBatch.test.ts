@@ -87,7 +87,7 @@ function makeRuntime(calls: string[]): AutomationRuntime {
         sourceTabId: 'source-tab',
         tabId: 'source-tab',
       }),
-      resizeCanvas: () => calls.push('resize'),
+      resizeCanvas: () => { calls.push('resize'); },
       showToast: () => undefined,
     },
     editor: {
@@ -420,7 +420,7 @@ describe('project batch minted-step execution (ADR 0030)', () => {
           calls.push('export:' + request.fileName);
         },
         fitToWindow: () => calls.push('fit'),
-        resizeCanvas: () => calls.push('resize'),
+        resizeCanvas: () => { calls.push('resize'); },
         showToast: () => undefined,
         withTransientImageDocument: async (file, callback) => {
           calls.push('open:' + file.name);

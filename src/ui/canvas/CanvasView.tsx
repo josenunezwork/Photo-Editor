@@ -9559,7 +9559,7 @@ export function CanvasView() {
         resizeCanvasInStore(safeWidth, safeHeight, anchor, { isolationToken: options.mutationAuthority.isolationToken });
         return;
       }
-      executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
+      return executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );
