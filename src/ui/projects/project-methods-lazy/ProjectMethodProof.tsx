@@ -13,6 +13,7 @@ import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, GHOST_TOGGLE, TINTED } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 
 export interface ProjectMethodSampleMaskInspector {
   readonly toggleLabel: string;
@@ -88,10 +89,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     {!passed && maskInspector ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{title}</span>
-        <div aria-label={COPY.viewLabel(title)} className="flex shrink-0 items-center gap-1" data-project-method-mask-toggle={trial.refId} role="group">
+        <div aria-label={COPY.viewLabel(title)} className={`${SEGMENT_TRACK_CLASS} flex shrink-0 items-center`} data-project-method-mask-toggle={trial.refId} role="group">
           <button
             aria-pressed={maskView === 'original'}
-            className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary"
+            className={`focus-ring mo-press min-h-6 rounded-[6px] px-2 text-[11px] font-medium ${segmentStateClass(maskView === 'original')}`}
             onClick={() => setMaskView('original')}
             type="button"
           >
@@ -99,7 +100,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
           </button>
           <button
             aria-pressed={maskView === 'mask'}
-            className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary"
+            className={`focus-ring mo-press min-h-6 rounded-[6px] px-2 text-[11px] font-medium ${segmentStateClass(maskView === 'mask')}`}
             onClick={openMaskView}
             type="button"
           >

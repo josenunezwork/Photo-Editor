@@ -9,6 +9,7 @@ import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { TextField } from '@/ui/primitives/TextField';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
@@ -301,12 +302,12 @@ export function TextLayerDialog({
           <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Style</span>
             <div className="flex min-w-0 items-center gap-2">
-              <div className="control-segmented inline-flex shrink-0 gap-0.5 rounded bg-control-fill p-0.5">
+              <div className={`${SEGMENT_TRACK_CLASS} inline-flex shrink-0`}>
                 <Tooltip content={boldMeta.tooltip} side="bottom">
                   <button
                     aria-label={boldMeta.ariaLabel}
                     aria-pressed={bold}
-                    className={textDialogStyleButtonClass()}
+                    className={textDialogStyleButtonClass(bold)}
                     data-state={bold ? 'on' : 'off'}
                     onClick={() => onBoldChange(!bold)}
                     type="button"
@@ -318,7 +319,7 @@ export function TextLayerDialog({
                   <button
                     aria-label={italicMeta.ariaLabel}
                     aria-pressed={italic}
-                    className={textDialogStyleButtonClass()}
+                    className={textDialogStyleButtonClass(italic)}
                     data-state={italic ? 'on' : 'off'}
                     onClick={() => onItalicChange(!italic)}
                     type="button"
@@ -422,11 +423,11 @@ export function TextLayerDialog({
   );
 }
 
-function textDialogStyleButtonClass(): string {
+function textDialogStyleButtonClass(chosen: boolean): string {
   return [
-    'focus-ring control-segment inline-flex h-6 min-w-7 items-center justify-center rounded-[6px] px-1.5 text-secondary',
-    'transition-[color,background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
-    'data-[state=on]:bg-[var(--segment-thumb)] data-[state=on]:text-primary data-[state=on]:hover:bg-[var(--segment-thumb)] data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]',
+    'focus-ring control-segment inline-flex h-6 min-w-7 items-center justify-center rounded-[6px] px-1.5',
+    'transition-[color,background-color,box-shadow] duration-150 ease-pro',
+    segmentStateClass(chosen),
     '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11',
   ].join(' ');
 }

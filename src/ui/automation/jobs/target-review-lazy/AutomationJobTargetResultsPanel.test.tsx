@@ -396,10 +396,10 @@ it('scrolls a long table under a fixed heading row, in the basic view and in Fin
       expect(box.className).toContain('has-[table]:min-h-0');
     }
   };
-  await user.click(screen.getByRole('button', { name: COPY.tableView }));
+  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
   expectFixedHeadings();
   await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
   await screen.findByRole('group', { name: COPY.findAndFilter });
-  await user.click(screen.getByRole('button', { name: COPY.tableView }));
+  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
   expectFixedHeadings();
 });

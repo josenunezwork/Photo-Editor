@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Select } from '@/ui/primitives/Select';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
@@ -127,26 +128,16 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
         <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
           onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
       </div>
-      <div aria-label={basicCopy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
-        <button
-          aria-pressed={viewMode === 'grid'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-          onClick={() => setViewMode('grid')}
-          type="button"
-        >
-          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-          {basicCopy.gridView}
-        </button>
-        <button
-          aria-pressed={viewMode === 'table'}
-          className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-          onClick={() => setViewMode('table')}
-          type="button"
-        >
-          <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
-          {basicCopy.tableView}
-        </button>
-      </div>
+      <ToggleGroup
+        items={[
+          { value: 'grid', label: basicCopy.gridView, icon: <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /> },
+          { value: 'table', label: basicCopy.tableView, icon: <TableIcon aria-hidden="true" className="h-3.5 w-3.5" /> },
+        ]}
+        coarse="floor"
+        label={basicCopy.viewModeLabel}
+        onValueChange={value => setViewMode(value as typeof viewMode)}
+        value={viewMode}
+      />
     </div>
     <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
     {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{copy.noMatches}</p>

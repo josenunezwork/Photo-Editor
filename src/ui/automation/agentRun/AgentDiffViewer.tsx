@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 
 import { CompareDividerArt, ComparePills } from '@/ui/primitives/compareSplit';
 import { localValueGesture } from '@/ui/primitives/energyEdge';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 
 import type {
@@ -208,16 +209,14 @@ export function AgentDiffViewer({
         {AGENT_DIFF_COMPARISON_DETAIL_COPY}
       </p>
       {/*
-        One segmented control instead of four loose buttons. The hairlines are
-        the container's own background showing through a 1 px gap rather than
-        per-button borders, so the seams stay correct when the row wraps in a
-        narrow column — which is also why this may wrap at all: a four-mode
-        control that scrolls sideways, or truncates "Side-by-side", is worse
-        than a two-row control.
+        One segmented control instead of four loose buttons. It may wrap in a
+        narrow column (so it is not a ToggleGroup): a four-mode control that
+        scrolls sideways, or truncates "Side-by-side", is worse than a
+        two-row control.
       */}
       <div
         aria-label="Comparison mode"
-        className="mt-3 inline-flex flex-wrap gap-px overflow-hidden rounded border border-border bg-border"
+        className={`${SEGMENT_TRACK_CLASS} mt-3 inline-flex flex-wrap`}
         role="group"
       >
         {MODE_OPTIONS.map((option) => {
@@ -225,7 +224,7 @@ export function AgentDiffViewer({
           return (
             <button
               aria-pressed={mode === option.value}
-              className="focus-ring min-h-7 bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-panel [@media(pointer:coarse)]:min-h-11"
+              className={`focus-ring min-h-6 rounded-[6px] px-3 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${segmentStateClass(mode === option.value)}`}
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}

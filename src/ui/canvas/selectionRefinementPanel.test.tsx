@@ -6,6 +6,7 @@ import type { RefinementKind } from '@/lib/selection/refinementMask';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 import { SelectionRefinementPanel } from './selection-refinement-lazy/SelectionRefinementPanel';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
+import { segmentStateClass } from '@/ui/primitives/segmentStyles';
 
 vi.mock('./selection-refinement-lazy/SelectionRefinementPreview', () => ({ SelectionRefinementPreview: () => null }));
 afterEach(cleanup);
@@ -101,14 +102,13 @@ describe('Refine Selection panel', () => {
     renderPanel('grow', 0, { applied: true });
     expect(screen.getByRole('button', { name: COPY.repeat }).getAttribute('aria-disabled')).toBeNull();
   });
-  it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
+  it('marks only the chosen adjustment, as the raised segment', () => {
     renderPanel('shrink', 2);
     const group = screen.getByRole('group', { name: COPY.operation });
     const pressed = Array.from(group.querySelectorAll('button[aria-pressed="true"]'));
     expect(pressed.map((node) => node.textContent)).toEqual([COPY.operations.shrink]);
     for (const node of group.querySelectorAll('button')) {
-      expect(node.className).toContain('aria-pressed:bg-elevated');
-      expect(node.className).toContain('aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]');
+      expect(node.className).toContain(segmentStateClass(node.getAttribute('aria-pressed') === 'true'));
     }
   });
   it('Enter in the radius field applies the staged refinement once, like the Apply button', () => {

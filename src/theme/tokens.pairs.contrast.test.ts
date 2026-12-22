@@ -134,6 +134,10 @@ for (const [name, theme] of Object.entries(THEMES)) {
       text(['text-primary'], ['segment-thumb']);
     });
 
+    it('the other segments, resting and hovered on their track', () => {
+      text(['text-primary', 'text-secondary'], FIELDS);
+    });
+
     it('messages over the canvas, and ruler numbers', () => {
       text(['text-on-canvas'], ['bg-canvas']);
       text(['ruler-ink'], ['bg-app']);
@@ -176,6 +180,20 @@ for (const [name, theme] of Object.entries(THEMES)) {
     });
   });
 }
+
+describe('the chosen segment lifts off its track', () => {
+  // Light lifts a white plate off a grey track with a shadow, as macOS does; in Dark a shadow cannot show, so the fill does
+  // it alone. The raised panel is the lightest dark host, so its track sits closest to the thumb.
+  const floor = (name: string, track: string) => (name === 'light' ? 1.05 : track.endsWith('bg-panel-raised') ? 1.25 : 1.5);
+  it.each(['dark', 'light'] as const)('%s: lighter than every track it can sit on', name => {
+    const theme = THEMES[name];
+    const fromBlack = (at: string) => contrastRatio('#000000', hex(surface(theme, at)));
+    for (const track of on('field-fill')) {
+      expect(fromBlack('segment-thumb'), track).toBeGreaterThan(fromBlack(track));
+      expect(ratio(theme, 'segment-thumb', track), track).toBeGreaterThanOrEqual(floor(name, track));
+    }
+  });
+});
 
 describe('the rules that read those tokens', () => {
   const declared = (selector: string, prop: string) => {

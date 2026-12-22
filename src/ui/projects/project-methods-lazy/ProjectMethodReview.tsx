@@ -102,7 +102,7 @@ import {
   type ReviewWindowViewport,
 } from './projectMethodReviewWindow';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
-import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
+import { ProjectMethodReviewMoreMenu, reviewSegmentClass, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
@@ -2210,7 +2210,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView?.({ block: 'start' });
   };
-  const sectionLink = (id: string, label: string) => <a aria-current={currentSection === id ? 'location' : undefined} className={REVIEW_SEGMENT} href={`#${id}`} key={id} onClick={event => {
+  const sectionLink = (id: string, label: string) => <a aria-current={currentSection === id ? 'location' : undefined} className={reviewSegmentClass(currentSection === id)} href={`#${id}`} key={id} onClick={event => {
     event.preventDefault();
     setCurrentSection(id);
     if (showingHeld && id !== heldSegmentId) {

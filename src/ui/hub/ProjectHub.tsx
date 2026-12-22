@@ -64,6 +64,7 @@ import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles'
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -795,11 +796,10 @@ export function ProjectHub(props: ProjectHubProps) {
           aria-label={compact ? meta.label : undefined}
           className={clsx(
             compact
-              ? 'focus-ring inline-flex h-6 min-w-7 shrink-0 items-center justify-center gap-1 rounded-[6px] px-2.5 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11'
+              ? 'focus-ring inline-flex h-6 min-w-7 shrink-0 items-center justify-center gap-1 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11'
               : 'focus-ring flex min-h-7 items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] transition-colors duration-150 ease-pro',
-            active
-              ? 'bg-accent-surface font-medium text-primary'
-              : 'text-secondary hover:bg-hover hover:text-primary',
+            compact && segmentStateClass(active),
+            !compact && (active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary'),
           )}
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
@@ -1195,7 +1195,7 @@ export function ProjectHub(props: ProjectHubProps) {
         askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
           aria-label="Project Hub sections"
-          className="inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5"
+          className={`${SEGMENT_TRACK_CLASS} inline-flex`}
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
           role="navigation"
         >

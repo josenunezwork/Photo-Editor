@@ -25,7 +25,8 @@ it('holds By Product in the View popover as the Arrange row, and the trigger say
   const byProduct = arrange.getByRole('button', { name: COPY.byProduct });
   expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
   expect(byProduct.getAttribute('aria-pressed')).toBe('false');
-  expect(byProduct.classList).toContain('h-7');
+  // 24 px in a 2 px inset track: the group stays 28 px tall.
+  expect(byProduct.classList).toContain('h-6');
   await user.click(byProduct);
   expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(true);
 
@@ -59,7 +60,7 @@ it('View popover: the Square crop switch reports Square crop and S, M, L buttons
   const sizes = within(screen.getByRole('group', { name: COPY.size }));
   expect(sizes.getAllByRole('button').map(button => button.textContent)).toEqual(['S', 'M', 'L']);
   expect(sizes.getByRole('button', { name: 'Medium' }).getAttribute('aria-pressed')).toBe('true');
-  expect(sizes.getByRole('button', { name: 'Small' }).classList).toContain('h-7');
+  expect(sizes.getByRole('button', { name: 'Small' }).classList).toContain('h-6');
   await user.click(sizes.getByRole('button', { name: 'Large' }));
   expect(onSizeChange).toHaveBeenCalledExactlyOnceWith(2);
 });
