@@ -149,6 +149,8 @@ import {
 } from '@/state/editorStore';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
+import { useInspectorTextStyle } from '@/ui/panels/properties/useInspectorTextStyle';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -184,7 +186,7 @@ import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMe
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { LayerStyleParamName, LayerStyleSliderControl } from './properties/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
@@ -2167,6 +2169,8 @@ function TextEditorSection({
     settled: textContentIsSettled,
   });
   const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
+  const typeStyle = useInspectorTextStyle({ actions, layer, runEdit: runInspectorEdit, settled: textContentIsSettled, textarea: contentTextAreaRef });
+  const [letterClamp, setLetterClamp] = useState<(HeldClampNotice & { layerId: string }) | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [textColorDraft, setTextColorDraft] = useState<{ layerId: string; color: string } | null>(null);
   const [textStyleSearch, setTextStyleSearch] = useState('');
@@ -2337,11 +2341,33 @@ function TextEditorSection({
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
-  const boldMeta = textStyleToggleMeta('bold', text.bold);
-  const italicMeta = textStyleToggleMeta('italic', text.italic);
+  const locked = layer.locked;
+  // Null while the text has one style and nothing in it is selected: the layer's own fields then edit it.
+  const letters = typeStyle.summary;
+  const shownColor = textColorDraft?.layerId === layer.id ? textColorDraft.color : letters?.color ?? typeStyle.text?.color ?? text.color;
+  const colorIsMixed = letters?.color === null && textColorDraft?.layerId !== layer.id;
+  const bold = letters ? letters.bold ?? 'mixed' : text.bold;
+  const italic = letters ? letters.italic ?? 'mixed' : text.italic;
+  const boldMeta = textStyleToggleMeta('bold', bold === true);
+  const italicMeta = textStyleToggleMeta('italic', italic === true);
+  const wholeTextTooltip = (tooltip: string) => typeStyle.partial ? SELECTED_TEXT_FORMAT_COPY.wholeTextOnly(tooltip) : tooltip;
+  const letterNumber = (field: 'fontSize' | 'letterSpacing' | 'fontWeight', label: string, min: number, max: number, step: number) => (
+    // Keyed by layer: a figure left half typed never lands on the text selected next.
+    <DraftNumberInput
+      disabled={locked}
+      key={layer.id + ':' + field}
+      label={label}
+      max={max}
+      min={min}
+      mixed={letters?.[field] === null}
+      onClamp={(typed, committed) => setLetterClamp({ ...heldClampNotice(label, typed, committed), layerId: layer.id })}
+      onCommit={(value) => { setLetterClamp(null); typeStyle.apply({ [field]: value }); }}
+      step={step}
+      value={Math.round((letters?.[field] ?? typeStyle.text?.[field] ?? (typeStyle.text?.bold ? 700 : 400)) * 10) / 10}
+    />
+  );
   const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
   const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
-  const locked = layer.locked;
   const canEditOnCanvas = active && !locked && !!actions?.editActiveTextOnCanvas
     && !!currentDocument && layerHasVisibleAncestry(currentDocument, layer);
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
@@ -2393,6 +2419,7 @@ function TextEditorSection({
           contentDraftRef.current = next;
           setContentDraft(next);
         }}
+        onSelect={typeStyle.readSelection}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -2469,7 +2496,14 @@ function TextEditorSection({
         </div>
       </div>
       <div className="border-t border-border pt-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <div className="flex min-h-5 items-center gap-2">
+          <p className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            {typeStyle.partial ? SELECTED_TEXT_FORMAT_COPY.selectedTitle : letters ? SELECTED_TEXT_FORMAT_COPY.wholeTitle : SELECTED_TEXT_FORMAT_COPY.defaultsTitle}
+          </p>
+          {typeStyle.phrase ? <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{SELECTED_TEXT_FORMAT_COPY.phrase(typeStyle.phrase)}</span> : null}
+          {typeStyle.canStyleWholeText ? <button className="btn btn-ghost focus-ring mo-press ml-auto h-5 shrink-0 rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            onClick={typeStyle.styleWholeText} type="button">{SELECTED_TEXT_FORMAT_COPY.styleWhole}</button> : null}
+        </div>
         <p className="mt-1 text-[11px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
           <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
         </p>
@@ -2477,10 +2511,15 @@ function TextEditorSection({
       <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
-        <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
+        <FontBrowser
+          disabled={locked}
+          mixed={letters?.fontFamily === null}
+          onChange={(fontFamily) => { if (letters) typeStyle.apply({ fontFamily }); else update({ fontFamily }); }}
+          value={letters?.fontFamily ?? typeStyle.text?.fontFamily ?? text.fontFamily}
+        />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <TextMetricField
+        {letters ? letterNumber('fontSize', 'Size', 6, 400, 1) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="fontSize"
@@ -2489,7 +2528,7 @@ function TextEditorSection({
           min={6}
           step={1}
           value={text.fontSize}
-        />
+        />}
         <TextMetricField
           disabled={locked}
           entry={metricEntry}
@@ -2502,7 +2541,7 @@ function TextEditorSection({
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <TextMetricField
+        {letters ? letterNumber('letterSpacing', 'Letter spacing', -20, 80, 0.5) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="letterSpacing"
@@ -2511,8 +2550,8 @@ function TextEditorSection({
           min={-20}
           step={0.5}
           value={Math.round(text.letterSpacing * 10) / 10}
-        />
-        <TextMetricField
+        />}
+        {letters ? letterNumber('fontWeight', 'Weight', 1, 1000, 1) : <TextMetricField
           disabled={locked}
           entry={metricEntry}
           field="fontWeight"
@@ -2521,8 +2560,10 @@ function TextEditorSection({
           min={1}
           step={1}
           value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
-        />
+        />}
       </div>
+      {letters ? <ClampNotice text={letterClamp?.layerId === layer.id
+        ? heldClampText(letterClamp, { Size: letters.fontSize, 'Letter spacing': letters.letterSpacing, Weight: letters.fontWeight }) : null} /> : null}
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
         <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
@@ -2532,28 +2573,29 @@ function TextEditorSection({
             hideLabel
             label="Text color"
             onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
-            onClose={(color) => { setTextColorDraft(null); update({ color }); }}
+            mixed={colorIsMixed}
+            onClose={(color) => { setTextColorDraft(null); if (letters) typeStyle.apply({ color }); else update({ color }); }}
             onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
-            value={textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}
+            value={shownColor}
           />
-          <span className="font-mono text-[11px] uppercase text-secondary">{textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}</span>
+          <span className="font-mono text-[11px] uppercase text-secondary">{colorIsMixed ? '—' : shownColor}</span>
         </div>
       </div>
       <div className="flex gap-1">
         <TextStyleToggleButton
-          active={text.bold}
+          active={bold}
           ariaLabel={boldMeta.ariaLabel}
           disabled={locked}
           icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ bold: !text.bold })}
+          onClick={() => { if (letters) typeStyle.apply({ bold: bold !== true }); else update({ bold: !text.bold }); }}
           tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
         />
         <TextStyleToggleButton
-          active={text.italic}
+          active={italic}
           ariaLabel={italicMeta.ariaLabel}
           disabled={locked}
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ italic: !text.italic })}
+          onClick={() => { if (letters) typeStyle.apply({ italic: italic !== true }); else update({ italic: !text.italic }); }}
           tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
         />
         <TextStyleToggleButton
@@ -2562,7 +2604,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ underline: !(text.underline ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : underlineMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip(underlineMeta.tooltip)}
         />
         <TextStyleToggleButton
           active={text.strikethrough ?? false}
@@ -2570,7 +2612,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : strikethroughMeta.tooltip}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip(strikethroughMeta.tooltip)}
         />
         <TextStyleToggleButton
           active={(text.caps ?? 'none') === 'all'}
@@ -2578,7 +2620,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : wholeTextTooltip((text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case')}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -3049,7 +3091,8 @@ function TextStyleToggleButton({
   onClick,
   tooltip,
 }: {
-  active: boolean;
+  /** 'mixed' when only some of the letters have it. */
+  active: boolean | 'mixed';
   ariaLabel: string;
   disabled?: boolean;
   icon: ReactNode;
@@ -3063,9 +3106,10 @@ function TextStyleToggleButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring grid h-7 flex-1 place-items-center rounded text-[12px] transition-colors duration-150 ease-pro',
-          active ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary',
-          disabled ? 'cursor-not-allowed opacity-40' : !active && 'hover:bg-control-fill-hover hover:text-primary',
+          'focus-ring relative grid h-7 flex-1 place-items-center rounded text-[12px] transition-colors duration-150 ease-pro',
+          active === true ? 'bg-accent-muted text-primary' : 'bg-control-fill text-secondary',
+          active === 'mixed' && MIXED_STYLE_MARK_CLASS,
+          disabled ? 'cursor-not-allowed opacity-40' : active !== true && 'hover:bg-control-fill-hover hover:text-primary',
         )}
         onClick={disabled ? (event) => event.preventDefault() : onClick}
         type="button"

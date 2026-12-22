@@ -61,10 +61,13 @@ const DESTRUCTIVE_ACTION = 'Rasterize text layer';
 
 let restoreCanvas: (() => void) | null = null;
 
-type TextDraftCanvasActions = Pick<CanvasActions, 'hasInlineTextDraft' | 'showToast'>;
+type TextDraftCanvasActions = Pick<CanvasActions, 'hasInlineTextDraft' | 'showToast' | 'updateInlineTextStyle'>;
+
+let publishInlineTextStyle: ReturnType<typeof useCanvasActionsRegistry>['publishInlineTextStyle'];
 
 function CanvasActionsFixture({ actions }: { actions: TextDraftCanvasActions }) {
-  const { setActions } = useCanvasActionsRegistry();
+  const { setActions, ...registry } = useCanvasActionsRegistry();
+  publishInlineTextStyle = registry.publishInlineTextStyle;
   useLayoutEffect(() => { setActions(actions as CanvasActions); }, [actions, setActions]);
   return null;
 }
@@ -85,6 +88,21 @@ function renderInspectorWithTextLayer(actions?: TextDraftCanvasActions): void {
 
 function quickAction(name: string): HTMLElement {
   return screen.getByRole('button', { name });
+}
+
+/** A renderer stand-in that keeps each layer's pixels, so a text edit can publish, be undone and be counted. */
+function checkedBridge(sources: Map<string, Uint8Array>): LayerResourceBridge {
+  return {
+    applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
+    captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
+    createMask: () => {}, deleteMask: () => {}, disposeBackup: (id) => { sources.delete(id); }, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
+    getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {},
+    copyLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
+    restoreLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
+    replaceLayer: () => {},
+    replaceLayerPixelsChecked: (target, _w, _h, pixels) => { sources.set(target.id, pixels.slice()); return true; },
+    replaceMask: () => {}, resampleDrawable: () => {}, restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
+  };
 }
 
 /** The Digital layout card. It renders in exactly one position, never both. */
@@ -458,17 +476,7 @@ describe('Inspector text quick actions', () => {
     const sources = new Map<string, Uint8Array>([
       [layerId, new Uint8Array(layer.sourceSize.w * layer.sourceSize.h * 4)],
     ]);
-    const bridge: LayerResourceBridge = {
-      applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
-      captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
-      createMask: () => {}, deleteMask: () => {}, disposeBackup: (id) => { sources.delete(id); }, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
-      getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {},
-      copyLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
-      restoreLayerChecked: (from, to) => { const pixels = sources.get(from); if (!pixels) return false; sources.set(to, pixels.slice()); return true; },
-      replaceLayer: () => {},
-      replaceLayerPixelsChecked: (target, _w, _h, pixels) => { sources.set(target.id, pixels.slice()); return true; },
-      replaceMask: () => {}, resampleDrawable: () => {}, restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
-    };
+    const bridge = checkedBridge(sources);
     state.setResourceBridge(bridge);
     vi.spyOn(textRenderModule, 'measureTextInkBounds').mockReturnValue({ left: 0, top: 0, right: 64, bottom: 20 });
     const renderSpy = vi.spyOn(textRenderModule, 'renderTextToPixels')
@@ -522,6 +530,73 @@ describe('Inspector text quick actions', () => {
     // One Undo restores the original colour.
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document?.layers.find((entry) => entry.id === layerId)?.text?.color).toBe(originalColor);
+  });
+
+  it('styles only the words selected in the content field, one Undo step each, until Style Whole Text', () => {
+    renderInspectorWithTextLayer();
+    const state = useEditorStore.getState();
+    const layerId = state.activeLayerId!;
+    const live = () => useEditorStore.getState().document!.layers.find((entry) => entry.id === layerId)!;
+    const { h, w } = live().sourceSize;
+    act(() => state.setResourceBridge(checkedBridge(new Map([[layerId, new Uint8Array(w * h * 4)]]))));
+    vi.spyOn(textRenderModule, 'measureTextInkBounds').mockReturnValue({ left: 0, top: 0, right: 64, bottom: 20 });
+    vi.spyOn(textRenderModule, 'renderTextToPixels').mockImplementation((_text, width, height) => new Uint8Array(width * height * 4));
+    act(() => state.setTextContent(layerId, { bold: false, italic: false }));
+    const before = live().text!;
+    const depth = useEditorStore.getState().history.undoStack.length;
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: textPlacementCopy.layerContent });
+    act(() => input.focus());
+    input.setSelectionRange(0, 4);
+    fireEvent.select(input);
+    expect(screen.getByText(SELECTED_TEXT_FORMAT_COPY.selectedTitle)).not.toBeNull();
+    expect(screen.getByText('“Head”')).not.toBeNull();
+    act(() => input.blur());
+    fireEvent.click(screen.getByRole('button', { name: 'Turn bold text on' }));
+    const size = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Size' });
+    fireEvent.change(size, { target: { value: '90' } });
+    fireEvent.blur(size);
+    expect(live().text).toMatchObject({ bold: false, fontSize: before.fontSize,
+      runs: [{ start: 0, end: 4, style: { bold: true, fontSize: 90, fontWeight: 700 } }] });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 2);
+
+    fireEvent.change(size, { target: { value: '900' } });
+    fireEvent.blur(size);
+    expect(screen.getByText('Size set to the 400 maximum.')).not.toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(screen.queryByText('Size set to the 400 maximum.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: SELECTED_TEXT_FORMAT_COPY.styleWhole }));
+    expect(globalThis.document.activeElement).toBe(input);
+    expect(screen.getByText(SELECTED_TEXT_FORMAT_COPY.wholeTitle)).not.toBeNull();
+    const bold = screen.getByRole('button', { name: 'Turn bold text on' });
+    expect(bold.getAttribute('aria-pressed')).toBe('mixed');
+    expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Size' }).placeholder).toBe('—');
+    act(() => input.blur());
+    fireEvent.click(bold);
+    expect(live().text).toMatchObject({ bold: true, runs: [{ start: 0, end: 4, style: { fontSize: 90 } }] });
+  });
+
+  it('sends type choices to the open canvas edit of this layer, and refuses them for an edit of other text', () => {
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    const updateInlineTextStyle = vi.fn();
+    renderInspectorWithTextLayer({ hasInlineTextDraft, showToast, updateInlineTextStyle });
+    const { activeLayerId, document: before } = useEditorStore.getState();
+    const draft = { ...before!.layers.find((entry) => entry.id === activeLayerId)!.text!, italic: false };
+    act(() => publishInlineTextStyle(draft, { layerId: activeLayerId!, range: { start: 0, end: 4 } }));
+    expect(screen.getByText('“Head”')).not.toBeNull();
+    // Those letters are selected on the canvas, so that is where the selection is changed.
+    expect(screen.queryByRole('button', { name: SELECTED_TEXT_FORMAT_COPY.styleWhole })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn italic text on' }));
+    expect(updateInlineTextStyle).toHaveBeenCalledExactlyOnceWith({ italic: true });
+    expect(showToast).not.toHaveBeenCalled();
+
+    act(() => publishInlineTextStyle(draft, { layerId: 'text-not-placed-yet', range: null }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn italic text on' }));
+    expect(updateInlineTextStyle).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0]?.[0]).toBe(textPlacementCopy.finishCanvasDraft);
+    expect(useEditorStore.getState().document).toBe(before);
   });
 
   it('disables all non-numeric Inspector text style controls when the text layer is locked', () => {
