@@ -112,6 +112,8 @@ it.each([
   ['Enter on the keyboard box', keyboardMark], ['a right-click on the photo', rightClick],
 ])('%s asks first; Download then requests only the three pinned files', async (_name, mark) => {
   mark();
+  await settle();
+  expect(fetchSpy).not.toHaveBeenCalled();
   await asked();
   await settle();
   expect(fetchSpy).not.toHaveBeenCalled();
@@ -131,7 +133,10 @@ it.each([
 it('arming Brush or Point, and the prefetch itself, request nothing and ask nothing', async () => {
   act(() => setAskAreaToolMode('brush'));
   await settle();
+  expect(fetchSpy).not.toHaveBeenCalled();
   act(() => setAskAreaToolMode('point'));
+  await settle();
+  expect(fetchSpy).not.toHaveBeenCalled();
   await expect(prefetchAskAreaSelector()).resolves.toBe(false);
   await settle();
   expect(fetchSpy).not.toHaveBeenCalled();
@@ -218,6 +223,33 @@ it('Escape and Clear take the question away with the mark that needed it', async
   act(() => clearAskMarkedArea(useEditorStore.getState().document));
   await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['Point is turned off', () => setAskAreaToolMode('idle')],
+  ['another photo opens', () => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Another photo'))],
+])('the question goes when its click can no longer mark: %s', async (_name, change) => {
+  point();
+  await asked();
+  act(change);
+  await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+  await waitFor(() => expect(getAskAreaRawState().finding).toBe(false));
+  expect(getAskAreaRawState().entry).toBeNull();
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('takes no answer from the second press of a double click on the way back', async () => {
+  point();
+  await asked();
+  press('Not Now');
+  await screen.findByText(WITHOUT);
+  press('Download…');
+  await asked();
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }), { detail: 2 });
+  await settle();
+  expect(promptObjectModelAllowed()).toBe(false);
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(screen.getByText(QUESTION, { selector: 'p' })).toBeTruthy();
 });
 
 it('a failed download says so, and Try Again is the person’s press', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { PROMPT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/promptObjectModelChoice';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import { objectModelMegabytes, type ObjectModelAsk as ObjectModelAskModel } from '@/ui/projects/away/objectModelAsk';
@@ -6,6 +6,12 @@ import { BAND_LINE, GHOST } from '@/ui/projects/projectButtonStyles';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { declineAskAreaFinder, dismissAskAreaFinderNote, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import { downloadAskAreaFinder, reconsiderAskAreaFinder } from './askAreaSegmentation';
+
+/**
+ * The question and the line it leaves behind take each other's place, so a double click on Download… would otherwise
+ * press Download, the yes, before the person has seen the question.
+ */
+const dropSecondPress = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
 
 /**
  * The object finder's download question over Ask's box: the project screens' own line, with this model's sentence. The
@@ -26,7 +32,7 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
   }, [photoKey]);
   if (question === 'none') return null;
   if (question === 'without') {
-    return <div className={`${BAND_LINE} flex-wrap`} data-ask-area-finder="without">
+    return <div className={`${BAND_LINE} flex-wrap`} data-ask-area-finder="without" onClickCapture={dropSecondPress}>
       <p role="status" className="min-w-0 flex-1">{ASK_AREA_COPY.finderWithout}</p>
       <button type="button" className={GHOST} data-ask-area-finder-control="ask-again" onClick={reconsiderAskAreaFinder}>{ASK_AREA_COPY.finderAskAgain}</button>
     </div>;
@@ -39,5 +45,7 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
     download() { void downloadAskAreaFinder(); onAnswered(); },
     withdraw: declineAskAreaFinder,
   };
-  return <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} />;
+  return <div className="contents" onClickCapture={dropSecondPress}>
+    <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} />
+  </div>;
 }

@@ -64,6 +64,7 @@ import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from '.
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
+import { readAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -568,6 +569,8 @@ export function AskAreaCanvasOverlay({
     height: number;
   } | null>(null);
   const pickAbortRef = useRef<AbortController | null>(null);
+  /** The photo revision the running Point pick was clicked on, and whether Point was armed for it. */
+  const pickForRef = useRef<{ readonly documentId: string; readonly revision: number; readonly armed: boolean } | null>(null);
   /** The box arrow keys move while the marking surface has keyboard focus; null until the first arrow key. */
   const [keyboardRect, setKeyboardRect] = useState<AskAreaKeyboardRect | null>(null);
 
@@ -592,6 +595,16 @@ export function AskAreaCanvasOverlay({
       setAskAreaToolMode('idle');
     }
   }, [active, area.toolMode, suppressed]);
+
+  // A click whose photo changed, or whose Point was turned off, can no longer mark anything. It must not keep the
+  // download question open: Download there would fetch the model for a mark that never comes.
+  const pickDocumentId = openDocument?.id ?? null;
+  const pickRevision = openDocument?.revision ?? -1;
+  useEffect(() => {
+    const pick = pickForRef.current;
+    if (!pick || !pickAbortRef.current || readAskAreaFinderQuestion() !== 'ask') return;
+    if (pick.documentId !== pickDocumentId || pick.revision !== pickRevision || (pick.armed && area.toolMode === 'idle')) pickAbortRef.current.abort();
+  }, [area.toolMode, pickDocumentId, pickRevision]);
 
   // The Brush ring's screen radius; `[` and `]` resize it while Brush is on (askAreaBrushSize.ts).
   const brushScreenRadiusPx = useAskAreaBrushScreenRadius(area.toolMode === 'brush', area.pendingRequest !== null);
@@ -982,6 +995,7 @@ export function AskAreaCanvasOverlay({
     cancelAskAreaBrushObjectResolution();
     const abort = new AbortController();
     pickAbortRef.current = abort;
+    pickForRef.current = { documentId: binding.documentId, revision: binding.revision, armed: startedInToolMode !== 'idle' };
     setFindingAt(pt);
     setQuickPick(null);
     setAskAreaFinding(true);
