@@ -226,6 +226,24 @@ describe('layered file re-open', () => {
     expect(calls.filter((call) => call.startsWith('pixels:'))).toEqual(rasterIds.map((id) => `pixels:${id}:${layerSize(document, id)}`));
     releasePreparedContextReopen(prepared);
   });
+  it('restores the mask of a masked PSD group onto its own texture', async () => {
+    const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);
+    const image = { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;
+    const bytes = writePsdUint8Array({ width: 4, height: 3, imageData: image, children: [
+      { name: 'Group', mask: { defaultColor: 0, left: 0, top: 0, imageData: image }, children: [{ name: 'One', left: 0, top: 0, imageData: image }] },
+    ] }, { noBackground: true });
+    const file = new File([bytes.slice().buffer as ArrayBuffer], 'masked-group.psd');
+    const prepared = await prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 4096 });
+    if (prepared.kind !== 'layers') throw new Error('expected layers');
+    const document = remapped(prepared.layers.map((layer) => layer.model));
+    const group = document.layers.find((layer) => layer.type === 'group')!;
+    const { gpu, calls } = fakeGpu();
+    installPreparedReopen(prepared, document, gpu);
+
+    const forGroup = calls.filter((call) => call.includes(group.id));
+    expect(forGroup[0]).toContain('source:');
+    expect(forGroup.at(-1)).toContain('mask:');
+  });
   it('refuses a PSD whose layers exceed the restored renderer texture limit', async () => {
     const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);
     const image = { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;

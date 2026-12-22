@@ -194,10 +194,12 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
   }
   return preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
-    const mask = asset ? project.maskAssets[model.id] : undefined;
+    const mask = project.maskAssets[model.id];
     return {
       model,
-      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data } : null,
+      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data }
+        // A masked group has no pixels, but its mask needs a layer texture to sit on.
+        : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
   }), maxTextureSize);

@@ -1202,22 +1202,25 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const nextDocument = runtimeProject.document;
 
       for (const layer of nextDocument.layers) {
-        if (layer.type !== 'raster') {
+        if (layer.type !== 'raster' && !layer.hasMask) {
           continue;
         }
 
         const sourceSize = layerSourceSize(layer);
         const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-        const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
-        if (!asset) {
-          throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
-        }
+        if (layer.type === 'raster') {
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
-        assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+          if (!asset) {
+            throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
+          }
 
-        if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
-          throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+          assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+
+          if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
+            throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+          }
         }
 
         const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
@@ -1239,11 +1242,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       try {
         for (const layer of nextDocument.layers) {
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
           if (layer.type !== 'raster') {
+            if (mask) {
+              createdResourceIds.add(layer.id);
+              ensureSnapshotMaskLayerResource(compositor.resources, layer);
+              compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
+            }
             continue;
           }
 
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
           const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
           if (!asset) {
@@ -1252,7 +1262,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
           createdResourceIds.add(layer.id);
           compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
-          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
 
           if (mask) {
             compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
