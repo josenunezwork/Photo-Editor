@@ -6,4 +6,7 @@
 :root .mo-press:active:not(:disabled,[aria-disabled=true]){transform:scale(var(--mo-press-scale))}
 .mo-reveal{animation:mo-reveal var(--mo-arrive) var(--ease-ai) calc(min(var(--mo-i,0),5)*var(--mo-stagger)) backwards}
 .mo-tick{stroke-dasharray:1;animation:mo-tick 220ms var(--ease-out)}
+:root [data-yields-to-handle]{transition:opacity var(--mo-swap) var(--ease-out),background-color var(--mo-hover),color var(--mo-hover)}
+:root [data-yields-to-handle=true]{opacity:.2}
+:root [data-yields-to-handle=true],:root [data-yields-to-handle=true] *{pointer-events:none}
 :root[data-mo-paused] [data-mo-loop]{animation-play-state:paused}
