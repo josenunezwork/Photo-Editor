@@ -7,6 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { withdrawObjectModelDownload } from '@/ui/projects/away/objectModelAsk';
+import { endObjectModelVisit } from '@/ui/projects/away/objectModelNotNow';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -39,6 +40,7 @@ afterEach(() => {
   cleanup();
   reportObjectModelDownload(null);
   withdrawObjectModelDownload();
+  endObjectModelVisit('shop');
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -73,6 +75,7 @@ it('asks with a Download button, starts nothing by itself, and Not Now leaves ev
   fireEvent.click(button('Not Now'));
   await waitFor(() => expect(document.activeElement).toBe(button(COPY.run(5))));
   expect(document.body.textContent).not.toContain('176 MB');
+  expect(document.body.textContent).toContain('Apply works without the download. Photos that need it will wait for a check.');
   expect(button(COPY.run(5)).disabled).toBe(false);
   expect(ports.fetchEarly).not.toHaveBeenCalled();
   expect(ports.submit).not.toHaveBeenCalled();

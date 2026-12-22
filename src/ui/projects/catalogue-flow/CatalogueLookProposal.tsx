@@ -30,6 +30,7 @@ import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './Le
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
 import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
@@ -679,7 +680,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           </button></p> : null}
       </div>
       {asksForModel
-        ? <ObjectModelAsk onNotNow={proposal.dismissModelAsk} onReady={proposal.dismissModelAsk} /> : null}
+        ? <ObjectModelAsk onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
+        : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
         <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
