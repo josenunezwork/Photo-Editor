@@ -106,7 +106,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     });
     render(<section data-project-method-review="ready">
       <div data-project-method-review-header="true" style={{ position: 'sticky', top: '-16px' }} />
-      <ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a', 'b'])} rows={[row(0, 'a'), row(1, 'b')]}
+      <ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a'])} rows={[row(0, 'a')]}
         busy={false} connected={false} terminal />
     </section>);
     const steps = screen.getByRole('navigation', { name: REVIEW_COPY.stepThroughChecks });

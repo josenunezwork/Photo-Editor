@@ -968,7 +968,7 @@ export function ProjectMethodNeedCheckGroups({
     return result.ok ? null : result.reason;
   };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
-  const hasStepRow = orderedChecks.length > 1;
+  const hasStepRow = orderedChecks.length > 0;
   // The step row pins flush under Review's pinned header, overlapping its hairline by 1 px, so the two read as one
   // opaque block and nothing shows between them. Both offsets are measured, so a taller header never leaves a gap.
   useLayoutEffect(() => {
@@ -1626,14 +1626,14 @@ export function ProjectMethodNeedCheckGroups({
       {delivery && delivery.partition.notCurrentCount > 0
         ? <p role="status" className="text-[12px] text-secondary">{DECISION_COPY.notCurrent(delivery.partition.notCurrentCount)}</p> : null}
       {hasStepRow ? (
-        // One pinned control row (one photo has nowhere to step, and its group's More holds the check list): step through the photos, then jump to a group. No hairline under it; the pinned
+        // One pinned control row: step through the photos, then jump to a group. No hairline under it; the pinned
         // header above already ends in one.
         <nav aria-label={REVIEW_COPY.stepThroughChecks}
           className="sticky z-10 -mb-4 flex items-center gap-2 overflow-x-auto bg-elevated py-2"
           data-project-method-check-steps="true"
           ref={stepRow}
           style={{ top: sticky?.top ?? 0 }}>
-          <span className="flex shrink-0 items-center">
+          {orderedChecks.length > 1 ? <span className="flex shrink-0 items-center">
             <Tooltip content={REVIEW_COPY.previousCheck} shortcut="K" side="bottom">
               <button aria-keyshortcuts="K" aria-label={REVIEW_COPY.previousCheck} className={ICON_GHOST} disabled={activeIndex === 0}
                 onClick={() => stepCheck(-1)} type="button">
@@ -1646,8 +1646,8 @@ export function ProjectMethodNeedCheckGroups({
                 <ChevronRight aria-hidden="true" size={16} />
               </button>
             </Tooltip>
-          </span>
-          {activeIndex >= 0 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
+          </span> : null}
+          {activeIndex >= 0 && orderedChecks.length > 1 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
             {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
           </span> : null}
           {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1 overflow-x-auto pr-6 [mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]" data-project-method-reason-chips="true" role="group">

@@ -4,7 +4,7 @@ import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type Inspe
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ToggleGroup } from '@/ui/primitives';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
+import { COMPARE_LINE_CLASS, CompareGrip } from '@/ui/primitives/compareSplit';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
@@ -168,10 +168,8 @@ function SplitDivider({ share, onShare, viewport }: {
       onShare(clampDivider((event.clientX - grab.current.offset - view.left) / view.width));
     }}
     onDoubleClick={() => onShare(0.5)} onLostPointerCapture={release} onPointerCancel={release} onPointerUp={release}>
-    <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
-    <span aria-hidden="true" className="relative flex size-7 items-center justify-center rounded-full bg-panel-raised text-secondary shadow-raised transition-colors duration-150 ease-pro group-hover:text-primary group-focus-visible:ring-2 group-focus-visible:ring-accent-hover">
-      <CompareGripGlyph hook="data-inspector-split-grip" />
-    </span>
+    <span aria-hidden="true" className={`absolute inset-y-0 left-1/2 -translate-x-1/2 ${COMPARE_LINE_CLASS}`} />
+    <span className="relative"><CompareGrip hook="data-inspector-split-grip" /></span>
   </div>;
 }
 
