@@ -92,7 +92,7 @@ function stubWidth() {
   return (next: boolean) => act(() => { wide = next; listeners.forEach(listener => listener()); });
 }
 
-// Long enough for any hover tooltip (250 ms delay) to have opened.
+// Long enough for any hover tooltip (350 ms delay) to have opened.
 const hover = async (element: HTMLElement) => {
   fireEvent.pointerMove(element, { pointerType: 'mouse' });
   await act(() => new Promise(resolve => setTimeout(resolve, 400)));

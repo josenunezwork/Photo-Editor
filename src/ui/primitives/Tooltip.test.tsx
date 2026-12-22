@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
+import { TOOLTIP_DELAY_MS, TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
 import { splitTooltipShortcut } from './tooltipShortcut';
 
 afterEach(cleanup);
@@ -82,13 +82,17 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
       const [one, two] = screen.getAllByRole('button');
       fireEvent.pointerMove(one, { pointerType: 'mouse' });
       expect(screen.queryByRole('tooltip')).toBeNull();
-      act(() => { vi.advanceTimersByTime(260); });
+      act(() => { vi.advanceTimersByTime(TOOLTIP_DELAY_MS - 10); });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      act(() => { vi.advanceTimersByTime(20); });
       expect(screen.getByRole('tooltip').textContent).toBe('First tip');
       fireEvent.keyDown(document.body, { key: 'Escape' });
       act(() => { vi.advanceTimersByTime(400); });
       fireEvent.pointerMove(two, { pointerType: 'mouse' });
       // No delay timer elapsed: the neighbour is already open.
       expect(screen.getAllByText('Second tip').length).toBeGreaterThan(0);
+      // It takes over in place: only the first tooltip of a group grows in.
+      expect(document.querySelector('[data-gimpshop-tooltip][data-state="instant-open"]')?.className).not.toContain('instant-open');
       fireEvent.keyDown(document.body, { key: 'Escape' });
       act(() => { vi.advanceTimersByTime(TOOLTIP_GROUP_WINDOW_MS + 100); });
       fireEvent.pointerMove(one, { pointerType: 'mouse' });

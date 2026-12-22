@@ -21,6 +21,9 @@ interface TooltipProps {
 
 const ProviderPresent = createContext(false);
 
+/** Long enough that a pointer crossing a toolbar opens nothing; one that rests gets its answer. */
+export const TOOLTIP_DELAY_MS = 350;
+
 /** After one tooltip has shown, its neighbours open with no delay for this long (delay grouping). */
 export const TOOLTIP_GROUP_WINDOW_MS = 600;
 
@@ -65,7 +68,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
 
   return (
     <TooltipPrimitive.Root
-      delayDuration={250}
+      delayDuration={TOOLTIP_DELAY_MS}
       onOpenChange={(next) => {
         const allowed = next && !hasExpandedMenu(trigger);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
@@ -79,7 +82,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}
