@@ -418,7 +418,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
   quickExportPng: () => Promise<void>;
-  copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
+  copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: 'document' | 'selection') => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;

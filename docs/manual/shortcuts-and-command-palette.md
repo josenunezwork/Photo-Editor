@@ -459,7 +459,7 @@ the request box from anywhere outside typing):
 | Action | Shortcut |
 | --- | --- |
 | Cut pixels | Cmd/Ctrl+X |
-| Copy composite | Cmd/Ctrl+C |
+| Copy selected area (the whole image when nothing is selected) | Cmd/Ctrl+C |
 | Copy full editor report | Shift+Cmd/Ctrl+H |
 | Paste or place photo | Cmd/Ctrl+V |
 | Clear selected pixels | Delete |

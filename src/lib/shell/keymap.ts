@@ -93,7 +93,7 @@ export interface GlobalKeymapActions {
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
   leaveEditorForProjectHub?: () => Promise<void>;
-  copyCompositeToClipboard: () => Promise<void>;
+  copyCompositeToClipboard: (scale?: undefined, scope?: 'selection') => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
   showToast?: (message: string, tone: 'info') => void;
   fitToWindow: () => void;
@@ -415,7 +415,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 'c') {
           if (hasDocument) {
-            void actions?.copyCompositeToClipboard();
+            // Like Cut, Copy takes the selected area; with nothing selected it takes the whole image.
+            if (store.document?.selection?.bounds) void actions?.copyCompositeToClipboard(undefined, 'selection');
+            else void actions?.copyCompositeToClipboard();
           }
 
           event.preventDefault();

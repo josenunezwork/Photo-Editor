@@ -220,7 +220,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Edit',
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
-      { action: 'Copy composite', shortcut: SHORTCUTS.copy },
+      { action: 'Copy selected area (the whole image when nothing is selected)', shortcut: SHORTCUTS.copy },
       { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
       { action: 'Paste or place photo', shortcut: PASTE_OR_PLACE_SHORTCUT },
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
