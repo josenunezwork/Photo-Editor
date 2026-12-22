@@ -2389,6 +2389,8 @@ describe('the clone and healing source have a control, not only a key', () => {
     const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
     const status = screen.getByText(toolOptionsBarCopy.cloneSourceNeeded);
     expect(status.getAttribute('role')).toBe('status');
+    // The widest state is always laid out, so setting a source never moves the controls after it.
+    expect(status.dataset.reserve).toBe(toolOptionsBarCopy.cloneSourcePicking);
     expect(toggle.getAttribute('aria-describedby')).toBe(status.id);
 
     toggle.focus();
