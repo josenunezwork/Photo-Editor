@@ -4,7 +4,8 @@ import { Suspense, useCallback, useRef, useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { LAZY_SURFACE_COPY } from '@/ui/layout/lazySurfaceCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { useProjectMenuOpener, useProjectMenuPanel, useWaitingMenuChoice, type ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuPanel, useWaitingMenuChoice } from './projectMenuPanel';
 
 afterEach(cleanup);
 

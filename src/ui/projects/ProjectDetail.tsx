@@ -248,7 +248,7 @@ import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsM
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
-import { useProjectMenuPanel, useWaitingMenuChoice } from './projectMenuOpener';
+import { useProjectMenuPanel, useWaitingMenuChoice } from './projectMenuPanel';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
