@@ -6,6 +6,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { ASK_ENGINE_TURN_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineTurnCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
@@ -161,9 +162,9 @@ describe('Ask send button name', () => {
     expect(line()).toBe(ASK_ROUTE_LINE_COPY.engine(null));
     fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-    // The engine's own panel took the words; Ask did not answer them on this device.
+    // The engine's own panel took the words; Ask did not answer them on this device, and its one line says so.
     expect(document.querySelector('[data-general-image-engine-bounds]')).not.toBeNull();
-    expect(document.querySelector('[data-ask-reply]')).toBeNull();
+    expect([...document.querySelectorAll('[data-ask-reply]')].map(reply => reply.textContent)).toEqual([ASK_ENGINE_TURN_COPY.line.engine]);
     expect(effects.dispatch).not.toHaveBeenCalled();
     expect((composer as HTMLTextAreaElement).value).toBe('');
   });

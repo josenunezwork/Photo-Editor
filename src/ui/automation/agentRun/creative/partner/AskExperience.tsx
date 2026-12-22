@@ -429,25 +429,28 @@ export function AskExperience(props: AskExperienceProps) {
   const stopWaiting = !setReviewOpen && !stopRunning && view.actions.stop.enabled && view.brief !== null
     && (view.successor !== null || checkingPhoto);
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
-  const subjectBackgroundFailure = props.subjectBackgroundFailure ?? null;
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
+  // The host took the latest request straight to the engine, so the session's refusal, draft, hint and Keep all answer an
+  // earlier turn: none of them may be said, or offered again, under these words.
+  const engineRouted = latestMessage?.engine?.routed === true;
+  const subjectBackgroundFailure = engineRouted ? null : props.subjectBackgroundFailure ?? null;
   const latestWords = latestMessage?.text ?? '';
   const openDocument = useDocumentExceptEffectPreview();
   const activeAskArea = useActiveAskArea(openDocument);
   // With an area marked, the repair runs inside it; clicking each spot is the answer only when nothing is marked.
-  const nativeSpotRequest = !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)
+  const nativeSpotRequest = !engineRouted && !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)
     && !activeAskArea.hasArea
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
-  const offTopic = isNonPhotoRequest(latestWords) && props.projectRequest?.matches(latestWords) !== true;
+  const offTopic = !engineRouted && isNonPhotoRequest(latestWords) && props.projectRequest?.matches(latestWords) !== true;
   const explicitQuestion = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
   const questionClauses = view.brief?.clauses.filter(clause => view.decision?.clauseIds.includes(clause.clauseId)) ?? [];
-  const followUpHint = askUnavailableFollowUpHint(view);
+  const followUpHint = engineRouted ? null : askUnavailableFollowUpHint(view);
 
   // ── 3. Refusals and Hand-offs ──────────────────────────────────────────────────────────────────
 
-  const clarificationRefused = (view.refusal === 'needs-clarification' && followUpHint === null)
+  const clarificationRefused = !engineRouted && ((view.refusal === 'needs-clarification' && followUpHint === null)
     || currentLocalFailure?.message === ASK_REFUSAL_COPY['needs-clarification']
-    || view.decision?.kind === 'partial' && questionClauses.some(clause => clause.support === 'needs-clarification');
+    || view.decision?.kind === 'partial' && questionClauses.some(clause => clause.support === 'needs-clarification'));
   // A sentence that asks for several changes at once is answered by naming them, one chip per change, never with a
   // tool or preset that matched one of its words.
   // The runtime's own clauses come first; the sentence is split here only when it returned one.
@@ -465,16 +468,16 @@ export function AskExperience(props: AskExperienceProps) {
     ? layerFromAreaRefusalForV1(openDocument) : null;
   const currentFailure = offTopic || questionSetAside || nativeSpotRequest ? null
     : subjectBackgroundFailure ?? followUpHint ?? (layerFromAreaRefusal ? ASK_LAYER_FROM_AREA_REFUSAL_COPY[layerFromAreaRefusal]
-      : view.refusal ? askRefusalLine(view, view.refusal) : currentLocalFailure?.message ?? null);
+      : view.refusal ? engineRouted ? null : askRefusalLine(view, view.refusal) : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
-  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated';
+  const refusedUnsupported = !engineRouted && (currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated');
   const noStraightenLineHint = view.reply?.kind === 'hint' && view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noStraightenLine;
   const specificLocalHint = view.reply?.kind === 'hint' && (view.reply.reason !== 'not-understood' || noStraightenLineHint);
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
-  const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
+  const retouchFinished = engineRouted || latestMessage?.replyDrafted || latestMessage?.discarded;
   // With an area marked, never ask for one again; the area chips below say what works there.
   const areaWords = (text: string | null): string | null => activeAskArea.hasArea
     && (text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea || text === ASK_REFUSAL_COPY['needs-target']) ? ASK_COPY.areaCannot : text;
@@ -493,8 +496,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Every button that calls `onOpenEngine` is named by where that press goes (askEngineOpenRoute), never by its own test.
   const engineOpenLabel = (words: string) => askEngineOpenLabel(props.engineOpenRoute?.(words));
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
-  const needsAreaHint = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
-    || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId));
+  const needsAreaHint = !engineRouted && (view.reply?.kind === 'hint' && view.reply.reason === 'needs-area'
+    || view.decision?.kind === 'partial' && needsAreaClauses.some(clause => view.decision?.clauseIds.includes(clause.clauseId)));
   const namedSubjectCorrection = needsAreaHint && readSubjectCorrectionV1(latestWords) !== null;
   const regionDraftWords = namedSubjectCorrection ? [latestWords] : needsAreaClauses.length > 0
     ? needsAreaClauses.map(clause => clause.wording)
@@ -524,14 +527,14 @@ export function AskExperience(props: AskExperienceProps) {
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
-  const hasTools = !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
+  const hasTools = !engineRouted && !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
     && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
     && toolCommands.some(command => command.id === 'tool:clone' || command.id === 'tool.clone');
   // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
   // Stopped while its draft was being checked: the draft is on the photo, so the request has been answered.
   const stoppedWithDraft = askIsStopped(view) && view.refusal === 'cancelled' && view.reply?.kind === 'draft';
-  const currentRequestDrafted = (currentFailure === null || (view.refusal === 'clause-budget' || stoppedWithDraft) && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
+  const currentRequestDrafted = !engineRouted && (currentFailure === null || (view.refusal === 'clause-budget' || stoppedWithDraft) && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
     && (view.reply?.kind === 'draft' || (view.currentDraft !== null && view.reply?.kind !== 'hint' && !onDeviceCannot));
   const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
   const firstEnginePromptRef = useRef<{ sessionId: string; messageId: string | null }>({
@@ -551,7 +554,7 @@ export function AskExperience(props: AskExperienceProps) {
   const liveDraftActive = view.currentDraft !== null && view.publication !== 'committed' && view.publication !== 'uncertain';
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
-  const canOfferEngine = !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
+  const canOfferEngine = !engineRouted && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
     && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest);
   const canReviewRemainder = view.execution === 'idle' || view.execution === 'awaiting-choice' && view.decision?.kind === 'partial';
   const compoundHandoff = (props.onReviewCompoundEngine || props.onOpenCompoundUpscale) && canOfferEngine && view.sourceStatus === 'current' && canReviewRemainder
@@ -582,7 +585,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = compoundHandoff === null && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
+  const engineReply = !engineRouted && compoundHandoff === null && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
     && !markRemovalWorking && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest)
     && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
@@ -590,7 +593,7 @@ export function AskExperience(props: AskExperienceProps) {
   // An engine-only request answered while no engine was offered gets one whole answer with offers under it
   // (AskEngineNeededReply). It stays that request's answer when the engine turns on later: its primary then sends the
   // person's words, and nothing opens or sends by itself (ADR 0154 decision 1 overturned: Ask offers, the person picks).
-  const fallbackPlan = latestMessage && !offTopic && !needsAnswer ? describeImageEngineFallbackPlan(latestMessage.text) : null;
+  const fallbackPlan = latestMessage && !engineRouted && !offTopic && !needsAnswer ? describeImageEngineFallbackPlan(latestMessage.text) : null;
   const engineNeededFor = useRef<string | null>(null);
   const engineNeededPlan = fallbackPlan && fallbackPlan.kind !== 'extension' && latestMessage && replySettledForPrompt
     && !setReviewOpen && !taskWorkspaceActive && projectReply === null && !currentRequestDrafted && view.reply?.kind === 'hint'
@@ -662,7 +665,7 @@ export function AskExperience(props: AskExperienceProps) {
     activeStarter.current = null;
     photo?.endAudition();
     if (isOpenEndedStarter(starter.text)) { writeStarter(starter.text); return; }
-    if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text); return; }
+    if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text, starter.label); return; }
     if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
@@ -757,7 +760,7 @@ export function AskExperience(props: AskExperienceProps) {
       props.onMakeConsistent();
       return;
     }
-    if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text); return; }
+    if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text, row.name); return; }
     if (!pickSendable) { writeStarter(row.text); return; }
     submitPick(row.text, row.name);
   };
@@ -921,7 +924,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Never under a turn that is still a draft (one a step row's Undo or Redo holds while its words draft again).
   const retainedKeep = keptUndo?.available === true && (view.brief === null || keptUndo.redone === true) && !draftOnPhoto && photoQuiet
     && latestMessage?.unkept !== true;
-  const kept = !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
+  const kept = !engineRouted && !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
   // "Undone." answers the turn whose Keep was undone; a turn never kept (a draft, a discarded or refused one) never says it.
   const undone = keptUndo?.undone === true && !draftOnPhoto && latestMessage?.unkept !== true && latestMessage?.discarded !== true
@@ -1026,7 +1029,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
-  const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
+  const engineFallbackReply = !engineRouted && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   const toolOnlyReply = !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // A standalone refusal can answer the request before Ask admits its source to the renderer.
   const unboundRefusal = view.source === null && view.brief?.clauses.length === 1 && view.refusal ? sayFailure(currentFailure) : null;
@@ -1050,7 +1053,7 @@ export function AskExperience(props: AskExperienceProps) {
     draftGraph: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft?.graph ?? null : null });
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
-  const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
+  const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
@@ -1063,7 +1066,7 @@ export function AskExperience(props: AskExperienceProps) {
     : glareOffer.withNote(askReplyLineV1(view))));
   const replyLine = areaWords(askedReplyLine);
   // A request refused while an area is marked is answered with up to three things that do work in an area.
-  const areaRefused = activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
+  const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
     && latestMessage != null && !hasTools && !setReviewOpen && !taskWorkspaceActive && view.execution !== 'stopped';
   // The chips are the examples the refusal sentence names, from the same list in the same order, so they always agree.
   const areaRefusalStarters = areaRefused ? ASK_REFUSAL_EXAMPLE_STARTERS.area : [];
@@ -1079,7 +1082,7 @@ export function AskExperience(props: AskExperienceProps) {
   const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
   // never recorded as one. The conversation shows it as `waiting`, with Cancel doing what Escape does.
-  const waitingLine = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
+  const waitingLine = !engineRouted && view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
   // Waiting only while the pick is armed: Cancel (or Esc) disarms it, and the hint then reads as Ask's line with its
   // Brush or Point button, so the person can arm it again without retyping.
   const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
