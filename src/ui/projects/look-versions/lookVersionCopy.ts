@@ -81,6 +81,24 @@ export const DELETE_LOOK_COPY = Object.freeze({
   full: (limit: number) => `Recently deleted already holds ${count(limit)} looks from this project, so nothing was deleted. Restore one or delete one permanently first.`,
 });
 
+/** Saved looks this build cannot read. Removal is by hand only, and says first that an update might make the look readable. */
+export const UNREADABLE_LOOKS_COPY = Object.freeze({
+  listLabel: 'Looks this version can’t read', title: 'A look this version can’t read', remove: 'Remove…',
+  meta: (name: string | null, versions: number, readable: number) => [name ? `“${name}”` : '', countNoun(versions, 'version'),
+    readable > 0 ? `${count(readable)} more can be read` : ''].filter(Boolean).join(' · '),
+  removeTitle: 'Remove Look', removeConfirm: 'Remove Look',
+  removeBody: (name: string | null, readable: number) => [
+    `Remove ${name ? `“${name}”` : 'this look'} from Saved Looks?`,
+    'This version of GIMPshop can’t read it. Updating the app might make it readable, so reload the page first if you want to keep it.',
+    ...(readable > 0 ? [`Only the part that can’t be read is removed. The look goes back to the newest of the ${countNoun(readable, 'version')} that can be read.`] : []),
+    'It moves to Recently deleted, unchanged. You can restore it until you delete it permanently, which deletes it for good.',
+  ].join(' '),
+  refused: {
+    failed: 'The look could not be removed. Nothing was changed; try again.',
+    changed: 'The saved looks changed while this was open, so nothing was removed. Close this and choose Remove… again.',
+  },
+});
+
 /** Recently deleted in the Looks dialog. Its words are the deleted projects' own wherever both say the same thing. */
 export const DELETED_LOOKS_COPY = Object.freeze({
   title: PROJECT_LIFECYCLE_COPY.deleted, toggle: (n: number) => `${PROJECT_LIFECYCLE_COPY.deleted} (${count(n)})`,
@@ -95,10 +113,20 @@ export const DELETED_LOOKS_COPY = Object.freeze({
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photos kept with it, and Undo on them', value: 'Untouched', tone: 'success' },
   ],
+  /** A deleted look no version of which names it. */
+  unnamed: UNREADABLE_LOOKS_COPY.title,
+  unreadablePermanentBody: (name: string) => `Permanently delete “${name}”? This version of GIMPshop can’t read it, and updating the app might make it readable. ${END} Photos kept with it stay as they are, and Undo works on them as before.`,
+  unreadablePermanentFacts: [
+    { label: 'The look', value: 'Deleted for good', tone: 'danger' },
+    { label: 'Updating GIMPshop might have made it readable', tone: 'warn' },
+    { label: 'This cannot be undone', tone: 'warn' },
+    { label: 'Photos kept with it, and Undo on them', value: 'Untouched', tone: 'success' },
+  ] as readonly DialogFact[],
   permanentFailed: 'The look could not be deleted. It is still in Recently deleted; try again.',
   refused: {
     missing: 'This look is no longer in Recently deleted.',
     conflict: (name: string) => `“${name}” was not restored, because this look was saved to the project again after you deleted it. Both are kept. To bring this one back, delete the one in Saved Looks first.`,
+    unreadableConflict: 'This look was not restored, because its other versions changed after you removed it. It is still in Recently deleted, unchanged.',
     full: (limit: number) => `This project already has ${count(limit)} saved looks, so this one was not restored. It is still in Recently deleted. Delete a saved look first.`,
     unreadable: 'This version of the editor can’t read this look, so it was not restored. It is still in Recently deleted.',
     failed: 'The look could not be restored. It is still in Recently deleted; try again.',

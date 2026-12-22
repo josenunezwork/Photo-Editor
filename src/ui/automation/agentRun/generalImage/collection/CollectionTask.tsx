@@ -65,6 +65,7 @@ import { collectionResumeMode } from './collectionResumeMode';
 import { sameCollectionUiContext } from './collectionCurrentness';
 import { isCollectionExecutionReady, isCollectionMethodEligible, prepareCollectionManifest } from './collectionPrepare';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
+import { UnreadableCollections } from './UnreadableCollections';
 
 type Controller = ReturnType<typeof createGeneralImageCollectionController>;
 type View = ReturnType<Controller['getSnapshot']>;
@@ -599,7 +600,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         {method && status && census.some(entry => entry.status !== 'failed') && !modelHoldsSupported ? <p className="text-secondary">{SAMPLE_COPY.holdUnsupported}</p> : null}
         <CollectionBudgetFields budgets={budgets} disabled={locked} onChange={value => { if (!inactiveRef.current) setBudgets(value); }} />
         <p className="text-secondary">{sampleTrial ? SAMPLE_COPY.coverage : COPY.firstEligible}</p><button type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} disabled={!method || !sharePreviews || !census.length || !learning.lifecycle.current || !goal.trim() || !criteriaValid || !modelHoldsSupported || !isCollectionExecutionReady(status) || (method !== null && isCollectionReferenceMethod(method) && (!preparedReference.current || !canPrepareCollectionReferenceMethod(method, status))) || (numericRepair && !hasCollectionNumericRepairCapability(status)) || (sampleTrial && (!hasCollectionSampleCapability(status) || !hasCollectionSampleCandidates(census) || !canAffordCollectionSample(status, method, budgets)))} onClick={() => { if (!isBusy()) void start(); }}>{COPY.test}</button>
-        <section aria-label={COPY.history} className="grid gap-2">{history.map(saved => <button key={saved.fence.collectionId} type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void openHistory(saved); }}>{COPY.openHistory(saved.manifest.goal)}</button>)}</section>
+        <section aria-label={COPY.history} className="grid gap-2">{history.map(saved => <button key={saved.fence.collectionId} type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void openHistory(saved); }}>{COPY.openHistory(saved.manifest.goal)}</button>)}{projectId ? <UnreadableCollections disabled={busy} projectId={projectId} revision={history} /> : null}</section>
       </> : <>
         <CollectionRunSummary snapshot={snapshot} phase={view?.phase ?? null} pauseReason={view?.pauseReason ?? null} readOnly={!controller} />
         {!controller ? <p className="text-secondary">{COPY.readOnly}</p> : <p role="status">{COPY.phases[view?.phase ?? 'idle']}</p>}

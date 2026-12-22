@@ -114,6 +114,8 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
  */
 const MAX_THUMBNAIL_ENTRY_BYTES = 512 * 1024;
 
+/** For a photo record this build cannot read; also read in the copy the backup opens as, so it names the original project. */
+const UNREADABLE_PHOTO_REASON = 'The version of GIMPshop that made this backup can’t read this photo. It is still in the original project.';
 /** Matched by `projectArchiveExcludedReason`, which adds the way out; also shown as they are when the file is imported. */
 const UNWRITABLE_DOCUMENT_REASONS = {
   size: 'It is too large for a file that opens again.',
@@ -354,6 +356,9 @@ export async function buildProjectArchiveWithManifest(
     }
   }
 
+  for (const photo of project.unreadablePhotos ?? []) {
+    excluded.push({ title: photo.title?.slice(0, 256) ?? 'Untitled photo', reason: UNREADABLE_PHOTO_REASON });
+  }
   options.onProgress?.(project.documents.length, project.documents.length);
   return finishProjectArchive(writer, {
     name: project.name,

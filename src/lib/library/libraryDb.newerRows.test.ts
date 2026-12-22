@@ -2,12 +2,18 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ProjectFromNewerVersionError,
+  appendProjectDocument,
   claimTileDeletion,
   deleteProjectWithTileIntegrity,
+  loadProjectStrict,
   loadProjects,
+  loadProjectsStrict,
   loadTileMaintenanceRecords,
   reconcileTileIntegrity,
+  readProjectIncarnationV1,
   removeProjectDocumentWithTileIntegrity,
+  replaceProjectDocumentThumbnail,
+  runImageMethodTransaction,
   saveProject,
 } from './libraryDb';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
@@ -87,6 +93,41 @@ describe('project rows a newer version wrote', () => {
     await putRaw(future);
     await expect(saveProject(project('future', [photo('d2', 'library/other')]))).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
     expect(await deleteProjectWithTileIntegrity('future').catch((error: unknown) => error)).not.toBeInstanceOf(Error);
+    expect(await getRaw('future')).toEqual(future);
+  });
+
+  it('opens a project with one unreadable photo and refuses every write that would rewrite that photo', async () => {
+    await loadProjects();
+    const newer = { ...photo('d2', 'library/newer'), source: { kind: 'cloud-v9', ref: 'abc' }, addedLater: { depth: 2 } };
+    const stored = project('mixed', [photo('d1', 'library/one'), newer]);
+    await putRaw(stored);
+    const before = JSON.stringify(await getRaw('mixed'));
+
+    const opened = (await loadProjectStrict('mixed'))!;
+    expect(opened.documents.map(ref => ref.id)).toEqual(['d1']);
+    expect(opened.unreadablePhotos).toEqual([{ index: 1, title: 'd2.png' }]);
+    // Never this view of it, which lacks the photo.
+    await expect(saveProject(opened)).rejects.toThrow();
+    await expect(saveProject(project('mixed', [photo('d1', 'library/one')]))).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    await expect(appendProjectDocument('mixed', photo('d3', 'library/three') as never, 5)).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    await expect(removeProjectDocumentWithTileIntegrity('mixed', 'd1', 5, 5)).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    await expect(replaceProjectDocumentThumbnail('mixed', 'd1', () => true, 'data:image/png;base64,BBBB')).rejects.toBeInstanceOf(ProjectFromNewerVersionError);
+    expect(JSON.stringify(await getRaw('mixed'))).toBe(before);
+    expect(deletedSnapshots).toEqual([]);
+
+    // Looks are rows of their own, so they still save.
+    expect(await readProjectIncarnationV1('mixed')).toEqual(expect.any(String));
+    await runImageMethodTransaction('mixed', 'readwrite', (_incarnation, _rows, store) => { store.put({ id: JSON.stringify(['image-method', 'mixed', 'look', 'digest']) }); });
+    expect(JSON.stringify(await getRaw('mixed'))).toBe(before);
+  });
+
+  it('names a project whose own row cannot be read instead of leaving it out', async () => {
+    await saveProject(project('ok', []));
+    const future = { ...project('future', [photo('d1', 'library/future')]), colorTag: 'future-colour' };
+    await putRaw(future);
+    let closed: readonly unknown[] = [];
+    expect((await loadProjectsStrict(found => { closed = found; })).map(p => p.id)).toEqual(['ok']);
+    expect(closed).toEqual([{ id: 'future', name: 'future', photoCount: 1, inTrash: false }]);
     expect(await getRaw('future')).toEqual(future);
   });
 });

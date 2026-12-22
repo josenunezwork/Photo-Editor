@@ -83,6 +83,7 @@ import {
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
+import { CLOSED_PROJECTS_COPY, unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
 import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
 import { pickFolderAsProject } from './pickFolderAsProject';
@@ -386,6 +387,7 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
  * sync backend seam) — none of which the landing grid needs. Split behind its own
  * boundary so opening the Projects browser does not fetch detail-only work.
  */
+const ClosedProjects = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/ClosedProjects')).ClosedProjects }), CLOSED_PROJECTS_COPY.title, 'inline');
 const ProjectDetailLazy = retryableSurface(async () =>
   ({ default: (await import('@/ui/projects/ProjectDetail')).ProjectDetail }),
   'Project Details', 'inline');
@@ -410,6 +412,7 @@ export function ProjectsSection() {
   const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
+  const closedProjects = useLibraryStore((state) => state.closedProjects);
   const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
   const { statuses, summary } = useHubProjectStatuses();
   const [requestedLifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
@@ -636,6 +639,11 @@ export function ProjectsSection() {
       return;
     }
 
+    const unreadable = unreadablePhotosRefusal(allProjects.find(candidate => candidate.id === projectId));
+    if (unreadable) {
+      actions?.showToast(unreadable, 'info');
+      return;
+    }
     if (ingestOwnersRef.current.has(projectId)) {
       actions?.showToast(PROJECT_CARD_COPY.importBusy, 'info');
       return;
@@ -1416,7 +1424,7 @@ export function ProjectsSection() {
         onSelect: (opener) => { rememberDialogOpener(opener); setSetupFrom(project); } },
     ];
   };
-  const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
+  const hasNothing = projects.length === 0 && remoteProjects.length === 0 && closedProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
       className={PRIMARY}
@@ -1862,6 +1870,10 @@ export function ProjectsSection() {
                   </button>
                 </div>
               ) : null}
+
+              {closedProjects.some(closed => nameFound(closed.name ?? CLOSED_PROJECTS_COPY.untitled)) ? <Suspense fallback={null}>
+                <ClosedProjects projects={closedProjects.filter(closed => nameFound(closed.name ?? CLOSED_PROJECTS_COPY.untitled))} />
+              </Suspense> : null}
 
               {remoteProjects.some(remote => nameFound(remote.name)) ? (
                 <section aria-label="Projects in the cloud" data-remote-project-section="true">

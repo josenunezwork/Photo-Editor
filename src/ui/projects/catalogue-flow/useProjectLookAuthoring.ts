@@ -876,8 +876,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       if (!live.current) return;
       if (outcome !== 'saved' || !named) {
         if (outcome === 'quota') setQuotaBlocked(true);
-        // Save refuses for good while a saved look is unreadable, so trying again is not the advice then.
-        const blocked = outcome === 'failed' && Boolean((await rereadSaved(true))?.unreadableMethodIds);
+        // Save refuses for good while a version of this same look is unreadable, so trying again is not the advice then.
+        const blocked = outcome === 'failed' && Boolean((await rereadSaved(true))?.unreadableMethodIds?.includes(named?.context.version.methodId ?? ''));
         if (!live.current) return;
         setMessage(outcome === 'quota' ? COPY.saveQuota : blocked ? COPY.saveBlockedByUnreadable : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
         if (outcome === 'stale' && base && !reproof) {

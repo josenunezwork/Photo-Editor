@@ -14,6 +14,8 @@ const PROJECT_FIELDS: Readonly<Record<keyof LibraryProject | 'productSheet', Fie
   id: 'own', name: 'own', createdAt: 'own', updatedAt: 'own', documents: 'own', notes: 'own', colorTag: 'own', brief: 'own', decisions: 'own',
   editingSession: 'never', archivedAt: 'never', deletedAt: 'never', lastOpenedAt: 'never', openCount: 'never', sync: 'never', folderSource: 'never',
   productSheet: 'raw',
+  // Counted in the archive's own list of what it left out.
+  unreadablePhotos: 'own',
 };
 
 const DOCUMENT_FIELDS: Readonly<Record<keyof StoredLibraryDocumentRef | 'shot', FieldRule>> = {
