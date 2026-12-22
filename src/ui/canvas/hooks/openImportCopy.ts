@@ -85,7 +85,7 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? `“${fileName}”` : 'This file';
   if (reason === 'heic-download' || reason === 'raw-download') {
-    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW' : 'HEIC'} photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
+    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW photos' : 'HEIC photos'} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   }
   if (reason === 'too-large') return `${subject} is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.`;
   return reason === 'tiff-layout'
