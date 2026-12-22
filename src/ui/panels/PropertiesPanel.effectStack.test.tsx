@@ -76,15 +76,10 @@ function disabled(name: string): boolean {
 
 function numericInputBesideSlider(name: string): HTMLInputElement {
   const bar = screen.getByRole('slider', { name });
-  // A fill or bipolar bar has no always-visible field: Enter opens its typed-value field.
-  if (bar.closest('[data-fill-bar]')) {
-    fireEvent.keyDown(bar, { key: 'Enter' });
-    return screen.getByLabelText(name + ' value') as HTMLInputElement;
-  }
   let container: HTMLElement | null = bar;
 
   while (container) {
-    const input = container.querySelector('input[type="number"]');
+    const input = container.querySelector('input[role="spinbutton"], input[type="number"]');
     if (input instanceof HTMLInputElement) return input;
     container = container.parentElement;
   }
@@ -172,7 +167,7 @@ describe('PropertiesPanel effect stack', () => {
   it('discards a numeric effect draft when the same node IDs move to another document', () => {
     const fixture = renderEffectStack();
     const input = numericInputBesideSlider('Vibrance');
-    fireEvent.change(input, { target: { value: '0.8' } });
+    fireEvent.change(input, { target: { value: '80' } });
     expect(effectById(fixture.vibranceId).params.vibrance).not.toBe(0.8);
 
     const before = useEditorStore.getState().document;
@@ -182,7 +177,7 @@ describe('PropertiesPanel effect stack', () => {
     fireEvent.click(button('Select Vibrance adjustment'));
     const replacement = numericInputBesideSlider('Vibrance');
     expect(replacement).not.toBe(input);
-    expect(replacement.value).toBe(String(effectById(fixture.vibranceId).params.vibrance));
+    expect(replacement.value).toBe(String((effectById(fixture.vibranceId).params.vibrance as number) * 100));
     fireEvent.blur(replacement);
     expect(effectById(fixture.vibranceId).params.vibrance).not.toBe(0.8);
   });
@@ -274,13 +269,13 @@ describe('PropertiesPanel effect stack', () => {
     const fixture = renderEffectStack();
 
     const vibranceValue = numericInputBesideSlider('Vibrance');
-    fireEvent.change(vibranceValue, { target: { value: '0.35' } });
+    fireEvent.change(vibranceValue, { target: { value: '35' } });
     // The parameter field holds a draft until blur or Enter; the commit is the blur.
     fireEvent.blur(vibranceValue);
 
     expect(effectById(fixture.vibranceId).params.vibrance).toBe(0.35);
     expect(effectById(fixture.brightnessId).params.brightness).toBe(0);
-    expect(lastHistoryLabel()).toBe('Vibrance: Vibrance');
+    expect(lastHistoryLabel()).toBe('Change Vibrance');
   });
 
   it('removes the selected node and recomputes both boundaries for the survivor', () => {

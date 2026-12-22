@@ -246,7 +246,7 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
             style={{ transform: 'rotate(' + -sweepState.display + 'deg)' }}
           >
             <svg aria-hidden="true" className="h-full w-full" viewBox={'0 0 ' + SIZE + ' ' + SIZE} fill="none">
-              <line x1={CENTRE + 14} y1={CENTRE} x2={CENTRE + TRACK_RADIUS} y2={CENTRE} stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <line x1={CENTRE + 20} y1={CENTRE} x2={CENTRE + TRACK_RADIUS} y2={CENTRE} stroke="var(--accent)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
               <circle cx={CENTRE + TRACK_RADIUS} cy={CENTRE} r="3.5" fill="var(--accent)" />
             </svg>
           </div>
