@@ -11,7 +11,8 @@ import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from 
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { createProjectMethodGroupDecisions, decideOnePhoto } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { loadFixes, MAX_PROJECT_METHOD_FIXES, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { loadFixes, MAX_PROJECT_METHOD_FIXES, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));

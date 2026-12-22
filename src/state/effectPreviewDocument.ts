@@ -2,7 +2,7 @@ import { useStoreWithEqualityFn } from 'zustand/traditional';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 
 import { useEditorStore, type EditorState } from './editorStore';
 
@@ -22,6 +22,7 @@ function sameExcept<T extends object>(held: T, next: T, ignored: ReadonlySet<str
 const DOCUMENT_PREVIEW_KEYS = new Set(['layers', 'revision']);
 const LAYER_PREVIEW_KEYS = new Set(['effects']);
 const EFFECT_PREVIEW_KEYS = new Set(['params', 'opacity']);
+const LAYER_OPACITY_PREVIEW_KEYS = new Set(['opacity']);
 
 function sameEffectsExceptPreview(held: readonly AdjustmentNode[], next: readonly AdjustmentNode[]): boolean {
   if (held.length !== next.length) return false;
@@ -48,21 +49,45 @@ export function sameDocumentExceptEffectPreview(held: Document | null, next: Doc
   });
 }
 
+/** True when `next` differs from `held` only in `layerIds`' opacity. Such ticks take ordinary revisions, so the caller checks that a drag is live. */
+export function sameDocumentExceptLayerOpacity(held: Document | null, next: Document | null, layerIds: readonly string[]): boolean {
+  if (held === next) return true;
+  if (!held || !next) return false;
+  if (!sameExcept(held, next, DOCUMENT_PREVIEW_KEYS) || held.layers.length !== next.layers.length) return false;
+  return held.layers.every((layer, index) => {
+    const candidate = next.layers[index]!;
+    return layer === candidate || (layerIds.includes(layer.id) && sameExcept(layer, candidate, LAYER_OPACITY_PREVIEW_KEYS));
+  });
+}
+
 const selectDocument = (state: EditorState) => state.document;
 
-/** Holds only while a drag is live: a draft that went to 'conflict' leaves the user free to use the
+/** Whether `next` is a tick of the slider drag in progress, whose value only its own controls show.
+ * Holds only while a drag is live: a draft that went to 'conflict' leaves the user free to use the
  * layer list and menus, which then need the live document (identity guards compare against it). */
-function sameWhileDraftActive(held: Document | null, next: Document | null): boolean {
+export function sameDocumentWhileDrafting(held: Document | null, next: Document | null): boolean {
   if (held === next) return true;
-  return useEditorStore.getState().effectDraft?.phase === 'active' && sameDocumentExceptEffectPreview(held, next);
+  const { effectDraft, opacityDraft } = useEditorStore.getState();
+  if (opacityDraft?.phase === 'active') return sameDocumentExceptLayerOpacity(held, next, opacityDraft.layerIds);
+  return effectDraft?.phase === 'active' && sameDocumentExceptEffectPreview(held, next);
 }
 
 /**
- * The document for surfaces that never show effect parameter values (layer list, menus).
+ * The document for surfaces that never show effect parameter values (layer list, menus). A layer's
+ * opacity is held too: the opacity control and layer rows read it through `useLiveLayerOpacity`.
  * During a slider or scrub drag it holds the document from before the drag, so those
  * surfaces do not re-render on every pointer event; the committed or cancelled document
  * arrives with a real revision and re-renders them once. A draft in conflict releases it.
  */
 export function useDocumentExceptEffectPreview(): Document | null {
-  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameWhileDraftActive);
+  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameDocumentWhileDrafting);
+}
+
+/** The opacity a live opacity drag is giving this layer, or null when none is changing it. */
+export function useLiveLayerOpacity(layerId: string | null): number | null {
+  return useEditorStore(({ document, opacityDraft }) => (
+    layerId && document && opacityDraft?.phase === 'active' && opacityDraft.before !== document && opacityDraft.layerIds.includes(layerId)
+      ? findLayerById(document.layers, layerId)?.opacity ?? null
+      : null
+  ));
 }

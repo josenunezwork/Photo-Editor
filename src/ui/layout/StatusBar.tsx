@@ -10,7 +10,8 @@ import {
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentMemoryStatusMeta, formatDpi, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
+import { formatDpi } from '@/lib/document/documentStats';
+import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStatusCopy';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -28,7 +29,7 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';

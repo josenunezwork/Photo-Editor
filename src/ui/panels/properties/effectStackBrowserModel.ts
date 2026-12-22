@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { effectRowMetaText } from '@/lib/effect/effectMeta';
 import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -18,8 +18,8 @@ export function effectStackResults(nodes: readonly AdjustmentNode[], query: stri
   return nodes.flatMap((node, index) => {
     const known = hasOp(node.type);
     const definition = known ? getOpDefinition(node.type) : null;
-    const label = definition?.label ?? node.type;
-    const searchText = [label, node.type, definition?.category ?? '', ...(definition?.params.flatMap((param) => [param.label, effectParamDisplayLabel(node.type, param)]) ?? [])]
+    const label = known ? opDisplayLabel(node.type) : node.type;
+    const searchText = [label, definition?.label ?? '', node.type, definition?.category ?? '', ...(definition?.params.flatMap((param) => [param.label, effectParamDisplayLabel(node.type, param)]) ?? [])]
       .join(' ').toLocaleLowerCase();
     if (!terms.every((term) => searchText.includes(term))) return [];
     return [{ node, index, label, known, meta: known ? effectRowMetaText(node) : EFFECT_WORKSPACE_COPY.unknownMeta }];

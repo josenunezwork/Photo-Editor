@@ -5,12 +5,14 @@ import { creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1 } fr
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import {
-  safeNegativeExposureMilliEv,
-  safePositiveExposureMilliEv,
   safeTemperaturePermille,
   safeTintPermille,
   type PhotoStatistics,
 } from './photoStatistics';
+import {
+  safeNegativeExposureMilliEv,
+  safePositiveExposureMilliEv
+} from './photoCorrection';
 import { fitReferenceLookToTarget, type ReferenceLookProfile } from './referenceLookDerivation';
 
 import type { AskSetCompiledIntent } from './setRequestCompiler';

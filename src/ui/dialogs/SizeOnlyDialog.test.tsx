@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { SizeOnlyDialog } from './SizeOnlyDialog';
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null, resourceBridge: null });
+});
+
+type Size = { height: number; width: number };
+
+function openSize({ height = 3000, kind = 'image' as 'content-aware' | 'image', layers = 1, width = 4000 } = {}) {
+  const base = createBlankDocument(width, height, 'Photo');
+  const more = Array.from({ length: layers - 1 }, (_, index) => ({ ...base.layers[0]!, id: 'extra-' + index.toString() }));
+  useEditorStore.setState({ document: { ...base, dpi: 300, layers: [...base.layers, ...more] } });
+  const onSubmit = vi.fn<(size: Size) => void>();
+  function Host() {
+    const [open, setOpen] = useState(true);
+    return (
+      <TooltipProvider>
+        <button onClick={() => setOpen(true)} type="button">Reopen</button>
+        <SizeOnlyDialog kind={kind} onOpenChange={setOpen} onSubmit={onSubmit} open={open} />
+      </TooltipProvider>
+    );
+  }
+  render(<Host />);
+  return { onSubmit, user: userEvent.setup() };
+}
+
+const input = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+const result = () => screen.getByRole('group', { name: 'New size' });
+const action = (name = 'Resize') => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+describe('Image Size resolution and resampling', () => {
+  const RESOLUTION = 'Resolution in pixels per inch';
+  const retype = async (user: ReturnType<typeof userEvent.setup>, name: string, text: string) => {
+    await user.clear(input(name));
+    await user.type(input(name), text);
+  };
+  it('never touches a pixel with Resample off: width, height and resolution are one figure', async () => {
+    const { onSubmit, user } = openSize();
+    await retype(user, 'Width in pixels', '1000');
+    await user.click(screen.getByRole('checkbox', { name: 'Resample' }));
+    expect(result().textContent).toContain('4000 × 3000 px100%');
+    expect(screen.queryByRole('radio', { name: 'Pixels' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Inches' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: 'Centimeters' }));
+    await retype(user, 'Width in centimeters', '50.8');
+    expect(input(RESOLUTION).value).toBe('200');
+    expect(input('Height in centimeters').value).toBe('38.1');
+    await user.click(action('Set Resolution'));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ dpi: 200, height: 3000, width: 4000 });
+  });
+  it('asks for the nearest pixel only when Hard edges is chosen', async () => {
+    const { onSubmit, user } = openSize();
+    await user.click(screen.getByRole('radio', { name: 'Hard edges' }));
+    await retype(user, 'Width in pixels', '8000');
+    expect(screen.getByText('Every pixel keeps an exact color from the photo, so edges stay hard.')).toBeTruthy();
+    await user.click(action());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 6000, sampling: 'nearest', width: 8000 });
+  });
+});

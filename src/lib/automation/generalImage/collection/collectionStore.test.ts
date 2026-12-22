@@ -1,6 +1,7 @@
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
+import { readProjectIncarnationV1, runImageMethodTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';

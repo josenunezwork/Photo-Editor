@@ -21,7 +21,8 @@ import {
 } from './askAreaState';
 import { useAskAreaFinderQuestion, useAskAreaFinderSendHeld } from './askAreaFinderQuestion';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
-import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
+import { askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_AREA_TOOL_CHORDS } from '@/lib/shell/askShortcutHints';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';

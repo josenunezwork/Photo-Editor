@@ -10,7 +10,7 @@ import {
   MAX_LIBRARY_PROJECT_BYTES,
 } from '@/lib/library/libraryDb';
 import { useLibraryStore } from './libraryStore';
-import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';

@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { notificationAutoDismissDelay, type EditorNotification } from '@/lib/platform/notifications';
+import type { EditorNotification } from '@/lib/platform/notifications';
+import { notificationAutoDismissDelay } from '@/lib/platform/notificationTiming';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { LazySurfaceBoundary } from '@/ui/layout/LazySurfaceBoundary';

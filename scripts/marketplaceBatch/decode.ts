@@ -1,6 +1,6 @@
 // Source decoding for the marketplace batch CLI. Pure JS (jpeg-js, pngjs) handles standard sRGB
 // and matrix/shaper wide-gamut ICC profiles (Adobe RGB, Display P3, ProPhoto RGB) directly, and PNGs
-// described only by cICP or gAMA/cHRM through a synthesised matrix profile. The colour WASM
+// described only by cICP or gAMA/cHRM, and JPEGs that say Adobe RGB only in EXIF, through a synthesised matrix profile. The colour WASM
 // (native/colour-wasm: moxcms, image-webp, zune-jpeg) converts LUT and grey ICC profiles, decodes WebP and
 // profiled CMYK JPEGs, so none of those needs Chromium or Python. The old routes (Chromium's skcms pipeline,
 // local Pillow/LittleCMS over pipes) remain only when the WASM does not load or GIMPSHOP_COLOUR_DECODER=legacy,
@@ -14,12 +14,14 @@ import { promisify } from 'node:util';
 import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 import { loadColourWasm, type ColourWasm } from './colourWasm';
-import { inspectEmbeddedColorTransform, type IccInspectOutcome } from './iccConvert';
+import { inspectEmbeddedColorTransform, PNG_PRIMARIES_ONLY, type IccInspectOutcome } from './iccConvert';
 import { decodeJpegRgbaFast } from './jpegWasmDecode';
+import { declaredContainer, MAX_SOURCE_PIXELS, refusal, unreadColour } from './sourceGuard';
 
 export interface DecodedSource {
   readonly format: 'jpeg' | 'png' | 'webp' | 'heic';
@@ -42,7 +44,7 @@ export interface BrowserColorDecoder {
   close(): Promise<void>;
 }
 
-const MAX_PIXELS = 64_000_000;
+const MAX_PIXELS = MAX_SOURCE_PIXELS;
 const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
 const CMYK_ICC_NEEDS_MANAGED_DECODE = 'cmyk-icc-requires-managed-decode: ';
 const exec = promisify(execFile);
@@ -81,6 +83,12 @@ function applyColour(icc: IccInspectOutcome, rgba: Uint8Array, wasm: ColourWasm 
   else if (icc.kind === 'wasm-transform' && !wasm?.transformRgba8(icc.icc, rgba)) return false;
   if (count) colourDecodeRoutes[icc.kind === 'rgb-matrix' ? 'js-matrix' : icc.kind === 'wasm-transform' ? 'wasm-transform' : 'js-untagged'] += 1;
   return true;
+}
+
+function greyProfileName(bytes: Uint8Array, hasProfile: boolean): string | null {
+  if (!hasProfile) return null;
+  const { summary } = extractColorProfileFromBytes(bytes);
+  return summary.colorSpace === 'GRAY' ? summary.name : null;
 }
 
 export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
@@ -196,15 +204,21 @@ export function releaseReplacedRaster(source: Uint8Array, upright: { rgba: Uint8
   (buffer as ArrayBuffer & { transfer?: (length?: number) => ArrayBuffer }).transfer?.(0);
 }
 
+/** Every command that decodes a photo from disk comes through here, so `refusal` is asked before any decoder, Chromium and Pillow included. */
 export function decodeSource(bytes: Uint8Array): DecodeResult {
   const format = sniffFormat(bytes);
   if (format === null && sniffHeic(bytes)) return { ok: false, reason: HEIC_NEEDS_DECODER };
   if (format === null) return { ok: false, reason: 'unsupported-format: not a JPEG, PNG or WebP signature' };
-  if (format === 'webp') return { ok: false, reason: 'webp-requires-browser' };
+  if (format === 'webp') {
+    const size = parseImageMetadataDimensionsFromPrefix(bytes.subarray(0, 512 * 1024), bytes.length);
+    return { ok: false, reason: size && size.width * size.height > MAX_PIXELS ? 'too-large' : 'webp-requires-browser' };
+  }
   if (format === 'jpeg') {
     const frame = jpegHeader(bytes);
     if (frame === null) return { ok: false, reason: 'jpeg-no-frame-header' };
     if (frame.width * frame.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+    const declared = declaredContainer(bytes, format), refused = refusal(bytes, format, declared);
+    if (refused) return { ok: false, reason: refused };
     if (frame.precision !== 8) return { ok: false, reason: 'jpeg-precision-unsupported: ' + frame.precision + '-bit samples' };
     if (frame.components === 4) {
       const extracted = extractColorProfileFromBytes(bytes);
@@ -218,6 +232,8 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
     if (icc.kind === 'browser-required') {
       return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
     }
+    const unread = icc.kind === 'untagged-or-srgb' ? unreadColour(declared, frame.components === 1 ? null : greyProfileName(bytes, declared.profile)) : null;
+    if (unread) return { ok: false, reason: unread };
     let decoded;
     try { decoded = decodeJpegRgbaFast(bytes, { maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
     catch { return { ok: false, reason: 'decode-failed: invalid JPEG data' }; }
@@ -241,12 +257,22 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
   const header = pngHeader(bytes);
   if (header === null) return { ok: false, reason: 'png-no-ihdr' };
   if (header.width * header.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
-  if (header.bitDepth === 16) return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
-  const wasm = colourWasm();
-  const icc = inspectEmbeddedColorTransform(bytes, { legacy: !wasm, greySource: header.colorType === 0 || header.colorType === 4 });
+  const declared = declaredContainer(bytes, format), refused = refusal(bytes, format, declared);
+  if (refused) return { ok: false, reason: refused };
+  const wasm = colourWasm(), greySource = header.colorType === 0 || header.colorType === 4;
+  const icc = inspectEmbeddedColorTransform(bytes, { legacy: !wasm, greySource });
+  if (header.bitDepth === 16) {
+    // The Chromium route is not relied on for primaries without a curve or profile: it may read them as sRGB unsaid.
+    if (icc.profileName === PNG_PRIMARIES_ONLY) {
+      return { ok: false, reason: 'colour-space-unsupported: This 16-bit PNG names wide-gamut primaries (cHRM) without a profile. Save it as an 8-bit sRGB PNG or a JPEG.' };
+    }
+    return { ok: false, reason: '16-bit-unsupported: 16-bit PNG requires colour-managed sRGB decode' };
+  }
   if (icc.kind === 'browser-required') {
     return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
   }
+  const unread = icc.kind === 'untagged-or-srgb' ? unreadColour(declared, greySource ? null : greyProfileName(bytes, declared.profile)) : null;
+  if (unread) return { ok: false, reason: unread };
   const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let png;
   try { png = PNG.sync.read(input); }
@@ -600,7 +626,7 @@ export async function decodeSourceSrgb(
   }
   const format = sniffFormat(bytes);
   const needsBrowser = format !== null && (
-    format === 'webp' || direct.reason.startsWith('icc-lut-requires-browser:')
+    direct.reason === 'webp-requires-browser' || direct.reason.startsWith('icc-lut-requires-browser:')
     || direct.reason.startsWith('16-bit-unsupported:')
   );
   if (!needsBrowser || !format) return direct;

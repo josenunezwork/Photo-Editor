@@ -1,0 +1,119 @@
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { type ProjectMethodFix, projectMethodFixHead } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { type ProjectIdentity, type ClearProjectMethodFixMatch, type FixStorage, type EvictedProjectMethodFixes, isId, isCount, isFix, type RecordProjectMethodFixEntry, type RecordProjectMethodFix, type RecordedProjectMethodFixes, storageKey, parseProjectMethodFixes, listeners, type UpdatedFixes, MAX_PROJECT_METHOD_FIXES_CHARS, MAX_PROJECT_METHOD_FIXES } from '@/ui/projects/projectMethodFixes';
+
+/**
+ * The one place the ledger is written, and so the one place its bounds are kept: every write, a restore included,
+ * drops the oldest records first. Null when the ledger could not be read or written.
+ */
+export function updateFixes(project: ProjectIdentity, storage: FixStorage | undefined,
+  update: (fixes: ProjectMethodFix[], saved: string | null) => ProjectMethodFix[] | null): UpdatedFixes | null {
+  try {
+    const store = storage ?? window.localStorage;
+    const key = storageKey(project);
+    const current = store.getItem(key);
+    const next = update(parseProjectMethodFixes(current), current);
+    if (next === null) return { dropped: [], saved: null };
+    const dropped = next.splice(0, Math.max(0, next.length - MAX_PROJECT_METHOD_FIXES));
+    let saved = JSON.stringify({ v: 1, fixes: next });
+    while (saved.length > MAX_PROJECT_METHOD_FIXES_CHARS && next.length) {
+      dropped.push(next.shift()!);
+      saved = JSON.stringify({ v: 1, fixes: next });
+    }
+    store.setItem(key, saved);
+    for (const listener of [...listeners]) listener();
+    return { dropped, saved };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Records that the person resolved several run results, in one read, one write and one listener round. All or
+ * nothing: an entry whose photo has no saved head, or whose record would not be valid, writes nothing. A later fix
+ * of the same result replaces the earlier one; past the bound, the oldest records are dropped. Returns what was
+ * written and what it replaced (an empty list writes nothing), or null when nothing was written.
+ */
+export function recordFixesReplacing(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
+  storage?: FixStorage, now: number = Date.now()): RecordedProjectMethodFixes | null {
+  const decidedAt = Math.floor(now);
+  const written = new Map<string, ProjectMethodFix>();
+  for (const { fix, photo } of entries) {
+    const fixedHead = projectMethodFixHead(photo);
+    const record = {
+      jobId: fix.jobId, ordinal: fix.ordinal, documentRefId: photo.id, kind: fix.kind,
+      recordedHead: fix.recordedHead, fixedHead, decidedAt
+    };
+    if (!fixedHead || !isFix(record)) return null;
+    const slot = JSON.stringify([record.jobId, record.ordinal]);
+    written.delete(slot);
+    written.set(slot, record);
+  }
+  if (written.size === 0) return { records: [], replaced: [] };
+  const records = [...written.values()];
+  let replaced: ProjectMethodFix[] = [];
+  const updated = updateFixes(project, storage, fixes => {
+    // Read in the same pass that overwrites them: a second read could miss a record another tab wrote in between.
+    replaced = fixes.filter(entry => written.has(JSON.stringify([entry.jobId, entry.ordinal])));
+    const kept = fixes.filter(entry => !replaced.includes(entry));
+    kept.push(...records);
+    return kept;
+  });
+  if (!updated) return null;
+  const evicted = updated.dropped.filter(entry => !records.includes(entry));
+  return { records, replaced, ...(evicted.length > 0 && updated.saved !== null ? { evicted: { records: evicted, savedAs: updated.saved } } : {}) };
+}
+
+/** `recordFixesReplacing` for callers with no undo: returns the records written, or null when nothing was written. */
+export function recordFixes(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
+  storage?: FixStorage, now: number = Date.now()): readonly ProjectMethodFix[] | null {
+  return recordFixesReplacing(project, entries, storage, now)?.records ?? null;
+}
+
+/**
+ * Records that the person resolved one run result. The fixed head is read from `photo` as it is now, so call this
+ * after the person's edit is saved. Writes nothing but the ledger. A later fix of the same result replaces the
+ * earlier one; past the bound, the oldest records are dropped.
+ */
+export function recordFix(project: ProjectIdentity, fix: RecordProjectMethodFix, photo: LibraryDocumentRef,
+  storage?: FixStorage, now: number = Date.now()): boolean {
+  return recordFixes(project, [{ fix, photo }], storage, now) !== null;
+}
+
+/**
+ * Clears several records of one run in one write. A match with `kind` or `decidedAt` removes the saved record only
+ * while it still has them, so a fix recorded since (by hand, with Ask, in another tab) is left alone. `evicted`, from
+ * the write being undone, puts back the records it dropped at the bound, oldest first, only while the saved ledger is
+ * still exactly what that write saved and only when this clear removes something.
+ */
+export function clearFixes(project: ProjectIdentity, jobId: string, matches: readonly ClearProjectMethodFixMatch[],
+  storage?: FixStorage, evicted?: EvictedProjectMethodFixes): boolean {
+  if (!isId(jobId) || !matches.every(match => isCount(match.ordinal) && (match.restore === undefined
+    || (isFix(match.restore) && match.restore.jobId === jobId && match.restore.ordinal === match.ordinal)))) return false;
+  if (evicted && !evicted.records.every(isFix)) return false;
+  const byOrdinal = new Map(matches.map(match => [match.ordinal, match]));
+  return updateFixes(project, storage, (fixes, saved) => {
+    let changed = false;
+    const next = fixes.flatMap(entry => {
+      const match = entry.jobId === jobId ? byOrdinal.get(entry.ordinal) : undefined;
+      if (!match || (match.kind !== undefined && match.kind !== entry.kind)
+        || (match.decidedAt !== undefined && match.decidedAt !== entry.decidedAt)) return [entry];
+      changed = true;
+      return match.restore ? [match.restore] : [];
+    });
+    if (!changed) return null;
+    if (!evicted || saved !== evicted.savedAs) return next;
+    const taken = new Set(next.map(entry => JSON.stringify([entry.jobId, entry.ordinal])));
+    const back = evicted.records.filter(entry => {
+      const slot = JSON.stringify([entry.jobId, entry.ordinal]);
+      if (taken.has(slot)) return false;
+      taken.add(slot);
+      return true;
+    });
+    return [...back, ...next];
+  }) !== null;
+}
+
+export function clearFix(project: ProjectIdentity, jobId: string, ordinal: number, storage?: FixStorage): boolean {
+  return clearFixes(project, jobId, [{ ordinal }], storage);
+}

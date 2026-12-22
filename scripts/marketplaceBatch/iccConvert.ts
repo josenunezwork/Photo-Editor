@@ -13,7 +13,7 @@ export type IccInspectOutcome =
 export interface IccInspectOptions {
   /**
    * The legacy behaviour (GIMPSHOP_COLOUR_DECODER=legacy, or the colour WASM unavailable): LUT and grey profiles are
-   * `browser-required`, and a PNG described only by cICP or gAMA/cHRM is read as sRGB.
+   * `browser-required`, a PNG described only by gAMA is read as sRGB, and `decodeSource` refuses one described only by a wide cICP.
    */
   readonly legacy?: boolean;
   /** The decoded pixels are one grey channel (1-component JPEG, PNG colour type 0/4); a grey profile applies only then. */
@@ -169,6 +169,9 @@ function chrmPrimariesD50(chrm: readonly number[]): [Vec3, Vec3, Vec3] | null {
   return [adapt(cols[0]!.map(v => v * scale[0]) as Vec3), adapt(cols[1]!.map(v => v * scale[1]) as Vec3), adapt(cols[2]!.map(v => v * scale[2]) as Vec3)];
 }
 
+/** The name of the profile made for a PNG that gives its primaries (cHRM) but neither a curve nor a profile. */
+export const PNG_PRIMARIES_ONLY = 'PNG cHRM';
+
 /** gAMA values read as sRGB, as before (1/2.2 is the common stand-in for the sRGB curve). */
 const GAMA_SRGB_MIN = 44_000, GAMA_SRGB_MAX = 46_500;
 const SRGB_PRIMARY_XYZ = [[0.64, 0.33], [0.3, 0.6], [0.15, 0.06]].map(([x, y]) => xyToXyz(x!, y!));
@@ -186,7 +189,14 @@ function pngChunkProfile(chunks: PngColourChunks): { icc: Uint8Array; name: stri
     const icc = iccProfileForNclx({ colorPrimaries: primaries, transferCharacteristics: transfer });
     return icc ? { icc, name: `PNG cICP ${String(primaries)}/${String(transfer)}` } : null;
   }
-  if (chunks.gama === null || chunks.gama <= 0) return null;
+  if (chunks.gama === null) {
+    // Primaries without a curve: sRGB's curve is assumed. Primaries near sRGB's come out as no conversion.
+    const primaries = chunks.chrm && chrmPrimariesD50(chunks.chrm);
+    return primaries && { icc: buildMatrixTrcIccProfile({
+      description: PNG_PRIMARIES_ONLY, red: primaries[0], green: primaries[1], blue: primaries[2], toLinear: srgbEotf,
+    }), name: PNG_PRIMARIES_ONLY };
+  }
+  if (chunks.gama <= 0) return null;
   if (!chunks.chrm && chunks.gama >= GAMA_SRGB_MIN && chunks.gama <= GAMA_SRGB_MAX) return null;
   const decodeExponent = 100000 / chunks.gama;
   if (!(decodeExponent > 0.1 && decodeExponent < 10)) return null;
@@ -209,6 +219,50 @@ function pngChunkProfile(chunks: PngColourChunks): { icc: Uint8Array; name: stri
 }
 
 /**
+ * True for a JPEG whose EXIF says Adobe RGB: colour space 2, or the camera (DCF) form, "uncalibrated" with
+ * interoperability index R03. "Uncalibrated" alone says nothing, so such a file still reads as sRGB.
+ */
+function exifSaysAdobeRgb(bytes: Uint8Array): boolean {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff;) {
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    if (marker === 0xda || marker === 0xd9) return false;
+    const end = at + 2 + view.getUint16(at + 2, false);
+    if (marker !== 0xe1 || readAscii(bytes, at + 4, 6) !== 'Exif\0\0') { at = Math.max(end, at + 4); continue; }
+    const tiff = at + 10, limit = Math.min(end, bytes.length), little = readAscii(bytes, tiff, 2) === 'II';
+    /** Offset of the value field of `tag` in the directory at `ifd` (from the TIFF header), or -1. */
+    const field = (ifd: number, tag: number): number => {
+      if (ifd < 8 || tiff + ifd + 2 > limit) return -1;
+      const count = view.getUint16(tiff + ifd, little);
+      for (let i = 0, entry = tiff + ifd + 2; i < count && entry + 12 <= limit; i += 1, entry += 12) {
+        if (view.getUint16(entry, little) === tag) return entry + 8;
+      }
+      return -1;
+    };
+    const pointer = (ifd: number, tag: number): number => { const value = field(ifd, tag); return value < 0 ? 0 : view.getUint32(value, little); };
+    if (tiff + 8 > limit) return false;
+    const exif = pointer(view.getUint32(tiff + 4, little), 0x8769), space = field(exif, 0xa001);
+    if (space < 0) return false;
+    const value = view.getUint16(space, little);
+    if (value === 2) return true;
+    const index = field(pointer(exif, 0xa005), 1);
+    return value === 0xffff && index >= 0 && readAscii(bytes, index, 3) === 'R03';
+  }
+  return false;
+}
+
+const EXIF_ADOBE_RGB = 'Adobe RGB (from EXIF)';
+let adobeRgbProfile = null as Uint8Array | null;
+/** Adobe RGB (1998): its primaries on a D65 white and a 563/256 gamma. */
+function adobeRgb(): Uint8Array {
+  if (adobeRgbProfile) return adobeRgbProfile;
+  const [red, green, blue] = chrmPrimariesD50([31270, 32900, 64000, 33000, 21000, 71000, 15000, 6000])!;
+  return adobeRgbProfile = buildMatrixTrcIccProfile({ description: EXIF_ADOBE_RGB, red, green, blue, toLinear: v => (v <= 0 ? 0 : v ** (563 / 256)) });
+}
+
+/**
  * Inspects an image container's colour description. Matrix/shaper RGB profiles (Adobe RGB, Display P3, ProPhoto RGB)
  * run in-place via precomputed LUTs, and so do PNGs described only by cICP or gAMA/cHRM (a profile is synthesised
  * for them). LUT-based RGB and grey profiles go to the colour WASM (`wasm-transform`); other colour spaces (and, with
@@ -217,8 +271,11 @@ function pngChunkProfile(chunks: PngColourChunks): { icc: Uint8Array; name: stri
 export function inspectEmbeddedColorTransform(containerBytes: Uint8Array, options: IccInspectOptions = {}): IccInspectOutcome {
   const extracted = extractColorProfileFromBytes(containerBytes);
   if (!extracted.data) {
-    const chunks = options.legacy ? null : pngColourChunks(containerBytes);
-    const synthesised = chunks ? pngChunkProfile(chunks) : null;
+    const chunks = pngColourChunks(containerBytes);
+    // Primaries alone, and EXIF, need no WASM and no legacy route reads them, so `legacy` converts them too.
+    const synthesised = chunks
+      ? options.greySource && chunks.gama === null && !chunks.cicp || options.legacy && (chunks.cicp || chunks.gama !== null) ? null : pngChunkProfile(chunks)
+      : exifSaysAdobeRgb(containerBytes) ? { icc: adobeRgb(), name: EXIF_ADOBE_RGB } : null;
     if (synthesised) {
       const outcome = inspectIccProfile(synthesised.icc, synthesised.name, options);
       if (outcome.kind === 'rgb-matrix' || outcome.kind === 'untagged-or-srgb') return outcome;
