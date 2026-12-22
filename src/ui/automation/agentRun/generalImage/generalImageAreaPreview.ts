@@ -301,7 +301,7 @@ export function useGeneralImageNativePreview(
   pixels: GeneralImagePixels | null,
   viewport: Readonly<{ zoom: number; panX: number; panY: number }>,
   bounds: Readonly<{ width: number; height: number }>,
-): Readonly<{ url: string | null; rect: AreaEditRect | null }> {
+): Readonly<{ url: string | null; png: Uint8Array | null; rect: AreaEditRect | null }> {
   const plan = capture?.scaledPhoto;
   const binding = capture?.binding;
   const { zoom, panX, panY } = viewport;
@@ -313,7 +313,8 @@ export function useGeneralImageNativePreview(
     const bottom = Math.min(plan.documentHeight, Math.ceil((height - panY) / zoom), y + MAX_AREA_PREVIEW_EDGE);
     return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
   }, [plan, zoom, panX, panY, width, height]);
-  const [loaded, setLoaded] = useState<Readonly<{ binding: typeof binding; pixels: GeneralImagePixels; rect: AreaEditRect; url: string }> | null>(null);
+  // The PNG's own bytes go with its address: a reader of the pixels takes them directly, never by fetching the address.
+  const [loaded, setLoaded] = useState<Readonly<{ binding: typeof binding; pixels: GeneralImagePixels; rect: AreaEditRect; url: string; png: Uint8Array }> | null>(null);
   useEffect(() => {
     if (!binding || !pixels || !rect) return undefined;
     let current = true;
@@ -322,10 +323,11 @@ export function useGeneralImageNativePreview(
       void renderGeneralImageNativePreviewPngAsync(binding, pixels, rect).then(png => {
         if (!png || !current) return;
         url = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
-        setLoaded({ binding, pixels, rect, url });
+        setLoaded({ binding, pixels, rect, url, png });
       }, () => {});
     }, 100);
     return () => { current = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
   }, [binding, pixels, rect]);
-  return { url: loaded !== null && loaded.binding === binding && loaded.pixels === pixels && loaded.rect === rect ? loaded.url : null, rect };
+  const ready = loaded !== null && loaded.binding === binding && loaded.pixels === pixels && loaded.rect === rect ? loaded : null;
+  return { url: ready?.url ?? null, png: ready?.png ?? null, rect };
 }

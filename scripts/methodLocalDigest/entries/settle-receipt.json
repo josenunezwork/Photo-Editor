@@ -1,14 +1,14 @@
 {
-  "base": "66db1deb945edaa876241d2ceb61cb732ebf35fa1acff60ffae4884c5d217b87",
-  "accepted": "c520554fece4e70d4f5d1b7e3bb9b685e524bcd6d6eb5f5b30d3b89972f48786",
+  "base": "c520554fece4e70d4f5d1b7e3bb9b685e524bcd6d6eb5f5b30d3b89972f48786",
+  "accepted": "be0e750334ab40a4194538f8335cb5ce5585febdb092a35885f928c5767883f1",
   "declarations": [
     {
-      "lane": "s5-dates",
+      "lane": "mb-look4",
       "files": [
-        "src/lib/dimensions.ts"
+        "src/lib/automation/agent/creativePartner/setFramingCopy.ts"
       ],
       "kind": "equivalent",
-      "reason": "Copy only: the size in the too-large error sentences gains the space the rest of the app writes ('512 MB', not '512MB'). The checks, limits and thrown error type are unchanged, and no pixel, hold or proof reads the sentence, so no saved Look can change."
+      "reason": "Copy only: one word of plainBackgroundRequired becomes US spelling ('background color', not 'background colour'). Only askSetBackgroundRgb throws it, and only when fill.preserveBackground is set; both fills methodLocalRunner.ts builds for a saved Look omit that field, and askSetToProjectLook.ts refuses to turn such an Ask fill into a Look, so no saved Look can reach it. The Ask set preview worker matches the error against the same constant and shows it as the photo's note. The checks, thrown error type, pixels, holds and proof are unchanged."
     }
   ],
   "legacyIdentity": []

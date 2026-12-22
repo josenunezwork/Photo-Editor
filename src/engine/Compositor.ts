@@ -2352,8 +2352,11 @@ export class Compositor {
       this.comparisonCaptureKey !== captureKey
       || this.comparisonCaptureSelection !== document.selection
     ) {
-      const before = this.compositeVariant(document, 'effects-bypassed');
-      this.present(before, viewport, canvasSize, document);
+      // A plain photo under its edits is its own Before. Compositing it would evict the one cached composite, so every
+      // pan or zoom frame would rebuild both sides at full size.
+      const directBefore = this.directSingleLayerSampleTexture(document, true);
+      if (directBefore) this.presentTexture(directBefore, viewport, canvasSize, document);
+      else this.present(this.compositeVariant(document, 'effects-bypassed'), viewport, canvasSize, document);
       snapshot.bind(0);
       this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
       this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
@@ -6297,9 +6300,14 @@ export class Compositor {
     ));
   }
 
-  private directSingleLayerSampleTexture(document: Document): Texture | null {
+  /**
+   * The photo layer's own texture when it is exactly what the composite would hold. `bypassModifiers` asks the same of
+   * the Before side, which skips adjustment layers, live effects and layer styles.
+   */
+  private directSingleLayerSampleTexture(document: Document, bypassModifiers = false): Texture | null {
     if (
-      this.cachedComposite
+      !bypassModifiers
+      && this.cachedComposite
       && this.pendingDirty === null
       && this.cachedDocumentId === document.id
       && this.cachedLayers === document.layers
@@ -6311,10 +6319,14 @@ export class Compositor {
     ) {
       return null;
     }
-    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers) || document.layers.length !== 1) {
+    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers)) {
       return null;
     }
-    const layer = document.layers[0]!;
+    const drawn = bypassModifiers
+      ? document.layers.filter(entry => entry.type !== 'adjustment' && entry.visible && entry.opacity > 0)
+      : document.layers;
+    if (drawn.length !== 1) return null;
+    const layer = drawn[0]!;
     if (
       layer.type !== 'raster'
       || !layer.visible
@@ -6330,8 +6342,7 @@ export class Compositor {
       || layer.offset.y !== 0
       || layer.size.w !== document.width
       || layer.size.h !== document.height
-      || layer.effects.some(effect => effect.enabled)
-      || layer.styles.some(style => style.enabled)
+      || (!bypassModifiers && (layer.effects.some(effect => effect.enabled) || layer.styles.some(style => style.enabled)))
     ) {
       return null;
     }
@@ -7619,24 +7630,35 @@ export class Compositor {
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.
-    const rollback = new Texture(this.gl, {
-      width: destination.width,
-      height: destination.height,
-      internalFormat: destination.internalFormat,
-      format: destination.format,
-      type: destination.type,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    // Photo pixels borrow a pooled target, so stepping back and forth through a filter reuses one allocation.
+    const lease = this.pool && this.formats
+      && destination.internalFormat === this.formats.internalFormat
+      && destination.format === this.formats.format
+      && destination.type === this.formats.type
+      ? this.pool.acquire(destination.width, destination.height)
+      : null;
+    let preserved = false;
+    let rollback = lease?.texture ?? null;
     try {
+      rollback ??= new Texture(this.gl, {
+        width: destination.width,
+        height: destination.height,
+        internalFormat: destination.internalFormat,
+        format: destination.format,
+        type: destination.type,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
       this.copyTexture(destination, rollback);
+      preserved = true;
       this.copyTexture(source, destination);
       const matches = this.textureStorageMatches(source, destination);
       if (!matches) this.copyTexture(rollback, destination);
       return matches;
     } catch (error) {
+      // Until the first copy lands, the rollback holds blank or another pass's pixels and the destination is untouched.
       try {
-        this.copyTexture(rollback, destination);
+        if (preserved && rollback) this.copyTexture(rollback, destination);
       } catch {
         // Preserve the original failure. A context/error fault can make a GL
         // rollback impossible; the caller still fails closed and never bumps
@@ -7644,7 +7666,8 @@ export class Compositor {
       }
       throw error;
     } finally {
-      rollback.destroy();
+      if (lease) this.pool.release(lease);
+      else rollback?.destroy();
     }
   }
 
