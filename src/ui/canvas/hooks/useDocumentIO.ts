@@ -2321,7 +2321,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let lostSourceTab = false;
 
     try {
-      branchResult = await useEditorStore.getState().withRevertedDocumentState(async () => {
+      branchResult = await useEditorStore.getState().withRevertedDocumentState(async (isolationToken) => {
         assertActive();
         const result = await callback({
           documentId,
@@ -2330,6 +2330,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           sourceTabId: tabId,
           tabId,
           assertActive,
+          mutationAuthority: Object.freeze({ isolationToken, assertActive }),
         });
         assertActive();
         return result;

@@ -73,24 +73,21 @@ it('a deleted project gets no button', async () => {
   expect(runButton()).toBeNull();
 });
 
-it('the picker opens with the saved automation chosen and holds focus there; nothing is routed until a click', async () => {
+it('the saved automation is already chosen: its route is handed over once, with no list to click through', async () => {
   mountSheet();
   fireEvent.click(screen.getByRole('button', { name: 'Save as Automation' }));
   await waitFor(() => expect(document.body.textContent).toMatch(/Automation saved/u));
   const inventory = readRecordedAutomationInventory();
   if (inventory.status !== 'readable') throw new Error('inventory');
-  const savedId = inventory.automations[0]!.id;
+  const { id, name } = inventory.automations[0]!;
   cleanup();
   const onRoute = vi.fn();
-  render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} preselectedId={savedId} />);
-  const row = await waitFor(() => {
-    const found = document.querySelector('[data-preselected]');
-    if (!found) throw new Error('no preselected row');
-    return found as HTMLElement;
-  });
-  expect(row.getAttribute('aria-current')).toBe('true');
-  expect(document.activeElement).toBe(row);
-  expect(onRoute).not.toHaveBeenCalled();
+  const view = render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={(route) => onRoute(route)} preselectedId={id} />);
+  await waitFor(() => expect(onRoute).toHaveBeenCalledTimes(1));
+  expect(onRoute).toHaveBeenCalledWith(expect.objectContaining({ automationId: id, repeatGoal: name }));
+  view.rerender(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={(route) => onRoute(route)} preselectedId={id} />);
+  expect(onRoute).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('a preselected id that is not in the list just opens the picker unchosen', async () => {

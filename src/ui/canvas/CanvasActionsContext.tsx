@@ -425,7 +425,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
   resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
   trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;

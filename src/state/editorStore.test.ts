@@ -990,6 +990,14 @@ describe('editorStore live document sessions', () => {
       useEditorStore.getState().undo();
       useEditorStore.getState().redo();
     });
+    expect(useEditorStore.getState().document).toBe(source);
+
+    // A variant's canvas size changes under its branch's own token, and goes with the branch.
+    await useEditorStore.getState().withRevertedDocumentState(async (isolationToken) => {
+      useEditorStore.getState().resizeCanvas(12, 12, 'center', { isolationToken });
+      expect(useEditorStore.getState().document?.width).toBe(12);
+      useEditorStore.getState().addLayer({ name: 'After the crop' });
+    });
 
     expect(useEditorStore.getState().document).toBe(source);
   });

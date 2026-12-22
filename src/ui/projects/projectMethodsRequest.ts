@@ -149,7 +149,7 @@ export function subscribeProjectMethodReview(listener: () => void): () => void {
 let pendingRunAutomation: { projectId: string; automationId: string } | null = null;
 const runAutomationListeners = new Set<() => void>();
 
-/** "Run on this project" after a recording is saved: the project page opens Run Automation with this automation chosen. */
+/** "Run on this project" after a recording is saved: the project page opens on this automation, ready to run. */
 export function requestProjectRunAutomation(projectId: string, automationId: string): void {
   pendingRunAutomation = { projectId, automationId };
   for (const listener of runAutomationListeners) listener();

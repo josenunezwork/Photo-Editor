@@ -85,6 +85,7 @@ export const AS_STORED: readonly string[] = [
   // Both spellings: runs stored before the respelling keep theirs.
   'Needs a check: no confident subject cutout was found. No catalog exports were made for this photo.',
   'Needs a check: no confident subject cutout was found. No catalogue exports were made for this photo.',
+  'Needs a check: a product was found, but its edge isn’t clear enough to cut out. No catalog exports were made for this photo.',
   'Needs a check: more than one product was found. Select the intended product before making catalog exports.',
   'Needs a check: more than one product was found. Select the intended product before making catalogue exports.',
   'Needs a check: this photo includes a person. Review the intended product before making catalog exports.',

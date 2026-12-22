@@ -3326,8 +3326,8 @@
     },
     {
       "path": "src/engine/layerStylePresets.ts",
-      "sha256": "bbb5f9baadb9666fdd2c6325af1c6c40c13f37347829f15f71769d36653882cc",
-      "bytes": 5798
+      "sha256": "d6a3ad3991ff464de29da9c20a239e7542257e55541584047dd3a91a94341add",
+      "bytes": 6371
     },
     {
       "path": "src/engine/layerThumbnailRetention.ts",
@@ -3651,8 +3651,8 @@
     },
     {
       "path": "src/lib/automation/agent/canvasPort.ts",
-      "sha256": "760613af46ca177a81c264eee50349ec74d2f55c1e059d283c0ad89bec88df02",
-      "bytes": 12161
+      "sha256": "b66099d3001d38fff26f9c6d41b335f8c534aa210b830c4c4b4d376b0ba4f279",
+      "bytes": 12229
     },
     {
       "path": "src/lib/automation/agent/capability/agentCapabilityCatalog.ts",
@@ -8061,8 +8061,8 @@
     },
     {
       "path": "src/lib/automation/recipe/recipeMarkdown.ts",
-      "sha256": "cce11ca5dc225d1e24e2bbc198292f53163f6d47e7563a4b40b52b9edcc54479",
-      "bytes": 1017
+      "sha256": "6cbaa9b29e01ed26f0b4b4f0697ddcc5a18a3fb853961ac6c66c7151dd605d91",
+      "bytes": 1056
     },
     {
       "path": "src/lib/automation/recipe/recipeRunFeedback.ts",
@@ -8196,8 +8196,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "d6f64ddc2feba852c4d2793264269d2c206c25bccebfcaf327e23c0292492fe8",
-      "bytes": 44098
+      "sha256": "a5bfe69cf6e26a23e5836e8680fc8edcbeadae6e31594b76bd90f2a84656d809",
+      "bytes": 44157
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -8236,8 +8236,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
-      "sha256": "e340e0064126c42a8619461ff4a460e90008941918e1c16270f7e02806276ffc",
-      "bytes": 6912
+      "sha256": "b9257a87bb1fcdb5ccb196fb1cc60c12be293c1a6fa8e8b8a2e0cc83bc96a463",
+      "bytes": 7207
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
@@ -8263,6 +8263,11 @@
       "path": "src/lib/automation/recorded/recordedStepContext.ts",
       "sha256": "23d071d80e1219c1d8e1db820cd015c24c8fb8a87a6e42fcc83dd63fdd5a4201",
       "bytes": 10693
+    },
+    {
+      "path": "src/lib/automation/recorded/recordedWholePhoto.ts",
+      "sha256": "7a3e346d5794b0311ee0f74219833adf31f1fc32a7b0ee9e085be6e0c8d07a78",
+      "bytes": 3258
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
@@ -12271,8 +12276,8 @@
     },
     {
       "path": "src/state/slices/presetSlices.ts",
-      "sha256": "fb9672590df0e805ced4b7f2fe8b38af9b42be382547ffa87c5647fdc99cef34",
-      "bytes": 16334
+      "sha256": "261f7a4abd3ff4f40051023c61255291d1146a4b383e0d4d88a8ffff6833a06a",
+      "bytes": 16414
     },
     {
       "path": "src/state/slices/quickMaskSlice.ts",
@@ -16806,13 +16811,13 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/recipeSubjectCutout.ts",
-      "sha256": "95dae700cc7c57f639a65745035f0c3fe32b69e669be9f6503b9a777e4d37a7b",
-      "bytes": 9097
+      "sha256": "cb739cbd5d121d8cedc8d109bf4fecbdfc793402acc5744be0cb094139afcaaa",
+      "bytes": 9098
     },
     {
       "path": "src/ui/canvas/pixelOps/recipeSubjectCutoutCopy.ts",
-      "sha256": "d1a23dfcabe33f7b71927818db141ad7c30933fa803ba10edcb255b6750272b8",
-      "bytes": 691
+      "sha256": "8f717376e904d6a6d0a1172b8a4e1d727c5ec01f31e76750f428aeaf3f3865d7",
+      "bytes": 962
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileCodec.ts",
@@ -22271,7 +22276,7 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectRoleThumbnails.ts",
-      "sha256": "387976ebb20e6ccbbfbf3b587f6aa228ea88a405bf1e0f192d071c35117c7881",
+      "sha256": "3d96177f07fda00a5aeaf758c706093ed6cbf3ab9ce91dae9e21057ef35c9959",
       "bytes": 7756
     },
     {

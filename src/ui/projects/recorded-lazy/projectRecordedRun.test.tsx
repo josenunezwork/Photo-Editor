@@ -80,6 +80,54 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(download.mock.calls[0]![1]).toBe('a-result.png');
   }, 30_000);
 
+  it('offers text on the whole photo where the product was not found, for this run only', async () => {
+    store([auto('Sale', [caption], 't1')]);
+    const saved = localStorage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY);
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Sale" recipeAutomationId="t1" readSource={readSource} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
+    const offer = await screen.findByRole('button', { name: COPY.wholePhoto }, { timeout: 10_000 });
+    fireEvent.click(offer);
+    // The run says what changed in the step list too, and offers the way back.
+    expect(await screen.findByText(COPY.wholePhotoOn)).toBeTruthy();
+    expect(screen.getByText(COPY.wholePhotoStep('Add text under the product'))).toBeTruthy();
+    await screen.findByRole('button', { name: COPY.wholePhotoOff }, { timeout: 10_000 });
+    expect(screen.queryByText(new RegExp(RECORDED_HOLD_REASON_COPY['part-missing']))).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.wholePhoto })).toBeNull();
+    expect(localStorage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY)).toBe(saved);
+    fireEvent.click(screen.getByRole('button', { name: COPY.wholePhotoOff }));
+    await screen.findByRole('button', { name: COPY.wholePhoto }, { timeout: 10_000 });
+    expect(screen.queryByText(COPY.wholePhotoOn)).toBeNull();
+  }, 30_000);
+
+  it('does not offer the whole photo for a step that changes the product itself', async () => {
+    store([auto('Both', [brighten, caption], 'b1')]);
+    render(<ProjectRoleMethods project={project} selectedIds={['c', 'd']} repeatGoal="Both" recipeAutomationId="b1" readSource={readSource} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
+    await screen.findByText(ROLE_COPY.summary(0, 2), {}, { timeout: 10_000 });
+    expect(screen.queryByRole('button', { name: COPY.wholePhoto })).toBeNull();
+  }, 30_000);
+
+  it('opens a ready photo in the shared Inspect view, steps with J and K, and goes back to its tile', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    store([auto('Brighten', [brighten], 'r1')]);
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={readSource} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
+    await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
+    fireEvent.click(screen.getByRole('button', { name: ROLE_COPY.inspect('a.png') }));
+    const view = await screen.findByRole('dialog', { name: 'Inspect a.png' }, { timeout: 10_000 });
+    expect(await within(view).findByRole('region', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(within(view).getByText('1 of 2')).toBeTruthy();
+    fireEvent.keyDown(view, { key: 'k' });
+    expect(within(view).getByText('1 of 2')).toBeTruthy();
+    fireEvent.keyDown(view, { key: 'j' });
+    expect(await screen.findByRole('dialog', { name: 'Inspect b.png' })).toBeTruthy();
+    expect(await screen.findByRole('region', {}, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: ROLE_COPY.inspect('b.png') })));
+    vi.unstubAllGlobals();
+  }, 30_000);
+
   it('Cancel aborts the run and no further rows arrive', async () => {
     store([auto('Brighten', [brighten], 'r1')]);
     let release = () => undefined as void;
@@ -238,7 +286,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     const run = screen.getByRole('button', { name: COPY.recipeRun }) as HTMLButtonElement;
     expect(run.disabled).toBe(false);
     fireEvent.click(run);
-    await waitFor(() => expect(screen.queryByText(/ready · /)).not.toBeNull(), { timeout: 60_000 });
+    await waitFor(() => expect(screen.queryByText(/^\d+ of \d+ ready/)).not.toBeNull(), { timeout: 60_000 });
     expect(reads).toHaveLength(301);
     expect(new Set(reads).size).toBe(301);
     expect(screen.queryByText(ROLE_COPY.loadFailed)).toBeNull();

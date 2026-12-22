@@ -356,9 +356,9 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
 
     await waitFor(() => {
-      const summary = screen.queryByText(/^(\d+) ready · (\d+) held for review$/);
+      const summary = screen.queryByText(/^(\d+) of \d+ ready · (\d+) held for review$/);
       expect(summary).not.toBeNull();
-      const match = /^(\d+) ready · (\d+) held for review$/.exec(summary!.textContent ?? '');
+      const match = /^(\d+) of \d+ ready · (\d+) held for review$/.exec(summary!.textContent ?? '');
       expect(Number(match?.[1]) + Number(match?.[2])).toBe(301);
       expect(screen.queryByRole('button', { name: RUN_COPY.recipeStop })).toBeNull();
     }, { timeout: 60_000 });

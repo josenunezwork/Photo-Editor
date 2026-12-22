@@ -9,6 +9,8 @@ import { buildRecordedStepContextV1 } from './recordedStepContext';
 import { recordedReplayDraftPhotoV1, recordedTryOnRenderV1 } from './useRecordedReplayDraft';
 import { recordedFontMissingSentenceV1 } from './recordedAutomationCopy';
 import { boxPainter } from './recordedDocumentRender.test';
+import { placeAnchoredV1 } from './recordedGeneralize';
+import { recordedOnWholePhotoV1, recordedTextOnPartStepIdsV1 } from './recordedWholePhoto';
 import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type RecordedProjectRunRowV1 } from './recordedProjectRun';
 
 /** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
@@ -126,6 +128,53 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     await runRecordedProjectBatchV1(automation([brighten]), ['p1', 'p2', 'p3'], reader, (row) => { rows.push(row); });
     expect(rows.map((r) => r.photoId)).toEqual(['p1', 'p2', 'p3']);
     expect(rows[1]).toEqual({ photoId: 'p2', holds: [{ stepId: '*', reason: 'unreadable' }], output: null });
+  });
+});
+
+describe('text on the whole photo, one run\'s choice', () => {
+  const noProduct = shot(160, 0, true);
+  const wide = { width: 200, height: 120, data: noProduct.data.slice(0, 200 * 120 * 4) };
+  const readPlain = async (photoId: string) => photoId === 'wide' ? wide : photoId === 'plain' ? noProduct : shot(160, 0);
+  const text = (over: Partial<Extract<RecordedStepV1['binding'], { kind: 'anchor' }>> = {}): RecordedStepV1 =>
+    ({ ...caption, binding: { ...caption.binding, ...over } as RecordedStepV1['binding'] });
+
+  it('holds text on a product it cannot find, and runs it on the photo when the run says so', async () => {
+    const auto = automation([text({ size: 0.3 })]);
+    const before = JSON.stringify(auto);
+    const run = async (wholePhoto: boolean) => {
+      const rows: RecordedProjectRunRowV1[] = [];
+      await runRecordedProjectBatchV1(auto, ['plain', 'wide'], readPlain, (row) => { rows.push(row); }, undefined, { wholePhoto, textPainter: boxPainter({ paint: 0 }) });
+      return rows;
+    };
+    expect((await run(false)).map((row) => row.holds.map((hold) => hold.reason))).toEqual([['part-missing'], ['part-missing']]);
+    const rows = await run(true);
+    expect(rows.map((row) => row.holds)).toEqual([[], []]);
+    const options = { wholePhoto: true, textPainter: boxPainter({ paint: 0 }) };
+    expect(await reproduceRecordedProjectOutputV1(auto, rows[0]!, readPlain, options)).not.toBeNull();
+    // The choice belongs to the run, not to the saved automation.
+    expect(JSON.stringify(auto)).toBe(before);
+  });
+
+  it.each(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const)('keeps %s text inside the photo', (anchor) => {
+    for (const photo of [{ width: 1600, height: 900 }, { width: 900, height: 1600 }, { width: 1000, height: 1000 }]) {
+      const plan = recordedOnWholePhotoV1(compileRecordedForReplayV1(automation([text({ anchor, offsetX: anchor.includes('left') ? -0.1 : 0.1, offsetY: anchor.includes('top') ? -0.2 : 0.06 })])), photo);
+      const binding = plan.documentSteps[0]!.binding;
+      if (binding.kind !== 'anchor') throw new Error('anchor');
+      expect(binding.of).toBe('canvas');
+      const placed = placeAnchoredV1(binding, { x: 0, y: 0, ...photo });
+      const height = ((binding.size * photo.width) / (4 * 0.6)) * 1.25;
+      expect(placed.x).toBeGreaterThan(0);
+      expect(placed.y).toBeGreaterThan(0);
+      expect(placed.x + placed.width).toBeLessThan(photo.width);
+      expect(placed.y + height).toBeLessThan(photo.height);
+    }
+  });
+
+  it('leaves text already on the photo, and every other step, as recorded', () => {
+    const plan = compileRecordedForReplayV1(automation([brighten, text({ of: 'canvas', offsetY: -0.2 })]));
+    expect(recordedTextOnPartStepIdsV1(plan)).toEqual([]);
+    expect(recordedOnWholePhotoV1(plan, { width: 100, height: 100 })).toBe(plan);
+    expect(recordedTextOnPartStepIdsV1(compileRecordedForReplayV1(automation([brighten, caption])))).toEqual(['t']);
   });
 });
 

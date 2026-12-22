@@ -11452,7 +11452,7 @@
       "id": "social-pack-starter",
       "name": "Social Pack Starter",
       "loop": "social-variants",
-      "description": "Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.",
+      "description": "Crop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.",
       "tags": [
         "social",
         "campaign",
@@ -11468,6 +11468,12 @@
         }
       ],
       "steps": [
+        {
+          "type": "resize-canvas",
+          "width": 1000,
+          "height": 1000,
+          "anchor": "center"
+        },
         {
           "type": "apply-look-preset",
           "presetId": "vivid"

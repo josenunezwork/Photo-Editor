@@ -954,7 +954,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    * document session even when the work throws. Used by automation variants so
    * one variant cannot leak pixels, history, or UI state into the next.
    */
-  withRevertedDocumentState: <T>(work: () => Promise<T> | T) => Promise<T>;
+  withRevertedDocumentState: <T>(work: (isolationToken: DocumentIsolationToken) => Promise<T> | T) => Promise<T>;
   /**
    * Dispose a detached session. During a running tab transition, callers must
    * prove ownership with its exact token; the captured rollback session is
@@ -1094,7 +1094,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
   rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
-  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
+  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
@@ -5098,7 +5098,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // decoding the steps beside the cursor on every return blocked the main thread for over a second on a
       // large photo. A press made before its step arrives waits for it (waitForSpilledHistorySteps).
     },
-    withRevertedDocumentState: async <T,>(work: () => Promise<T> | T): Promise<T> => {
+    withRevertedDocumentState: async <T,>(work: (isolationToken: DocumentIsolationToken) => Promise<T> | T): Promise<T> => {
       const source = get().captureDocumentSession();
 
       if (!source.document) {
@@ -5136,7 +5136,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           historyMemoryWarning: null,
           documentByteAdmissionWarning: null,
         });
-        result = await work();
+        result = await work(isolationToken);
       } catch (error) {
         workFailed = true;
         workError = error;

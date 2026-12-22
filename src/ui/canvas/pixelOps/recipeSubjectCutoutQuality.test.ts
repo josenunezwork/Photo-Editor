@@ -29,7 +29,7 @@ it('withholds recipe publication for a weak glass contour through real shared gr
   useEditorStore.getState().setDocument(document);
   const history = useEditorStore.getState().history;
   expect(await isolateRecipeSubject(() => renderer, undefined, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE))
-    .toEqual({ status: 'needs-check', reason: COPY.needsCheck });
+    .toEqual({ status: 'needs-check', reason: COPY.unclearEdge });
   expect(refine).not.toHaveBeenCalled();
   expect(bridge.createMask).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(document);
@@ -52,7 +52,7 @@ it('keeps an unguided contrast matte needs-check when selection sampling produce
   useEditorStore.setState({ resourceBridge: bridge }); useEditorStore.getState().setDocument(document);
   const history = useEditorStore.getState().history;
   expect(await isolateRecipeSubject(() => renderer, undefined, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE))
-    .toEqual({ status: 'needs-check', reason: COPY.needsCheck });
+    .toEqual({ status: 'needs-check', reason: COPY.unclearEdge });
   expect(inferred.compute.mock.calls[0]?.[0]).not.toHaveProperty('hint');
   expect(bridge.createMask).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(document);

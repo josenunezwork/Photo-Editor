@@ -73,7 +73,7 @@ async function start() {
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
 }
 
-describe('Check Other Photos: Cancel and partial rows', () => {
+describe('Check Photos: Cancel and partial rows', () => {
   it('lists each photo as it is checked, and Cancel keeps the finished rows', async () => {
     let release = () => {};
     state.gate = new Promise<void>(resolve => { release = resolve; });
@@ -172,7 +172,7 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     expect(dispatchUnload()).toBe(false);
   });
 
-  it('offers Check Other Photos instead of Continue when selection switches to untouched photos', async () => {
+  it('offers Check Photos instead of Continue when selection switches to untouched photos', async () => {
     const five = {
       id: 'p5-switch', createdAt: '2026-12-01T00:00:00.000Z',
       documents: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, title: `${id}.png`, source: { kind: 'file' } })),

@@ -165,7 +165,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
     if (disabledReason) return;
     const request = { anchor: draft.anchor, height: target.height, width: target.width };
     if (fills && color) actions?.resizeCanvasWithFill?.({ ...request, color });
-    else actions?.resizeCanvas(request);
+    else void actions?.resizeCanvas(request);
     onOpenChange(false);
   };
 

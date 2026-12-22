@@ -172,13 +172,7 @@ describe('rec-fixedplace2: Run Automation… → My automation with a fixed-plac
 
     const onRoute = vi.fn();
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={onRoute} preselectedId={preselectedId} />);
-    const row = await waitFor(() => {
-      const found = document.querySelector('[data-preselected]');
-      if (!found) throw new Error('waiting for preselected row');
-      return found as HTMLButtonElement;
-    });
-    expect(row.textContent).toContain('My automation');
-    fireEvent.click(row);
+    await waitFor(() => expect(onRoute).toHaveBeenCalled());
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'My automation', automationId: preselectedId });
   });
 
