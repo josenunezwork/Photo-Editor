@@ -2392,7 +2392,7 @@ function PickerLastPickPill({
         <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded bg-control-fill px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
           <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
-          <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span aria-hidden="true" className="shrink-0 text-muted">{meta.target}</span>
           <span className="sr-only">{meta.ariaLabel}</span>
         </div>
       </Tooltip>
