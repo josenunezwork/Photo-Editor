@@ -11,7 +11,7 @@ const LINK = DIALOG_CANCEL_BUTTON_CLASS + ' !min-h-7 px-2 text-[12px]';
 /** The Saved palette as a strip of swatches, in order; new colors carry a dot, each swatch names its place and HEX. */
 function SwatchStrip({ colors, label, marked, tone }: { colors: readonly string[]; label: string; marked?: ReadonlySet<string>; tone?: 'danger' }) {
   return <section aria-label={label} className="min-w-0 space-y-2">
-    <h3 className={DIALOG_SECTION_LABEL_CLASS + (tone === 'danger' ? ' !text-danger' : '')}>{label}</h3>
+    <h3 className={DIALOG_SECTION_LABEL_CLASS + (tone === 'danger' ? ' !text-ai-error-raised' : '')}>{label}</h3>
     <ol className="flex min-w-0 flex-wrap gap-1.5 rounded-floating bg-control-fill p-2 ring-1 ring-inset ring-hairline">
       {colors.map((color, index) => {
         const isNew = marked?.has(color.toLowerCase()) ?? false;

@@ -50,7 +50,6 @@ import {
   historyBookmarkRenameLabel,
   historySnapshotRevealLabel,
 } from './historyPanelCopy';
-import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { createHistoryBookmark, persistHistoryBookmarks, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
 import { createHistoryState } from '@/state/history';
@@ -1520,20 +1519,19 @@ describe('the current history row can show its own step number', () => {
     return span;
   }
 
-  it('keeps no inadmissible prose token on the current row’s index', () => {
+  it('keeps quiet text off the current row’s index', () => {
     const view = renderRow(0, 0);
     const row = screen.getByRole('option');
 
     // The current row uses the tinted `bg-accent-surface` fill with primary index text so it stays
-    // high-contrast in both themes and never carries inadmissible prose tokens.
+    // high-contrast in both themes and never reads quieter than its label.
     expect(row.className).toContain('bg-accent-surface');
 
     const className = indexSpan(view.container).className;
     expect(className).toContain('text-primary');
-    for (const token of inadmissibleProseTokens('bg-active')) {
+    for (const token of ['text-secondary', 'text-muted']) {
       expect(className, token).not.toContain(token);
     }
-    expect(inadmissibleProseTokens('bg-active').length).toBeGreaterThan(0);
   });
 
   it('leaves every other row’s index muted', () => {
@@ -1587,8 +1585,8 @@ describe('the History header names why Record waits and titles its menu like the
     expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
     // The one item that destroys something stands apart and reads red, like a bookmark's Delete.
     expect(clear.previousElementSibling?.getAttribute('role')).toBe('separator');
-    expect(clear.className).toContain('text-danger');
-    expect(copy.className).not.toContain('text-danger');
+    expect(clear.className).toContain('text-ai-error-raised');
+    expect(copy.className).not.toContain('text-ai-error-raised');
   });
 });
 
