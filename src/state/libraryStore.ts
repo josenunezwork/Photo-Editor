@@ -79,7 +79,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
-import { recordedWrite } from './projectChangeOrder';
+import { clearProjectChanges, recordedWrite } from './projectChangeOrder';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -397,7 +397,7 @@ interface LibraryState {
     nameReservation?: ProjectNameReservation,
     options?: { readonly folderSource?: LibraryProjectFolderSource },
   ) => Promise<LibraryProject>;
-  /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
+  /** Renames a project (bumps `updatedAt`) and persists it, recorded for `undoProjectChange`. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
    * Duplicates a project: clones its name (+ " copy"), notes, standing brief,
@@ -471,8 +471,8 @@ interface LibraryState {
    */
   setDocumentsMark: (projectId: string, refIds: readonly string[], mark: ReviewMark) =>
     Promise<{ result: ProjectMutationResult; receipt: ReviewMarkReceipt | null }>;
-  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. The caller holds the project's turn and retires the change. */
-  undoProjectChange: (change: ProjectChange) => Promise<ProjectChangeUndo>;
+  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. `whole` writes nothing if any photo does. The caller holds the project's turn and retires the change. */
+  undoProjectChange: (change: ProjectChange, whole?: boolean) => Promise<ProjectChangeUndo>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
    * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
@@ -999,11 +999,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   renameProject: async (id, name) => {
     const now = Date.now();
-    const result = await mutateProject(id, (project) => ({
-      ...project,
-      name,
-      updatedAt: bumpedUpdatedAt(project, now),
-    }));
+    let before = name;
+    const { result } = await recordedWrite(id, () => mutateProject(id, (project) => {
+      before = project.name;
+      return { ...project, name, updatedAt: bumpedUpdatedAt(project, now) };
+    }), (written): ProjectChange | null => written.status === 'changed' && before !== name
+      ? { projectId: id, createdAt: written.project.createdAt, field: 'name', changes: [{ id, before, after: name }] } : null);
     set((state) => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
     return result;
   },
@@ -1360,10 +1361,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return { result, receipt };
   },
 
-  undoProjectChange: async (change) => {
+  undoProjectChange: async (change, whole) => {
     let outcome: ProjectChangeUndo = { status: 'gone', restored: 0, changedSince: 0, missing: 0 };
     const result = await mutateProject(change.projectId, (project) => {
-      const undone = undoneProject(project, change, Date.now());
+      const undone = undoneProject(project, change, Date.now(), whole);
       outcome = undone.outcome;
       return undone.project;
     });
@@ -1748,3 +1749,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }));
   },
 }));
+
+/** The project whose page is open. Opening one of its photos in the editor does not leave it. */
+const openProjectPage = (state: Pick<LibraryState, 'hubSection' | 'hubProjectId'>) => state.hubSection === 'projects' ? state.hubProjectId : null;
+// One place for every way out of a project (Back, another project, another section, delete): its Undo and Redo go with
+// it. Entering drops what was changed from outside the page, so Cmd+Z only ever takes back what was done in this visit.
+useLibraryStore.subscribe((next, previous) => {
+  const [from, to] = [openProjectPage(previous), openProjectPage(next)];
+  if (from === to) return;
+  if (from !== null) clearProjectChanges(from);
+  if (to !== null) clearProjectChanges(to);
+});

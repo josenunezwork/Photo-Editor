@@ -10,10 +10,14 @@ const MAX_PHOTO_VALUES = 100_000;
 const LONGEST_TURN_MS = 5_000;
 
 /**
- * Every saved change to a photo's rating, flag, name, product details or grouping, newest first, for all projects.
- * `recordedWrite` is the only way in. Kept in memory for this tab.
+ * Every saved change to a photo's rating, flag, name, product details or grouping, to the project's name, and every
+ * Use the Original or Leave It Out, newest first, for all projects. `recordedWrite` is the only way in. Kept in memory
+ * for this tab, until the person leaves the project (`clearProjectChanges`). Keep, archive, delete, removing a photo,
+ * export and anything a run does never go in: each has its own way back, or none.
  */
 const useOrder = create<readonly ProjectChange[]>(() => []);
+/** Changes taken back whole, the last one first, until the project's next new change. */
+const useTakenBack = create<readonly ProjectChange[]>(() => []);
 const turns = new Map<string, Promise<void>>();
 const undone = new WeakSet<ProjectChange>();
 /** Projects (id to `createdAt`) whose oldest changes were dropped since the person was last told. */
@@ -59,6 +63,7 @@ export function recordedWrite<R, C extends ProjectChange>(
 
 function record(change: ProjectChange): void {
   const { projectId, createdAt } = change;
+  if (useTakenBack.getState().some(entry => entry.projectId === projectId)) useTakenBack.setState(order => order.filter(entry => entry.projectId !== projectId), true);
   const order = useOrder.getState().filter(entry => entry.projectId !== projectId || entry.createdAt === createdAt);
   let own = 1 + order.filter(entry => entry.projectId === projectId).length;
   let values = order.reduce((sum, entry) => sum + entry.changes.length, change.changes.length);
@@ -85,6 +90,30 @@ export function retireProjectChange(change: ProjectChange): void {
   useOrder.setState(order => order.filter(entry => entry !== change), true);
 }
 
+/** `retireProjectChange` for a change taken back whole: Redo can make it again. One the person left behind is not kept. */
+export function takeBackProjectChange(change: ProjectChange): void {
+  const held = useOrder.getState().includes(change);
+  retireProjectChange(change);
+  if (held) useTakenBack.setState(order => [change, ...order], true);
+}
+
+/** Forgets a taken-back change. With `again`, the change Redo made from it becomes the newest one; the rest of Redo stays. */
+export function settleProjectRedo(change: ProjectChange, again?: ProjectChange): void {
+  if (!useTakenBack.getState().includes(change)) return;
+  useTakenBack.setState(order => order.filter(entry => entry !== change), true);
+  if (!again) return;
+  undone.delete(again);
+  useOrder.setState(order => [again, ...order], true);
+}
+
+/** Drops a project's Undo and Redo when the person leaves it. Dropped changes were not taken back: they stay saved. */
+export function clearProjectChanges(projectId: string): void {
+  shortened.delete(projectId);
+  for (const use of [useOrder, useTakenBack]) {
+    if (use.getState().some(entry => entry.projectId === projectId)) use.setState(order => order.filter(entry => entry.projectId !== projectId), true);
+  }
+}
+
 /** Whether a change was taken back. One dropped at the limit was not: it stays in the project for good. */
 export function projectChangeUndone(change: ProjectChange): boolean {
   return undone.has(change);
@@ -98,6 +127,17 @@ export function takeUndoLimitNotice(projectId: string, createdAt: number): boole
 /** The change Undo takes back next. */
 export function newestProjectChange(projectId: string, createdAt: number): ProjectChange | null {
   return useOrder.getState().find(change => change.projectId === projectId && change.createdAt === createdAt) ?? null;
+}
+
+/** The change Redo makes again next. */
+export function newestTakenBackChange(projectId: string, createdAt: number): ProjectChange | null {
+  return useTakenBack.getState().find(change => change.projectId === projectId && change.createdAt === createdAt) ?? null;
+}
+
+/** What Undo and Redo would act on, for a control that names it. */
+export function useProjectSteps(projectId: string | null, createdAt: number | null): { undo: ProjectChange | null; redo: ProjectChange | null } {
+  const own = (change: ProjectChange) => change.projectId === projectId && change.createdAt === createdAt;
+  return { undo: useOrder(order => order.find(own)) ?? null, redo: useTakenBack(order => order.find(own)) ?? null };
 }
 
 /** A project's changes, newest first. Every Undo control is offered only for the first one. */

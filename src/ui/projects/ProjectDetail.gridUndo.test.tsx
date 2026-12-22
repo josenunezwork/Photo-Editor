@@ -9,7 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { newestProjectChange, recordedWrite } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -68,6 +68,7 @@ const stored = async (id: string, ref: string) => (await loadProjectStrict(id))!
 const marks = async (id: string) => (await loadProjectStrict(id))!.documents.map(doc => [doc.rating ?? null, doc.flag ?? null]);
 const idle = () => waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-project-photo-target]')!.disabled).toBe(false));
 const undoKey = async (target: Element = document.body) => { await idle(); fireEvent.keyDown(target, { key: 'z', metaKey: true }); };
+const redoKey = async () => { await idle(); fireEvent.keyDown(document.body, { key: 'z', metaKey: true, shiftKey: true }); };
 const press = async (ref: string, key: string) => { await idle(); fireEvent.keyDown(tile(ref), { key }); };
 const reaches = (id: string, expected: unknown) => waitFor(async () => expect(await marks(id)).toEqual(expected));
 /** Long enough for a wrongly started undo write to land. */
@@ -208,7 +209,7 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[null, null], [null, null]]);
   });
 
-  it('remembers the order after leaving the project, including a write that landed after leaving', async () => {
+  it('forgets the order on leaving the project, including a write that landed after leaving, and keeps what was saved', async () => {
     const id = await open();
     await press('a', '2');
     await reaches(id, [[2, null], [null, null]]);
@@ -222,9 +223,77 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[2, null], [5, null]]);
     visit(id);
     await undoKey();
-    await reaches(id, [[2, null], [null, null]]);
+    await settle();
+    expect(await marks(id)).toEqual([[2, null], [5, null]]);
+  });
+
+  it('makes the last undone change again with Shift+Cmd+Z, whole, until something new is saved', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    const both = await loadProjectStrict(id);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
+    await redoKey();
+    await waitFor(async () => expect((await loadProjectStrict(id))!.documents).toStrictEqual(both!.documents));
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    act(() => { void useLibraryStore.getState().setDocumentRating(id, 'b', 4); });
+    await reaches(id, [[null, null], [4, null]]);
+    await redoKey();
+    await settle();
+    expect(await marks(id)).toEqual([[null, null], [4, null]]);
+  });
+
+  it('redoes nothing when one of the photos changed elsewhere since, and says so', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    await elsewhere(id, 'b', { flag: 'reject' });
+    await redoKey();
+    expect(await screen.findByText(SELECTION.redoChanged)).toBeTruthy();
+    expect(await marks(id)).toEqual([[null, null], [null, 'reject']]);
+  });
+
+  it('takes back a new project name, and refuses once another device renamed the project', async () => {
+    const id = await open();
+    const name = async () => (await loadProjectStrict(id))!.name;
+    await act(async () => { await useLibraryStore.getState().renameProject(id, 'Doors'); });
+    await undoKey();
+    await waitFor(async () => expect(await name()).toBe('Portrait project'));
+    await redoKey();
+    await waitFor(async () => expect(await name()).toBe('Doors'));
+    await act(async () => { await mutateProject(id, current => ({ ...current, name: 'Locks', updatedAt: current.updatedAt + 1 }), undefined, false); });
+    await undoKey();
+    expect(await screen.findByText(SELECTION.projectNameNothingToUndo)).toBeTruthy();
+    expect(await name()).toBe('Locks');
+  });
+
+  it('puts no archive, delete, restore, notes, color or removed photo in the order, and never brings the photo back', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    const library = useLibraryStore.getState();
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const rated = newestProjectChange(id, createdAt);
+    await act(async () => {
+      await library.setProjectNotes(id, 'Notes');
+      await library.setProjectColor(id, 'blue');
+      await library.removeDocumentFromProject(id, 'a');
+    });
+    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    await undoKey();
+    expect(await screen.findByText(SELECTION.undoPhotosGone)).toBeTruthy();
+    expect((await loadProjectStrict(id))!.documents.map(doc => doc.id)).toEqual(['b']);
+    await act(async () => {
+      await library.archiveProject(id, true);
+      await library.archiveProject(id, false);
+    });
+    expect(newestProjectChange(id, createdAt)).toBeNull();
   });
 
   it('leaves Cmd+Z to a text field, and to the editor while the hub is closed', async () => {
@@ -279,16 +348,17 @@ describe('one undo order in the project grid', () => {
     await leaveOut('Alpha');
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' }));
     await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
-    visit(null);
-    writeProjectGridView(id, { groupByProduct: false });
-    visit(id);
+    const arrange = async (choice: string) => {
+      await user.click(screen.getByRole('button', { name: new RegExp(`^(${PROJECT_GRID_COPY.view}|${PROJECT_GRID_COPY.viewGrouped})$`) }));
+      await user.click(await screen.findByRole('button', { name: choice }));
+      await user.keyboard('{Escape}');
+    };
+    await arrange(PROJECT_GRID_COPY.arrangeGrid);
     await waitFor(() => expect(document.querySelector('[data-project-families-grid]')).toBeNull());
     await undoKey();
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'family', id: 'door', label: 'Door' }));
 
-    visit(null);
-    writeProjectGridView(id, { groupByProduct: true });
-    visit(id);
+    await arrange(PROJECT_GRID_COPY.byProduct);
     await leaveOut('Beta');
     await waitFor(async () => expect((await stored(id, 'b')).productFamily).toEqual({ kind: 'loose' }));
     await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
@@ -462,7 +532,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(await marks(id)).toEqual([[null, null], [3, null]]);
   });
 
-  it('leaves the project alone for Cmd+Z in Ask, in an open dialog, with Shift, or already handled', async () => {
+  it('leaves the project alone for Cmd+Z in Ask, in an open dialog, or already handled', async () => {
     const id = await open();
     await press('a', '3');
     await reaches(id, [[3, null], [null, null]]);
@@ -481,7 +551,6 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     const dialog = host({ role: 'dialog' });
     expect(key(document.body)).toBe(true);
     dialog.remove();
-    expect(key(document.body, { shiftKey: true })).toBe(true);
     const handle = (event: Event) => event.preventDefault();
     document.body.addEventListener('keydown', handle);
     key(document.body);
@@ -559,8 +628,6 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await lifecycle();
     const restored = (await loadProjectStrict(id))!;
     act(() => { useLibraryStore.setState({ projects: [restored] }); });
-    visit(null);
-    visit(id);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
   });
