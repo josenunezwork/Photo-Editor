@@ -11731,9 +11731,10 @@ export function CanvasView() {
             // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
             // Delete and Escape from any tool. Suppressing the outline left the
             // only keyboard target on the canvas with nothing to show for focus.
+            // A layer dragged across a guide keeps the move cursor: the strips step aside while the canvas is pressed.
             className={vertical
-              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
-              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
+              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'
+              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'}
             data-canvas-guide-id={guide.id}
             key={guide.id}
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
