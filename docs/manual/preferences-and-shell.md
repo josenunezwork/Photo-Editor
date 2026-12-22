@@ -185,7 +185,7 @@ Seven conditions have to hold at once. Any one of them turns the bar off:
 | Suggestions | The current state produced none |
 | A draft on the photo | An Ask draft or engine result is showing and waiting for **Keep** |
 
-It also keeps clear of the right dock while the dock is shown, and of the **Jobs** launcher in the corner,
+It also keeps clear of the right dock while the dock is shown, and of the **Activity** launcher in the corner,
 and stops reserving the dock's space at narrow widths where the
 dock becomes a drawer.
 

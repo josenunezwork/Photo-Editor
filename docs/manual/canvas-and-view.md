@@ -101,7 +101,7 @@ lettering stay clean instead of turning into moiré. At 100% and above, pixels a
 ### The zoom bar
 
 The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
-directly above it and the **Jobs** launcher above the bell, so the three never overlap and all three
+directly above it and the **Activity** launcher above the bell, so the three never overlap and all three
 step up together when an Ask strip takes the bottom of the canvas. Left to right the zoom bar
 holds:
 

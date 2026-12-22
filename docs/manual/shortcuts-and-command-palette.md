@@ -565,10 +565,10 @@ counts the rows once:
 - **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
-- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (hold/release), X (fix menu), Space
+- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
   (tick a photo that needs a check).
 - **Review inspector**: Enter (keep), F (fit/actual size), Arrow keys (move around the photo), B (before/after), S (split view), G
-  (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
+  (guides), A (move on after each Set Aside), J / K (next/previous), H (set aside, or bring back), R (swap sides with
   pinned Reference), E (open in editor), ? (shortcuts), Esc (close). Review is a dialog, so Search
   Commands, Ask and Preferences keys do nothing there and are not listed.
 
