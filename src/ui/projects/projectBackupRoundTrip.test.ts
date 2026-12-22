@@ -111,7 +111,7 @@ async function backUp(project: LibraryProject) {
     loadSnapshot: loadProjectDocumentSnapshot,
     resolveHandleFile: async () => new File([png(pixels(3, 2, 9)).slice().buffer], 'linked.png', { type: 'image/png' }),
     encodePixels: async buffer => png(buffer),
-  }, { details: extras.details });
+  }, { fullBackup: extras.details });
   return { ...built, extras };
 }
 

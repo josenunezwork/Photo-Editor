@@ -1,48 +1,18 @@
 {
-  "base": "42abff8a5d7295f0ac6b114436d8ac7f95c2c88cf43f0b83cb705c6e0573c58e",
-  "accepted": "2d04c97cbf7b6d8f0067fd45742302c641649f905bc04a90fc18306bdd17a839",
+  "base": "597460a286e669fd8d1cd45991717ca90b02cea4cc87840a28fd8ea40b116672",
+  "accepted": "7e10d7c9d7723e21fff43498d051cf9b865b86f21640b3057110e83bdec2a1aa",
   "declarations": [
     {
-      "lane": "cx-mb-s16-b",
+      "lane": "cx-mb-s19-b",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds only an optional listener that hears why a photo stayed held, for a sentence on the project page. No branch, run input, receipt, stored row or count depends on it; every existing resolve test passes unchanged, and without the listener each added line is a no-op."
-    },
-    {
-      "lane": "cx-mb-s16-d",
-      "files": [
-        "src/lib/library/projectDocuments.ts",
+        "src/engine/ops/presets.ts",
+        "src/lib/automation/generalImage/methodLibrary.ts",
+        "src/lib/automation/generalImage/methodUnavailable.ts",
+        "src/lib/automation/project/jobs/projectMethodKeep.ts",
         "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
       ],
       "kind": "equivalent",
-      "reason": "Wording only. projectDocuments.ts moves one refusal sentence into a shared constant; the budget checks and every write are unchanged. projectMethodFlow.ts chooses a different sentence for ProjectSampleTrial.reason after the trial has run; the trial, its receipt, its evidence and proveProjectMethod's inputs are the same objects as before, and no proof or saved Look stores that sentence."
-    },
-    {
-      "lane": "cx-mb-s17-c",
-      "files": [
-        "src/lib/automation/generalImage/methodLibrary.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds one exported read-only predicate, isListableProjectMethodRow, that calls the two existing row parsers. No existing function, constant or import changed, and no code that runs, saves, lists or proves a look calls it; only restoring a deleted look does. No saved look can produce different output or holds."
-    },
-    {
-      "lane": "cx-mb-s17-h",
-      "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds only an optional listener that hears why a photo stayed held, for a sentence in Review. No branch, run input, receipt, stored row or count depends on it; every existing resolve test passes unchanged, and without the listener each added line is a no-op."
-    },
-    {
-      "lane": "cx-mb-wave57",
-      "files": [
-        "src/lib/dimensions.ts",
-        "src/lib/shell/copyFormat.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Lanes cx/mb-s17-f and cx/mb-s15-t5. dimensions.ts only loses canvasResizeSummary, imageScaleSummary and the private text helpers they alone used: sentences of the two size dialogs, with no caller left in src; every validation function and limit is byte-identical. copyFormat.ts moves countNoun's number into countText: the same floor and clamp, and for 0 to 999 toString equals toLocaleString('en-US'), so countNoun returns the same string for every input. No proof, saved Look or pixel path reads either change."
+      "reason": "Only which stored rows are listed changes. Each saved-look row passes the same checks as before (definition digest, sample proof, capability proofs, evidence digest, reference witness), now one row at a time, so a row that fails is left out instead of failing the list. No runner, matte, tone or hold code changes; built-in effect presets are untouched (only the read and write of the person's own list). Keep and Save refuse in every case they refused before for the look concerned. Evidence: methodLibrary.sampleProof.test.ts and projectMethodFlow.test.ts read back the same versions and proofs."
     }
   ],
   "legacyIdentity": []

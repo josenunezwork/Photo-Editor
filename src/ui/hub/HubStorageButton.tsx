@@ -41,7 +41,7 @@ export function HubStorageButton(props: HubStorageButtonProps) {
     </Tooltip>
     <Popover.Portal>
       <Popover.Content align="end" aria-label={COPY.open} collisionPadding={8} data-hub-storage="true" sideOffset={6}
-        className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[288px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary shadow-floating">
+        className="z-dialog max-h-[var(--radix-popover-content-available-height)] w-[288px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary shadow-floating">
         <StorageDetails {...props} onKeep={props.onKeep && close(props.onKeep)} onSortBySize={close(props.onSortBySize)}
           onShowDeleted={close(props.onShowDeleted)} />
       </Popover.Content>

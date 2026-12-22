@@ -14,6 +14,7 @@ import { IMPORT_COPY as COPY } from './productsCopy';
 const COLUMNS: readonly ListColumn[] = ['name', 'code', 'variant', 'files', 'note'];
 const LISTED_AT_A_TIME = 100;
 const NONE = 'none';
+const FIELD = TEXT_AREA_CLASS.dialog;
 
 interface Source { readonly table: ListTable; readonly mapping: ListMapping; readonly headings: boolean }
 type Tab = 'unsure' | 'sure' | 'unmatched' | 'absent';
@@ -65,7 +66,7 @@ export function ProductImportDialog({ documents, photos, onClose, onSave }: {
     </>}>
     <div className="min-h-[46vh] space-y-3 text-[12px] text-secondary">
       {step === 'list' ? <>
-        <textarea aria-label={COPY.paste} autoFocus className={`${TEXT_AREA_CLASS.dialog} min-h-[36vh] resize-none`} onChange={event => { setText(event.currentTarget.value); setProblem(null); }} placeholder={COPY.paste} spellCheck={false} value={text} />
+        <textarea aria-label={COPY.paste} autoFocus className={`${FIELD} min-h-[36vh] resize-none`} onChange={event => { setText(event.currentTarget.value); setProblem(null); }} placeholder={COPY.paste} spellCheck={false} value={text} />
         <div className="flex items-center gap-3"><button className={SECONDARY} onClick={() => fileRef.current?.click()} type="button">{COPY.open}</button><span>{COPY.hint}</span></div>
         <input accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" className="hidden" data-product-list-file="true" type="file" ref={fileRef}
           onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void openFile(file); }} />

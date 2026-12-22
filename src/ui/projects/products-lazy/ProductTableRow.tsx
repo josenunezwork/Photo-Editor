@@ -5,7 +5,7 @@ import { PRODUCT_LIMITS, photoShotId, type ProductRow } from '@/lib/library/prod
 import type { ProductFields } from '@/lib/library/products-lazy/productEdits';
 import type { ProductCoverage } from '@/lib/library/products-lazy/productShots';
 import { Select, Tooltip } from '@/ui/primitives';
-import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+import { BUTTON_ICON_MINI, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -145,7 +145,7 @@ export const ProductTableRow = memo(function ProductTableRow({ rowKey, row, cove
   const status = row.photos.length === 0 ? COPY.noPhotos : missing.length === 0 ? COPY.complete : COPY.missingShots(missing);
   return <li className={`border-b border-hairline ${over ? 'bg-accent-surface-strong' : ''}`} data-product-row={row.id} {...props}>
     <div className="group grid min-h-[52px] items-center gap-x-2 px-2" style={rowColumns(shots.length)}>
-      {row.photos.length > 0 ? <button aria-expanded={expanded} aria-label={COPY.showPhotos(row.name)} className="focus-ring grid h-7 w-5 place-items-center rounded text-muted hover:text-primary" onClick={() => actions.toggle(rowKey)} type="button">
+      {row.photos.length > 0 ? <button aria-expanded={expanded} aria-label={COPY.showPhotos(row.name)} className={BUTTON_ICON_MINI} onClick={() => actions.toggle(rowKey)} type="button">
         <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 ${expanded ? 'rotate-90' : ''}`} /></button> : <span />}
       {cover ? <button aria-hidden="true" className="block" onClick={() => actions.toggle(rowKey)} tabIndex={-1} type="button"><Thumb className="h-10 w-10" photo={cover} /></button>
         : <span className="h-10 w-10 rounded border border-dashed border-control" />}

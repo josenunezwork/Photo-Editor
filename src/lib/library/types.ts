@@ -97,19 +97,19 @@ export interface LibraryDocumentRef {
   /**
    * Local-only product identity matched from a shop product list CSV. Optional so
    * existing records load unchanged and older builds ignore it; excluded from
-   * Cloud backup (`toSyncableProject`), carried by `.gimpshoproj` backups.
+   * Cloud backup (`toSyncableProject`), carried only by a Back Up Project file.
    */
   product?: LibraryDocumentProductMetadata;
   /**
    * Local-only manual family assignment when a person moves a photo between
    * product families or marks it as loose in the grouped grid view. Excluded
-   * from the Cloud allowlist so manual grouping never uploads; carried by
-   * `.gimpshoproj` backups, which the person makes and keeps.
+   * from the Cloud allowlist so manual grouping never uploads; carried
+   * only by a Back Up Project file, which the person makes and keeps.
    */
   productFamily?: LibraryProductFamilyOverride;
   /**
    * Local-only: which shot of its product this photo is, an id in the project's shot list. Read through `photoShotId`
-   * (`products-lazy/productSheet.ts`); excluded from the Cloud allowlist, carried by `.gimpshoproj` backups.
+   * (`products-lazy/productSheet.ts`); excluded from the Cloud allowlist, carried only by a Back Up Project file.
    */
   shot?: string;
   /**
@@ -398,8 +398,8 @@ export interface LibraryProject {
   /** The desktop folder grant this project was imported from. Local-only; never on the web. */
   folderSource?: LibraryProjectFolderSource;
   /**
-   * Products and the shot list: excluded from the Cloud allowlist, carried by `.gimpshoproj` backups. Other builds may
-   * have written it, so read it only through `readProductSheet`, never directly.
+   * Products and the shot list: excluded from the Cloud allowlist, carried only by a Back Up Project file. Other builds
+   * may have written it, so read it only through `readProductSheet`, never directly.
    */
   productSheet?: LibraryProductSheet;
   /**

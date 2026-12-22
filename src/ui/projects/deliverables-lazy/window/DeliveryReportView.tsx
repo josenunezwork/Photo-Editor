@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CircleAlert, Clock3, MinusCircle } from 'lucide-react';
+import { Check, CircleAlert, Clock, MinusCircle } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import { sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
@@ -11,7 +11,7 @@ import type { ShownDeliveryReport } from '@/ui/projects/deliverables-lazy/delive
 
 const COPY = DELIVERABLES_COPY.report;
 const WORDS: ReportWords = { title: COPY.of, when: at => exactTimeText(at), where: COPY.where, outcome: COPY.outcome, columns: COPY.columns };
-const ICONS = { exported: Check, problem: CircleAlert, 'not-reached': Clock3, 'left-out': MinusCircle } satisfies Record<ReportOutcome, unknown>;
+const ICONS = { exported: Check, problem: CircleAlert, 'not-reached': Clock, 'left-out': MinusCircle } satisfies Record<ReportOutcome, unknown>;
 const TONES: Record<ReportOutcome, string> = { exported: 'text-success', problem: 'text-warn', 'not-reached': 'text-warn', 'left-out': 'text-muted' };
 const OPEN_ROWS = 6;
 
